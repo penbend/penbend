@@ -4,10 +4,10 @@ import { parse } from '@vue/compiler-sfc';
 
 import { capabilities, isReact } from '../frameworks/adapter.ts';
 import { instrumentReact } from '../frameworks/react/instrument.ts';
+import { componentFile } from '../frameworks/shared/project.ts';
 import {
     buildPreview,
     type CompiledPreview,
-    fileAt,
     hash,
     type Project,
     SourceConflict,
@@ -80,7 +80,7 @@ export async function buildImpact(
         throw new Error('Choose a different page in the same framework.');
     }
 
-    const file = await fileAt(project.root, draft.path);
+    const file = await componentFile(project, draft.path);
     const original = await readFile(file, 'utf8');
 
     if (hash(original) !== draft.version) {

@@ -11,6 +11,7 @@ import type { Instance, Layer, PropValue } from '../../core/model';
 import type { Entry } from '../../frameworks/shared/scan';
 
 export interface Catalog {
+    linkedSources?: string[];
     stack?: string[];
     interrupted?: {
         id: string;

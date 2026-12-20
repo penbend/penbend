@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { componentInputs } from '../frameworks/shared/creation.ts';
+import { linkedSource, type SourceLink } from '../frameworks/shared/project.ts';
 import { renderShared } from '../frameworks/shared/vite.ts';
 import {
     applyPreview,
@@ -24,6 +25,7 @@ import {
 } from './newFiles.ts';
 
 interface ProjectLocation {
+    links?: SourceLink[];
     root: string;
     css?: string;
     write?: boolean;
@@ -59,6 +61,8 @@ try {
     const selected = location();
     const project = await viteProject(selected.root, selected.css);
 
+    project.links = selected.links;
+
     if (selected.id && selected.root !== project.root) {
         throw new Error('The project path changed. Reconnect the folder.');
     }
@@ -69,6 +73,14 @@ try {
     }
 
     function canWrite(): boolean {
+        if (
+            (input.path && linkedSource(project, input.path)) ||
+            (Array.isArray(input.files) &&
+                input.files.some((file: { path: string }) => linkedSource(project, file.path)))
+        ) {
+            return false;
+        }
+
         const current = location();
 
         return (

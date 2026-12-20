@@ -433,13 +433,19 @@ export function restructure(
     imports?: ComponentImports,
     generate?: (path: string, code: string) => void,
     react = false,
+    resolved?: ReadonlyMap<string, string>,
 ): { entry: EntrySource; code: string; imports: Map<string, string> } {
     if (! Array.isArray(steps) || ! steps.length || steps.length > 60) {
         throw new Error('Review up to 60 template operations at once.');
     }
 
     const instrument = react ? instrumentReact : instrumentEntry;
-    let parsed = instrument(source, steps[0].kind === 'extract' ? utilities : undefined);
+    let parsed = instrument(
+        source,
+        steps[0].kind === 'extract' ? utilities : undefined,
+        undefined,
+        resolved,
+    );
 
     for (const [index, step] of steps.entries()) {
         const { code, ids } = transform(
@@ -457,6 +463,7 @@ export function restructure(
                 ? utilities
                 : undefined,
             ids,
+            resolved,
         );
     }
 

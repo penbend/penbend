@@ -12,6 +12,7 @@ import { instrumentReact, markReactPropText } from '../react/instrument.ts';
 import { reactPreview } from '../react/preview.ts';
 import { reactSetup } from '../react/setup.ts';
 import { planImports } from '../vue/componentImports.ts';
+import { linkedDefinition, vueImports } from '../vue/componentSources.ts';
 import { instrumentEntry, markPropText } from '../vue/instrument.ts';
 import { type EntrySource, type NestedValues, patchEntry, targets } from '../vue/nested.ts';
 import { vuePreview } from '../vue/preview.ts';
@@ -21,7 +22,16 @@ import { createdComponents } from '../vue/structure.ts';
 import { restructure } from '../vue/transform.ts';
 import { frameFiles } from './creation.ts';
 import { previewTheme } from './previewTheme.ts';
-import { fileAt, hash, indexable, type Project } from './project.ts';
+import {
+    componentFile,
+    fileAt,
+    hash,
+    indexable,
+    linkedSource,
+    type Project,
+    sourceLocation,
+    sourcePath,
+} from './project.ts';
 import { publicImages } from './publicAssets.ts';
 import { canPreview } from './scan.ts';
 import { readStartupFile, startup } from './setup.ts';
@@ -72,6 +82,7 @@ function proposedEntry(
     { before, edits, structure }: Proposal,
     utilities: Parameters<typeof instrumentEntry>[1],
     requested: Map<string, string>,
+    resolved?: ReadonlyMap<string, string>,
 ): { entry: EntrySource; code: string; imports: Map<string, string> } {
     const original = targets(entry);
 
@@ -129,6 +140,8 @@ function proposedEntry(
     const next = (entry.framework === 'react' ? instrumentReact : instrumentEntry)(
         patched.code,
         utilities,
+        undefined,
+        resolved,
     );
     const updated = targets(next.entry);
 
@@ -158,7 +171,8 @@ type Inputs = [string, string][];
 
 async function sourceDigest(project: Project, path: string): Promise<string> {
     try {
-        const file = join(project.root, path);
+        const location = sourceLocation(project, path);
+        const file = join(location.root, location.path);
 
         if (
             file === project.config ||
@@ -170,7 +184,7 @@ async function sourceDigest(project: Project, path: string): Promise<string> {
                 throw new Error();
             }
         } else {
-            await fileAt(project.root, path);
+            await componentFile(project, path);
         }
 
         return createHash('sha256')
@@ -229,7 +243,7 @@ export async function renderShared(
             input.edits,
             input.structure,
         );
-        sources.set(await fileAt(project.root, input.path), result.entry!.source);
+        sources.set(await componentFile(project, input.path), result.entry!.source);
     }
 
     return buildPreview(
@@ -267,7 +281,10 @@ export async function buildPreview(
     }
 
     function locate(path: string): string | Promise<string> {
-        return virtual?.has(join(root, path)) ? join(root, path) : fileAt(root, path);
+        const location = sourceLocation(project, path);
+        const file = join(location.root, location.path);
+
+        return virtual?.has(file) && indexable(path) ? file : componentFile(project, path);
     }
 
     function sourceOf(file: string): string | Promise<string> {
@@ -486,7 +503,7 @@ export async function buildPreview(
                         isAbsolute(id) &&
                         ! /[?#\0]/.test(id)
                     ) {
-                        const path = relative(root, id);
+                        const path = sourcePath(project, id);
 
                         if (canPreview(path) && ! inputs.has(path)) {
                             inputs.set(path, await sourceDigest(project, path));
@@ -525,6 +542,16 @@ export async function buildPreview(
                         );
                     }
 
+                    const resolveModule = async (
+                        specifier: string,
+                        importer: string,
+                    ): Promise<string | undefined> => {
+                        return (await this.resolve(specifier, importer, { skipSelf: false }))?.id;
+                    };
+
+                    const resolvedVue = react
+                        ? undefined
+                        : await vueImports(project, text, id, resolveModule);
                     const imports =
                         structure &&
                         (await (react ? planReactImports : planImports)(
@@ -539,9 +566,9 @@ export async function buildPreview(
                                     return planned;
                                 }
 
-                                return (await this.resolve(specifier, id, { skipSelf: false }))?.id;
+                                return resolveModule(specifier, id);
                             },
-                            async (file) => sourceOf(await locate(relative(root, file))),
+                            async (file) => sourceOf(await locate(sourcePath(project, file))),
                         ));
                     const parsed = structure
                         ? restructure(
@@ -561,8 +588,14 @@ export async function buildPreview(
                                   virtual.set(file, code);
                               },
                               react,
+                              resolvedVue,
                           )
-                        : (react ? instrumentReact : instrumentEntry)(text, utilities);
+                        : (react ? instrumentReact : instrumentEntry)(
+                              text,
+                              utilities,
+                              undefined,
+                              resolvedVue,
+                          );
 
                     if (structure?.reviewed && structure.reviewed !== hash(parsed.entry.source)) {
                         changed(
@@ -636,10 +669,17 @@ export async function buildPreview(
                                         }
                                     }
                                 } else if (! react && resolved?.id.endsWith('.vue')) {
-                                    const file = await locate(relative(root, resolved.id));
-                                    componentPath = relative(root, file);
+                                    const file = await locate(sourcePath(project, resolved.id));
+                                    componentPath = sourcePath(project, file);
                                     directChildren.add(file);
                                     const childSource = await sourceOf(file);
+                                    componentPath =
+                                        (await linkedDefinition(
+                                            project,
+                                            childSource,
+                                            file,
+                                            resolveModule,
+                                        )) ?? componentPath;
                                     props = declaredProps(childSource, undefined, file);
 
                                     if (childSource.includes('<slot')) {
@@ -675,7 +715,13 @@ export async function buildPreview(
 
                     const result =
                         proposal && 'edits' in proposal
-                            ? proposedEntry(parsed.entry, proposal, utilities, requested)
+                            ? proposedEntry(
+                                  parsed.entry,
+                                  proposal,
+                                  utilities,
+                                  requested,
+                                  resolvedVue,
+                              )
                             : parsed;
 
                     for (const site of result.entry.sites) {
@@ -726,7 +772,7 @@ export async function buildPreview(
                             }
 
                             visited.add(id);
-                            const rel = relative(root, id);
+                            const rel = sourcePath(project, id);
 
                             if (
                                 id !== component &&
@@ -911,7 +957,7 @@ export async function reviewPreview(
     structure?: Structure,
     virtual?: Map<string, string>,
 ): Promise<CompiledPreview & { fingerprint: string }> {
-    const file = await fileAt(project.root, path);
+    const file = await componentFile(project, path);
     const before = await readFile(file, 'utf8');
 
     if (hash(before) !== version) {
@@ -930,7 +976,7 @@ export async function reviewPreview(
         throw new Error('No source changes selected.');
     }
 
-    const current = await readFile(await fileAt(project.root, path), 'utf8');
+    const current = await readFile(await componentFile(project, path), 'utf8');
 
     if (current !== before) {
         throw new SourceConflict('Source changed during review.', current);
@@ -949,6 +995,7 @@ export async function applyPreview(
     reviewedBuild?: string,
 ): Promise<CompiledPreview> {
     if (
+        linkedSource(project, path) ||
         ! capabilities(path)?.sourceEdits ||
         ! edits ||
         typeof edits !== 'object' ||

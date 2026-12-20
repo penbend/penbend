@@ -117,13 +117,17 @@ export function usePreviewRestore(
                             (entry) => entry.path === path && entry.type !== 'css',
                         );
 
-                        if (! file) {
+                        const linked = index.linkedSources?.some((prefix) =>
+                            path.startsWith(index.name + '/' + prefix),
+                        );
+
+                        if (! file && ! linked) {
                             throw new Error('File missing from the project library.');
                         }
 
                         const base = await renderVite(
                             { path, vite, stylesheet: index.css, values: {} },
-                            file.type === 'page',
+                            file?.type === 'page',
                         );
 
                         if (current()) {

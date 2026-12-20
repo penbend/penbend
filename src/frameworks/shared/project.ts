@@ -3,13 +3,20 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 
 import { isReact } from '../adapter.ts';
-import { canIndex, type Entry, indexable, inspectFile } from './scan.ts';
+import { canIndex, canPreview, type Entry, indexable, inspectFile } from './scan.ts';
 
 export function hash(text: string): string {
     return createHash('sha256').update(text).digest('hex');
 }
 
+export interface SourceLink {
+    name: string;
+    root: string;
+    folder?: string;
+}
+
 export interface Project {
+    links?: SourceLink[];
     setup?: string;
     root: string;
     name: string;
@@ -39,6 +46,45 @@ export { fileAt as previewFile };
 
 export async function fileAt(root: string, path: string): Promise<string> {
     return (await checkedFile(root, path)).file;
+}
+
+// Links are granted by the host connection. Never derive roots from imports or preview requests.
+export function linkedSource(project: Project, path: string): SourceLink | undefined {
+    return project.links?.find((link) => path.startsWith('linked/' + link.name + '/'));
+}
+
+export function sourceLocation(project: Project, path: string): { root: string; path: string } {
+    const link = linkedSource(project, path);
+
+    if (! link) {
+        return { root: project.root, path };
+    }
+
+    const local = path.split('/').slice(2).join('/');
+
+    if (link.folder && ! local.startsWith(link.folder + '/')) {
+        throw new Error('Outside the linked source folder.');
+    }
+
+    return { root: link.root, path: local };
+}
+
+export function componentFile(project: Project, path: string): Promise<string> {
+    const location = sourceLocation(project, path);
+
+    return fileAt(location.root, location.path);
+}
+
+export function sourcePath(project: Project, file: string): string {
+    for (const link of project.links ?? []) {
+        const path = relative(link.root, file);
+
+        if (canPreview(path) && (! link.folder || path.startsWith(link.folder + '/'))) {
+            return 'linked/' + link.name + '/' + path;
+        }
+    }
+
+    return relative(project.root, file);
 }
 
 export async function viteProject(directory: string, style?: string): Promise<Project> {
@@ -116,6 +162,7 @@ export async function viteProject(directory: string, style?: string): Promise<Pr
 }
 
 export interface ProjectIndex {
+    linkedSources?: string[];
     id: string;
     name: string;
     css: string | undefined;
@@ -251,6 +298,7 @@ export async function indexProject(project: Project): Promise<ProjectIndex> {
     await Promise.all(Array.from({ length: Math.min(8, files.length) }, scan));
 
     return {
+        linkedSources: project.links?.map((link) => 'linked/' + link.name + '/'),
         id,
         name,
         css,

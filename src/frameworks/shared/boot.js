@@ -330,7 +330,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 for (const [id, vm] of refs) {
                     const el = nodeOf(vm)
                     if (!el?.getBoundingClientRect || !el.isConnected) continue
-                    const { x, y, width: w, height: h } = el.getBoundingClientRect()
+                    const { x, y, width: w, height: h } = renderer.boundsFor?.(vm, el) ?? el.getBoundingClientRect()
                     if (!w || !h) continue
                     const box = { id, x, y, w, h }
                     const fields = renderer.fieldsFor(vm, id)

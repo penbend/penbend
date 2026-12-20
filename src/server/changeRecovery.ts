@@ -3,6 +3,7 @@ import { link, lstat, open, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { destination } from '../frameworks/shared/destination.ts';
+import { linkedSource } from '../frameworks/shared/project.ts';
 import {
     checkInputs,
     fileAt,
@@ -328,6 +329,10 @@ export async function applyChanges(
 
     if (await readJournal(project, storage)) {
         throw new SourceConflict('Recover the interrupted update from Local Vite first.');
+    }
+
+    if (proposals.some((file) => linkedSource(project, file.path))) {
+        throw new Error('Linked packages are read-only. Download the patch instead.');
     }
 
     const plan = await reviewChanges(project, proposals, theme);

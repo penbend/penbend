@@ -39,7 +39,7 @@ async function render(t, dir, file) {
         window.addEventListener('message', ({ data }) => {
             if (data.error) window.failure = data.error;
             if (data.fields) frame.contentWindow.postMessage({ action: 'props', values: {} }, '*');
-            if (data.sites) window.mounted = true;
+            if (data.sites) window.mounted = data.sites;
         });
         frame.srcdoc = doc;
         document.body.append(frame);
@@ -261,3 +261,24 @@ for (const framework of ['vue', 'react']) {
         assert.equal(await fs.readFile(join(root, 'src', logo), 'utf8'), original);
     });
 }
+
+test('linked Vue layers keep native refs and measure both roots of a named component', async t => {
+    const dir = await project(t, 'vue', {}, {
+        'ui.ts': "export { default as Panel } from './Panel.vue'",
+        'Panel.vue': '<template><div style="height:25px">One</div><div style="height:45px">Two</div></template>',
+        'Page.vue': `<script setup>
+            import { onMounted, ref } from 'vue'
+            import { Panel } from './ui'
+            const main = ref()
+            const child = ref()
+            onMounted(() => {
+                if (!main.value || !child.value) throw Error('Lost a template ref')
+            })
+        </script>
+        <template><main ref="main"><Panel ref="child" /></main></template>`,
+    });
+    const page = await render(t, dir, 'Page.vue');
+    assert.equal(await page.evaluate(() => window.failure), undefined);
+    const layers = await page.evaluate(() => window.mounted);
+    assert.deepEqual(layers.map(site => site.h), [70, 70]);
+});

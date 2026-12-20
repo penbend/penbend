@@ -73,9 +73,10 @@ export function instrumentEntry(
         root?: boolean,
     ) => Utility[],
     identities?: { name: string; id: string }[],
+    resolved?: ReadonlyMap<string, string>,
 ): { entry: EntrySource; code: string; imports: Map<string, string> } {
     const entry: EntrySource = { source, sites: [], elements: [] };
-    const imports = new Map<string, string>();
+    const imports = new Map(resolved);
     const { descriptor } = parse(source);
     const template = descriptor.template;
     const script = descriptor.scriptSetup;
@@ -235,7 +236,8 @@ export function instrumentEntry(
 
     // Slot content belongs to this file but is projected by another component.
     // Separate counters preserve existing IDs outside slots on reconnect.
-    const counts = { e: 0, c: 0, se: 0, sc: 0 };
+    const counts = { e: 0, c: 0, se: 0, sc: 0, re: 0, rc: 0, imported: 0 };
+    const existingRefs = new Set<number>();
 
     function nextId(key: keyof typeof counts): string {
         return key + counts[key]++ + '_' + version;
@@ -261,6 +263,14 @@ export function instrumentEntry(
                 )
             ) {
                 continue;
+            }
+
+            // Vite previews can observe the vnode without taking over a static template ref.
+            const hasRef =
+                resolved && node.props.some((prop) => prop.type === 6 && prop.name === 'ref');
+
+            if (hasRef) {
+                existingRefs.add(node.loc.start.offset);
             }
 
             const tag = camel(node.tag);
@@ -324,6 +334,10 @@ export function instrumentEntry(
                             : currentAttribute.arg!.loc.source;
                     const key = camel(raw);
 
+                    if (key === 'ref' && hasRef && currentAttribute.type === 6) {
+                        continue;
+                    }
+
                     if (key === 'ref' || key === 'refFor' || key === 'refKey') {
                         skip = true;
                         break;
@@ -349,7 +363,13 @@ export function instrumentEntry(
                 }
 
                 if (! skip) {
-                    site.id = nextId(slot ? 'sc' : 'c');
+                    if (hasRef) {
+                        site.id = nextId('rc');
+                    } else if (resolved?.has(name)) {
+                        site.id = nextId('imported');
+                    } else {
+                        site.id = nextId(slot ? 'sc' : 'c');
+                    }
 
                     if (slot) {
                         site.slot = slot;
@@ -484,7 +504,7 @@ export function instrumentEntry(
 
                 for (const p of node.props) {
                     if (p.type === 6) {
-                        if (p.name === 'ref') {
+                        if (p.name === 'ref' && (! hasRef || wrapper)) {
                             skip = true;
                         }
 
@@ -576,7 +596,7 @@ export function instrumentEntry(
 
                     entry.elements.push({
                         name: node.tag,
-                        id: nextId(slot ? 'se' : 'e'),
+                        id: hasRef ? nextId('re') : nextId(slot ? 'se' : 'e'),
                         ...(slot ? { slot } : {}),
                         line: node.loc.start.line,
                         start,
@@ -716,7 +736,9 @@ export function instrumentEntry(
     mark(template.ast.children);
     const edits: { start: number; end: number; text: string }[] = [];
 
-    for (const { insert, id, element, slotText: plain, namedTexts } of targets(entry).reverse()) {
+    for (const { start, insert, id, element, slotText: plain, namedTexts } of targets(
+        entry,
+    ).reverse()) {
         const labels = Object.entries(namedTexts ?? {}).map(([name, label]) => ({ name, label }));
 
         if (plain) {
@@ -737,9 +759,12 @@ export function instrumentEntry(
             });
         }
 
-        const marker = element
-            ? ` :ref="$canvasRef('${id}')" :style="$canvasProps('${id}')"`
-            : ' :ref="$canvasRef(\'' + id + '\')" v-bind="$canvasProps(\'' + id + '\')"';
+        const reference = existingRefs.has(start)
+            ? ` @vue:mounted="$canvasRef('${id}')($event.component?.proxy ?? $event.el)" @vue:before-unmount="$canvasRef('${id}')(null)"`
+            : ` :ref="$canvasRef('${id}')"`;
+        const marker =
+            reference +
+            (element ? ` :style="$canvasProps('${id}')"` : ` v-bind="$canvasProps('${id}')"`);
         const forwarding = element?.forwarded ? ` data-canvas-root="${id}"` : '';
         edits.push({ start: insert, end: insert, text: marker + forwarding });
 

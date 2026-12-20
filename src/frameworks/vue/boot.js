@@ -38,7 +38,31 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
         document.head.append(style)
         const component = load()
         function nodeOf(vm) {
-            return vm instanceof HTMLElement ? vm : vm?.$el
+            if (vm instanceof HTMLElement) {
+                return vm
+            }
+            const element = vm?.$el
+            const anchor = vm?.$?.subTree?.anchor
+            if (!anchor || element instanceof Element) {
+                return element
+            }
+            // A Vue fragment starts at a text anchor. Stop at its closing anchor
+            // even when all of the component's conditional children are hidden.
+            for (let node = element?.nextSibling; node && node !== anchor; node = node.nextSibling) {
+                if (node instanceof HTMLElement) {
+                    return node
+                }
+            }
+        }
+        function boundsFor(vm, element) {
+            const anchor = vm?.$?.subTree?.anchor
+            if (!anchor || vm.$el instanceof Element || !anchor.isConnected) {
+                return element.getBoundingClientRect()
+            }
+            const range = document.createRange()
+            range.setStartAfter(vm.$el)
+            range.setEndBefore(anchor)
+            return range.getBoundingClientRect()
         }
         const nested = Vue.shallowRef({})
         const classes = Vue.shallowRef({})
@@ -89,6 +113,7 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
         return {
             fields: describe(component.props, undefined, component.__name),
             nodeOf,
+            boundsFor,
             fieldsFor(vm, id) {
                 if (vm instanceof HTMLElement || nodeOf(vm).getAttribute('data-canvas-root') === id) return
                 return describe(vm.$options.props, vm.$props, vm.$options.__name)

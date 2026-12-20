@@ -3,6 +3,7 @@ import { relative } from 'node:path';
 
 import { normalizedToken } from '../core/theme.ts';
 import { frameFiles } from '../frameworks/shared/creation.ts';
+import { componentFile, linkedSource, sourceLocation } from '../frameworks/shared/project.ts';
 import { patchTheme } from '../frameworks/shared/theme.ts';
 import {
     buildPreview,
@@ -208,12 +209,21 @@ export async function reviewChanges(
         paths.add(path.toLowerCase());
     }
 
+    const connection = linkedSource(project, proposals[0].path);
+
+    if (
+        proposals.some((file) => linkedSource(project, file.path) !== connection) ||
+        (connection && theme)
+    ) {
+        throw new Error('Review each linked package separately.');
+    }
+
     const virtual = new Map<string, string>();
     const proposed: { path: string; version?: string; before: string | null; code: string }[] = [];
     const additions: typeof proposed = [];
 
     for (const { path, version, edits, structure } of proposals) {
-        const file = await fileAt(project.root, path);
+        const file = await componentFile(project, path);
         const before = await readFile(file, 'utf8');
 
         if (hash(before) !== version) {
@@ -221,6 +231,11 @@ export async function reviewChanges(
         }
 
         const components = await frameFiles(project, structure, path);
+
+        if (connection && components.size) {
+            throw new Error('Create new files in the original project.');
+        }
+
         const single = await reviewPreview(
             project,
             path,
@@ -311,7 +326,7 @@ export async function reviewChanges(
             path,
             preview,
             related,
-            patch: patchFile(path, before, code),
+            patch: patchFile(sourceLocation(project, path).path, before, code),
             created: before === null,
         });
     }
@@ -321,7 +336,7 @@ export async function reviewChanges(
             continue;
         }
 
-        const current = await readFile(await fileAt(project.root, path), 'utf8');
+        const current = await readFile(await componentFile(project, path), 'utf8');
 
         if (hash(current) !== version) {
             throw new SourceConflict(path + ' changed while building. Refresh and review again.');

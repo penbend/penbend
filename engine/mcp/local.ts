@@ -1,3 +1,5 @@
+#!/usr/bin/env node
+import { realpathSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
@@ -79,4 +81,4 @@ async function start() {
         }
     }
 }
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) await start();
+if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) await start();

@@ -25,7 +25,8 @@
     "check": "npm run lint && npm run test:lint && npm run build && npm test",
     "test:lint": "node --test tools/eslint-rules/*.test.js",
     "start": "node engine/local/cli.ts",
-    "mcp": "node engine/mcp/local.ts"
+    "mcp": "node engine/mcp/local.ts",
+    "pack:local": "npm run build && node tools/pack.mjs"
   },
   "dependencies": {
     "@lucide/vue": "^1.33.0",

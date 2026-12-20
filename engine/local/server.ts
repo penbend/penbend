@@ -34,7 +34,8 @@ async function body(req: IncomingMessage) {
 
 export function command(input: object, config?: string) {
     const script = config ? '../vite-command.ts' : '../command.ts';
-    const file = fileURLToPath(new URL(script, import.meta.url));
+    const entry = import.meta.url.endsWith('.js') ? script.replace(/\.ts$/, '.js') : script;
+    const file = fileURLToPath(new URL(entry, import.meta.url));
     return new Promise<Record<string, unknown>>((resolve, reject) => {
         const { PATH, HOME, TMPDIR, USERPROFILE, SystemRoot } = process.env;
         const child = execFile(process.execPath, config ? [file, config] : [file], {

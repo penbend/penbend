@@ -22,6 +22,8 @@ The server builds previews through the connected project's Vite config. The adap
 
 ## Embedding
 
+For a working example, see `tests/installed/vite.config.mjs` and `tests/installed/entry.ts` in the repository. CI builds this standalone host against the installed tarball and renders Vue and React pages in Chromium.
+
 A Vue host imports `Editor`, `fileKey` and the `EditorHost` type from `penbend/editor`. Provide a store, status refs and file actions before mounting the editor. Optional tools and review components belong to the host. See `src/app/App.vue` for the working local integration. Import shared controls from `penbend/ui`, styles from `penbend/ui/styles/editor.css` and document helpers from `penbend/core`.
 
 Use Vite with Vue, TypeScript and Tailwind CSS for the source entries. Deduplicate Vue and Vue I18n when linking a checkout. Include the Vite plugin `reactSandbox()` from `penbend/react-sandbox` in the host. This bundles a separate React runtime for browser-only folder and GitHub previews. Connected projects keep using their installed runtime. The private development tarball includes compiled Node commands and the source entries consumed by Vue. Deeper module imports are implementation details.

@@ -18,32 +18,23 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm run check
-      - name: Save and recover a local file in Chromium
-        if: matrix.node == 24
+      - name: Install Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright-core@1.62.1
-          export PLAYWRIGHT_CORE="$RUNNER_TEMP/browser/node_modules/playwright-core"
+          PLAYWRIGHT_CORE="$RUNNER_TEMP/browser/node_modules/playwright-core"
           node "$PLAYWRIGHT_CORE/cli.js" install --with-deps chromium
-          npm run test:browser
-      - name: Verify the private package
+          echo "PLAYWRIGHT_CORE=$PLAYWRIGHT_CORE" >> "$GITHUB_ENV"
+      - name: Save and recover a local file in Chromium
+        if: matrix.node == 24
+        run: npm run test:browser
+      - name: Verify the installed CLI and embedded Vue and React previews
         if: matrix.node == 26
         run: |
           npm run pack:local
           npm install --prefix "$RUNNER_TEMP/installed" --no-audit --no-fund "$PWD/penbend-0.0.0-local.tgz"
-          "$RUNNER_TEMP/installed/node_modules/.bin/penbend" --help
+          cp tests/installed/* "$RUNNER_TEMP/installed/"
           cd "$RUNNER_TEMP/installed"
-          echo '<script type="module" src="/entry.ts"></script>' > index.html
-          cat > entry.ts <<'EOF'
-          import { Editor } from 'penbend/editor'
-          import { Button } from 'penbend/ui'
-          import { createDocument } from 'penbend/core'
-          import 'penbend/ui/styles/editor.css'
-          console.log(Editor, Button, createDocument())
-          EOF
-          cat > vite.config.mjs <<'EOF'
-          import vue from '@vitejs/plugin-vue'
-          import tailwind from '@tailwindcss/vite'
-          export default { plugins: [vue(), tailwind()] }
-          EOF
+          node_modules/.bin/penbend --help
           node_modules/.bin/vite build
+          node --test smoke.mjs
       - run: git diff --exit-code

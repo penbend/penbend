@@ -7,14 +7,20 @@ defineProps<{ vertical?: boolean }>();
 
 // Keep native title tooltips for pointers. Show the same shortcuts on keyboard focus.
 const focused = shallowRef<HTMLButtonElement>();
-function hint(event: FocusEvent) {
+
+function hint(event: FocusEvent): void {
     const button = event.target;
+
     if (button instanceof HTMLButtonElement && button.title && button.matches(':focus-visible')) {
         focused.value = button;
     }
 }
-function dismiss(event: KeyboardEvent) {
-    if (! focused.value) return;
+
+function dismiss(event: KeyboardEvent): void {
+    if (! focused.value) {
+        return;
+    }
+
     focused.value = undefined;
     event.stopPropagation();
 }

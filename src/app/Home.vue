@@ -7,10 +7,19 @@ import { type Info, records } from './files';
 import Folders from './Folders.vue';
 
 const props = defineProps<{ info: Info; error: string }>();
-const emit = defineEmits<{ update: [info: Info]; start: [id: string]; create: []; browse: []; open: [path: string]; recover: [key: string] }>();
+const emit = defineEmits<{
+    update: [info: Info];
+    start: [id: string];
+    create: [];
+    browse: [];
+    open: [path: string];
+    recover: [key: string];
+}>();
 const data = records(props.info.root);
 const recent = data.list();
-const drafts = data.drafts().map(key => ({ key, path: JSON.parse(localStorage.getItem(key)!).path }));
+const drafts = data
+    .drafts()
+    .map((key) => ({ key, path: JSON.parse(localStorage.getItem(key)!).path }));
 const format = useFormat();
 </script>
 <template>

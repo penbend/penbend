@@ -1,62 +1,100 @@
 <script setup lang="ts">
 import { onBeforeUnmount, useTemplateRef, watch } from 'vue';
 
-const props = withDefaults(defineProps<{
-    anchor?: HTMLElement | null
-    placement?: 'side' | 'bottom-start' | 'bottom-end'
-    gap?: number
-    offset?: number
-}>(), { gap: 8, offset: 0 });
+const props = withDefaults(
+    defineProps<{
+        anchor?: HTMLElement | null;
+        placement?: 'side' | 'bottom-start' | 'bottom-end';
+        gap?: number;
+        offset?: number;
+    }>(),
+    { gap: 8, offset: 0 },
+);
 
 const open = defineModel<boolean>({ required: true });
 const panel = useTemplateRef('panel');
 defineExpose({ panel });
 let observer: ResizeObserver | undefined;
 
-function position() {
-    const el = panel.value;
-    if (! el || ! props.anchor) return;
-    const rect = props.anchor.getBoundingClientRect();
-    const left = rect.left - el.offsetWidth - props.gap;
-    const dropdown = props.placement === 'bottom-end' || props.placement === 'bottom-start';
-    const x = dropdown
-        ? props.placement === 'bottom-start' ? rect.left : rect.right - el.offsetWidth
-        : left >= 8 ? left : rect.right + props.gap;
-    let y = rect.top + props.offset;
-    if (dropdown) {
-        const below = rect.bottom + props.gap;
-        const above = rect.top - props.gap - el.offsetHeight;
-        y = below + el.offsetHeight > innerHeight - 8 && rect.top > innerHeight - rect.bottom
-            ? above : below;
+function position(): void {
+    const element = panel.value;
+
+    if (! element || ! props.anchor) {
+        return;
     }
-    el.style.left = Math.max(8, Math.min(x, innerWidth - el.offsetWidth - 8)) + 'px';
-    el.style.top = Math.max(8, Math.min(y, innerHeight - el.offsetHeight - 8)) + 'px';
+
+    const bounds = props.anchor.getBoundingClientRect();
+    const left = bounds.left - element.offsetWidth - props.gap;
+    const dropdown = props.placement === 'bottom-end' || props.placement === 'bottom-start';
+    let x;
+
+    if (dropdown) {
+        if (props.placement === 'bottom-start') {
+            x = bounds.left;
+        } else {
+            x = bounds.right - element.offsetWidth;
+        }
+    } else if (left >= 8) {
+        x = left;
+    } else {
+        x = bounds.right + props.gap;
+    }
+
+    let y = bounds.top + props.offset;
+
+    if (dropdown) {
+        const below = bounds.bottom + props.gap;
+        const above = bounds.top - props.gap - element.offsetHeight;
+        y =
+            below + element.offsetHeight > innerHeight - 8 &&
+            bounds.top > innerHeight - bounds.bottom
+                ? above
+                : below;
+    }
+
+    element.style.left = Math.max(8, Math.min(x, innerWidth - element.offsetWidth - 8)) + 'px';
+    element.style.top = Math.max(8, Math.min(y, innerHeight - element.offsetHeight - 8)) + 'px';
 }
 
-function release() {
+function release(): void {
     observer?.disconnect();
     window.removeEventListener('resize', position);
     document.removeEventListener('scroll', position, true);
 }
 
-function toggle(event: Event) {
+function toggle(event: Event): void {
     open.value = (event as ToggleEvent).newState === 'open';
 }
 
-watch([open, panel, () => props.anchor], ([visible, el]) => {
-    release();
-    if (! el) return;
-    if (! visible) {
-        if (el.matches(':popover-open')) el.hidePopover();
-        return;
-    }
-    if (! el.matches(':popover-open')) el.showPopover();
-    position();
-    observer = new ResizeObserver(position);
-    observer.observe(el);
-    window.addEventListener('resize', position);
-    document.addEventListener('scroll', position, true);
-}, { flush: 'post' });
+watch(
+    [open, panel, () => props.anchor],
+    ([visible, element]) => {
+        release();
+
+        if (! element) {
+            return;
+        }
+
+        if (! visible) {
+            if (element.matches(':popover-open')) {
+                element.hidePopover();
+            }
+
+            return;
+        }
+
+        if (! element.matches(':popover-open')) {
+            element.showPopover();
+        }
+
+        position();
+        observer = new ResizeObserver(position);
+        observer.observe(element);
+        window.addEventListener('resize', position);
+        document.addEventListener('scroll', position, true);
+    },
+    { flush: 'post' },
+);
 
 onBeforeUnmount(release);
 </script>

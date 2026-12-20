@@ -2,10 +2,10 @@
 import { useId } from 'vue';
 
 defineProps<{
-    label: string
-    id?: string
-    hint?: string
-    error?: string
+    label: string;
+    id?: string;
+    hint?: string;
+    error?: string;
 }>();
 
 const generated = useId();

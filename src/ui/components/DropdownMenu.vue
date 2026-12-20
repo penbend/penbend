@@ -4,20 +4,20 @@ import { type Component, nextTick, ref, useId, useTemplateRef, watch } from 'vue
 import Popover from './Popover.vue';
 import ToolButton from './ToolButton.vue';
 
-export type DropdownItem = {
-    label: string
-    icon: Component
-    danger?: boolean
-    disabled?: boolean
-    separator?: boolean
-    count?: number
-    action?: () => void
+export interface DropdownItem {
+    label: string;
+    icon: Component;
+    danger?: boolean;
+    disabled?: boolean;
+    separator?: boolean;
+    count?: number;
+    action?: () => void;
 }
 
 defineProps<{
-    label: string
-    items: DropdownItem[]
-    placement?: 'bottom-start' | 'bottom-end'
+    label: string;
+    items: DropdownItem[];
+    placement?: 'bottom-start' | 'bottom-end';
 }>();
 const emit = defineEmits<{ select: [label: string] }>();
 const id = useId();
@@ -26,35 +26,62 @@ const trigger = useTemplateRef('trigger');
 const menu = useTemplateRef('menu');
 let last = false;
 
-function focusItem(key: string) {
-    const buttons = Array.from(menu.value?.panel?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled') ?? []);
-    if (! buttons.length) return;
+function focusItem(key: string): void {
+    const buttons = Array.from(
+        menu.value?.panel?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled') ?? [],
+    );
+
+    if (! buttons.length) {
+        return;
+    }
+
     const index = buttons.findIndex((button) => button === document.activeElement);
-    const step = key === 'ArrowUp' ? - 1 : 1;
-    const next = key === 'Home' ? 0 : key === 'End' ? buttons.length - 1
-        : (index + step + buttons.length) % buttons.length;
+    const step = key === 'ArrowUp' ? -1 : 1;
+    let next;
+
+    if (key === 'Home') {
+        next = 0;
+    } else if (key === 'End') {
+        next = buttons.length - 1;
+    } else {
+        next = (index + step + buttons.length) % buttons.length;
+    }
+
     buttons[next]?.focus({ preventScroll: true });
     buttons[next]?.scrollIntoView({ block: 'nearest' });
 }
+
 watch(open, async (visible) => {
-    if (! visible) return;
+    if (! visible) {
+        return;
+    }
+
     await nextTick();
-    if (open.value) focusItem(last ? 'End' : 'Home');
+
+    if (open.value) {
+        focusItem(last ? 'End' : 'Home');
+    }
+
     last = false;
 });
-function show(fromEnd: boolean) {
+
+function show(fromEnd: boolean): void {
     last = fromEnd;
     open.value = true;
 }
-function close() {
+
+function close(): void {
     open.value = false;
     trigger.value?.$el.focus({ preventScroll: true });
 }
-function keydown(event: KeyboardEvent) {
+
+function keydown(event: KeyboardEvent): void {
     if (event.key === 'Tab') {
         close();
+
         return;
     }
+
     if (event.key === 'Escape') {
         event.preventDefault();
         close();
@@ -63,7 +90,8 @@ function keydown(event: KeyboardEvent) {
         focusItem(event.key);
     }
 }
-function select(item: DropdownItem) {
+
+function select(item: DropdownItem): void {
     close();
     item.action?.();
     emit('select', item.label);

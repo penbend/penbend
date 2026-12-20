@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ToolButton from './ToolButton.vue';
+
 defineProps<{ active: number; disabled?: boolean[] }>();
 defineEmits<{ place: [index: number] }>();
 const positions = [

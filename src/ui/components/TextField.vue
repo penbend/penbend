@@ -8,9 +8,14 @@ import { InputControl } from './controls';
 import Field from './Field.vue';
 
 defineOptions({ inheritAttrs: false });
-withDefaults(defineProps<FieldProps & {
-    type?: 'email' | 'password' | 'search' | 'tel' | 'text' | 'url'
-}>(), { type: 'text', size: 'md' });
+withDefaults(
+    defineProps<
+        FieldProps & {
+            type?: 'email' | 'password' | 'search' | 'tel' | 'text' | 'url';
+        }
+    >(),
+    { type: 'text', size: 'md' },
+);
 
 const value = defineModel<string>({ required: true });
 const visible = ref(false);

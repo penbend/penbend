@@ -11,20 +11,20 @@ import Popover from './Popover.vue';
 import ToolButton from './ToolButton.vue';
 
 const p = defineProps<{
-    label: string
-    inputLabel?: string
-    value: string
-    resolved?: string
-    tokens: Record<string, string>
-    palette?: string[]
-    project?: boolean
-    reset?: boolean
+    label: string;
+    inputLabel?: string;
+    value: string;
+    resolved?: string;
+    tokens: Record<string, string>;
+    palette?: string[];
+    project?: boolean;
+    reset?: boolean;
 }>();
 const emit = defineEmits<{
-    edit: [value: string]
-    preview: [value?: string]
-    reset: []
-    create: [name: string, value: string]
+    edit: [value: string];
+    preview: [value?: string];
+    reset: [];
+    create: [name: string, value: string];
 }>();
 
 const anchor = ref<HTMLElement>();
@@ -42,7 +42,8 @@ const shown = computed(() => temporary.value || color.value || p.value);
 const tokens = computed(() =>
     Object.entries(p.tokens).filter(
         ([token, value]) =>
-            !! hexColor(value) && (token + ' ' + value).toLowerCase().includes(query.value.toLowerCase()),
+            !! hexColor(value) &&
+            (token + ' ' + value).toLowerCase().includes(query.value.toLowerCase()),
     ),
 );
 const invalid = computed(
@@ -50,68 +51,106 @@ const invalid = computed(
 );
 const drag = useInspectorDrag();
 watch(color, (value) => {
-    if (! value || temporary.value || toHex(hsv.value) === value) return;
+    if (! value || temporary.value || toHex(hsv.value) === value) {
+        return;
+    }
+
     hsv.value = toHSV(value);
 });
 watch(open, (visible) => {
-    if (! visible) emit('preview');
+    if (! visible) {
+        emit('preview');
+    }
 });
-function toggle() {
+
+function toggle(): void {
     if (! open.value) {
         query.value = '';
         adding.value = false;
         name.value = '';
     }
+
     open.value = ! open.value;
 }
-function pick(value: string) {
+
+function pick(value: string): void {
     emit('preview');
-    if (value !== p.value) emit('edit', value);
+
+    if (value !== p.value) {
+        emit('edit', value);
+    }
 }
-function chooseToken(token: string) {
+
+function chooseToken(token: string): void {
     pick('var(' + token + ')');
     open.value = false;
 }
-function restore(e: Event) {
-    const input = e.target as HTMLInputElement;
+
+function restore(event: Event): void {
+    const input = event.target as HTMLInputElement;
     input.value = shown.value;
     input.blur();
 }
-function change(e: Event) {
-    const input = e.target as HTMLInputElement;
+
+function change(event: Event): void {
+    const input = event.target as HTMLInputElement;
     const raw = input.value.trim();
     const value =
         hexColor(raw) ??
-        (p.project && (raw === 'transparent' || /^var\(--[\w-]{1,120}\)$/.test(raw)) ? raw : undefined);
-    if (value) pick(value);
-    else if (! raw && p.project) emit('reset');
+        (p.project && (raw === 'transparent' || /^var\(--[\w-]{1,120}\)$/.test(raw))
+            ? raw
+            : undefined);
+
+    if (value) {
+        pick(value);
+    } else if (! raw && p.project) {
+        emit('reset');
+    }
+
     input.value = value ?? shown.value;
 }
-function start(e: PointerEvent, hue = false) {
-    const area = (e.currentTarget as HTMLElement).getBoundingClientRect();
+
+function start(event: PointerEvent, hue = false): void {
+    const area = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const before = { ...hsv.value };
-    const clamp = (n: number) => Math.max(0, Math.min(1, n));
-    function move(ev: PointerEvent) {
+
+    function clamp(value: number): number {
+        return Math.max(0, Math.min(1, value));
+    }
+
+    function move(ev: PointerEvent): void {
         const x = clamp((ev.clientX - area.left) / area.width);
-        if (hue) hsv.value.h = x * 360;
-        else {
+
+        if (hue) {
+            hsv.value.h = x * 360;
+        } else {
             hsv.value.s = x;
             hsv.value.v = 1 - clamp((ev.clientY - area.top) / area.height);
         }
+
         temporary.value = toHex(hsv.value);
         emit('preview', temporary.value);
     }
-    move(e);
-    drag(e, move, (abort) => {
+
+    move(event);
+    drag(event, move, (abort) => {
         const value = temporary.value;
         emit('preview');
         temporary.value = '';
-        if (abort) hsv.value = before;
-        else if (value !== toHex(before)) emit('edit', value);
+
+        if (abort) {
+            hsv.value = before;
+        } else if (value !== toHex(before)) {
+            emit('edit', value);
+        }
     });
 }
-function create() {
-    if (invalid.value || ! color.value) return;
+
+function create(): void {
+    if (invalid.value || ! color.value) {
+        return;
+    }
+
     emit('create', name.value, color.value);
     adding.value = false;
     name.value = '';

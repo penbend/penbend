@@ -2,51 +2,73 @@ import { onUnmounted } from 'vue';
 
 // Both inspector gestures preview locally until release. Escape, losing pointer
 // capture, switching selections and leaving the window discard the preview.
-export function useInspectorDrag() {
+export function useInspectorDrag(): (
+    currentEvent: PointerEvent,
+    move: (event: PointerEvent) => void,
+    finish: (abort: boolean) => void,
+    captureOn?: HTMLElement,
+) => void {
     let cancel: (() => void) | undefined;
     onUnmounted(() => cancel?.());
+
     return function drag(
-        e: PointerEvent,
+        currentEvent: PointerEvent,
         move: (event: PointerEvent) => void,
         finish: (abort: boolean) => void,
         captureOn?: HTMLElement,
-    ) {
-        if (cancel) return;
-        const handle = captureOn ?? (e.currentTarget as HTMLElement);
-        function stop(abort: boolean) {
-            handle.onpointerup =
-                handle.onpointermove =
-                handle.onpointercancel =
-                handle.onlostpointercapture =
-                    null;
+    ): void {
+        if (cancel) {
+            return;
+        }
+
+        const handle = captureOn ?? (currentEvent.currentTarget as HTMLElement);
+
+        function stop(abort: boolean): void {
+            handle.onlostpointercapture = null;
+            handle.onpointercancel = null;
+            handle.onpointermove = null;
+            handle.onpointerup = null;
             window.removeEventListener('keydown', escape, true);
             window.removeEventListener('blur', abortDrag);
-            if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+
+            if (handle.hasPointerCapture(currentEvent.pointerId)) {
+                handle.releasePointerCapture(currentEvent.pointerId);
+            }
+
             cancel = undefined;
             finish(abort);
         }
-        function abortDrag() {
+
+        function abortDrag(): void {
             stop(true);
         }
-        function escape(ev: KeyboardEvent) {
+
+        function escape(ev: KeyboardEvent): void {
             ev.stopPropagation();
+
             if (ev.key === 'Escape') {
                 ev.preventDefault();
                 abortDrag();
             }
         }
+
         cancel = abortDrag;
-        handle.setPointerCapture(e.pointerId);
+        handle.setPointerCapture(currentEvent.pointerId);
         handle.onpointermove = (ev) => {
-            if (ev.pointerId === e.pointerId) move(ev);
+            if (ev.pointerId === currentEvent.pointerId) {
+                move(ev);
+            }
         };
+
         handle.onpointerup = (ev) => {
-            if (ev.pointerId === e.pointerId) {
+            if (ev.pointerId === currentEvent.pointerId) {
                 move(ev);
                 stop(false);
             }
         };
-        handle.onpointercancel = handle.onlostpointercapture = abortDrag;
+
+        handle.onlostpointercapture = abortDrag;
+        handle.onpointercancel = abortDrag;
         window.addEventListener('keydown', escape, true);
         window.addEventListener('blur', abortDrag);
     };

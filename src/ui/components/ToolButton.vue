@@ -1,10 +1,13 @@
 <script setup lang="ts">
-withDefaults(defineProps<{
-    type?: 'button' | 'submit' | 'reset'
-    variant?: 'primary' | 'item' | 'icon'
-    active?: boolean
-    tooltip?: string
-}>(), { type: 'button', active: undefined });
+withDefaults(
+    defineProps<{
+        type?: 'button' | 'submit' | 'reset';
+        variant?: 'primary' | 'item' | 'icon';
+        active?: boolean;
+        tooltip?: string;
+    }>(),
+    { type: 'button', active: undefined },
+);
 </script>
 
 <template>

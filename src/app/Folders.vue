@@ -13,24 +13,36 @@ const replace = ref('');
 const busy = ref(false);
 const error = ref('');
 const failure = ref('');
-function show(id = '') {
+
+function show(id = ''): void {
     replace.value = id;
     path.value = '';
     error.value = '';
     dialog.value?.showModal();
 }
-async function update(forget?: string) {
-    if (busy.value) return;
+
+async function update(forget?: string): Promise<void> {
+    if (busy.value) {
+        return;
+    }
+
     busy.value = true;
     failure.value = '';
     error.value = '';
+
     try {
-        const next = await request<Info>('connect', forget ? { forget } : { path: path.value.trim(), replace: replace.value });
+        const next = await request<Info>(
+            'connect',
+            forget ? { forget } : { path: path.value.trim(), replace: replace.value },
+        );
         emit('update', next);
         dialog.value?.close();
-    } catch (e) {
-        if (forget) failure.value = (e as Error).message;
-        else error.value = (e as Error).message;
+    } catch (currentError) {
+        if (forget) {
+            failure.value = (currentError as Error).message;
+        } else {
+            error.value = (currentError as Error).message;
+        }
     } finally {
         busy.value = false;
     }

@@ -1,20 +1,34 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, useTemplateRef } from 'vue';
 
-const props = defineProps<{ anchor: HTMLElement, side?: 'right' | 'top' }>();
+const props = defineProps<{ anchor: HTMLElement; side?: 'right' | 'top' }>();
 const tip = useTemplateRef('tip');
-function place() {
-    const el = tip.value;
-    if (! el) return;
-    const rect = props.anchor.getBoundingClientRect();
+
+function place(): void {
+    const element = tip.value;
+
+    if (! element) {
+        return;
+    }
+
+    const bounds = props.anchor.getBoundingClientRect();
     const gap = 8;
-    const { offsetWidth: width, offsetHeight: height } = el;
-    const beside = props.side === 'right' && rect.right + width + 2 * gap <= innerWidth;
-    const x = beside ? rect.right + gap : rect.left + (rect.width - width) / 2;
-    const above = rect.top - height - gap;
-    const y = beside ? rect.top + (rect.height - height) / 2 : above < gap ? rect.bottom + gap : above;
-    el.style.left = Math.max(gap, Math.min(x, innerWidth - width - gap)) + 'px';
-    el.style.top = Math.max(gap, Math.min(y, innerHeight - height - gap)) + 'px';
+    const { offsetWidth: width, offsetHeight: height } = element;
+    const beside = props.side === 'right' && bounds.right + width + 2 * gap <= innerWidth;
+    const x = beside ? bounds.right + gap : bounds.left + (bounds.width - width) / 2;
+    const above = bounds.top - height - gap;
+    let y;
+
+    if (beside) {
+        y = bounds.top + (bounds.height - height) / 2;
+    } else if (above < gap) {
+        y = bounds.bottom + gap;
+    } else {
+        y = above;
+    }
+
+    element.style.left = Math.max(gap, Math.min(x, innerWidth - width - gap)) + 'px';
+    element.style.top = Math.max(gap, Math.min(y, innerHeight - height - gap)) + 'px';
 }
 
 onMounted(() => {

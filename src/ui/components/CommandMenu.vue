@@ -8,7 +8,10 @@ import { InputControl } from './controls';
 import { DialogSurface } from './DialogSurface';
 import ToolButton from './ToolButton.vue';
 
-const p = defineProps<{ menu: { palette: boolean; x: number; y: number }; actions: MenuAction[] }>();
+const p = defineProps<{
+    menu: { palette: boolean; x: number; y: number };
+    actions: MenuAction[];
+}>();
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement>();
 const input = ref<HTMLInputElement>();
@@ -16,63 +19,91 @@ const query = ref('');
 const active = ref(0);
 const results = computed(() => {
     const words = query.value.trim().toLowerCase().split(/\s+/);
-    const all = p.actions.filter((a) =>
-        words.every((w) => [a.label, a.group, a.detail].join(' ').toLowerCase().includes(w)),
+    const all = p.actions.filter((menuAction) =>
+        words.every((width) =>
+            [menuAction.label, menuAction.group, menuAction.detail]
+                .join(' ')
+                .toLowerCase()
+                .includes(width),
+        ),
     );
-    if (query.value.trim())
+
+    if (query.value.trim()) {
         all.sort(
-            (a, b) =>
-                Number(b.label.toLowerCase().startsWith(words[0])) -
-                Number(a.label.toLowerCase().startsWith(words[0])),
+            (first, second) =>
+                Number(second.label.toLowerCase().startsWith(words[0])) -
+                Number(first.label.toLowerCase().startsWith(words[0])),
         );
+    }
+
     return all.slice(0, 100);
 });
-function activate(i: number) {
-    const item = results.value[i];
-    if (! item || item.disabled) return;
+
+function activate(index: number): void {
+    const item = results.value[index];
+
+    if (! item || item.disabled) {
+        return;
+    }
+
     dialog.value?.close();
     emit('close');
     nextTick(() => item.run());
 }
-function move(step: number) {
-    const len = results.value.length;
-    for (let k = 1; k <= len; k ++) {
-        const i = (active.value + step * k + len) % len;
-        if (results.value[i].disabled) continue;
-        active.value = i;
+
+function move(step: number): void {
+    const currentLength = results.value.length;
+
+    for (let index = 1; index <= currentLength; index++) {
+        const currentIndex = (active.value + step * index + currentLength) % currentLength;
+
+        if (results.value[currentIndex].disabled) {
+            continue;
+        }
+
+        active.value = currentIndex;
         void nextTick(() =>
-            dialog.value?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }),
+            dialog.value
+                ?.querySelector('[aria-selected=true]')
+                ?.scrollIntoView({ block: 'nearest' }),
         );
         break;
     }
 }
+
 watch(results, () => {
-    active.value = results.value.findIndex((a) => ! a.disabled);
+    active.value = results.value.findIndex((menuAction) => ! menuAction.disabled);
 });
-function key(e: KeyboardEvent) {
-    e.stopPropagation();
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        move(e.key === 'ArrowDown' ? 1 : - 1);
-    } else if (e.key === 'Enter') {
-        e.preventDefault();
+
+function key(event: KeyboardEvent): void {
+    event.stopPropagation();
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        move(event.key === 'ArrowDown' ? 1 : -1);
+    } else if (event.key === 'Enter') {
+        event.preventDefault();
         activate(active.value);
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
+    } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
         emit('close');
     }
 }
+
 onMounted(() => {
-    const el = dialog.value!;
-    el.showModal();
+    const element = dialog.value!;
+    element.showModal();
+
     if (! p.menu.palette) {
-        el.style.left = Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, p.menu.x)) + 'px';
-        el.style.top = Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, p.menu.y)) + 'px';
-        el.focus();
-        active.value = - 1;
+        element.style.left =
+            Math.max(8, Math.min(innerWidth - element.offsetWidth - 8, p.menu.x)) + 'px';
+        element.style.top =
+            Math.max(8, Math.min(innerHeight - element.offsetHeight - 8, p.menu.y)) + 'px';
+        element.focus();
+        active.value = -1;
     } else {
         input.value?.focus();
-        active.value = results.value.findIndex((a) => ! a.disabled);
+        active.value = results.value.findIndex((menuAction) => ! menuAction.disabled);
     }
 });
 </script>

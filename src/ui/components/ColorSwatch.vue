@@ -1,5 +1,5 @@
 <script setup lang="ts">
-withDefaults(defineProps<{ color?: string, size?: number }>(), { size: 16 });
+withDefaults(defineProps<{ color?: string; size?: number }>(), { size: 16 });
 </script>
 <template>
   <i

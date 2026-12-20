@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ depth: number, disabled?: boolean }>();
+defineProps<{ depth: number; disabled?: boolean }>();
 </script>
 <template>
   <div

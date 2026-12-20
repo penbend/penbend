@@ -4,50 +4,72 @@ import { ref } from 'vue';
 import { useInspectorDrag } from '../composables/useInspectorDrag';
 import ControlGroup from './ControlGroup.vue';
 import { InputControl } from './controls';
+
 const p = withDefaults(
     defineProps<{
-        label: string
-        short?: string
-        value: number
-        min?: number
-        max?: number
-        disabled?: boolean
-        slider?: boolean
+        label: string;
+        short?: string;
+        value: number;
+        min?: number;
+        max?: number;
+        disabled?: boolean;
+        slider?: boolean;
     }>(),
     { min: 0, max: 9999 },
 );
 const emit = defineEmits<{ preview: [value?: number]; edit: [value: number] }>();
 const drag = useInspectorDrag();
 const live = ref<number>();
-const clamp = (value: number) => Math.max(p.min, Math.min(p.max, Math.round(value)));
-function cancel(e: KeyboardEvent) {
-    const input = e.target as HTMLInputElement;
+
+function clamp(value: number): number {
+    return Math.max(p.min, Math.min(p.max, Math.round(value)));
+}
+
+function cancel(event: KeyboardEvent): void {
+    const input = event.target as HTMLInputElement;
     input.value = String(p.value);
     input.blur();
 }
-function change(e: Event) {
-    const input = e.target as HTMLInputElement;
-    const n = input.valueAsNumber;
-    if (Number.isFinite(n)) emit('edit', clamp(n));
-    input.value = String(Number.isFinite(n) ? clamp(n) : p.value);
+
+function change(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const numericValue = input.valueAsNumber;
+
+    if (Number.isFinite(numericValue)) {
+        emit('edit', clamp(numericValue));
+    }
+
+    input.value = String(Number.isFinite(numericValue) ? clamp(numericValue) : p.value);
 }
-function start(e: PointerEvent, slider = false) {
-    if (p.disabled || e.button !== 0) return;
-    const initial = p.value,
-        track = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const update = (ev: PointerEvent) => {
+
+function start(event: PointerEvent, slider = false): void {
+    if (p.disabled || event.button !== 0) {
+        return;
+    }
+
+    const initial = p.value;
+    const track = (event.currentTarget as HTMLElement).getBoundingClientRect();
+
+    function update(ev: PointerEvent): void {
         const value = slider
             ? p.min + ((p.max - p.min) * (ev.clientX - track.left)) / track.width
-            : initial + (ev.clientX - e.clientX) * (ev.shiftKey ? 10 : 1);
+            : initial + (ev.clientX - event.clientX) * (ev.shiftKey ? 10 : 1);
         live.value = clamp(value);
         emit('preview', live.value);
-    };
-    if (slider) update(e);
-    drag(e, update, (abort) => {
+    }
+
+    if (slider) {
+        update(event);
+    }
+
+    drag(event, update, (abort) => {
         const value = live.value;
         live.value = undefined;
         emit('preview');
-        if (! abort && value !== undefined && value !== initial) emit('edit', value);
+
+        if (! abort && value !== undefined && value !== initial) {
+            emit('edit', value);
+        }
     });
 }
 </script>

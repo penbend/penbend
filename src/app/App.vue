@@ -19,21 +19,43 @@ const issue = ref('');
 const session = ref(0);
 const { t } = useI18n();
 const holder = shallowRef<ReturnType<typeof localFile>>();
-const host = () => holder.value!;
-const choose = () => picker.value?.show(host().file.name);
+
+function host(): ReturnType<typeof localFile> {
+    return holder.value!;
+}
+
+function choose(): void | undefined {
+    return picker.value?.show(host().file.name);
+}
+
 const sourceKey = 'penbend.source';
-function switchSource(id: string) {
-    if (selectedRoot.value === id) return;
+
+function switchSource(id: string): void {
+    if (selectedRoot.value === id) {
+        return;
+    }
+
     localCatalog.value = undefined;
     sessionStorage.setItem(sourceKey, id);
     selectRoot(id);
 }
+
 provide(fileKey, {
-    get file() { return host().file; },
-    get store() { return host().store; },
-    get revision() { return host().revision; },
-    get status() { return host().status; },
-    get error() { return host().error; },
+    get file() {
+        return host().file;
+    },
+    get store() {
+        return host().store;
+    },
+    get revision() {
+        return host().revision;
+    },
+    get status() {
+        return host().status;
+    },
+    get error() {
+        return host().error;
+    },
     leave: () => void host().leave(),
     retry: () => host().retry(),
     saveCopy: choose,
@@ -41,83 +63,132 @@ provide(fileKey, {
         { label: t('localSubmit'), icon: Save, action: () => void host().save() },
         { label: t('localCopy'), icon: SaveAll, action: choose },
         ...info.value!.projects.map(({ id, name }) => ({
-            label: name, icon: selectedRoot.value === id ? Check : Folder,
+            label: name,
+            icon: selectedRoot.value === id ? Check : Folder,
             action: () => void switchSource(id),
         })),
     ],
 });
 const browseProject = ref(false);
-function updated(data: Info) {
+
+function updated(data: Info): void {
     info.value = data;
     localCatalog.value = undefined;
     previews.clear();
     fields.clear();
-    if (! data.projects.some(p => p.id === selectedRoot.value)) switchSource(data.projects[0]?.id ?? '');
+
+    if (! data.projects.some((project) => project.id === selectedRoot.value)) {
+        switchSource(data.projects[0]?.id ?? '');
+    }
 }
-function start(id: string) {
-    const source = info.value!.projects.find(p => p.id === id)!;
+
+function start(id: string): void {
+    const source = info.value!.projects.find((project) => project.id === id)!;
     switchSource(id);
     const file = blank();
+
     if (source.example) {
         const canvas = file.document.canvases[0];
         canvas.name = 'Atlas';
         const layer = add(canvas.page, 'vue', 0, 0);
-        Object.assign(layer, { name: 'Board', w: 1440, h: 960,
-            source: { vite: id, path: source.name + '/src/pages/Board.vue', stylesheet: source.css, values: {} } });
+        Object.assign(layer, {
+            name: 'Board',
+            w: 1440,
+            h: 960,
+            source: {
+                vite: id,
+                path: source.name + '/src/pages/Board.vue',
+                stylesheet: source.css,
+                values: {},
+            },
+        });
     }
+
     browseProject.value = ! source.example;
     edit(file);
 }
-function edit(file: Opened, key?: string) {
+
+function edit(file: Opened, key?: string): void {
     const root = info.value!.root;
-    for (const project of info.value!.projects)
-        if (project.aliases?.length) reconnectProject(file.document, project.aliases, project.id);
+
+    for (const project of info.value!.projects) {
+        if (project.aliases?.length) {
+            reconnectProject(file.document, project.aliases, project.id);
+        }
+    }
+
     if (file.path) {
         records(root).touch(file.path);
         history.replaceState(null, '', '#file=' + encodeURIComponent(file.path));
     }
+
     holder.value = localFile(file, root, choose, key);
 }
-async function open(path: string) {
+
+async function open(path: string): Promise<void> {
     try {
         edit(await request<Opened>('open', { path }));
-    } catch (e) {
-        issue.value = (e as Error).message;
+    } catch (error) {
+        issue.value = (error as Error).message;
     }
 }
-function recover(key: string) {
+
+function recover(key: string): void {
     const { document } = JSON.parse(localStorage.getItem(key)!);
     edit({ ...blank(), document }, key);
 }
-async function saveAs(path: string) {
-    if (await host().save(path)) picker.value?.close();
-    else picker.value?.fail(host().error.value);
-}
-function shortcut(e: KeyboardEvent) {
-    if (! holder.value || ! (e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (e.shiftKey) choose();
-    else void host().save();
-}
-function guard(e: BeforeUnloadEvent) {
-    if (holder.value?.unsaved()) {
-        e.preventDefault();
-        e.returnValue = true;
+
+async function saveAs(path: string): Promise<void> {
+    if (await host().save(path)) {
+        picker.value?.close();
+    } else {
+        picker.value?.fail(host().error.value);
     }
 }
+
+function shortcut(event: KeyboardEvent): void {
+    if (! holder.value || ! (event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') {
+        return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    if (event.shiftKey) {
+        choose();
+    } else {
+        void host().save();
+    }
+}
+
+function guard(event: BeforeUnloadEvent): void {
+    if (holder.value?.unsaved()) {
+        event.preventDefault();
+        event.returnValue = true;
+    }
+}
+
 window.addEventListener('keydown', shortcut, true);
 window.addEventListener('beforeunload', guard);
 onBeforeUnmount(() => {
     window.removeEventListener('keydown', shortcut, true);
     window.removeEventListener('beforeunload', guard);
 });
-request<Info>('info').then(data => {
-    info.value = data;
-    const current = sessionStorage.getItem(sourceKey);
-    selectRoot(data.projects.find(p => p.id === current)?.id ?? data.projects[0]?.id ?? '');
-    if (location.hash.startsWith('#file=')) void open(decodeURIComponent(location.hash.slice(6)));
-}).catch(e => issue.value = e.message);
+request<Info>('info')
+    .then((data) => {
+        info.value = data;
+        const current = sessionStorage.getItem(sourceKey);
+        selectRoot(
+            data.projects.find((project) => project.id === current)?.id ??
+                data.projects[0]?.id ??
+                '',
+        );
+
+        if (location.hash.startsWith('#file=')) {
+            void open(decodeURIComponent(location.hash.slice(6)));
+        }
+    })
+    .catch((error) => (issue.value = error.message));
 </script>
 <template>
   <div

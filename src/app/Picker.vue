@@ -13,34 +13,52 @@ const name = ref('');
 const saving = ref(false);
 const items = ref<Entry[]>([]);
 const issue = ref('');
-const full = (part: string) => [folder.value, part].filter(Boolean).join('/');
-async function browse(path: string) {
+
+function full(part: string): string {
+    return [folder.value, part].filter(Boolean).join('/');
+}
+
+async function browse(path: string): Promise<void> {
     try {
         items.value = await request<Entry[]>('list', { folder: path });
         folder.value = path;
         issue.value = '';
-    } catch (e) {
-        issue.value = (e as Error).message;
+    } catch (error) {
+        issue.value = (error as Error).message;
     }
 }
-function show(filename?: string) {
+
+function show(filename?: string): void {
     name.value = filename ?? '';
     saving.value = filename !== undefined;
     dialog.value?.showModal();
     void browse('');
 }
-function select(item: Entry) {
-    if (item.folder) return browse(full(item.name));
+
+function select(item: Entry): Promise<void> | undefined {
+    if (item.folder) {
+        return browse(full(item.name));
+    }
+
     if (! saving.value) {
         dialog.value?.close();
         emit('open', full(item.name));
     }
 }
-function submit() {
-    if (! saving.value || ! name.value.trim()) return;
+
+function submit(): void {
+    if (! saving.value || ! name.value.trim()) {
+        return;
+    }
+
     emit('save', full(name.value.trim().replace(/\.penbend$/, '') + '.penbend'));
 }
-defineExpose({ show, close: () => dialog.value?.close(), fail: (msg: string) => issue.value = msg });
+
+defineExpose({
+    show,
+    close: () => dialog.value?.close(),
+    fail: (message: string) => (issue.value = message),
+});
 </script>
 <template>
   <Dialog

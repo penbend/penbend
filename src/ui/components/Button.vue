@@ -13,18 +13,21 @@ const sizes = {
     lg: 'h-control-lg text-body',
 };
 
-const props = withDefaults(defineProps<{
-    variant?: keyof typeof variants
-    size?: keyof typeof sizes
-    type?: 'button' | 'submit' | 'reset'
-    href?: string
-    align?: 'center' | 'start'
-    iconOnly?: boolean
-    loading?: boolean
-    disabled?: boolean
-}>(), { variant: 'primary', size: 'md', type: 'button' });
+const props = withDefaults(
+    defineProps<{
+        variant?: keyof typeof variants;
+        size?: keyof typeof sizes;
+        type?: 'button' | 'submit' | 'reset';
+        href?: string;
+        align?: 'center' | 'start';
+        iconOnly?: boolean;
+        loading?: boolean;
+        disabled?: boolean;
+    }>(),
+    { variant: 'primary', size: 'md', type: 'button' },
+);
 
-function guard(event: MouseEvent) {
+function guard(event: MouseEvent): void {
     if (props.loading || props.disabled) {
         event.preventDefault();
         event.stopImmediatePropagation();

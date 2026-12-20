@@ -2,6 +2,7 @@ import type { Structure } from '../frameworks/vue/structure.ts';
 export type Kind = 'frame' | 'rect' | 'circle' | 'text' | 'image' | 'card' | 'vue'
 export type PropValue = string | number | boolean
 export type Instance = {
+    exportName?: string
     slots?: Record<string, string>
     structure?: Structure
     nested?: Record<string, Record<string, PropValue>>

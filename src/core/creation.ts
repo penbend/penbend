@@ -33,7 +33,14 @@ export function projectFolders(folders: string[], kind: 'page' | 'component') {
                   ! parts.some((part) => ['layouts', 'stories', 'components', 'partials'].includes(part));
     });
 }
-export function creationName(label: string, folder: string, existing: string[]) {
+export function reactExtension(paths: string[]) {
+    return paths.some(p => p.endsWith('.jsx')) && ! paths.some(p => p.endsWith('.tsx')) ? '.jsx' : '.tsx';
+}
+// JSX and TSX files share an extensionless import in generated source.
+export function creationKey(path: string) {
+    return path.toLowerCase().replace(/\.[jt]sx$/, '.jsx');
+}
+export function creationName(label: string, folder: string, existing: string[], extension = '.vue') {
     const base =
         label
             .match(/[a-zA-Z0-9]+/g)
@@ -41,8 +48,8 @@ export function creationName(label: string, folder: string, existing: string[]) 
             .join('') || 'NewDesign';
     const stem = /^[A-Z]/.test(base) ? base : 'New' + base;
     let name = stem;
-    const names = new Set(existing.map((path) => path.toLowerCase()));
-    for (let i = 2; names.has((folder + '/' + name + '.vue').toLowerCase()); i ++) name = stem + i;
+    const names = new Set(existing.map(creationKey));
+    for (let i = 2; names.has(creationKey(folder + '/' + name + extension)); i ++) name = stem + i;
     return name;
 }
 

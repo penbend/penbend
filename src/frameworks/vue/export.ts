@@ -153,9 +153,10 @@ export function isolate(d: Page, id?: string): Page {
     return { ...d, nodes: [root, ...descendants(d, frame.id)] };
 }
 
-function textProps(d: Page) {
+export function textProps(d: Page, reserved: string[] = []) {
     const result = new Map<string, string>();
     const used = new Set([
+        ...reserved,
         'key',
         'ref',
         'class',
@@ -188,7 +189,7 @@ export function exportPath(layer: Layer) {
     const src = layer.source;
     if (! src) return '';
     if (! src.structure && ! Object.keys(src.nested ?? {}).length) return src.path;
-    return src.path.replace(/\.vue$/i, 'Draft' + layer.id.replace(/^layer/, '') + '.vue');
+    return src.path.replace(/\.(vue|[jt]sx)$/i, (_, ext) => 'Draft' + layer.id.replace(/^layer/, '') + '.' + ext);
 }
 
 export function exportVue(page: Page, frameId?: string, projectImport?: (path: string) => string) {

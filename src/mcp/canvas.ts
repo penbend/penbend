@@ -29,6 +29,8 @@ import {
     setViewport,
     validSlotName,
 } from '../core/model.ts';
+import { isReact } from '../frameworks/adapter.ts';
+import { exportReact } from '../frameworks/react/export.ts';
 import { exportVue, styleFor, variables } from '../frameworks/vue/export.ts';
 import { registry, validate } from './tools.ts';
 
@@ -41,6 +43,7 @@ type ReadArgs = {
     id: string
     parent?: string
     kind?: Layer['kind']
+    format?: 'tsx' | 'jsx'
     query?: string
     token?: string
     depth?: number
@@ -222,7 +225,7 @@ export function read(doc: DesignDoc, tool: string, a: ReadArgs) {
             };
         case 'get_slot_contents': {
             const n = getLayer(page, a.id);
-            check(n.source, 'Choose a Vue instance.');
+            check(n.source, 'Choose a component instance.');
             return {
                 slots: n.source.slots ?? {},
                 layers: children(page, n.id).map((c) => ({
@@ -232,6 +235,9 @@ export function read(doc: DesignDoc, tool: string, a: ReadArgs) {
                 })),
             };
         }
+        case 'export_react':
+            if (a.id) check(getLayer(page, a.id).kind === 'frame', 'Pass a frame or omit id.');
+            return { react: exportReact(page, a.id, { path: a.format === 'jsx' ? 'CanvasDesign.jsx' : 'CanvasDesign.tsx' }) };
         case 'export_vue':
             if (a.id) check(getLayer(page, a.id).kind === 'frame', 'Pass a frame or omit id.');
             return { vue: exportVue(page, a.id) };
@@ -380,9 +386,11 @@ export async function edit(doc: DesignDoc, tool: string, input: Input): Promise<
             );
             break;
         case 'move_into_slot':
+            if (isReact(getLayer(page, a.owner).source?.path ?? ''))
+                check(a.slot === 'default', 'Use the default slot for React children.');
             check(
                 moveRows(page, [id], { parent: a.owner, slotName: a.slot, beforeText: a.beforeText }),
-                'Choose an unlinked Vue owner and a static slot.',
+                'Choose an unlinked component and a static slot.',
             );
             break;
         case 'bind_token':
@@ -402,9 +410,10 @@ export async function edit(doc: DesignDoc, tool: string, input: Input): Promise<
         case 'set_slot_text':
         case 'set_instance_props':
         case 'reset_instance_props': {
-            check(n.source, 'Choose a Vue instance.');
+            check(n.source, 'Choose a component instance.');
             const source = copy(n.source);
             if (tool === 'set_slot_text') {
+                if (isReact(source.path)) check(a.slot === 'default', 'Use the default slot for React children.');
                 check(validSlotName(a.slot), 'Invalid slot name.');
                 source.slots = { ...source.slots, [a.slot]: a.text };
             } else if (tool === 'reset_instance_props') {
@@ -416,7 +425,7 @@ export async function edit(doc: DesignDoc, tool: string, input: Input): Promise<
         case 'set_viewport': {
             check(
                 n.source && ! n.parent && (a.all === true) !== (a.width !== undefined),
-                'Choose a root Vue layer and either all:true or width.',
+                'Choose a root component layer and either all:true or width.',
             );
             check(
                 ! a.all || ! children(page, n.id).some((c) => c.slotName),

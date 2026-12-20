@@ -35,7 +35,8 @@ export function unusedNames(design: Creation, paths: string[]): Creation {
         if (! path) return;
         const folder = path.slice(0, path.lastIndexOf('/'));
         const name = path.slice(folder.length + 1, - 4);
-        return folder + '/' + creationName(name, folder, paths) + '.vue';
+        const extension = /\.[jt]sx$/.test(path) ? path.slice(- 4) : '.vue';
+        return folder + '/' + creationName(name, folder, paths, extension) + extension;
     }
     return { ...design, page: unique(design.page), component: unique(design.component) };
 }

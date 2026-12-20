@@ -162,9 +162,13 @@ read(
 read('get_tokens', 'Read canvas colors, metrics, and Vite token overrides.');
 read('find_token_usage', 'Find layers linked to a local color or metric.', { token }, ['token']);
 read('list_instances', 'List component instances, their sources, props and slot overrides.');
-read('get_slot_contents', 'Inspect slot text and child layers on one Vue instance.', { id }, ['id']);
+read('get_slot_contents', 'Inspect slot text and child layers on a Vue or React instance.', { id }, ['id']);
 read('export_vue', 'Generate Vue source for the canvas or a frame. Leaves project files unchanged.', {
     id,
+});
+read('export_react', 'Generate TSX or JSX for the canvas or a frame. Leaves project files unchanged.', {
+    id,
+    format: choice('tsx', 'jsx'),
 });
 tool(
     'render',
@@ -252,13 +256,13 @@ update('set_slot_text', 'Set one plain text slot override, such as default.', { 
 ]);
 update(
     'move_into_slot',
-    'Move a layer into a named slot on a Vue instance.',
+    'Move a layer into a Vue slot or the default slot for React children.',
     { owner: id, slot: str(80), beforeText: bool },
     ['owner', 'slot'],
 );
 update(
     'set_viewport',
-    'Set a root Vue preview width in pixels or show desktop, tablet and mobile together.',
+    'Set a root preview width in pixels or show desktop, tablet and mobile together.',
     { width: int(8, 9999), all: bool },
 );
 tool(

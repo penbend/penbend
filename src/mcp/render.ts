@@ -121,7 +121,7 @@ export async function render(page: Page, a: { scale?: number; ids?: string[]; id
                     .catch(() => {});
             if ((await tab.locator('[data-layer] iframe').count()) < instances.length)
                 warnings.add(
-                    'Unconnected Vue previews are shown as placeholders. Use a project connection for local Vite.',
+                    'Unconnected component previews are shown as placeholders. Use a project connection for local Vite.',
                 );
             await tab.waitForTimeout(300);
         }

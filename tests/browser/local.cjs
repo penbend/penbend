@@ -77,3 +77,62 @@ test('local MCP renders only the selected canvas and reads its geometry', async 
     const shot = await render(page, {});
     assert.ok(shot.png.startsWith('iVBOR'));
 });
+
+test('inspector drags preview size limits, grid gaps and numeric component props', async t => {
+    const { launch } = await import('../../src/server/server.ts');
+    const { viteProject } = await import('../../src/frameworks/shared/vite.ts');
+    const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-fields-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const config = join(dir, '.project.json');
+    const { root, id, name, css } = await viteProject('examples/vue/atlas');
+    await fs.writeFile(config, JSON.stringify({ root, css, write: false }));
+    const server = await launch({ dir, dist: 'dist', port: 0, projects: [{ id, name, config, writable: false }] });
+    t.after(() => server.close());
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 980 } });
+    page.setDefaultTimeout(5000);
+    const button = name => page.getByRole('button', { name, exact: true });
+    const field = name => page.getByLabel(name, { exact: true });
+    const drag = async (label, distance) => {
+        const handle = field(label).locator('..').locator('span').first();
+        await handle.scrollIntoViewIfNeeded();
+        const box = await handle.boundingBox();
+        await page.mouse.move(box.x + 5, box.y + 6);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 5 + distance, box.y + 6, { steps: 4 });
+    };
+
+    await page.goto(server.url);
+    await button('New file').click();
+    await page.getByText('Start with a frame').click();
+    await page.locator('.size-limits summary').click();
+    const frame = page.locator('.world > [data-layer]:not(.board-name)').first();
+    const width = await frame.evaluate(el => el.offsetWidth);
+    await drag('Max width', -36);
+    assert.equal(await frame.evaluate(el => el.offsetWidth), width - 36);
+    await page.mouse.up();
+    await page.keyboard.press('ControlOrMeta+z');
+    assert.equal(await field('Max width').inputValue(), '');
+    assert.equal(await frame.evaluate(el => el.offsetWidth), width);
+
+    await button('Grid').click();
+    const gaps = () => frame.evaluate(el => [getComputedStyle(el).columnGap, getComputedStyle(el).rowGap]);
+    const [column, row] = await gaps();
+    await drag('Column gap', 20);
+    assert.deepEqual(await gaps(), [parseFloat(column) + 20 + 'px', row]);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual(await gaps(), [column, row]);
+
+    await page.locator('aside.left').getByText('Components', { exact: true }).click();
+    await field('Find a component or page').fill('SessionCard');
+    await button('Add SessionCard to canvas').click();
+    const card = page.frameLocator('.world iframe[title$="SessionCard.vue"]');
+    await card.getByText('45 min').waitFor();
+    await drag('minutes', 15);
+    await card.getByText('60 min').waitFor();
+    await page.mouse.up();
+    await page.keyboard.press('ControlOrMeta+z');
+    await card.getByText('45 min').waitFor();
+});

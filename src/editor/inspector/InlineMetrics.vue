@@ -3,7 +3,7 @@ import { Link2, RotateCcw, Scan, Unlink } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 import { type ElementStyle, validStyle } from '../../core/elementStyle';
-import { ControlGroup, InputControl, MetricField, SelectControl, ToolButton } from '../../ui';
+import { InputControl, MetricField, SelectControl, ToolButton } from '../../ui';
 import { vOptionPreview } from '../review/optionPreview';
 
 import type { PropValue } from '../../core/model';
@@ -90,7 +90,30 @@ function toggleCorners(): void {
     }
 }
 
-function editMargin(side: (typeof sides)[number], event: Event): void {
+type Side = (typeof sides)[number];
+
+// Remeasuring the preview must not replace a partially typed margin.
+const typing = ref<{ side: Side; value: string }>();
+
+function marginText(side: Side, live?: number): string {
+    if (live !== undefined) {
+        return live + 'px';
+    }
+
+    return typing.value?.side === side ? typing.value.value : display(`margin-${side}`);
+}
+
+function recordMargin(side: Side, event: Event): void {
+    typing.value = { side, value: (event.target as HTMLInputElement).value };
+}
+
+function cancelMargin(side: Side, event: KeyboardEvent): void {
+    const input = event.target as HTMLInputElement;
+    input.value = display(`margin-${side}`);
+    input.blur();
+}
+
+function editMargin(side: Side, event: Event): void {
     const input = event.target as HTMLInputElement;
     const key = `margin-${side}` as const;
     const raw = input.value.trim();
@@ -210,16 +233,30 @@ function editMargin(side: (typeof sides)[number], event: Event): void {
         :key="side"
         class="row"
       >
-        <ControlGroup class="min-w-0 grow">
-          <span>{{ side[0].toUpperCase() + side.slice(1) }}</span>
+        <MetricField
+          v-slot="{ live }"
+          :label="$t('margin') + ' ' + side"
+          :short="side[0].toUpperCase() + side.slice(1)"
+          :value="pixels(`margin-${side}`)"
+          :min="-9999.99"
+          :max="9999.99"
+          :precision="2"
+          @preview="
+            emit('preview', $event === undefined ? undefined : { ['margin-' + side]: $event + 'px' })
+          "
+          @edit="emit('edit', { ['margin-' + side]: $event + 'px' })"
+        >
           <InputControl
             variant="bare"
             :aria-label="$t('margin') + ' ' + side"
             :title="$t('marginInput')"
-            :value="display(`margin-${side}`)"
+            :value="marginText(side, live)"
+            @input="recordMargin(side, $event)"
+            @blur="typing = undefined"
+            @keydown.esc.stop="cancelMargin(side, $event)"
             @change="editMargin(side, $event)"
           />
-        </ControlGroup>
+        </MetricField>
         <ToolButton
           v-if="'margin-' + side in values"
           variant="icon"

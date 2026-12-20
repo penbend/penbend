@@ -36,7 +36,6 @@ import {
 import {
     AlignmentGrid,
     ColorField,
-    ControlGroup,
     InputControl,
     MetricField,
     SegmentedControl,
@@ -131,6 +130,22 @@ const gridParent = computed(() => {
 
     return parent?.layout === 'grid' ? parent : null;
 });
+
+function limitStart(key: (typeof limits)[number]): number {
+    const axis = key.endsWith('Width') ? 'w' : 'h';
+
+    return p.layer[key] ?? Math.round(dimension(axis));
+}
+
+function previewMetric(key: keyof Layer, value?: number): void {
+    emit('preview', value === undefined ? undefined : { [key]: value });
+}
+
+function columnGap(value?: number): Partial<Layer> | undefined {
+    if (value !== undefined) {
+        return { gap: value, rowGap: p.layer.rowGap ?? p.layer.gap };
+    }
+}
 
 function limit(key: (typeof limits)[number], event: Event): void {
     const input = event.target as HTMLInputElement;
@@ -502,11 +517,15 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
             {{ $t('dot') }} {{ limits.filter((k) => layer[k] != null).length }}</span>
         </summary>
         <div class="grid grid-cols-2 gap-2">
-          <ControlGroup
+          <MetricField
             v-for="key in limits"
             :key="key"
+            v-slot="{ live }"
+            :label="prettyKey(key)"
+            :value="limitStart(key)"
+            @preview="previewMetric(key, $event)"
+            @edit="emit('patch', { [key]: $event })"
           >
-            <span>{{ prettyKey(key) }}</span>
             <InputControl
               variant="bare"
               type="number"
@@ -514,13 +533,13 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
               max="9999"
               :aria-label="prettyKey(key)"
               :placeholder="$t('none')"
-              :value="layer[key] ?? ''"
+              :value="live ?? layer[key] ?? ''"
               @change="limit(key, $event)"
               @keydown.esc.stop="
                 ($event.target as HTMLInputElement).value = String(layer[key] ?? '')
               "
             />
-          </ControlGroup>
+          </MetricField>
         </div>
       </details>
       <div
@@ -533,6 +552,7 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
           :min="1"
           :max="gridParent.columns ?? 2"
           :value="Math.min(layer.columnSpan ?? 1, gridParent.columns ?? 2)"
+          @preview="previewMetric('columnSpan', $event)"
           @edit="emit('patch', { columnSpan: $event })"
         />
         <MetricField
@@ -540,6 +560,7 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
           :min="1"
           :max="64"
           :value="layer.rowSpan ?? 1"
+          @preview="previewMetric('rowSpan', $event)"
           @edit="emit('patch', { rowSpan: $event })"
         />
       </div>
@@ -568,6 +589,7 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
             :value="layer.columns ?? 2"
             :min="1"
             :max="64"
+            @preview="previewMetric('columns', $event)"
             @edit="emit('patch', { columns: $event })"
           />
           <MetricField
@@ -575,17 +597,20 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
             :short="layer.rows ? 'Rows' : 'Auto rows'"
             :value="layer.rows ?? 0"
             :max="64"
+            @preview="previewMetric('rows', $event)"
             @edit="emit('patch', { rows: $event })"
           />
           <MetricField
             :label="$t('columnGap')"
             short="Col gap"
             :value="layer.gap"
-            @edit="emit('patch', { gap: $event, rowGap: layer.rowGap ?? layer.gap })"
+            @preview="emit('preview', columnGap($event))"
+            @edit="emit('patch', columnGap($event)!)"
           />
           <MetricField
             :label="$t('rowGap')"
             :value="layer.rowGap ?? layer.gap"
+            @preview="previewMetric('rowGap', $event)"
             @edit="emit('patch', { rowGap: $event })"
           />
         </div>
@@ -646,7 +671,7 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
             v-if="layer.layout !== 'grid'"
             :label="$t('gap')"
             :value="layer.gap"
-            @preview="emit('preview', $event === undefined ? undefined : { gap: $event })"
+            @preview="previewMetric('gap', $event)"
             @edit="emit('patch', { gap: $event })"
           />
           <EdgeFields
@@ -757,9 +782,6 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
 }
 .size-limits[open] summary {
     margin-bottom: 5px;
-}
-.size-limits .field {
-    min-width: 0;
 }
 .size-limits span {
     white-space: nowrap;

@@ -331,6 +331,40 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     assert.equal(await label('Gap').inputValue(), '3');
     assert.equal(await label('Padding left').inputValue(), '12');
 
+    const marginInput = label('Margin left');
+    const marginLabel = marginInput.locator('..').locator('span');
+    const marginBox = await marginLabel.boundingBox();
+    const dragMargin = async distance => {
+        await page.mouse.move(marginBox.x + 5, marginBox.y + 6);
+        await page.mouse.down();
+        await page.mouse.move(marginBox.x + 5 + distance, marginBox.y + 6, { steps: 4 });
+    };
+    const marginPreview = value => page.frameLocator('iframe').first()
+        .locator('nav[style*="margin-left: ' + value + '"]').waitFor({ timeout: 3000 });
+
+    await dragMargin(-12);
+    await marginPreview('-12px');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector('input[aria-label="Margin left"]')?.value === '0px');
+
+    await marginInput.fill('-2.5px');
+    await marginInput.press('Enter');
+    await marginPreview('-2.5px');
+    await dragMargin(10);
+    await page.mouse.up();
+    await marginPreview('7.5px');
+    await page.keyboard.press('ControlOrMeta+z');
+    await marginPreview('-2.5px');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await marginPreview('7.5px');
+    await marginInput.fill('auto');
+    await marginInput.press('Enter');
+    await marginPreview('auto');
+    await marginInput.fill('');
+    await marginInput.press('Enter');
+    await page.waitForFunction(() => document.querySelector('input[aria-label="Margin left"]')?.value === '0px');
+
     // A click focuses the number. A drag from that same label must leave
     // the next keyboard shortcut free to undo the entire gesture.
     const gapHandle = inspector.locator('.metric span').getByText('Gap', { exact: true });

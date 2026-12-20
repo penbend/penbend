@@ -5,7 +5,7 @@ import { computed, ref, shallowRef } from 'vue';
 import { editInstance, editItemLabel, editSlot, templateId } from '../../core/instanceChanges';
 import { activeBreakpoint } from '../../core/utilities';
 import { targets } from '../../frameworks/vue/nested';
-import { InputControl, SelectControl, ToolButton } from '../../ui';
+import { InputControl, MetricField, SelectControl, ToolButton } from '../../ui';
 import { useBoxModel } from '../preview/boxModel';
 import {
     type ChildView,
@@ -182,6 +182,15 @@ const box = useBoxModel(() =>
 
 function update(name: string, value?: PropValue): void {
     emit('update', editInstance(props.source, props.child?.id, { [name]: value }));
+}
+
+function previewNumber(name: string, value?: number): void {
+    const source =
+        value === undefined
+            ? undefined
+            : editInstance(props.source, props.child?.id, { [name]: value });
+
+    emit('preview', source);
 }
 
 function updateMany(changes: Record<string, PropValue | undefined>): void {
@@ -380,7 +389,26 @@ function edit(field: Field, event: Event): void {
         v-memo="[key, f.key, f.kind, f.required, f.initial, values[f.key]]"
         class="row"
       >
-        <label class="prop grow min-w-0">
+        <MetricField
+          v-if="f.kind === 'number' && !f.options"
+          v-slot="{ live }"
+          variant="property"
+          :label="f.key"
+          :short="f.key + (f.required ? ' *' : '')"
+          :value="Number(values[f.key] ?? f.initial ?? 0)"
+          @preview="previewNumber(f.key, $event)"
+          @edit="update(f.key, $event)"
+        >
+          <InputControl
+            type="number"
+            :value="live ?? values[f.key] ?? f.initial ?? ''"
+            @change="edit(f, $event)"
+          />
+        </MetricField>
+        <label
+          v-if="f.kind !== 'number' || f.options"
+          class="prop grow min-w-0"
+        >
           <span class="truncate">{{ f.key }}{{ f.required ? ' *' : '' }}</span>
           <InputControl
             v-if="f.kind === 'boolean'"
@@ -409,8 +437,8 @@ function edit(field: Field, event: Event): void {
             </option>
           </SelectControl>
           <InputControl
-            v-if="! (f.kind === 'boolean') && ! (f.options)"
-            :type="f.kind === 'number' ? 'number' : 'text'"
+            v-if="f.kind === 'string' && !f.options"
+            type="text"
             :value="values[f.key] ?? f.initial ?? ''"
             @change="edit(f, $event)"
           />

@@ -14,15 +14,19 @@ const p = withDefaults(
         max?: number;
         disabled?: boolean;
         slider?: boolean;
+        precision?: number;
+        variant?: 'field' | 'property';
     }>(),
-    { min: 0, max: 9999 },
+    { min: 0, max: 9999, precision: 0 },
 );
 const emit = defineEmits<{ preview: [value?: number]; edit: [value: number] }>();
 const { drag, onLabelClick } = useFieldDrag();
 const live = ref<number>();
 
 function clamp(value: number): number {
-    return Math.max(p.min, Math.min(p.max, Math.round(value)));
+    const rounded = p.precision ? Number(value.toFixed(p.precision)) : Math.round(value);
+
+    return Math.max(p.min, Math.min(p.max, rounded));
 }
 
 function cancel(event: KeyboardEvent): void {
@@ -51,10 +55,19 @@ function start(event: PointerEvent, slider = false): void {
     const track = (event.currentTarget as HTMLElement).getBoundingClientRect();
 
     function update(ev: PointerEvent): void {
+        const distance = Math.round(ev.clientX - event.clientX);
+
+        if (! slider && distance === 0 && live.value === undefined) {
+            return;
+        }
+
+        const delta = distance * (ev.shiftKey ? 10 : 1);
         const value = slider
             ? p.min + ((p.max - p.min) * (ev.clientX - track.left)) / track.width
-            : initial + (ev.clientX - event.clientX) * (ev.shiftKey ? 10 : 1);
-        live.value = clamp(value);
+            : initial + delta;
+
+        // A numeric prop can be signed or fractional and has no pixel limits.
+        live.value = p.variant === 'property' ? value : clamp(value);
         emit('preview', live.value);
     }
 
@@ -74,30 +87,34 @@ function start(event: PointerEvent, slider = false): void {
 }
 </script>
 <template>
-  <ControlGroup
-    :class="{ disabled }"
+  <component
+    :is="variant === 'property' ? 'label' : ControlGroup"
+    :class="{ disabled, 'prop grow': variant === 'property' }"
     :title="label"
     class="metric"
   >
     <span
+      :class="{ truncate: variant === 'property' }"
       @click="onLabelClick"
       @pointerdown.left.prevent="start($event)"
     >{{ short ?? label }}</span>
-    <InputControl
-      :aria-label="label"
-      :disabled="disabled"
-      :max="max"
-      :min="min"
-      :value="live ?? value"
-      type="number"
-      variant="bare"
-      @change="change"
-      @keydown.esc.stop="cancel"
-    />
+    <slot :live="live">
+      <InputControl
+        :aria-label="label"
+        :disabled="disabled"
+        :max="max"
+        :min="min"
+        :value="live ?? value"
+        type="number"
+        variant="bare"
+        @change="change"
+        @keydown.esc.stop="cancel"
+      />
+    </slot>
     <template v-if="slider">
       %
     </template>
-  </ControlGroup>
+  </component>
   <InputControl
     v-if="slider"
     :aria-label="label + ' slider'"

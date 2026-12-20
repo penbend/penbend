@@ -10,45 +10,57 @@ import LegacyCard from './LegacyCard.vue';
 import type { SelectionTarget } from '../../core/layerSelection';
 
 const props = defineProps<{
-    page: Page
-    layer: Layer
-    hover: string
-    hoverSite?: SelectionTarget
-    previewOrder?: Record<string, number>
-    textEdit?: { id: string; finish: (value?: string) => void }
+    page: Page;
+    layer: Layer;
+    hover: string;
+    hoverSite?: SelectionTarget;
+    previewOrder?: Record<string, number>;
+    textEdit?: { id: string; finish: (value?: string) => void };
 }>();
-const items = computed(() => children(props.page, props.layer.id).filter((n) => ! n.hidden));
+const items = computed(() => children(props.page, props.layer.id).filter((layer) => ! layer.hidden));
 const slots = computed(() =>
     items.value
-        .filter((n) => n.slotName)
-        .map((n) => ({
-            id: n.id,
-            name: n.slotName!,
-            before: !! n.beforeText,
-            w: n.widthMode === 'hug' ? (inlineWidths.get(n.id) ?? n.w) : n.w,
-            h: n.h,
+        .filter((layer) => layer.slotName)
+        .map((layer) => ({
+            id: layer.id,
+            name: layer.slotName!,
+            before: !! layer.beforeText,
+            w: layer.widthMode === 'hug' ? (inlineWidths.get(layer.id) ?? layer.w) : layer.w,
+            h: layer.h,
         })),
 );
 const slotBox = computed(() => {
-    const n = props.layer;
-    if (n.parent && n.slotName) return slotPositions.get(n.parent)?.[n.id];
-        return undefined;
+    const currentLayer = props.layer;
+
+    if (currentLayer.parent && currentLayer.slotName) {
+        return slotPositions.get(currentLayer.parent)?.[currentLayer.id];
+    }
+
+    return undefined;
 });
 const projected = computed(() => {
-    if (! props.layer.slotName) return;
+    if (! props.layer.slotName) {
+        return;
+    }
+
     const box = slotBox.value;
+
     return box
         ? { position: 'absolute' as const, left: box.x + 'px', top: box.y + 'px' }
         : { visibility: 'hidden' as const };
 });
-function textKey(e: KeyboardEvent) {
-    if (e.isComposing) return;
-    if (e.key === 'Escape') {
-        e.preventDefault();
+
+function textKey(event: KeyboardEvent): void {
+    if (event.isComposing) {
+        return;
+    }
+
+    if (event.key === 'Escape') {
+        event.preventDefault();
         props.textEdit?.finish();
-    } else if (e.key === 'Enter' && ! e.shiftKey) {
-        e.preventDefault();
-        const editor = e.currentTarget as HTMLElement;
+    } else if (event.key === 'Enter' && ! event.shiftKey) {
+        event.preventDefault();
+        const editor = event.currentTarget as HTMLElement;
         editor.blur();
     }
 }

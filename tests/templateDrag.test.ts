@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { dropTarget } from '../src/editor/interactions/templateDrag.ts';
+import { dropTarget, type DropTarget } from '../src/editor/interactions/templateDrag.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
 import { patchEntry, targets } from '../src/frameworks/vue/nested.ts';
 import { restructure } from '../src/frameworks/vue/transform.ts';
@@ -18,7 +18,23 @@ const source = `<template>
 </template>`;
 const entry = instrumentEntry(source).entry;
 const [root, one, two, three, section, alpha, beta, conditional, footer, end] = targets(entry);
-const rect = (id: string, x: number, y: number, w: number, h: number) => ({ id, x, y, w, h });
+
+function rect(
+    id: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+): { id: string; x: number; y: number; w: number; h: number } {
+    return {
+        id,
+        x,
+        y,
+        w: width,
+        h: height,
+    };
+}
+
 const views = [
     rect(root.id, 0, 0, 400, 400),
     rect(one.id, 10, 10, 380, 30),
@@ -31,7 +47,11 @@ const views = [
     rect(footer.id, 10, 280, 380, 100),
     rect(end.id, 20, 310, 360, 40),
 ];
-const drop = (id: string, x: number, y: number) => dropTarget(entry, views, id, { x, y });
+
+function drop(id: string, x: number, y: number): DropTarget | undefined {
+    return dropTarget(entry, views, id, { x, y });
+}
+
 test('vertical drop reorders multiple siblings and keeps draft styles with their site', () => {
     const target = drop(one.id, 150, 115)!;
     assert.equal(target.placement, 'after');
@@ -40,7 +60,7 @@ test('vertical drop reorders multiple siblings and keeps draft styles with their
     assert.deepEqual(
         targets(draft)
             .slice(1, 4)
-            .map((s) => s.id),
+            .map((site) => site.id),
         [two.id, three.id, one.id],
     );
     assert.match(
@@ -81,8 +101,9 @@ test('invalid targets, self, cycles, conditional boundaries and empty space prod
         [one.id, 45, 245],
         [one.id, 180, 282],
         [two.id, 150, 38],
-    ] as const)
+    ] as const) {
         assert.equal(drop(id, x, y), undefined);
+    }
 });
 test('the gap between adjacent items is a slot in rows and columns', () => {
     const vertical = drop(one.id, 110, 85)!;
@@ -91,13 +112,24 @@ test('the gap between adjacent items is a slot in rows and columns', () => {
     assert.deepEqual(vertical.marker, { x: 10, y: 85, w: 380, h: 0 });
     const row = drop(one.id, 170, 170)!;
     assert.deepEqual(row.marker, { x: 170, y: 155, w: 0, h: 50 });
-    assert.match(restructure(source, row.steps).entry.source, /<span>Alpha<\/span><p>One<\/p><span>Beta/);
+    assert.match(
+        restructure(source, row.steps).entry.source,
+        /<span>Alpha<\/span><p>One<\/p><span>Beta/,
+    );
     assert.equal(drop(two.id, 120, 85), undefined);
 });
 test('reversed rows map visual edges back to the correct source order', () => {
-    const reversed = views.map((v) =>
-        v.id === alpha.id ? { ...v, x: 180 } : v.id === beta.id ? { ...v, x: 20 } : v,
-    );
+    const reversed = views.map((value) => {
+        if (value.id === alpha.id) {
+            return { ...value, x: 180 };
+        }
+
+        if (value.id === beta.id) {
+            return { ...value, x: 20 };
+        }
+
+        return value;
+    });
     const target = dropTarget(entry, reversed, beta.id, { x: 315, y: 160 })!;
     assert.equal(target.placement, 'before');
     assert.deepEqual(target.marker, { x: 320, y: 155, w: 0, h: 50 });

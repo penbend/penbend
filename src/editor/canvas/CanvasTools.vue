@@ -20,14 +20,14 @@ import type { SelectionTarget } from '../../core/layerSelection';
 import type { Box } from '../../core/model';
 
 const p = defineProps<{
-    path: (SelectionTarget & { name: string; component: boolean })[]
-    text?: Partial<Record<TypeKey, string>>
-    bounds?: Box & { frameTop?: number }
+    path: (SelectionTarget & { name: string; component: boolean })[];
+    text?: Partial<Record<TypeKey, string>>;
+    bounds?: Box & { frameTop?: number };
 }>();
 const emit = defineEmits<{
-    pick: [id: string, child: string]
-    edit: [k: TypeKey, v: string]
-    preview: [k: TypeKey, v?: string]
+    pick: [id: string, child: string];
+    edit: [k: TypeKey, v: string];
+    preview: [k: TypeKey, v?: string];
 }>();
 const family = computed(
     () => p.text?.['font-family']?.split(',')[0].replaceAll('"', '').trim() || 'Inherited',
@@ -42,27 +42,49 @@ const aligns = [
     ['center', AlignCenter],
     ['right', AlignRight],
 ] as const;
-function active(key: TypeKey, value: string) {
+
+function active(key: TypeKey, value: string): boolean {
     return key === 'font-weight' ? Number(p.text?.[key]) >= 600 : p.text?.[key] === value;
 }
+
 // Near a frame header, keep both the artwork and the frame name visible.
 const toolbarTop = computed(() => {
-    const b = p.bounds;
-    if (! b) return 0;
-    if (b.frameTop !== undefined && b.frameTop >= 88 && b.y >= b.frameTop && b.y - b.frameTop < 104)
-        return b.frameTop - 78;
-    return b.y > 103 ? b.y - 54 : b.y + b.h + 36;
+    const currentBounds = p.bounds;
+
+    if (! currentBounds) {
+        return 0;
+    }
+
+    if (
+        currentBounds.frameTop !== undefined &&
+        currentBounds.frameTop >= 88 &&
+        currentBounds.y >= currentBounds.frameTop &&
+        currentBounds.y - currentBounds.frameTop < 104
+    ) {
+        return currentBounds.frameTop - 78;
+    }
+
+    return currentBounds.y > 103 ? currentBounds.y - 54 : currentBounds.y + currentBounds.h + 36;
 });
-function cancelSize(e: Event) {
-    const input = e.target as HTMLInputElement;
+
+function cancelSize(event: Event): void {
+    const input = event.target as HTMLInputElement;
     input.value = String(parseFloat(p.text?.['font-size'] || '16'));
     input.blur();
 }
-function size(e: Event) {
-    const input = e.target as HTMLInputElement;
-    if (input.value)
-        emit('edit', 'font-size', Math.max(1, Math.min(400, Math.round(input.valueAsNumber))) + 'px');
-    else input.value = String(parseFloat(p.text?.['font-size'] || '16'));
+
+function size(event: Event): void {
+    const input = event.target as HTMLInputElement;
+
+    if (input.value) {
+        emit(
+            'edit',
+            'font-size',
+            Math.max(1, Math.min(400, Math.round(input.valueAsNumber))) + 'px',
+        );
+    } else {
+        input.value = String(parseFloat(p.text?.['font-size'] || '16'));
+    }
 }
 </script>
 <template>

@@ -4,11 +4,12 @@ import { ref } from 'vue';
 
 import { viewports } from '../../core/model';
 import { InputControl, Toolbar, ToolButton } from '../../ui';
+
 const emit = defineEmits<{ create: [name: string, w: number, h: number] }>();
 const icons = [Monitor, Tablet, Smartphone];
 const custom = ref(false);
-const width = ref(600),
-    height = ref(440);
+const width = ref(600);
+const height = ref(440);
 </script>
 <template>
   <Toolbar

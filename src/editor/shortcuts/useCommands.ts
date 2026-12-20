@@ -34,11 +34,28 @@ import {
     Undo2,
     Ungroup,
 } from '@lucide/vue';
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import {
+    computed,
+    type ComputedRef,
+    onMounted,
+    onUnmounted,
+    type Ref,
+    ref,
+    type ShallowRef,
+    shallowRef,
+} from 'vue';
 
 import { editInstance } from '../../core/instanceChanges';
 import { editRow } from '../../core/layerActions';
-import { children, copy, type Instance, type Layer, node, type Page, type Point } from '../../core/model';
+import {
+    children,
+    copy,
+    type Instance,
+    type Layer,
+    node,
+    type Page,
+    type Point,
+} from '../../core/model';
 import {
     type Clip,
     copyLayers,
@@ -54,226 +71,346 @@ import { localCatalog, renderVite } from '../preview/vite';
 
 import type { SelectionTarget } from '../../core/layerSelection';
 import type { MenuAction as Action } from '../../ui/composables/commands';
-import type { useCanvas } from '../canvas/useCanvas';
+import type { Canvas } from '../canvas/useCanvas';
 
-type Canvas = ReturnType<typeof useCanvas>
-type Hooks = {
-    blocked: () => boolean
-    rename: () => void
-    editDefinition: () => void
-    duplicateChild: () => void
-    wrapChild: (flex: boolean) => void
-    scope: () => string
-    reorder: (kind: 'up' | 'down' | 'remove') => void
-    adjacent: () => { up?: unknown; down?: unknown } | undefined
-    canExtract: () => boolean
-    extract: () => void
-    canExplore: () => boolean
-    explore: () => void
-    canWrap: () => boolean
-    tab: (tab: string, filter?: string) => void
-    vue: () => void
-    toggleTheme: () => void
-    insert: (source: Instance, page: boolean) => void
+interface Hooks {
+    blocked: () => boolean;
+    rename: () => void;
+    editDefinition: () => void;
+    duplicateChild: () => void;
+    wrapChild: (flex: boolean) => void;
+    scope: () => string;
+    reorder: (kind: 'up' | 'down' | 'remove') => void;
+    adjacent: () => { up?: unknown; down?: unknown } | undefined;
+    canExtract: () => boolean;
+    extract: () => void;
+    canExplore: () => boolean;
+    explore: () => void;
+    canWrap: () => boolean;
+    tab: (tab: string, filter?: string) => void;
+    vue: () => void;
+    toggleTheme: () => void;
+    insert: (source: Instance, page: boolean) => void;
 }
+
 // Survive a canvas switch without serializing source drafts onto the OS clipboard.
 const clipboard = shallowRef<Clip>();
 let sourceCanvas = '';
 let lastPaste: { canvas: string; ids: string[] } | undefined;
 const vuePaint = shallowRef<ReturnType<typeof capturePaint>>();
 const paint = shallowRef<{ style: Layer; tokens: Page['tokens'] }>();
-export function useCommands(c: Canvas, hooks: Hooks) {
+
+export interface CommandMenuState {
+    menu: ShallowRef<{ palette: boolean; x: number; y: number; at?: Point } | undefined>;
+    actions: ComputedRef<Action[]>;
+    palette: () => void;
+    context: (event: MouseEvent, target?: SelectionTarget) => void;
+    loading: Ref<boolean>;
+}
+
+export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuState {
     const menu = shallowRef<{ palette: boolean; x: number; y: number; at?: Point }>();
     const loading = ref(false);
     let disposed = false;
-    const blocked = () =>
-        c.interacting() ||
-        c.library.value ||
-        c.modal.value ||
-        c.editing.value ||
-        loading.value ||
-        hooks.blocked();
-    function palette() {
-        if (! blocked()) menu.value = { palette: true, x: 0, y: 0 };
+
+    function blocked(): string | boolean {
+        return (
+            currentCanvas.interacting() ||
+            currentCanvas.library.value ||
+            currentCanvas.modal.value ||
+            currentCanvas.editing.value ||
+            loading.value ||
+            hooks.blocked()
+        );
     }
-    function context(e: MouseEvent, target?: SelectionTarget) {
-        const el = e.target as Element;
-        if (el.closest('textarea,input,select,.float,.blank-tools')) return;
-        e.preventDefault();
-        if (blocked()) return;
-        const hit = target ?? c.targetAt(el, e.metaKey || e.ctrlKey ? 'deep' : 'shallow');
-        if (! hit) c.pick('');
-        else if (hit.child || c.childId.value || ! c.selection.value.includes(hit.layer))
-            c.pick(hit.layer, hit.child);
-        c.point();
+
+    function palette(): void {
+        if (! blocked()) {
+            menu.value = { palette: true, x: 0, y: 0 };
+        }
+    }
+
+    function context(event: MouseEvent, target?: SelectionTarget): void {
+        const element = event.target as Element;
+
+        if (element.closest('textarea,input,select,.float,.blank-tools')) {
+            return;
+        }
+
+        event.preventDefault();
+
+        if (blocked()) {
+            return;
+        }
+
+        const hit =
+            target ??
+            currentCanvas.targetAt(element, event.metaKey || event.ctrlKey ? 'deep' : 'shallow');
+
+        if (! hit) {
+            currentCanvas.pick('');
+        } else if (
+            hit.child ||
+            currentCanvas.childId.value ||
+            ! currentCanvas.selection.value.includes(hit.layer)
+        ) {
+            currentCanvas.pick(hit.layer, hit.child);
+        }
+
+        currentCanvas.point();
         menu.value = {
             palette: false,
-            x: e.clientX,
-            y: e.clientY,
-            at: target ? undefined : c.position(e),
+            x: event.clientX,
+            y: event.clientY,
+            at: target ? undefined : currentCanvas.position(event),
         };
     }
-    function wrap(mode: 'group' | 'frame' | 'flex') {
+
+    function wrap(mode: 'group' | 'frame' | 'flex'): void {
         let id: string | undefined;
-        c.change((d) => {
+        currentCanvas.change((page) => {
             id =
                 mode === 'flex'
-                    ? wrapFlexSelection(d, c.selection.value, c.measure)
-                    : wrapSelection(d, c.selection.value, mode === 'group', c.measure);
+                    ? wrapFlexSelection(page, currentCanvas.selection.value, currentCanvas.measure)
+                    : wrapSelection(
+                          page,
+                          currentCanvas.selection.value,
+                          mode === 'group',
+                          currentCanvas.measure,
+                      );
         });
-        if (id) c.pick(id);
+
+        if (id) {
+            currentCanvas.pick(id);
+        }
     }
-    function unwrap() {
+
+    function unwrap(): void {
         let ids: string[] = [];
-        c.change((d) => {
-            ids = unwrapSelection(d, c.selected.value, c.measure);
+        currentCanvas.change((page) => {
+            ids = unwrapSelection(page, currentCanvas.selected.value, currentCanvas.measure);
         });
-        c.pickMany(ids);
+        currentCanvas.pickMany(ids);
     }
-    function copySelection(cut = false) {
-        sourceCanvas = c.activeCanvas.value.id;
+
+    function copySelection(cut = false): void {
+        sourceCanvas = currentCanvas.activeCanvas.value.id;
         lastPaste = undefined;
-        clipboard.value = copyLayers(c.basePage.value, c.selection.value, c.measure);
-        if (cut) c.remove();
-        else
-            c.toast('Copied ' + c.selection.value.length + ' ' + (c.multiple.value ? 'layers' : 'layer'));
+        clipboard.value = copyLayers(
+            currentCanvas.basePage.value,
+            currentCanvas.selection.value,
+            currentCanvas.measure,
+        );
+
+        if (cut) {
+            currentCanvas.remove();
+        } else {
+            currentCanvas.toast(
+                'Copied ' +
+                    currentCanvas.selection.value.length +
+                    ' ' +
+                    (currentCanvas.multiple.value ? 'layers' : 'layer'),
+            );
+        }
     }
-    function paste(exact: boolean, point?: Point) {
+
+    function paste(exact: boolean, point?: Point): void {
         const clip = clipboard.value;
-        if (! clip) return;
-        const active = c.layer.value;
-        const canvas = c.activeCanvas.value.id;
+
+        if (! clip) {
+            return;
+        }
+
+        const active = currentCanvas.layer.value;
+        const canvas = currentCanvas.activeCanvas.value.id;
         const original =
-            sourceCanvas === canvas && clip.nodes.some((n) => ! n.parent && n.id === active?.id);
+            sourceCanvas === canvas &&
+            clip.nodes.some((layer) => ! layer.parent && layer.id === active?.id);
         const repeated =
             lastPaste?.canvas === canvas &&
-            lastPaste.ids.length === c.selection.value.length &&
-            lastPaste.ids.every((id) => c.selection.value.includes(id));
-        const previous = repeated ? c.measure(lastPaste!.ids[0]) : undefined;
-        const outlet = ! exact && active && ! original && ! c.multiple.value ? c.slotFor(active) : undefined;
-        const parent =
-            outlet && active
-                ? active.id
-                : active?.kind === 'frame' &&
-                    ! active.group &&
-                    ! c.multiple.value &&
-                    ! exact &&
-                    ! original &&
-                    ! repeated
-                  ? active.id
-                  : (active?.parent ?? (c.focus.value ? c.page.value.nodes[0].id : null));
-        const container = parent ? c.measure(parent) : undefined;
+            lastPaste.ids.length === currentCanvas.selection.value.length &&
+            lastPaste.ids.every((id) => currentCanvas.selection.value.includes(id));
+        const previous = repeated ? currentCanvas.measure(lastPaste!.ids[0]) : undefined;
+        const outlet =
+            ! exact && active && ! original && ! currentCanvas.multiple.value
+                ? currentCanvas.slotFor(active)
+                : undefined;
+        let parent;
+
+        if (outlet && active) {
+            parent = active.id;
+        } else if (
+            active?.kind === 'frame' &&
+            ! active.group &&
+            ! currentCanvas.multiple.value &&
+            ! exact &&
+            ! original &&
+            ! repeated
+        ) {
+            parent = active.id;
+        } else {
+            parent =
+                active?.parent ??
+                (currentCanvas.focus.value ? currentCanvas.page.value.nodes[0].id : null);
+        }
+
+        const container = parent ? currentCanvas.measure(parent) : undefined;
         const origin = clip.origin;
-        const stage = c.stage.value!.getBoundingClientRect();
-        const center = c.position({
+        const stage = currentCanvas.stage.value!.getBoundingClientRect();
+        const center = currentCanvas.position({
             clientX: stage.left + stage.width / 2,
             clientY: stage.top + stage.height / 2,
         });
-        const dest =
-            point ??
-            (previous
-                ? {
-                      x: origin.x + previous.x - clip.nodes[0].x + 24,
-                      y: origin.y + previous.y - clip.nodes[0].y + 24,
-                  }
-                : container && active?.id === parent
-                  ? { x: container.x + 16, y: container.y + 16 }
-                  : undefined);
+        let currentPoint = point;
+
+        if (! currentPoint && previous) {
+            currentPoint = {
+                x: origin.x + previous.x - clip.nodes[0].x + 24,
+                y: origin.y + previous.y - clip.nodes[0].y + 24,
+            };
+        } else if (! currentPoint && container && active?.id === parent) {
+            currentPoint = { x: container.x + 16, y: container.y + 16 };
+        }
+
         const far =
-            Math.abs(origin.x - center.x) * c.scale.value > stage.width / 2 ||
-            Math.abs(origin.y - center.y) * c.scale.value > stage.height / 2;
-        const delta = exact
-            ? { x: 0, y: 0 }
-            : dest
-              ? { x: dest.x - origin.x, y: dest.y - origin.y }
-              : far
-                ? {
-                      x: Math.round(center.x - origin.x - origin.w / 2),
-                      y: Math.round(center.y - origin.y - origin.h / 2),
-                  }
-                : { x: 24, y: 24 };
+            Math.abs(origin.x - center.x) * currentCanvas.scale.value > stage.width / 2 ||
+            Math.abs(origin.y - center.y) * currentCanvas.scale.value > stage.height / 2;
+        let delta;
+
+        if (exact) {
+            delta = { x: 0, y: 0 };
+        } else if (currentPoint) {
+            delta = { x: currentPoint.x - origin.x, y: currentPoint.y - origin.y };
+        } else if (far) {
+            delta = {
+                x: Math.round(center.x - origin.x - origin.w / 2),
+                y: Math.round(center.y - origin.y - origin.h / 2),
+            };
+        } else {
+            delta = { x: 24, y: 24 };
+        }
+
         let ids: string[] = [];
-        c.change((d) => {
-            ids = pasteLayers(d, clip, parent, {
+        currentCanvas.change((page) => {
+            ids = pasteLayers(page, clip, parent, {
                 x: delta.x - (container?.x ?? 0),
                 y: delta.y - (container?.y ?? 0),
             });
-            const owner = node(d, parent);
+            const owner = node(page, parent);
+
             if (owner?.source) {
                 const name = outlet ?? active?.slotName;
-                if (! name) return;
-                for (const id of ids) node(d, id)!.slotName = name;
-                c.fitSlot(owner);
+
+                if (! name) {
+                    return;
+                }
+
+                for (const id of ids) {
+                    node(page, id)!.slotName = name;
+                }
+
+                currentCanvas.fitSlot(owner);
             }
         });
         lastPaste = { canvas, ids };
-        c.tool();
-        c.pickMany(ids);
-        if (exact && far) c.fit();
+        currentCanvas.tool();
+        currentCanvas.pickMany(ids);
+
+        if (exact && far) {
+            currentCanvas.fit();
+        }
     }
-    async function insert(source: Instance, isPage: boolean) {
-        if (loading.value) return;
+
+    async function insert(source: Instance, isPage: boolean): Promise<void> {
+        if (loading.value) {
+            return;
+        }
+
         loading.value = true;
-        const current = c.activeCanvas.value.id;
+        const current = currentCanvas.activeCanvas.value.id;
+
         try {
             const result = previews.get(keyFor(source)) ?? (await renderVite(source, isPage));
+
             if (
                 disposed ||
-                current !== c.activeCanvas.value.id ||
-                c.focus.value ||
+                current !== currentCanvas.activeCanvas.value.id ||
+                currentCanvas.focus.value ||
                 (source.vite && source.vite !== localCatalog.value?.id)
-            )
+            ) {
                 return;
+            }
+
             activate(result);
             hooks.insert(source, isPage);
         } catch (error) {
-            c.toast(String(error).slice(0, 160));
+            currentCanvas.toast(String(error).slice(0, 160));
         } finally {
             loading.value = false;
         }
     }
+
     const actions = computed(() => {
         const list: Action[] = [];
-        const n = c.layer.value,
-            ids = c.selection.value,
-            d = c.page.value,
-            focus = c.focus.value;
-        const many = c.multiple.value,
-            root = !! focus && ! n?.parent;
+        const currentLayer = currentCanvas.layer.value;
+        const ids = currentCanvas.selection.value;
+        const currentPage = currentCanvas.page.value;
+        const focus = currentCanvas.focus.value;
+        const many = currentCanvas.multiple.value;
+        const root = !! focus && ! currentLayer?.parent;
         const child =
-            c.childId.value && childViews.get(c.selected.value)?.find((v) => v.id === c.childId.value);
+            currentCanvas.childId.value &&
+            childViews
+                .get(currentCanvas.selected.value)
+                ?.find((child) => child.id === currentCanvas.childId.value);
         const at = menu.value?.at;
-        const add = (
+
+        function add(
             label: string,
             icon: typeof Copy,
             run: () => void,
             key?: string,
             group = 'Edit',
             disabled = false,
-        ) => list.push({ label, icon, run, key, group, disabled });
-        if (n?.source && ! child && ! many) {
-            const names = Object.keys(c.outlets(n) ?? {});
-            const name = c.activeSlot.value;
-            if (names.length)
-                add(name ? 'Reset ' + name + ' slot' : 'Reset slots', Undo2, () =>
-                    c.resetSlot(n.id, name),
-                );
+        ): number {
+            return list.push({ label, icon, run, key, group, disabled });
         }
-        if (hooks.canExplore()) add('Explore variants', Diamond, hooks.explore);
-        if (hooks.canExtract()) add('Create component', Component, hooks.extract, '⌘⌥K');
+
+        if (currentLayer?.source && ! child && ! many) {
+            const names = Object.keys(currentCanvas.outlets(currentLayer) ?? {});
+            const name = currentCanvas.activeSlot.value;
+
+            if (names.length) {
+                add(name ? 'Reset ' + name + ' slot' : 'Reset slots', Undo2, () =>
+                    currentCanvas.resetSlot(currentLayer.id, name),
+                );
+            }
+        }
+
+        if (hooks.canExplore()) {
+            add('Explore variants', Diamond, hooks.explore);
+        }
+
+        if (hooks.canExtract()) {
+            add('Create component', Component, hooks.extract, '⌘⌥K');
+        }
+
         if (child) {
-            if (child.componentPath && ! focus) add('Edit component', Diamond, hooks.editDefinition);
-            if (child.element && n?.source) {
-                const el = child.element;
-                const source = n.source;
+            if (child.componentPath && ! focus) {
+                add('Edit component', Diamond, hooks.editDefinition);
+            }
+
+            if (child.element && currentLayer?.source) {
+                const currentElement = child.element;
+                const source = currentLayer.source;
                 const values = source.nested?.[child.id];
                 add(
                     'Copy style',
                     Paintbrush,
                     () => {
                         paint.value = undefined;
-                        vuePaint.value = capturePaint(el, values);
-                        c.toast('Component style copied');
+                        vuePaint.value = capturePaint(currentElement, values);
+                        currentCanvas.toast('Component style copied');
                     },
                     '⌘⌥C',
                     'Style',
@@ -282,135 +419,231 @@ export function useCommands(c: Canvas, hooks: Hooks) {
                     'Paste style',
                     PaintBucket,
                     () => {
-                        const changes = pastePaint(vuePaint.value!, el, hooks.scope(), values);
-                        if (Object.keys(changes).length)
-                            c.patch({ source: editInstance(source, child.id, changes) });
-                        else c.toast('No compatible style changes at this breakpoint.');
+                        const changes = pastePaint(
+                            vuePaint.value!,
+                            currentElement,
+                            hooks.scope(),
+                            values,
+                        );
+
+                        if (Object.keys(changes).length) {
+                            currentCanvas.patch({
+                                source: editInstance(source, child.id, changes),
+                            });
+                        } else {
+                            currentCanvas.toast('No compatible style changes at this breakpoint.');
+                        }
                     },
                     '⌘⌥V',
                     'Style',
                     ! vuePaint.value,
                 );
             }
+
             if (hooks.canWrap()) {
                 const neighbors = hooks.adjacent();
-                if (neighbors?.up) add('Move earlier', ArrowUp, () => hooks.reorder('up'), '⌘[');
-                if (neighbors?.down) add('Move later', ArrowDown, () => hooks.reorder('down'), '⌘]');
+
+                if (neighbors?.up) {
+                    add('Move earlier', ArrowUp, () => hooks.reorder('up'), '⌘[');
+                }
+
+                if (neighbors?.down) {
+                    add('Move later', ArrowDown, () => hooks.reorder('down'), '⌘]');
+                }
+
                 add('Duplicate layer', CopyPlus, hooks.duplicateChild, '⌘D');
                 add('Wrap in a div', Group, () => hooks.wrapChild(false), '⇧F');
                 add('Wrap in flex', Columns2, () => hooks.wrapChild(true), '⇧A');
                 add('Remove layer', Trash2, () => hooks.reorder('remove'), undefined, 'Edit');
             }
-            add('Select ' + n!.name, Layers, () => c.pick(n!.id));
+
+            add('Select ' + currentLayer!.name, Layers, () => currentCanvas.pick(currentLayer!.id));
         } else {
-            if (n) {
-                if (! root) add('Cut', Scissors, () => copySelection(true), '⌘X');
+            if (currentLayer) {
+                if (! root) {
+                    add('Cut', Scissors, () => copySelection(true), '⌘X');
+                }
+
                 add('Copy', Copy, () => copySelection(), '⌘C');
             }
+
             if (! focus || ! focus.saved) {
                 add('Paste', Clipboard, () => paste(false, at), '⌘V', 'Edit', ! clipboard.value);
-                add('Paste in place', ClipboardPaste, () => paste(true), '⌘⇧V', 'Edit', ! clipboard.value);
+                add(
+                    'Paste in place',
+                    ClipboardPaste,
+                    () => paste(true),
+                    '⌘⇧V',
+                    'Edit',
+                    ! clipboard.value,
+                );
             }
-            if (n && ! root) {
-                add('Duplicate', CopyPlus, c.duplicate, '⌘D');
-                if (! many) add('Rename', PenLine, hooks.rename, 'F2');
+
+            if (currentLayer && ! root) {
+                add('Duplicate', CopyPlus, currentCanvas.duplicate, '⌘D');
+
+                if (! many) {
+                    add('Rename', PenLine, hooks.rename, 'F2');
+                }
             }
-            if (n && ! n.source) {
-                if (! many)
+
+            if (currentLayer && ! currentLayer.source) {
+                if (! many) {
                     add(
                         'Copy style',
                         Paintbrush,
                         () => {
                             vuePaint.value = undefined;
-                            paint.value = { style: copy(n), tokens: copy(d.tokens) };
-                            c.toast('Style copied');
+                            paint.value = {
+                                style: copy(currentLayer),
+                                tokens: copy(currentPage.tokens),
+                            };
+                            currentCanvas.toast('Style copied');
                         },
                         '⌘⌥C',
                         'Style',
                     );
+                }
+
                 add(
                     'Paste style',
                     PaintBucket,
                     () => {
-                        const p = paint.value!;
-                        c.change((page) => pasteStyle(page, ids, p.style, p.tokens, c.breakpoint.value));
+                        const clipboard = paint.value!;
+                        currentCanvas.change((page) =>
+                            pasteStyle(
+                                page,
+                                ids,
+                                clipboard.style,
+                                clipboard.tokens,
+                                currentCanvas.breakpoint.value,
+                            ),
+                        );
                     },
                     '⌘⌥V',
                     'Style',
                     ! paint.value,
                 );
             }
-            if (n && ! root) {
-                const peers = children(d, n.parent);
+
+            if (currentLayer && ! root) {
+                const peers = children(currentPage, currentLayer.parent);
                 const allow =
-                    ids.every((id) => ! node(d, id)?.linked) &&
-                    (! n.parent || (! n.slotName && node(d, n.parent)?.layout === 'free'));
+                    ids.every((id) => ! node(currentPage, id)?.linked) &&
+                    (! currentLayer.parent ||
+                        (! currentLayer.slotName &&
+                            node(currentPage, currentLayer.parent)?.layout === 'free'));
+
                 if (allow) {
                     add('Group selection', Group, () => wrap('group'), '⌘G', 'Arrange');
                     add('Frame selection', Scan, () => wrap('frame'), '⇧F', 'Arrange');
                     add('Wrap in flex', Columns2, () => wrap('flex'), '⇧A', 'Arrange');
                 }
+
                 if (! many) {
-                    if (n.group)
+                    if (currentLayer.group) {
                         add(
                             'Convert to frame',
                             Scan,
                             () =>
-                                c.change((page) => {
-                                    const layer = node(page, n.id)!;
+                                currentCanvas.change((page) => {
+                                    const layer = node(page, currentLayer.id)!;
                                     delete layer.group;
-                                    if (layer.name === 'Group') layer.name = 'Frame';
+
+                                    if (layer.name === 'Group') {
+                                        layer.name = 'Frame';
+                                    }
                                 }),
                             undefined,
                             'Arrange',
                         );
-                    if (n.kind === 'frame' && children(d, n.id).length)
-                        add(n.group ? 'Ungroup' : 'Remove frame', Ungroup, unwrap, '⌘⇧G', 'Arrange');
+                    }
+
+                    if (
+                        currentLayer.kind === 'frame' &&
+                        children(currentPage, currentLayer.id).length
+                    ) {
+                        add(
+                            currentLayer.group ? 'Ungroup' : 'Remove frame',
+                            Ungroup,
+                            unwrap,
+                            '⌘⇧G',
+                            'Arrange',
+                        );
+                    }
+
                     add(
                         'Bring forward',
                         ArrowUp,
-                        () => c.order(1),
+                        () => currentCanvas.order(1),
                         '⌘]',
                         'Arrange',
-                        peers.at(- 1)?.id === n.id,
+                        peers.at(-1)?.id === currentLayer.id,
                     );
                     add(
                         'Send backward',
                         ArrowDown,
-                        () => c.order(- 1),
+                        () => currentCanvas.order(-1),
                         '⌘[',
                         'Arrange',
-                        peers[0]?.id === n.id,
+                        peers[0]?.id === currentLayer.id,
                     );
                 }
-                for (const flag of ['hidden', 'locked'] as const)
+
+                for (const flag of ['hidden', 'locked'] as const) {
                     add(
                         flag === 'hidden' ? 'Hide' : 'Lock',
                         flag === 'hidden' ? EyeOff : LockKeyhole,
-                        () => c.change((page) => ids.forEach((id) => editRow(page, id, flag))),
+                        () =>
+                            currentCanvas.change((page) =>
+                                ids.forEach((id) => editRow(page, id, flag)),
+                            ),
                         undefined,
                         'Layer',
                     );
+                }
+
                 list.push({
                     label: 'Delete',
                     icon: Trash2,
-                    run: c.remove,
+                    run: currentCanvas.remove,
                     key: '⌫',
                     group: 'Layer',
                     danger: true,
                 });
             }
         }
-        if (! n || menu.value?.palette || ! menu.value) {
-            add('Undo', Undo2, () => c.undo(- 1), '⌘Z', 'Canvas', ! c.h.value.past.length);
-            add('Redo', Redo2, () => c.undo(1), '⌘⇧Z', 'Canvas', ! c.h.value.future.length);
-            add('Fit all', Maximize2, c.fit, '1', 'Canvas');
+
+        if (! currentLayer || menu.value?.palette || ! menu.value) {
+            add(
+                'Undo',
+                Undo2,
+                () => currentCanvas.undo(-1),
+                '⌘Z',
+                'Canvas',
+                ! currentCanvas.h.value.past.length,
+            );
+            add(
+                'Redo',
+                Redo2,
+                () => currentCanvas.undo(1),
+                '⌘⇧Z',
+                'Canvas',
+                ! currentCanvas.h.value.future.length,
+            );
+            add('Fit all', Maximize2, currentCanvas.fit, '1', 'Canvas');
         }
+
         if (! menu.value?.palette) {
             add('Search commands', Search, palette, '⌘K', 'Tools');
+
             return list;
         }
-        if (focus) add('Return to page', CornerUpLeft, c.exitFocus, 'Esc', 'Canvas');
+
+        if (focus) {
+            add('Return to page', CornerUpLeft, currentCanvas.exitFocus, 'Esc', 'Canvas');
+        }
+
         if (! focus?.saved) {
             for (const [kind, label, icon, key] of [
                 ['frame', 'Frame', Scan, 'F'],
@@ -418,39 +651,71 @@ export function useCommands(c: Canvas, hooks: Hooks) {
                 ['circle', 'Ellipse', Circle, 'O'],
                 ['text', 'Text', Type, 'T'],
                 ['image', 'Image', Image, 'I'],
-            ] as const)
-                add('Draw ' + label, icon, () => c.tool(kind), key, 'Tools');
+            ] as const) {
+                add('Draw ' + label, icon, () => currentCanvas.tool(kind), key, 'Tools');
+            }
         }
+
         add('Toggle appearance', Sun, hooks.toggleTheme, undefined, 'View');
         add('Show layers', Layers, () => hooks.tab('Design'), undefined, 'View');
+
         if (! focus) {
-            add('Project library', FolderOpen, () => (c.library.value = true), undefined, 'Project');
+            add(
+                'Project library',
+                FolderOpen,
+                () => (currentCanvas.library.value = true),
+                undefined,
+                'Project',
+            );
             add('Components', Diamond, () => hooks.tab('Components'), undefined, 'Project');
             add('Theme tokens', Palette, () => hooks.tab('Theme'), undefined, 'Project');
-            if (d.nodes.length) add('Review or export code', Code2, hooks.vue, undefined, 'Project');
+
+            if (currentPage.nodes.length) {
+                add('Review or export code', Code2, hooks.vue, undefined, 'Project');
+            }
+
             const seen = new Set<string>();
-            const file = (source: Instance, isPage: boolean) => {
-                if (seen.has(keyFor(source))) return;
+
+            function file(source: Instance, isPage: boolean): void {
+                if (seen.has(keyFor(source))) {
+                    return;
+                }
+
                 seen.add(keyFor(source));
                 list.push({
-                    label: source.path.split('/').at(- 1)!,
+                    label: source.path.split('/').at(-1)!,
                     detail: source.path,
                     icon: isPage ? File : Diamond,
                     group: isPage ? 'Pages' : 'Components',
                     run: () => void insert(source, isPage),
                 });
-            };
+            }
+
             const catalog = localCatalog.value;
-            if (catalog)
-                for (const e of catalog.entries)
-                    if (e.type === 'page' || e.type === 'component')
+
+            if (catalog) {
+                for (const entry of catalog.entries) {
+                    if (entry.type === 'page' || entry.type === 'component') {
                         file(
-                            { vite: catalog.id, path: e.path, exportName: e.exportName, stylesheet: catalog.css, values: {} },
-                            e.type === 'page',
+                            {
+                                vite: catalog.id,
+                                path: entry.path,
+                                exportName: entry.exportName,
+                                stylesheet: catalog.css,
+                                values: {},
+                            },
+                            entry.type === 'page',
                         );
-            for (const p of previews.values()) file(p.source, p.isPage);
-            const token = (label: string, color: string, project = false) =>
-                list.push({
+                    }
+                }
+            }
+
+            for (const preview of previews.values()) {
+                file(preview.source, preview.isPage);
+            }
+
+            function token(label: string, color: string, project = false): number {
+                return list.push({
                     label,
                     color,
                     group: 'Tokens',
@@ -458,40 +723,63 @@ export function useCommands(c: Canvas, hooks: Hooks) {
                     detail: project ? 'Project · ' + color : 'Canvas · ' + color,
                     run: () => hooks.tab('Theme', project ? label : label.slice(2)),
                 });
-            for (const [k, v] of Object.entries(d.tokens)) token('--' + k, v);
+            }
+
+            for (const [currentKey, currentValue] of Object.entries(currentPage.tokens)) {
+                token('--' + currentKey, currentValue);
+            }
+
             const added = new Set<string>();
-            for (const item of d.nodes) {
-                if (! item.source?.vite) continue;
+
+            for (const item of currentPage.nodes) {
+                if (! item.source?.vite) {
+                    continue;
+                }
+
                 const project = item.source.vite;
+
                 for (const [k, v] of Object.entries({
                     ...previewFor(item.source)?.colors,
-                    ...d.viteTokens?.[project],
+                    ...currentPage.viteTokens?.[project],
                 })) {
-                    if (v.startsWith('#') && ! added.has(project + k)) token(k, v, true);
+                    if (v.startsWith('#') && ! added.has(project + k)) {
+                        token(k, v, true);
+                    }
+
                     added.add(project + k);
                 }
             }
         }
+
         return list;
     });
-    function keydown(e: KeyboardEvent) {
-        const command = e.metaKey || e.ctrlKey;
-        const shifted = ! command && ! e.altKey && e.shiftKey && (e.code === 'KeyF' || e.code === 'KeyA');
+
+    function keydown(event: KeyboardEvent): void {
+        const command = event.metaKey || event.ctrlKey;
+        const shifted =
+            ! command &&
+            ! event.altKey &&
+            event.shiftKey &&
+            (event.code === 'KeyF' || event.code === 'KeyA');
+
         if (
             menu.value ||
             blocked() ||
             (! command && ! shifted) ||
-            (e.target instanceof Element &&
-                (e.target.closest('dialog') ||
-                    ((e.code !== 'KeyK' || e.altKey) &&
-                        e.target.closest('input,textarea,select,[contenteditable=true]'))))
-        )
+            (event.target instanceof Element &&
+                (event.target.closest('dialog') ||
+                    ((event.code !== 'KeyK' || event.altKey) &&
+                        event.target.closest('input,textarea,select,[contenteditable=true]'))))
+        ) {
             return;
+        }
+
         const key =
             (command ? '⌘' : '') +
-            (e.altKey ? '⌥' : '') +
-            (e.shiftKey ? '⇧' : '') +
-            (e.code.startsWith('Key') ? e.code.slice(3) : e.key.toUpperCase());
+            (event.altKey ? '⌥' : '') +
+            (event.shiftKey ? '⇧' : '') +
+            (event.code.startsWith('Key') ? event.code.slice(3) : event.key.toUpperCase());
+
         if (
             ! [
                 '⌘K',
@@ -510,20 +798,33 @@ export function useCommands(c: Canvas, hooks: Hooks) {
                 '⌘[',
                 '⌘]',
             ].includes(key)
-        )
+        ) {
             return;
-        const action = actions.value.find((a) =>
-            key === '⌘⌥G' ? a.key === '⇧F' && ! c.childId.value : a.key === key,
+        }
+
+        const action = actions.value.find((action) =>
+            key === '⌘⌥G'
+                ? action.key === '⇧F' && ! currentCanvas.childId.value
+                : action.key === key,
         );
-        if (! action) return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (! action.disabled && ! e.repeat) action.run();
+
+        if (! action) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (! action.disabled && ! event.repeat) {
+            action.run();
+        }
     }
+
     onMounted(() => window.addEventListener('keydown', keydown, true));
     onUnmounted(() => {
         disposed = true;
         window.removeEventListener('keydown', keydown, true);
     });
+
     return { menu, actions, palette, context, loading };
 }

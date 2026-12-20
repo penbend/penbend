@@ -1,21 +1,29 @@
 <script setup lang="ts">
 import type { Guide } from '../../core/geometry';
 import type { Box } from '../../core/model';
+
 defineProps<{
-    guides: Guide[]
-    gaps: Guide[]
-    insertion?: { marker: Box; ghost: Box; label: string }
-    marquee?: Box
-    group?: Box
-    items: Box[]
+    guides: Guide[];
+    gaps: Guide[];
+    insertion?: { marker: Box; ghost: Box; label: string };
+    marquee?: Box;
+    group?: Box;
+    items: Box[];
 }>();
-function bounds(b: Box) {
-    return { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' };
+
+function bounds(currentBounds: Box): { left: string; top: string; width: string; height: string } {
+    return {
+        left: currentBounds.x + 'px',
+        top: currentBounds.y + 'px',
+        width: currentBounds.w + 'px',
+        height: currentBounds.h + 'px',
+    };
 }
-function line(g: Guide) {
-    return g.vertical
-        ? { left: g.at + 'px', top: g.from + 'px', height: g.to - g.from + 'px' }
-        : { left: g.from + 'px', top: g.at + 'px', width: g.to - g.from + 'px' };
+
+function line(guide: Guide): Record<string, string> {
+    return guide.vertical
+        ? { left: guide.at + 'px', top: guide.from + 'px', height: guide.to - guide.from + 'px' }
+        : { left: guide.from + 'px', top: guide.at + 'px', width: guide.to - guide.from + 'px' };
 }
 </script>
 <template>

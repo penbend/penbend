@@ -3,16 +3,23 @@ import { Monitor, PanelsTopLeft, Smartphone, Tablet } from '@lucide/vue';
 
 import { type Viewport, viewports } from '../../core/model';
 import { InputControl, Toolbar, ToolButton } from '../../ui';
+
 const props = defineProps<{ width: number; all: boolean; single?: boolean; busy: boolean }>();
 const emit = defineEmits<{ select: [size: Viewport] }>();
 const icons = [Monitor, Tablet, Smartphone];
-function resize(event: Event) {
+
+function resize(event: Event): void {
     const field = event.target as HTMLInputElement;
     const width = field.valueAsNumber;
-    if (field.validity.valid && Number.isInteger(width)) emit('select', width);
-    else field.value = String(props.width);
+
+    if (field.validity.valid && Number.isInteger(width)) {
+        emit('select', width);
+    } else {
+        field.value = String(props.width);
+    }
 }
-function cancel(event: KeyboardEvent) {
+
+function cancel(event: KeyboardEvent): void {
     const field = event.target as HTMLInputElement;
     field.value = String(props.width);
     field.blur();

@@ -5,63 +5,101 @@ import { gripValue, type Handle, propertyFor } from '../../core/directLayout';
 import { type Box, children, type Layer, type Page } from '../../core/model';
 
 const props = defineProps<{
-    box: Layer
-    page: Page
-    zoom: number
-    active?: { handle: Handle; index: number }
-    measure: (id: string) => Box | undefined
+    box: Layer;
+    page: Page;
+    zoom: number;
+    active?: { handle: Handle; index: number };
+    measure: (id: string) => Box | undefined;
 }>();
 const emit = defineEmits<{ adjust: [event: PointerEvent, handle: Handle, index: number] }>();
-type Grip = { handle: Handle; x: number; y: number; zone?: Box }
+
+interface Grip {
+    handle: Handle;
+    x: number;
+    y: number;
+    zone?: Box;
+}
+
 const root = ref<HTMLElement>();
 const gaps = ref<Grip[]>([]);
 const flow = computed(() => props.box.kind === 'frame' && props.box.layout !== 'free');
 // Read the browser's flex placement after layout, including fill, hug and alignment.
 watchPostEffect(() => {
-    const b = props.box;
+    const currentLayer = props.box;
     const list: Grip[] = [];
-    if (b.layout === 'grid') {
+
+    if (currentLayer.layout === 'grid') {
         // Computed tracks include spans and implicit rows, even when children
         // are smaller than their cells.
         const layer = root.value
             ?.closest('.world')
             ?.querySelector<HTMLElement>(
-                '[data-layer="' + CSS.escape(b.id) + '"]:not(.board-name):not(.focus-backdrop *)',
+                '[data-layer="' +
+                    CSS.escape(currentLayer.id) +
+                    '"]:not(.board-name):not(.focus-backdrop *)',
             );
+
         if (layer) {
             const css = getComputedStyle(layer);
-            const spans = children(props.page, b.id)
-                .filter((n) => ! n.hidden && ((n.columnSpan ?? 1) > 1 || (n.rowSpan ?? 1) > 1))
-                .map((n) => ({ n, rect: props.measure(n.id) }));
-            const [t, r, bottom, l] = b.insets ?? Array(4).fill(b.padding);
+            const spans = children(props.page, currentLayer.id)
+                .filter(
+                    (layer) =>
+                        ! layer.hidden && ((layer.columnSpan ?? 1) > 1 || (layer.rowSpan ?? 1) > 1),
+                )
+                .map((layer) => ({ n: layer, rect: props.measure(layer.id) }));
+            const [top, right, bottom, left] =
+                currentLayer.insets ?? Array(4).fill(currentLayer.padding);
+
             for (const column of [true, false]) {
                 const sizes = (column ? css.gridTemplateColumns : css.gridTemplateRows)
                     .split(' ')
                     .map(parseFloat);
-                const gap = column ? b.gap : (b.rowGap ?? b.gap);
-                let pos = column ? l : t;
-                for (const size of sizes.slice(0, - 1)) {
-                    if (! Number.isFinite(size)) break;
-                    pos += size;
+                const gap = column ? currentLayer.gap : (currentLayer.rowGap ?? currentLayer.gap);
+                let position = column ? left : top;
+
+                for (const size of sizes.slice(0, -1)) {
+                    if (! Number.isFinite(size)) {
+                        break;
+                    }
+
+                    position += size;
                     const zone = column
-                        ? { x: pos, y: t, w: gap, h: b.h - t - bottom }
-                        : { x: l, y: pos, w: b.w - l - r, h: gap };
+                        ? { x: position, y: top, w: gap, h: currentLayer.h - top - bottom }
+                        : { x: left, y: position, w: currentLayer.w - left - right, h: gap };
                     // A spanning tile occupies part of the track boundary.
                     // Subtract it so the visible grip stays in empty space.
-                    let runs = [[column ? zone.y : zone.x, column ? zone.y + zone.h : zone.x + zone.w]];
-                    for (const { n, rect } of spans) {
-                        if (! rect || ((column ? n.columnSpan : n.rowSpan) ?? 1) < 2) continue;
-                        const start = column ? rect.x - b.x : rect.y - b.y;
-                        if (start >= pos || start + (column ? rect.w : rect.h) <= pos + gap) continue;
-                        const a = column ? rect.y - b.y : rect.x - b.x;
-                        const end = a + (column ? rect.h : rect.w);
-                        runs = runs.flatMap(([l, r]) =>
+                    let runs = [
+                        [column ? zone.y : zone.x, column ? zone.y + zone.h : zone.x + zone.w],
+                    ];
+
+                    for (const { n, rect: bounds } of spans) {
+                        if (! bounds || ((column ? n.columnSpan : n.rowSpan) ?? 1) < 2) {
+                            continue;
+                        }
+
+                        const start = column
+                            ? bounds.x - currentLayer.x
+                            : bounds.y - currentLayer.y;
+
+                        if (
+                            start >= position ||
+                            start + (column ? bounds.w : bounds.h) <= position + gap
+                        ) {
+                            continue;
+                        }
+
+                        const currentStart = column
+                            ? bounds.y - currentLayer.y
+                            : bounds.x - currentLayer.x;
+                        const end = currentStart + (column ? bounds.h : bounds.w);
+                        runs = runs.flatMap(([currentLeft, currentRight]) =>
                             [
-                                [l, Math.min(r, a)],
-                                [Math.max(l, end), r],
+                                [currentLeft, Math.min(currentRight, currentStart)],
+                                [Math.max(currentLeft, end), currentRight],
                             ].filter(([x, y]) => y > x),
                         );
                     }
+
                     for (const [a, end] of runs) {
                         const strip = column
                             ? { ...zone, y: a, h: end - a }
@@ -73,34 +111,48 @@ watchPostEffect(() => {
                             y: strip.y + strip.h * (column ? 0.32 : 0.5),
                         });
                     }
-                    pos += gap;
+
+                    position += gap;
                 }
             }
         }
     } else if (flow.value) {
-        const row = b.layout !== 'column';
-        const cells = children(props.page, b.id)
-            .filter((n) => ! n.hidden)
-            .map((n) => props.measure(n.id));
-        for (let i = 1; i < cells.length; i ++) {
-            const a = cells[i - 1],
-                next = cells[i];
-            if (! a || ! next) continue;
+        const row = currentLayer.layout !== 'column';
+        const cells = children(props.page, currentLayer.id)
+            .filter((layer) => ! layer.hidden)
+            .map((layer) => props.measure(layer.id));
+
+        for (let index = 1; index < cells.length; index++) {
+            const currentBounds = cells[index - 1];
+            const next = cells[index];
+
+            if (! currentBounds || ! next) {
+                continue;
+            }
+
             const zone = row
                 ? {
-                      x: a.x + a.w - b.x,
-                      y: Math.min(a.y, next.y) - b.y,
-                      w: next.x - a.x - a.w,
-                      h: Math.max(a.y + a.h, next.y + next.h) - Math.min(a.y, next.y),
+                      x: currentBounds.x + currentBounds.w - currentLayer.x,
+                      y: Math.min(currentBounds.y, next.y) - currentLayer.y,
+                      w: next.x - currentBounds.x - currentBounds.w,
+                      h:
+                          Math.max(currentBounds.y + currentBounds.h, next.y + next.h) -
+                          Math.min(currentBounds.y, next.y),
                   }
                 : {
-                      x: Math.min(a.x, next.x) - b.x,
-                      y: a.y + a.h - b.y,
-                      w: Math.max(a.x + a.w, next.x + next.w) - Math.min(a.x, next.x),
-                      h: next.y - a.y - a.h,
+                      x: Math.min(currentBounds.x, next.x) - currentLayer.x,
+                      y: currentBounds.y + currentBounds.h - currentLayer.y,
+                      w:
+                          Math.max(currentBounds.x + currentBounds.w, next.x + next.w) -
+                          Math.min(currentBounds.x, next.x),
+                      h: next.y - currentBounds.y - currentBounds.h,
                   };
+
             // Distributed free space is controlled by justify-content, not gap.
-            if (Math.abs((row ? zone.w : zone.h) - b.gap) > 0.1) continue;
+            if (Math.abs((row ? zone.w : zone.h) - currentLayer.gap) > 0.1) {
+                continue;
+            }
+
             list.push({
                 handle: row ? 'gap-x' : 'gap-y',
                 x: zone.x + zone.w / 2,
@@ -109,49 +161,72 @@ watchPostEffect(() => {
             });
         }
     }
+
     gaps.value = list;
 });
 const grips = computed(() => {
-    const { w, h, padding } = props.box;
+    const { w: width, h: height, padding } = props.box;
     const radius = gripValue(props.box, 'radius');
     const list: Grip[] = [];
     const pixel = 1 / props.zoom;
-    if (Math.min(w, h) < 42 * pixel && ! props.active) return list;
+
+    if (Math.min(width, height) < 42 * pixel && ! props.active) {
+        return list;
+    }
+
     if (flow.value) {
         const [top, right, bottom, left] = props.box.insets ?? [padding, padding, padding, padding];
-        const inset = (n: number) => Math.max(n, 11 * pixel);
-        const innerH = Math.max(0, h - top - bottom);
+
+        function inset(value: number): number {
+            return Math.max(value, 11 * pixel);
+        }
+
+        const innerH = Math.max(0, height - top - bottom);
         list.push(
-            { handle: 'top', x: w / 2, y: inset(top), zone: { x: 0, y: 0, w, h: top } },
+            { handle: 'top', x: width / 2, y: inset(top), zone: { x: 0, y: 0, w: width, h: top } },
             {
                 handle: 'bottom',
-                x: w / 2,
-                y: h - inset(bottom),
-                zone: { x: 0, y: h - bottom, w, h: bottom },
+                x: width / 2,
+                y: height - inset(bottom),
+                zone: { x: 0, y: height - bottom, w: width, h: bottom },
             },
-            { handle: 'left', x: inset(left), y: h / 2, zone: { x: 0, y: top, w: left, h: innerH } },
+            {
+                handle: 'left',
+                x: inset(left),
+                y: height / 2,
+                zone: { x: 0, y: top, w: left, h: innerH },
+            },
             {
                 handle: 'right',
-                x: w - inset(right),
-                y: h / 2,
-                zone: { x: w - right, y: top, w: right, h: innerH },
+                x: width - inset(right),
+                y: height / 2,
+                zone: { x: width - right, y: top, w: right, h: innerH },
             },
             ...gaps.value,
         );
     }
-    const offset = Math.min(w / 2, h / 2, 18 * pixel + radius * 0.5);
+
+    const offset = Math.min(width / 2, height / 2, 18 * pixel + radius * 0.5);
     list.push({ handle: 'radius', x: offset, y: offset });
+
     return list;
 });
 const hovered = ref<number>();
 const current = computed(() => props.active?.index ?? hovered.value);
 const hot = computed(() => (current.value === undefined ? undefined : grips.value[current.value]));
-function zoneStyle(b: Box) {
-    return { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' };
+
+function zoneStyle(bounds: Box): { left: string; top: string; width: string; height: string } {
+    return {
+        left: bounds.x + 'px',
+        top: bounds.y + 'px',
+        width: bounds.w + 'px',
+        height: bounds.h + 'px',
+    };
 }
-function start(e: PointerEvent, grip: Grip, index: number) {
+
+function start(event: PointerEvent, grip: Grip, index: number): void {
     hovered.value = undefined;
-    emit('adjust', e, grip.handle, index);
+    emit('adjust', event, grip.handle, index);
 }
 </script>
 <template>

@@ -7,51 +7,79 @@ import { DialogSurface, InputControl, ToolButton } from '../../ui';
 import type { CanvasAction, CanvasIndex } from '../../core/canvasFiles';
 
 const props = defineProps<{
-    index: CanvasIndex
-    current?: CanvasIndex['items'][number]
-    canClear?: boolean
-    disabled: boolean
-    manage: (action: CanvasAction | { type: 'clear' }) => void
+    index: CanvasIndex;
+    current?: CanvasIndex['items'][number];
+    canClear?: boolean;
+    disabled: boolean;
+    manage: (action: CanvasAction | { type: 'clear' }) => void;
 }>();
 const list = ref<HTMLElement>();
 onMounted(() => {
     const current = list.value?.querySelector<HTMLElement>('[aria-current=page]');
-    if (current && list.value && list.value.scrollHeight > list.value.clientHeight)
+
+    if (current && list.value && list.value.scrollHeight > list.value.clientHeight) {
         current.scrollIntoView({ block: 'nearest' });
+    }
 });
 const dialog = ref<HTMLDialogElement>();
 const input = ref<HTMLInputElement>();
 const mode = ref<'new' | 'rename' | 'clear'>('new');
 const name = ref('');
 const error = ref('');
-function show(action: typeof mode.value) {
+
+function show(action: typeof mode.value): void {
     error.value = '';
     mode.value = action;
+
     if (action === 'new') {
-        let i = 1;
-        while (props.index.items.some((c) => c.name.toLowerCase() === 'untitled ' + i)) i ++;
-        name.value = 'Untitled ' + i;
-    } else if (props.current) name.value = props.current.name;
-    if (! dialog.value?.open) dialog.value?.showModal();
+        let currentIndex = 1;
+
+        while (
+            props.index.items.some(
+                (canvas) => canvas.name.toLowerCase() === 'untitled ' + currentIndex,
+            )
+        ) {
+            currentIndex++;
+        }
+
+        name.value = 'Untitled ' + currentIndex;
+    } else if (props.current) {
+        name.value = props.current.name;
+    }
+
+    if (! dialog.value?.open) {
+        dialog.value?.showModal();
+    }
+
     nextTick(() => input.value?.select());
 }
-function run(action: CanvasAction | { type: 'clear' }) {
-    if (props.disabled) return;
+
+function run(action: CanvasAction | { type: 'clear' }): void {
+    if (props.disabled) {
+        return;
+    }
+
     error.value = '';
+
     try {
         props.manage(action);
         dialog.value?.close();
-    } catch (e) {
+    } catch (currentError) {
         error.value =
-            e instanceof Error && ! (e instanceof DOMException)
-                ? e.message
+            currentError instanceof Error && ! (currentError instanceof DOMException)
+                ? currentError.message
                 : 'Could not save this change. Check browser storage and try again.';
     }
 }
-function submit() {
-    if (mode.value === 'clear') run({ type: 'clear' });
-    else if (mode.value === 'new') run({ type: 'new', name: name.value });
-    else if (props.current) run({ type: 'rename', name: name.value, id: props.current.id });
+
+function submit(): void {
+    if (mode.value === 'clear') {
+        run({ type: 'clear' });
+    } else if (mode.value === 'new') {
+        run({ type: 'new', name: name.value });
+    } else if (props.current) {
+        run({ type: 'rename', name: name.value, id: props.current.id });
+    }
 }
 </script>
 <template>

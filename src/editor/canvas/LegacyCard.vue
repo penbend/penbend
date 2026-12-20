@@ -2,15 +2,15 @@
 import { Bookmark, MapPin } from '@lucide/vue';
 
 defineProps<{
-  title: string
-  country: string
-  photo: string
-  bookmark: string
-  x: string
-  y: string
-  radius: string
-  width: string
-  height: string
+    title: string;
+    country: string;
+    photo: string;
+    bookmark: string;
+    x: string;
+    y: string;
+    radius: string;
+    width: string;
+    height: string;
 }>();
 </script>
 

@@ -236,7 +236,11 @@ export function useInlineText(
         const index = element?.closest<HTMLElement>('[data-text-index]')?.dataset.textIndex;
         const source = layer.value?.source;
 
-        if (index === undefined && child.value?.componentPath && ! focus.value) {
+        if (
+            index === undefined &&
+            child.value?.componentPath &&
+            (! focus.value || focus.value.saved)
+        ) {
             return void editDefinition();
         }
 

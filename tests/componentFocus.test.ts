@@ -104,3 +104,42 @@ test('frame sizing, alignment and mobile overrides round trip into scoped CSS', 
     assert.match(code, /gap: 12px/);
     assert.match(code, /height: max-content/);
 });
+
+test('returning to a parent component retains nested drafts without applying its own draft twice', () => {
+    const page = empty();
+    const owner = add(page, 'vue', 0, 0);
+    const parent: ComponentFocus = {
+        owner: owner.id,
+        site: 'p',
+        project: 'project',
+        path: 'Panel.vue',
+        saved: { path: 'app/Panel.vue', vite: 'project', values: {} },
+        name: 'Panel',
+        x: 10,
+        y: 10,
+        w: 200,
+        h: 300,
+    };
+    const child: ComponentFocus = {
+        ...parent,
+        parent,
+        site: 'c',
+        path: 'Header.vue',
+        saved: { path: 'app/Header.vue', vite: 'project', values: {} },
+        name: 'Header',
+    };
+    const panel = copy(focusPage(page, parent)!);
+    panel.nodes[0].source!.nested = { p: { color: 'red' } };
+    const edited = mergeFocus(page, parent, panel);
+    const header = copy(focusPage(edited, child)!);
+    header.nodes[0].source!.nested = { c: { color: 'blue' } };
+    const updated = mergeFocus(edited, child, header);
+    const back = focusPage(updated, parent)!;
+    assert.deepEqual(back.nodes[0].source, panel.nodes[0].source);
+    assert.deepEqual(
+        back.definitions?.map((item) => item.source),
+        [header.nodes[0].source],
+    );
+    assert.equal(updated.definitions?.length, 2);
+    assert.equal(page.definitions?.length ?? 0, 0);
+});

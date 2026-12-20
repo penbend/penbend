@@ -11,6 +11,7 @@ import {
 import { drawnComponents } from '../../frameworks/vue/structure.ts';
 
 export type ComponentFocus = Box & {
+    parent?: ComponentFocus;
     owner: string;
     site: string;
     project: string;
@@ -58,6 +59,8 @@ export function focusPage(page: Page, focus: ComponentFocus): Page | undefined {
             h: focus.h,
             source: def?.source ?? focus.saved,
         });
+        // Include edits to nested definitions when returning to their parent.
+        result.definitions = page.definitions?.filter((item) => item !== def);
         result.tokens = page.tokens;
         result.viteTokens = page.viteTokens;
 

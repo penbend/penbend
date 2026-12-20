@@ -61,6 +61,7 @@ export interface Canvas
     context: Ref<Page | undefined>;
     enterFocus: (target: ComponentFocus) => void;
     exitFocus: () => void;
+    backFocus: () => void;
     clearBreakpoint: (key?: (typeof layoutKeys)[number]) => void;
     documentPage: ComputedRef<Page>;
     left: Ref<boolean>;
@@ -205,7 +206,7 @@ export function useCanvas(
         duplicateChild,
         undo,
         fit,
-        exitFocus,
+        exitFocus: backFocus,
         clearToast,
     });
 
@@ -254,16 +255,35 @@ export function useCanvas(
 
     function enterFocus(target: ComponentFocus): void {
         if (focus.value) {
-            return;
+            if (! focus.value.saved || ! target.saved) {
+                return;
+            }
+
+            target = { ...target, parent: focus.value, owner: focus.value.owner };
+        } else {
+            camera = { x: tx.value, y: ty.value, zoom: scale.value };
+            context.value = canvasHistory.value.current;
         }
 
-        camera = { x: tx.value, y: ty.value, zoom: scale.value };
-        context.value = canvasHistory.value.current;
         breakpoint.value = 'base';
         focus.value = target;
         tool();
         tab.value = 'Design';
         pick(page.value.nodes[0].id);
+        fitViewport();
+    }
+
+    function backFocus(): void {
+        const previous = focus.value;
+
+        if (! previous?.parent) {
+            return exitFocus();
+        }
+
+        breakpoint.value = 'base';
+        focus.value = previous.parent;
+        tool();
+        pick(page.value.nodes[0].id, previous.site);
         fitViewport();
     }
 
@@ -354,6 +374,7 @@ export function useCanvas(
         context,
         enterFocus,
         exitFocus,
+        backFocus,
         breakpoint,
         clearBreakpoint,
         movingFrame: drag.movingFrame,

@@ -344,6 +344,7 @@ export default {
     sharedChangesUpdateThisComponentAcrossTheCanvas:
         'Shared changes update this component across the canvas',
     shared: 'Shared',
+    componentAlreadyOpen: 'This component is already open.',
     returnToPageEscape: 'Return to page (Escape)',
     done: 'Done',
     building: 'Building…',

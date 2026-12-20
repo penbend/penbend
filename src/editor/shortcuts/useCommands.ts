@@ -396,7 +396,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
         }
 
         if (child) {
-            if (child.componentPath && ! focus) {
+            if (child.componentPath && (! focus || focus.saved)) {
                 add('Edit component', Diamond, hooks.editDefinition);
             }
 
@@ -641,7 +641,13 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
         }
 
         if (focus) {
-            add('Return to page', CornerUpLeft, currentCanvas.exitFocus, 'Esc', 'Canvas');
+            add(
+                focus.parent ? 'Return to component' : 'Return to page',
+                CornerUpLeft,
+                currentCanvas.backFocus,
+                'Esc',
+                'Canvas',
+            );
         }
 
         if (! focus?.saved) {

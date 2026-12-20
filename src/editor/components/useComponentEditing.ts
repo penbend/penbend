@@ -1,4 +1,5 @@
 import { computed, type ComputedRef, type Ref, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { creationName, projectFolders } from '../../core/creation';
 import { copy, type Instance, node, type Variant } from '../../core/model';
@@ -98,6 +99,7 @@ export function useComponentEditing(
         multiple,
     } = canvas;
     const { busy, site, options: destinations, failure, run } = editing;
+    const { t } = useI18n();
 
     const opening = ref(false);
     // Hidden definitions have no mounted LiveView to rebuild their template drafts.
@@ -146,7 +148,7 @@ export function useComponentEditing(
             ! source?.vite ||
             ! site?.componentPath ||
             ! box.value ||
-            focus.value ||
+            (focus.value && (! focus.value.saved || draftComponent.value)) ||
             busy.value ||
             opening.value
         ) {
@@ -154,6 +156,13 @@ export function useComponentEditing(
         }
 
         const path = site.componentPath;
+
+        for (let ancestor = focus.value; ancestor; ancestor = ancestor.parent) {
+            if (ancestor.path === path && ancestor.project === source.vite) {
+                return toast(t('componentAlreadyOpen'));
+            }
+        }
+
         const target = {
             owner: parent.id,
             site: site.id,

@@ -104,6 +104,7 @@ const {
     focus,
     context,
     exitFocus,
+    backFocus,
     breakpoint,
     clearBreakpoint,
     canvases,
@@ -1064,12 +1065,12 @@ const {
         class="component-path"
         :aria-label="$t('componentPath')"
       >
-        <ToolButton @click="exitFocus">
-          {{ activeParent?.name }}
+        <ToolButton @click="backFocus">
+          {{ focus.parent?.name ?? activeParent?.name }}
         </ToolButton><span> / </span>
         <b :title="$t('sharedChangesUpdateThisComponentAcrossTheCanvas')"><Diamond />{{ focus.name }} <small>{{ $t('shared') }}</small></b>
         <ToolButton
-          :tooltip="$t('returnToPageEscape')"
+          :tooltip="focus.parent ? $t('done') : $t('returnToPageEscape')"
           @click="exitFocus"
         >
           {{ $t('done') }}
@@ -1373,7 +1374,7 @@ const {
               @swap="structureChanged"
             />
             <ToolButton
-              v-if="child.componentPath && !focus && !extracted"
+              v-if="child.componentPath && (!focus || (focus.saved && !draftComponent)) && !extracted"
               :disabled="opening"
               :tooltip="$t('editInPlace')"
               @click="editDefinition"

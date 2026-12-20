@@ -2,8 +2,10 @@
 import { computed, onUnmounted, ref } from 'vue';
 
 import { editInstance, templateId } from '../../core/instanceChanges';
+import { utilityForCascade } from '../../core/utilities';
 import { ToolButton } from '../../ui';
 import { useInspectorDrag } from '../../ui/composables/useInspectorDrag';
+import { stylesheetPropertiesFor } from '../preview/boxModel';
 import { type ChildView } from '../preview/session';
 import { type Grip, spacingChange, spacingField, spacingGrips } from '../preview/vueSpacing';
 
@@ -31,6 +33,7 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
         list.filter((utility) => ! utility.breakpoint),
         values,
         side,
+        stylesheetPropertiesFor(view),
     );
     const field = p.scope
         ? list.find(
@@ -96,16 +99,18 @@ function hug(axis: 'width' | 'height'): void {
         return;
     }
 
-    const useClass =
-        field?.choices.includes(name) &&
-        ! (axis in (p.source.nested?.[templateId(p.view.id)] ?? {}));
+    const values = p.source.nested?.[templateId(p.view.id)] ?? {};
+    const choices =
+        field && utilityForCascade(field, values, stylesheetPropertiesFor(p.view)).choices;
+    const token = choices?.includes(name + '!') ? name + '!' : name;
+    const useClass = choices?.includes(token) && ! (axis in values);
     emit(
         'edit',
         editInstance(
             p.source,
             p.view.id,
             useClass && field
-                ? { [field.key]: field.current === name ? undefined : name }
+                ? { [field.key]: field.current === token ? undefined : token }
                 : { [axis]: 'fit-content' },
         ),
     );

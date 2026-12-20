@@ -534,6 +534,9 @@ export default {
     size: 'Size',
     default: 'Default',
     fromCSS: 'From CSS',
+    applyOverrides: 'Apply overrides',
+    importantUtilityHint:
+        'Tailwind’s ! modifier gives these utilities priority over the project stylesheet.',
     cssOverrides: 'CSS overrides {classes} at this width.',
     useInlineCSS: 'Use Inline CSS',
     auto: 'Auto',

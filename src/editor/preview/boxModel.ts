@@ -21,11 +21,19 @@ export interface BoxModel {
     parentGap: string;
     rules: Declaration[];
     overriddenClasses: string[];
+    stylesheetProperties: string[];
 }
 
 // Each measurement belongs to a specific frame, even when two previews share
 // a source and site ID. Only the current selection requests CSS rules.
 export const inspectionFrames = new WeakMap<ChildView, HTMLIFrameElement>();
+
+// The drag handles share the inspector's latest read for this rendered layer.
+const measuredProperties = new WeakMap<ChildView, string[]>();
+
+export function stylesheetPropertiesFor(target: ChildView): string[] | undefined {
+    return measuredProperties.get(toRaw(target));
+}
 
 function edges(value: unknown): boolean {
     return Array.isArray(value) && value.length === 4 && value.every(Number.isFinite);
@@ -62,7 +70,11 @@ function readBox(value: BoxModel | undefined): BoxModel | undefined {
         ? value.overriddenClasses.slice(0, 100).filter(shortText)
         : [];
 
-    return { ...value, rules, overriddenClasses };
+    const stylesheetProperties = Array.isArray(value.stylesheetProperties)
+        ? value.stylesheetProperties.slice(0, 4).filter(shortText)
+        : [];
+
+    return { ...value, rules, overriddenClasses, stylesheetProperties };
 }
 
 function inspectBox(target: ChildView, update: (box?: BoxModel) => void): () => void {
@@ -91,6 +103,13 @@ export function useBoxModel(target: () => ChildView | undefined): ShallowRef<Box
             if (current) {
                 onCleanup(
                     inspectBox(current, (measurement) => {
+                        if (measurement) {
+                            measuredProperties.set(
+                                toRaw(current),
+                                measurement.stylesheetProperties,
+                            );
+                        }
+
                         box.value = measurement;
                     }),
                 );

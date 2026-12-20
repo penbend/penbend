@@ -138,3 +138,31 @@ test('static utility choices are compiled by Tailwind and preserve variants, whi
         /utility/i,
     );
 });
+
+test('spacing and size overrides round trip through source and preview', async (context) => {
+    const root = await mkdtemp(join(tmpdir(), 'canvas-size-'));
+    context.after(() => rm(root, { recursive: true, force: true }));
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
+    await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+    const project = await viteProject(root);
+    const path = 'src/Sidebar.vue';
+    const file = join(root, path);
+    await writeFile(file, '<template><nav class="subhead gap-6 p-32" /></template>');
+    const before = await buildPreview(project, path);
+    const id = before.entry!.elements[0].id;
+    const edits = {
+        [id]: { 'tw-gap': 'gap-6!', 'tw-p': 'p-4!', 'tw-width': 'w-48!', 'tw-height': 'h-16!' },
+    };
+    const classes = 'subhead gap-6! p-4! w-48! h-16!';
+    assert.equal(previewEdits(before.entry, edits).classes[id], classes);
+    const result = await applyPreview(project, path, before.version!, edits, () => true);
+    assert.equal(
+        await readFile(file, 'utf8'),
+        '<template><nav class="' + classes + '" /></template>',
+    );
+    const updatedId = result.entry!.elements[0].id;
+    assert.equal(
+        previewEdits(result.entry, { [updatedId]: { 'tw-gap': 'gap-3!' } }).classes[updatedId],
+        classes.replace('gap-6!', 'gap-3!'),
+    );
+});

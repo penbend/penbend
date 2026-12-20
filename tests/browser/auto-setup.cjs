@@ -283,7 +283,7 @@ test('linked Vue layers keep native refs and measure both roots of a named compo
     assert.deepEqual(layers.map(site => site.h), [70, 70]);
 });
 
-test('stylesheet-driven navigation opens editable CSS and reports overridden utilities', async t => {
+test('stylesheet-driven navigation applies size and spacing edits over project CSS', async t => {
     const { launch } = await import('../../src/server/server.ts');
     const { connections } = await import('../../src/server/connections.ts');
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-inspector-'));
@@ -291,11 +291,11 @@ test('stylesheet-driven navigation opens editable CSS and reports overridden uti
     const root = join(dir, 'atlas');
     await fs.cp('examples/vue/atlas', root, { recursive: true });
     await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
-    const source = '<template><nav><div class="p-4">Recent</div></nav></template>';
+    const source = '<template><nav><div class="p-4 gap-6 flex md:w-20" style="height:25px">Recent</div></nav></template>';
     const file = join(root, 'src/components/Sidebar.vue');
     await fs.writeFile(file, source);
     await fs.appendFile(join(root, 'src/style.css'),
-        '\nbody nav {display:flex; flex-direction:column; gap:3px; padding:0 12px;}');
+        '\nbody nav {display:flex; flex-direction:column; gap:3px; padding:0 12px; width:215px; height:180px;} body nav > div {gap:8px; width:120px; height:36px;}');
     const folders = await connections(dir, [{dir: root, writable: false}], dir, dir);
     const server = await launch({dir, dist: 'dist', port: 0, projects: folders.projects, folders});
     t.after(() => server.close());
@@ -326,9 +326,30 @@ test('stylesheet-driven navigation opens editable CSS and reports overridden uti
     assert.equal(await selected('Tailwind Gap'), '3px');
     assert.equal(await selected('Tailwind Padding'), '0px 12px');
     assert.equal(await selected('Tailwind Wrap'), 'No wrap');
-    await label('Tailwind Gap').selectOption('gap-6');
+    for (const [field, token] of [['Gap', 'gap-6!'], ['Padding', 'p-4!'], ['Width', 'w-48!'], ['Height', 'h-24!']]) {
+        await label('Tailwind ' + field).selectOption(token, {timeout: 3000});
+        await page.frameLocator('iframe').first().locator('nav[class~="' + token + '"]').waitFor();
+    }
+    const measurements = await nav.evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.gap, style.padding, style.width, style.height];
+    });
+    assert.deepEqual(measurements, ['24px', '16px', '192px', '96px']);
+    await button('Reset Gap').click();
+    await page.locator('.box-model .metrics').getByText('3px').waitFor();
+    await page.locator('.layer-tree').getByText('div', {exact:true}).first().click();
     await inspector.getByText(/overrides gap-6/).waitFor();
-    await inspector.getByRole('button', {name: 'Use Inline CSS'}).click();
-    assert.equal(await label('Gap').inputValue(), '3');
+    // A base override would suppress the responsive width or inline height.
+    for (const axis of ['Width', 'Height']) {
+        assert.equal(await label('Tailwind ' + axis).locator('option[value$="!"]').count(), 0);
+    }
+    await button('Apply overrides').click();
+    await page.locator('.box-model .metrics').getByText('24px').waitFor();
+    assert.equal(await selected('Tailwind Gap'), 'gap-6!');
+    await page.keyboard.press('Control+z');
+    await inspector.getByText(/overrides gap-6/).waitFor();
+    await label('Tailwind Padding').selectOption('p-2');
+    await nav.locator('.p-2').waitFor();
+    assert.equal(await nav.locator('div').evaluate(el => getComputedStyle(el).padding), '8px');
     assert.equal(await fs.readFile(file, 'utf8'), source);
 });

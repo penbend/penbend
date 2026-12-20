@@ -1,3 +1,5 @@
+import { utilityForCascade } from '../../core/utilities.ts';
+
 import type { Box, PropValue } from '../../core/model';
 import type { Utility } from '../../core/utilities';
 import type { ChildView } from './session';
@@ -84,6 +86,7 @@ export function spacingField(
     fields: Utility[],
     values: Record<string, PropValue>,
     side: Side,
+    stylesheetProperties?: string[],
 ): Utility | undefined {
     const gap = side.startsWith('gap');
     const property = gap ? 'gap' : 'padding-' + side;
@@ -115,7 +118,7 @@ export function spacingField(
         );
 
     if (field && ! field.shadowed) {
-        return field;
+        return utilityForCascade(field, values, stylesheetProperties);
     }
 }
 
@@ -128,7 +131,7 @@ export function spacingChange(
     const px = Math.max(0, Math.min(9999, Math.round(desired)));
     const stops =
         field?.choices.flatMap((value) => {
-            const token = value.split('-').at(-1);
+            const token = value.replace(/!$/, '').split('-').at(-1);
             const size = token === 'px' ? 1 : Number(token) * unit;
 
             return Number.isFinite(size) ? [{ size, value }] : [];

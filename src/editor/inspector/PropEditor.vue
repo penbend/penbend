@@ -424,6 +424,7 @@ function edit(field: Field, event: Event): void {
       :scope="styleScope"
       :utilities="styleTarget.element.utilities"
       :overridden-classes="box?.overriddenClasses"
+      :stylesheet-properties="box?.stylesheetProperties"
       :container="entry?.elements.some((s) => s.id === styleTarget?.id && (s.tree?.close !== undefined || s.element?.forwarded))"
       :style-values="styleTarget.element.style"
       :links="styleTarget.element.links"

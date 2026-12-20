@@ -203,7 +203,7 @@ function emptyLabel(field: Utility): string {
             v-option-preview="(v) => emit('preview', field.key, v)"
             :class="{ changed: field.key in values }"
             :aria-label="'Tailwind ' + field.label"
-            :title="currentClass(field) || emptyLabel(field)"
+            :title="field.choices[0]?.endsWith('!') ? $t('importantUtilityHint') : currentClass(field) || emptyLabel(field)"
             :value="values[field.key] ?? field.current"
             @change="select(field, $event)"
           >
@@ -214,10 +214,10 @@ function emptyLabel(field: Utility): string {
               {{ emptyLabel(field) }}
             </option>
             <option
-              v-if="field.current && !field.choices.includes(field.current)"
-              :value="field.current"
+              v-if="currentClass(field) && !field.choices.includes(currentClass(field))"
+              :value="currentClass(field)"
             >
-              {{ field.current }}
+              {{ currentClass(field) }}
             </option>
             <option
               v-for="name in field.choices"

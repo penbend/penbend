@@ -61,8 +61,9 @@ export function utilityFamilies(css: string, source: string): Family[] {
     }
 
     add('gap', 'Gap', 'gap', prefix('gap', spacing));
-    add('width', 'Width', 'width', ['w-auto', 'w-full', 'w-fit', 'w-max', 'w-min']);
-    add('height', 'Height', 'height', ['h-auto', 'h-full', 'h-fit', 'h-max', 'h-min']);
+    const sizes = 'auto full fit max min ' + spacing + ' 36 40 44 48 52 56 60 64 72 80 96';
+    add('width', 'Width', 'width', prefix('w', sizes));
+    add('height', 'Height', 'height', prefix('h', sizes));
 
     for (const field of layoutFields) {
         add(
@@ -142,6 +143,15 @@ export function utilityFamilies(css: string, source: string): Family[] {
                     choices,
                 });
             }
+        }
+    }
+
+    // Resolve conflicts with project styles only for base size and spacing.
+    // The project's compiler must emit the important declaration before it
+    // can be offered as a choice or used in a reviewed patch.
+    for (const family of families) {
+        if (['tw-width', 'tw-height', 'tw-p', 'tw-gap'].includes(family.key)) {
+            family.choices.push(...family.choices.map((name) => name + '!'));
         }
     }
 
@@ -305,7 +315,7 @@ export function verifyUtilities(
         const token = rule.selector
             .slice(1)
             .replace(/\\32 /g, '2')
-            .replace(/\\([.:[\]])/g, '$1');
+            .replace(/\\([!.:[\]])/g, '$1');
 
         if (token.includes(':')) {
             const condition = rule.parent;
@@ -317,7 +327,7 @@ export function verifyUtilities(
         const properties = generated.get(token) ?? new Set<string>();
 
         for (const node of rule.nodes) {
-            if (node.type === 'decl') {
+            if (node.type === 'decl' && (! token.endsWith('!') || node.important)) {
                 properties.add(node.prop);
             }
         }

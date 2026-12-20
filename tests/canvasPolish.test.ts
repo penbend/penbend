@@ -61,6 +61,24 @@ test('spacing prefers existing axis utilities, handles active breakpoints and re
     assert.equal(spacingChange('gap-y', 32).key, 'gap');
 });
 
+test('dragging a spacing grip preserves the active Tailwind priority', () => {
+    const gap = {
+        key: 'tw-gap',
+        label: 'Gap',
+        property: 'gap',
+        current: 'gap-2',
+        choices: ['gap-2', 'gap-4', 'gap-2!', 'gap-4!'],
+        shadowed: false,
+    };
+
+    const draft = spacingField([gap], { 'tw-gap': 'gap-2!' }, 'gap-y');
+    assert.equal(spacingChange('gap-y', 16, draft).value, 'gap-4!');
+    const plain = spacingField([gap], {}, 'gap-y');
+    assert.equal(spacingChange('gap-y', 16, plain).value, 'gap-4');
+    const blocked = spacingField([gap], {}, 'gap-y', ['gap']);
+    assert.equal(spacingChange('gap-y', 16, blocked).value, 'gap-4!');
+});
+
 test('Vue handles use real grid gaps, excluding margins and descendants', () => {
     const view = {
         id: 'a',

@@ -97,7 +97,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 'font-size', 'font-weight', 'color', 'background-color',
             ])
 
-            function record(selector, block, fromParent) {
+            function record(selector, block, fromParent, layered = false) {
                 const groups = new Map()
                 for (const name of Array.from(block)) {
                     const gap = name === 'row-gap' || name === 'column-gap'
@@ -116,7 +116,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                         const priority = block.getPropertyPriority(property)
                         const value = block.getPropertyValue(property) + (priority ? ' !important' : '')
                         groups.set(property, entries.length)
-                        entries.push({ selector, property, value, fromParent, priority, spacing })
+                        entries.push({ selector, property, value, fromParent, priority, spacing, layered })
                     }
                     const index = groups.get(property)
                     const physical = name.replace(/(inline|block)-(start|end)/, edge => logical[edge])
@@ -133,23 +133,38 @@ window.startCanvas = function startCanvas(createRenderer) {
                 }
             }
 
-            function collect(list) {
+            function collect(list, layered = false) {
                 for (const rule of list) {
                     if (rule instanceof CSSStyleRule) {
                         const selector = rule.selectorText
                         if (el.matches(selector)) {
-                            record(selector, rule.style, false)
+                            record(selector, rule.style, false, layered)
                         }
                         if (parent && parent.matches(selector)) {
                             record(selector, rule.style, true)
                         }
                     } else if (rule.cssRules) {
-                        collect(rule.cssRules)
+                        collect(rule.cssRules, layered || rule instanceof CSSLayerBlockRule)
                     }
                 }
             }
 
+            function controlName(key) {
+                const name = key.slice(prefix.length)
+                if (name.startsWith('padding-')) {
+                    return 'padding'
+                }
+                if (name === 'row-gap' || name === 'column-gap') {
+                    return 'gap'
+                }
+                if (name === 'width' || name === 'height') {
+                    return name
+                }
+            }
+
             const winners = new Set()
+            const protectedProperties = new Set()
+            const stylesheetProperties = new Set()
             try {
                 for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
                     if (!sheet.disabled) {
@@ -168,10 +183,20 @@ window.startCanvas = function startCanvas(createRenderer) {
                 for (const [key, { fromParent, inline }] of markers) {
                     const source = fromParent ? outer : style
                     const winner = entries[parseInt(source.getPropertyValue(key), 10)]
+                    const control = controlName(key)
                     if (inline !== undefined && (!winner?.priority || entries[inline].priority)) {
                         winners.add(entries[inline])
+                        protectedProperties.add(control)
                     } else if (winner) {
                         winners.add(winner)
+                        // Normal unlayered rules beat Tailwind's utilities layer.
+                        // Inline styles and explicit !important stay in control.
+                        const previewingOverride = winner.priority && winner.selector.endsWith('!')
+                        if (winner.priority && !previewingOverride) {
+                            protectedProperties.add(control)
+                        } else if (control && (!winner.layered || previewingOverride)) {
+                            stylesheetProperties.add(control)
+                        }
                     }
                 }
             } finally {
@@ -194,8 +219,37 @@ window.startCanvas = function startCanvas(createRenderer) {
                     overriddenClasses.add(name)
                 }
             }
+            for (const property of protectedProperties) {
+                stylesheetProperties.delete(property)
+            }
+            // A base ! would also suppress responsive, state and axis utilities.
+            for (const token of el.classList) {
+                const base = token.split(':').at(-1)
+                if (/^!?p[trblxyse]-/.test(base)) {
+                    stylesheetProperties.delete('padding')
+                }
+                if (base === token) {
+                    continue
+                }
+                if (/^!?p-/.test(base)) {
+                    stylesheetProperties.delete('padding')
+                }
+                if (/^!?gap-/.test(base)) {
+                    stylesheetProperties.delete('gap')
+                }
+                if (/^!?w-/.test(base)) {
+                    stylesheetProperties.delete('width')
+                }
+                if (/^!?h-/.test(base)) {
+                    stylesheetProperties.delete('height')
+                }
+            }
             const rules = Array.from(winners).filter(entry => entry.spacing).reverse()
-            return { rules, overriddenClasses: Array.from(overriddenClasses) }
+            return {
+                rules,
+                overriddenClasses: Array.from(overriddenClasses),
+                stylesheetProperties: Array.from(stylesheetProperties),
+            }
         }
 
         function inspectBox(id) {
@@ -227,7 +281,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             }
 
             const parentLayout = outer && /flex|grid/.test(outer.display)
-            const { rules, overriddenClasses } = inspectCascade(el, parentLayout ? parent : null, style)
+            const { rules, overriddenClasses, stylesheetProperties } = inspectCascade(el, parentLayout ? parent : null, style)
             return {
                 tag: el.localName,
                 margin: edges('margin'),
@@ -239,6 +293,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 minHeight: style.minHeight,
                 parentGap: parentLayout ? outer.gap : '',
                 overriddenClasses,
+                stylesheetProperties,
                 rules: rules.slice(-60),
             }
         }

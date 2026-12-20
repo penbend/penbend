@@ -5,6 +5,7 @@ import { computed, ref } from 'vue';
 import { typeKeys } from '../../core/appearance';
 import { type ElementStyle } from '../../core/elementStyle';
 import { layoutFields } from '../../core/layout';
+import { type Utility, utilityForCascade } from '../../core/utilities';
 import { ColorField, SegmentedControl, SelectControl, ToolButton } from '../../ui';
 import InlineMetrics from './InlineMetrics.vue';
 import LayoutEditor from './LayoutEditor.vue';
@@ -12,7 +13,6 @@ import TypeControls from './TypeControls.vue';
 import UtilityEditor from './UtilityEditor.vue';
 
 import type { PropValue } from '../../core/model';
-import type { Utility } from '../../core/utilities';
 
 const props = defineProps<{
     values: Record<string, PropValue>;
@@ -22,6 +22,7 @@ const props = defineProps<{
     scope?: string;
     utilities?: Utility[];
     overriddenClasses?: string[];
+    stylesheetProperties?: string[];
     container?: boolean;
     textLayer?: boolean;
 }>();
@@ -65,13 +66,33 @@ const blocked = computed(() => {
 
 const otherFields = computed(
     () =>
-        props.utilities?.filter((utility) =>
-            currentScope.value
-                ? utility.breakpoint === currentScope.value
-                : ! utility.breakpoint &&
-                  ! layoutFields.some((def) => 'tw-' + def.key === utility.key),
-        ) ?? [],
+        props.utilities
+            ?.filter((utility) =>
+                currentScope.value
+                    ? utility.breakpoint === currentScope.value
+                    : ! utility.breakpoint &&
+                      ! layoutFields.some((def) => 'tw-' + def.key === utility.key),
+            )
+            .map((field) => utilityForCascade(field, props.values, props.stylesheetProperties)) ??
+        [],
 );
+
+// Older drafts can already contain several ineffective choices. Repair only
+// those the compiler verified and keep the whole action undoable in one step.
+const overrides = computed(() => {
+    const changes: Record<string, string> = {};
+
+    for (const field of otherFields.value) {
+        const name = String(props.values[field.key] ?? field.current);
+
+        if (blocked.value.includes(name) && field.choices.includes(name + '!')) {
+            changes[field.key] = name + '!';
+        }
+    }
+
+    return changes;
+});
+
 const layout = computed(
     () =>
         props.container ||
@@ -140,7 +161,17 @@ function display(key: keyof ElementStyle): string {
     role="status"
   >
     <span>{{ $t('cssOverrides', { classes: blocked.join(', ') }) }}</span>
-    <ToolButton @click="mode = 'Inline CSS'">
+    <ToolButton
+      v-if="Object.keys(overrides).length"
+      :tooltip="$t('importantUtilityHint')"
+      @click="emit('layout', overrides)"
+    >
+      {{ $t('applyOverrides') }}
+    </ToolButton>
+    <ToolButton
+      v-if="!Object.keys(overrides).length"
+      @click="mode = 'Inline CSS'"
+    >
       {{ $t('useInlineCSS') }}
     </ToolButton>
   </div>

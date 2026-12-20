@@ -13,6 +13,35 @@ export interface Utility {
     property: string;
 }
 
+// The menu and canvas grips must offer the same verified choices.
+export function utilityForCascade(
+    field: Utility,
+    values: Record<string, PropValue>,
+    stylesheetProperties: string[] = [],
+): Utility {
+    if (field.breakpoint || ! field.choices.some((name) => name.endsWith('!'))) {
+        return field;
+    }
+
+    const current = String(values[field.key] ?? field.current);
+    const needsOverride =
+        stylesheetProperties.includes(field.property) &&
+        ! field.shadowed &&
+        ! (field.property in values) &&
+        ! (
+            field.property === 'padding' &&
+            Object.keys(values).some((key) => key.startsWith('padding-'))
+        );
+    const important = current.endsWith('!') || needsOverride;
+    const choices = field.choices.filter((name) => name.endsWith('!') === important);
+
+    if (! choices.length) {
+        return field;
+    }
+
+    return { ...field, choices };
+}
+
 export interface ClassList {
     missing?: boolean;
     attrStart: number;

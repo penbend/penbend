@@ -40,6 +40,23 @@ Keep state and the operations that own it together. Extract a helper when it nam
 
 In Vue, use a component for an independently understandable part of the interface. Use a composable for a related set of reactive state, handlers and cleanup. For example, [canvas storage](../src/editor/canvas/useCanvasStorage.ts) owns persistence while [the viewport](../src/editor/canvas/useCanvasViewport.ts) owns pan and zoom. Pass only the dependencies a unit needs.
 
+### Vue partials
+
+When splitting a Vue component, keep each private partial in the same directory as the main component. Prefix its PascalCase filename with one underscore. Keep the import binding and template tag in PascalCase.
+
+```text
+review/
+    NewFiles.vue
+    _NewFilesSource.vue
+    _NewFilesWidth.vue
+```
+
+For example, `NewFiles.vue` imports `NewFilesSource` from `./_NewFilesSource.vue` and uses `<NewFilesSource />`. Keep the partial's styles and presentation logic with it. The parent owns the workflow and passes data through props, events or `v-model`.
+
+Use an ordinary PascalCase filename for a standalone component or a control shared across features. If another feature needs a partial, move the reusable part into the appropriate shared directory and remove the underscore. Composables keep their `useName.ts` naming.
+
+### Project and document boundaries
+
 Keep framework-specific parsing in its adapter. Keep stored keys, public exports, undo boundaries and the distinction between draft changes and source writes intact during refactors. Use disposable projects to test write paths.
 
 ## Formatting and checks

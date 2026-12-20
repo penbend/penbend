@@ -1,2 +1,2 @@
 export * from './model.ts';
-export type { DesignDoc } from './document.ts';
+export { createDocument, type DesignDoc } from './document.ts';

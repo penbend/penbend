@@ -98,7 +98,7 @@ export async function launch({ dir, dist, projects, folders, port, cloud }: Opti
             if (update) await update.update(data);
             if (pathname === '/local/info' || update) return reply(200, {
                 root, cloud, missing: folders?.missing(),
-                projects: projects.map(({ id, name, writable, root, css, stack, example }) => ({ id, name, writable, root, css, stack, example })),
+                projects: projects.map(({ id, name, writable, root, css, stack, example, aliases }) => ({ id, name, writable, root, css, stack, example, aliases })),
             });
             if (pathname === '/local/list') return reply(200, await library.list(data.folder));
             if (pathname === '/local/open') return reply(200, await library.open(data.path));

@@ -3,6 +3,7 @@ import { Check, Folder, Save, SaveAll } from '@lucide/vue';
 import { defineAsyncComponent, onBeforeUnmount, provide, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { reconnectProject } from '../core/document';
 import { add } from '../core/model';
 import { fileKey } from '../editor/host';
 import { fields, previews } from '../editor/preview/session';
@@ -69,6 +70,8 @@ function start(id: string) {
 }
 function edit(file: Opened, key?: string) {
     const root = info.value!.root;
+    for (const project of info.value!.projects)
+        if (project.aliases?.length) reconnectProject(file.document, project.aliases, project.id);
     if (file.path) {
         records(root).touch(file.path);
         history.replaceState(null, '', '#file=' + encodeURIComponent(file.path));

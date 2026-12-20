@@ -2,14 +2,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { unlinkSync } from 'node:fs';
 import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { viteProject } from '../frameworks/shared/vite.ts';
 
 export type Input = { dir: string; css?: string; writable: boolean }
 type Saved = { id: string; name: string; root: string; css?: string; identity: string }
-export type Connected = { id: string; name: string; writable: boolean; config: string; root?: string; css?: string; example?: boolean; stack?: string }
+export type Connected = { id: string; name: string; writable: boolean; config: string; root?: string; css?: string; example?: boolean; aliases?: string[]; stack?: string }
 async function stackOf(root: string) {
     try {
         const path = join(root, 'package.json');
@@ -21,6 +21,14 @@ async function stackOf(root: string) {
 }
 const atlas = fileURLToPath(new URL('../../examples/vue/atlas', import.meta.url));
 const editor = fileURLToPath(new URL('../..', import.meta.url));
+
+// The bundled example used to be connected by its absolute path and was
+// deliberately excluded from the user's registry of relinkable projects.
+export function exampleAliases(root: string) {
+    const paths = [join(root, 'samples/atlas')];
+    if (basename(root) === 'editor') paths.push(join(root, '../penbend/samples/atlas'));
+    return paths.map(path => createHash('sha256').update(path).digest('hex').slice(0, 24));
+}
 
 async function identity(root: string) {
     const { dev, ino } = await stat(root, { bigint: true });
@@ -80,7 +88,9 @@ export async function connections(library: string, inputs: Input[], cwd = proces
             if (JSON.stringify(item) !== JSON.stringify(previous))
                 await persist([...saved.filter(s => s.id !== id), item]);
         }
-        projects.push({ id, name, config, root, css: project.css, writable: input.writable, example, stack: await stackOf(root) });
+        projects.push({ id, name, config, root, css: project.css, writable: input.writable, example,
+            aliases: example ? exampleAliases(editor).filter(alias => ! saved.some(s => s.id === alias)) : undefined,
+            stack: await stackOf(root) });
     }
     // Explicit project lists stay isolated from the other remembered folders.
     for (const input of inputs) await connect(input, undefined, ! input.writable && await realpath(input.dir) === atlas);

@@ -1,21 +1,21 @@
 import { reactive, ref } from 'vue';
 
 import { historyKey, indexKey, readCanvas, readIndex } from '../core/canvasFiles';
-import { empty, history } from '../core/model';
+import { createDocument, type DesignDoc } from '../core/document';
+import { history } from '../core/model';
 
-import type { DesignDoc } from '../core/document';
 
 export type Info = {
     root: string
     cloud?: string
-    projects: { id: string; name: string; writable: boolean; root?: string; css?: string; stack?: string; example?: boolean }[]
+    projects: { id: string; name: string; writable: boolean; root?: string; css?: string; stack?: string; example?: boolean; aliases?: string[] }[]
     missing?: { id: string; name: string; root: string }[]
 }
 export type Opened = { path: string; revision: string | null; document: DesignDoc }
 export type Entry = { name: string; folder: boolean }
 export type Recent = { path: string; time: number }
 export const blank = (): Opened => ({
-    path: '', revision: null, document: { active: 'playground', canvases: [{ id: 'playground', name: 'Canvas 1', page: empty() }] },
+    path: '', revision: null, document: createDocument(),
 });
 
 export async function request<T>(action: string, data: object = {}): Promise<T> {

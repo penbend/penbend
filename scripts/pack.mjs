@@ -14,7 +14,7 @@ execFileSync(process.execPath, [
     'src/cli/index.ts', 'src/mcp/local.ts', 'src/server/vite-command.ts', 'src/core/index.ts', 'src/frameworks/react/sandboxPlugin.ts',
 ], { stdio: 'inherit' });
 const files = execFileSync('git', ['ls-files', '-z', 'examples', 'src']).toString().split('\0').filter(Boolean);
-for (const path of [...files, 'LICENSE', 'THIRD_PARTY.md', 'README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'docs/architecture.md']) cpSync(path, join(stage, path));
+for (const path of [...files, 'LICENSE', 'THIRD_PARTY.md', 'README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'docs/architecture.md', 'docs/coding-standards.md']) cpSync(path, join(stage, path));
 for (const framework of ['vue', 'react', 'shared']) {
     const boot = 'frameworks/' + framework + '/boot.js';
     cpSync('src/' + boot, join(stage, 'runtime', boot));

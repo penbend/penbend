@@ -68,7 +68,7 @@ Only open trusted designs and projects. Vite configuration and plugins execute o
 
 ## Development
 
-Run `npm run check` for lint, rule tests, type checking, build and Node tests. Run `npm run test:browser` with `PLAYWRIGHT_CORE` set to the absolute path of a compatible Playwright Core installation. Set `CHROMIUM_PATH` when needed. The test-only Laravel Vite plugin checks compatibility with connected projects.
+Use the [coding standards](docs/coding-standards.md) and run `npm run format` to apply the shared TypeScript style. Run `npm run check` for formatting, lint, rule tests, type checking, build and Node tests. Run `npm run test:browser` with `PLAYWRIGHT_CORE` set to the absolute path of a compatible Playwright Core installation. Set `CHROMIUM_PATH` when needed. The test-only Laravel Vite plugin checks compatibility with connected projects.
 
 See [Architecture](docs/architecture.md) for the source layout and embedding contract, [Contributing](CONTRIBUTING.md) for development checks and [Security](SECURITY.md) for responsible disclosure.
 

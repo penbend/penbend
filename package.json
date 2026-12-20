@@ -22,11 +22,13 @@
     "test:browser": "node --test tests/browser/*.cjs",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
-    "check": "npm run lint && npm run test:lint && npm run build && npm test",
+    "check": "npm run format:check && npm run lint && npm run test:lint && npm run build && npm test",
     "test:lint": "node --test scripts/eslint-rules/*.test.js",
     "start": "node src/cli/index.ts",
     "mcp": "node src/mcp/local.ts",
-    "pack:local": "npm run build && node scripts/pack.mjs"
+    "pack:local": "npm run build && node scripts/pack.mjs",
+    "format": "node scripts/format.mjs",
+    "format:check": "node scripts/format.mjs --check"
   },
   "dependencies": {
     "@lucide/vue": "^1.33.0",

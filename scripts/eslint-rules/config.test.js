@@ -38,3 +38,43 @@ test('Native date formatting belongs in the shared formatter', async () => {
     assert.ok(page.includes(rule));
     assert.ok(!formatter.includes(rule));
 });
+
+test('TypeScript readability rules catch compressed control flow and ambiguous types', async () => {
+    const ids = await violations('src/core/example.ts', [
+        'type Item = { visible: boolean };',
+        'const read = (item: Item) => {',
+        '    const visible = item.visible, fallback = false;',
+        '    if (!visible) return fallback;',
+        '    return visible ? 1 : fallback ? 2 : 3;',
+        '};',
+    ].join('\n'));
+
+    for (const rule of [
+        'curly',
+        'func-style',
+        'no-nested-ternary',
+        'one-var',
+        'space-unary-ops',
+        'penbend/separate-declarations',
+        '@typescript-eslint/consistent-type-definitions',
+        '@typescript-eslint/explicit-function-return-type',
+    ]) {
+        assert.ok(ids.includes(rule), rule);
+    }
+});
+
+test('Vue scripts use the same spacing and allow inline callbacks', async () => {
+    const ids = await violations('src/editor/Example.vue', [
+        '<script setup lang="ts">',
+        'interface Item { visible: boolean }',
+        'function visible(items: Item[]): Item[] {',
+        '    return items.filter((item) => item.visible);',
+        '}',
+        '</script>',
+        '<template><div /></template>',
+    ].join('\n'));
+
+    assert.ok(ids.includes('penbend/separate-declarations'));
+    assert.ok(!ids.includes('func-style'));
+    assert.ok(!ids.includes('@typescript-eslint/explicit-function-return-type'));
+});

@@ -10,6 +10,7 @@ import * as pluginImport from 'eslint-plugin-import-x';
 import betterTailwindcss from 'eslint-plugin-better-tailwindcss';
 import globals from 'globals';
 
+import { readability } from './scripts/typescript-style.mjs';
 import ui from './scripts/eslint-rules/index.js';
 
 const sharedComponents = readdirSync(new URL('./src/ui/components/', import.meta.url))
@@ -67,13 +68,6 @@ export default defineConfig(
               'argsIgnorePattern': '^_',
             }
           ],
-          'space-unary-ops': ['error', {
-            words: true,
-            nonwords: true,  // ← this enforces a space after symbols like !
-            overrides: {
-              '!': true,     // explicitly enforce space after !
-            }
-          }],
           'semi': ['error', 'always'],
           'comma-dangle': ['error', 'always-multiline'],
           'vue/multi-word-component-names': 'off',
@@ -115,6 +109,7 @@ export default defineConfig(
           }],
         },
       },
+      readability,
       {
         files: ['**/*.{js,mjs,cjs,ts,vue}'],
         plugins: { ui },

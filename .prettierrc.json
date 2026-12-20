@@ -1,0 +1,11 @@
+{
+  "printWidth": 100,
+  "tabWidth": 4,
+  "singleQuote": true,
+  "trailingComma": "all",
+  "semi": true,
+  "embeddedLanguageFormatting": "off",
+  "overrides": [
+    { "files": "*.vue", "options": { "tabWidth": 2 } }
+  ]
+}

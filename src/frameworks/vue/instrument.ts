@@ -2,11 +2,29 @@ import { babelParse, compileScript, parse } from '@vue/compiler-sfc';
 
 import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
 import { encode } from '../../core/encode.ts';
+import { itemProperty, repetition, type Repetition } from '../shared/repetition.ts';
 import { type EntrySource, type Site, targets } from './nested.ts';
 import { slotOutlets } from './slotOutlets.ts';
 
 import type { ClassList, Utility } from '../../core/utilities.ts';
 import type { ElementNode, TemplateChildNode } from '@vue/compiler-dom';
+
+function keyedLoop(node: ElementNode, expression: string): Repetition | undefined {
+    const item = expression.match(
+        /^\s*([a-zA-Z_$][\w$]*)\s+(?:in|of)\s+[a-zA-Z_$][\w$.]*\s*$/,
+    )?.[1];
+    const key = node.props.find(
+        (prop) =>
+            prop.type === 7 &&
+            prop.name === 'bind' &&
+            prop.arg?.type === 4 &&
+            prop.arg.content === 'key',
+    );
+
+    if (item && key?.type === 7 && key.exp?.type === 4) {
+        return repetition(item, key.exp.content.trim());
+    }
+}
 
 function signature(text: string): string {
     let hash = 2166136261;
@@ -236,7 +254,7 @@ export function instrumentEntry(
 
     // Slot content belongs to this file but is projected by another component.
     // Separate counters preserve existing IDs outside slots on reconnect.
-    const counts = { e: 0, c: 0, se: 0, sc: 0, re: 0, rc: 0, imported: 0 };
+    const counts = { loop: 0, e: 0, c: 0, se: 0, sc: 0, re: 0, rc: 0, imported: 0 };
     const existingRefs = new Set<number>();
 
     function nextId(key: keyof typeof counts): string {
@@ -245,7 +263,15 @@ export function instrumentEntry(
 
     const roots = template.ast.children.filter((node) => node.type === 1);
 
-    function visit(nodes: TemplateChildNode[], depth = 0, slot?: string): void {
+    const loops = new Map<number, Repetition>();
+    const labelsByStart = new Map<number, { start: number; end: number; value: string }>();
+
+    function visit(
+        nodes: TemplateChildNode[],
+        depth = 0,
+        slot?: string,
+        inherited?: Repetition,
+    ): void {
         for (const node of nodes) {
             if (node.type !== 1) {
                 continue;
@@ -259,10 +285,40 @@ export function instrumentEntry(
             if (
                 node.props.some(
                     (attribute) =>
-                        attribute.type === 7 && ['for', 'once', 'memo'].includes(attribute.name),
+                        attribute.type === 7 && ['once', 'memo'].includes(attribute.name),
                 )
             ) {
                 continue;
+            }
+
+            const directive = node.props.find((prop) => prop.type === 7 && prop.name === 'for');
+            let loop = inherited;
+
+            if (directive?.type === 7) {
+                loop = keyedLoop(node, directive.exp?.loc.source ?? '');
+
+                if (inherited || ! loop) {
+                    continue;
+                }
+            }
+
+            if (loop) {
+                const offset = node.loc.start.offset;
+                loops.set(offset, loop);
+                const labels = node.children.filter((child) => child.type === 5);
+                const label = labels[0];
+
+                if (labels.length === 1 && label?.type === 5) {
+                    const value = label.content.loc.source.trim();
+
+                    if (itemProperty(loop.item, value)) {
+                        labelsByStart.set(offset, {
+                            start: label.content.loc.start.offset,
+                            end: label.content.loc.end.offset,
+                            value,
+                        });
+                    }
+                }
             }
 
             // Vite previews can observe the vnode without taking over a static template ref.
@@ -271,6 +327,10 @@ export function instrumentEntry(
 
             if (hasRef) {
                 existingRefs.add(node.loc.start.offset);
+            }
+
+            if (loop && hasRef) {
+                continue;
             }
 
             const tag = camel(node.tag);
@@ -363,7 +423,9 @@ export function instrumentEntry(
                 }
 
                 if (! skip) {
-                    if (hasRef) {
+                    if (loop) {
+                        site.id = nextId('loop');
+                    } else if (hasRef) {
                         site.id = nextId('rc');
                     } else if (resolved?.has(name)) {
                         site.id = nextId('imported');
@@ -477,7 +539,7 @@ export function instrumentEntry(
                     );
 
                     if (! directive) {
-                        visit([child], depth + 1, 'default');
+                        visit([child], depth + 1, 'default', loop);
                     } else if (
                         child.tag === 'template' &&
                         child.props.length === 1 &&
@@ -485,7 +547,7 @@ export function instrumentEntry(
                         ! directive.exp &&
                         (! directive.arg || (directive.arg.type === 4 && directive.arg.isStatic))
                     ) {
-                        visit(child.children, depth + 1, directive.arg?.content || 'default');
+                        visit(child.children, depth + 1, directive.arg?.content || 'default', loop);
                     }
                 }
 
@@ -594,9 +656,19 @@ export function instrumentEntry(
                         }
                     }
 
+                    let id: string;
+
+                    if (loop) {
+                        id = nextId('loop');
+                    } else if (hasRef) {
+                        id = nextId('re');
+                    } else {
+                        id = nextId(slot ? 'se' : 'e');
+                    }
+
                     entry.elements.push({
                         name: node.tag,
-                        id: hasRef ? nextId('re') : nextId(slot ? 'se' : 'e'),
+                        id,
                         ...(slot ? { slot } : {}),
                         line: node.loc.start.line,
                         start,
@@ -610,7 +682,7 @@ export function instrumentEntry(
             }
 
             if (node.tagType !== 1) {
-                visit(node.children, depth + 1, slot);
+                visit(node.children, depth + 1, slot, loop);
             }
         }
     }
@@ -627,6 +699,13 @@ export function instrumentEntry(
         }
 
         ordered.forEach((site, index) => (site.id = identities[index].id));
+    }
+
+    for (const site of ordered) {
+        if (loops.has(site.start)) {
+            site.repeated = true;
+            site.itemLabel = labelsByStart.has(site.start);
+        }
     }
 
     const byStart = new Map(ordered.map((site) => [site.start, site]));
@@ -700,6 +779,7 @@ export function instrumentEntry(
 
             if (
                 ! site ||
+                site.repeated ||
                 node.props.some(
                     (attribute) =>
                         attribute.type === 7 &&
@@ -759,9 +839,21 @@ export function instrumentEntry(
             });
         }
 
+        const loop = loops.get(start);
+        const address = loop ? `$canvasItem('${id}', ${loop.key})` : `'${id}'`;
+        const itemLabel = labelsByStart.get(start);
+
+        if (itemLabel) {
+            edits.push({
+                start: itemLabel.start,
+                end: itemLabel.end,
+                text: `$canvasLabel(${address}, ${itemLabel.value})`,
+            });
+        }
+
         const reference = existingRefs.has(start)
             ? ` @vue:mounted="$canvasRef('${id}')($event.component?.proxy ?? $event.el)" @vue:before-unmount="$canvasRef('${id}')(null)"`
-            : ` :ref="$canvasRef('${id}')"`;
+            : ` :ref="$canvasRef(${address})"`;
         const marker =
             reference +
             (element ? ` :style="$canvasProps('${id}')"` : ` v-bind="$canvasProps('${id}')"`);

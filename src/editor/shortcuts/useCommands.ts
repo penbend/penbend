@@ -45,7 +45,7 @@ import {
     shallowRef,
 } from 'vue';
 
-import { editInstance } from '../../core/instanceChanges';
+import { editInstance, templateId } from '../../core/instanceChanges';
 import { editRow } from '../../core/layerActions';
 import {
     children,
@@ -403,7 +403,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
             if (child.element && currentLayer?.source) {
                 const currentElement = child.element;
                 const source = currentLayer.source;
-                const values = source.nested?.[child.id];
+                const values = source.nested?.[templateId(child.id)];
                 add(
                     'Copy style',
                     Paintbrush,

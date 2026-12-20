@@ -558,6 +558,10 @@ export default {
     slots: 'Slots',
     dropALayerIntoThisSlot: 'Drop a layer into this slot',
     addText: 'Add text',
+    itemLabel: 'Label',
+    repeatLabelScope:
+        'This label changes only in this preview. Other settings apply to every item in the loop.',
+    repeatScope: 'Settings apply to every item in the loop.',
     resetText: 'Reset text',
     restoringPreview: 'Restoring preview…',
     reconnectInProjectLibrary: 'Reconnect in Project library',

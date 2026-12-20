@@ -2,7 +2,7 @@ import { computed, type ComputedRef, onBeforeUnmount, type Ref, shallowRef } fro
 
 import { textStyle, type TypeKey, typePatch } from '../../core/appearance';
 import { editText, textTarget, type TextTarget } from '../../core/directText';
-import { editInstance } from '../../core/instanceChanges';
+import { editInstance, templateId } from '../../core/instanceChanges';
 import { type Box, type Instance, type Layer, node, type Page } from '../../core/model';
 import { startInlineEdit } from '../preview/inlineEdit';
 import { type ChildView, fields, keyFor, previewFor, slotInitial } from '../preview/session';
@@ -35,6 +35,10 @@ function textLabel(
     child: ChildView,
     pageSlot: boolean,
 ): string {
+    if (target.scope === 'item') {
+        return 'Label · Preview only';
+    }
+
     if (pageSlot) {
         return (target.key === '$text' ? 'Default' : target.key.slice(6)) + ' slot';
     }
@@ -353,7 +357,7 @@ export function useInlineText(
             (field) =>
                 (field.breakpoint ?? '') === activeScope.value && field.property === 'font-weight',
         );
-        const css = current.source?.nested?.[childId.value];
+        const css = current.source?.nested?.[templateId(childId.value)];
         const utility =
             (activeScope.value ? activeScope.value + ':' : '') +
             (value === '700' ? 'font-bold' : 'font-normal');

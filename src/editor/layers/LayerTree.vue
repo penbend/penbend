@@ -14,6 +14,7 @@ import {
     LockKeyholeOpen,
     type LucideIcon,
     PanelTop,
+    Repeat2,
     Rows3,
     Scan,
     Square,
@@ -181,7 +182,7 @@ const rows = computed(() => {
                 layer: currentLayer.id,
                 child: currentChild.id,
                 dim: !! slots,
-                icon: siteIcon(currentChild),
+                icon: currentChild.repeated ? Repeat2 : siteIcon(currentChild),
                 name: currentChild.name,
                 title: currentChild.name + ' · line ' + currentChild.line,
                 hint:

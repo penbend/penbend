@@ -143,3 +143,27 @@ test('returning to a parent component retains nested drafts without applying its
     assert.equal(updated.definitions?.length, 2);
     assert.equal(page.definitions?.length ?? 0, 0);
 });
+
+test('item labels survive leaving focus without becoming template changes', () => {
+    const page = empty();
+    const owner = add(page, 'vue', 0, 0);
+    const focus: ComponentFocus = {
+        owner: owner.id,
+        site: 'nav',
+        project: 'project',
+        path: 'Menu.vue',
+        saved: { path: 'app/Menu.vue', vite: 'project', values: {} },
+        name: 'Menu',
+        x: 0,
+        y: 0,
+        w: 250,
+        h: 600,
+    };
+    const working = copy(focusPage(page, focus)!);
+    const labels = { 'loop0_version~sRecent': 'History' };
+    working.nodes[0].source!.itemLabels = labels;
+    const updated = mergeFocus(page, focus, working);
+    const reopened = focusPage(updated, focus)!.nodes[0].source!;
+    assert.deepEqual(reopened.itemLabels, labels);
+    assert.equal(reopened.nested, undefined);
+});

@@ -6,6 +6,7 @@ export type Kind = 'frame' | 'rect' | 'circle' | 'text' | 'image' | 'card' | 'vu
 export type PropValue = string | number | boolean;
 
 export interface Instance {
+    itemLabels?: Record<string, string>;
     exportName?: string;
     slots?: Record<string, string>;
     structure?: Structure;

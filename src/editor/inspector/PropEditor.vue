@@ -2,7 +2,7 @@
 import { FolderOpen, RotateCcw } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
-import { editInstance, editSlot } from '../../core/instanceChanges';
+import { editInstance, editItemLabel, editSlot, templateId } from '../../core/instanceChanges';
 import { activeBreakpoint } from '../../core/utilities';
 import { targets } from '../../frameworks/vue/nested';
 import { InputControl, SelectControl, ToolButton } from '../../ui';
@@ -41,8 +41,19 @@ const emit = defineEmits<{
 const key = computed(() => keyFor(props.source));
 const definitions = computed(() => props.child?.fields ?? fields.get(key.value));
 const values = computed(() =>
-    props.child ? (props.source.nested?.[props.child.id] ?? {}) : props.source.values,
+    props.child ? (props.source.nested?.[templateId(props.child.id)] ?? {}) : props.source.values,
 );
+const itemLabel = computed(() => props.child?.texts.find((hit) => hit.key === '$item'));
+
+function changeItemLabel(event?: Event): void {
+    if (! props.child) {
+        return;
+    }
+
+    const input = event?.target as HTMLInputElement | undefined;
+    emit('update', editItemLabel(props.source, props.child.id, input?.value ?? ''));
+}
+
 const entry = computed(() => previewFor(props.source)?.entry);
 // A component instance has two editing targets. Its props belong to the
 // instance, while styles belong to the single, rendered template root.
@@ -207,6 +218,33 @@ function edit(field: Field, event: Event): void {
       class="muted truncate"
       :title="source.path"
     >{{ $t('slot') }} {{ child.slot }}</span>
+    <template v-if="child?.repeated">
+      <div
+        v-if="itemLabel"
+        class="row"
+      >
+        <label class="prop grow min-w-0">
+          <span>{{ $t('itemLabel') }}</span>
+          <InputControl
+            type="text"
+            maxlength="2000"
+            :value="itemLabel.value"
+            @change="changeItemLabel"
+          />
+        </label>
+        <ToolButton
+          variant="icon"
+          :tooltip="$t('resetText')"
+          :disabled="!source.itemLabels?.[child.id]"
+          @click="changeItemLabel()"
+        >
+          <RotateCcw />
+        </ToolButton>
+      </div>
+      <p class="muted">
+        {{ itemLabel ? $t('repeatLabelScope') : $t('repeatScope') }}
+      </p>
+    </template>
     <template v-if="outlets">
       <h4>{{ $t('slots') }}</h4>
       <div
@@ -370,7 +408,7 @@ function edit(field: Field, event: Event): void {
     <ElementEditor
       v-if="styleTarget?.element && !stale && previews.has(key)"
       :key="styleTarget.id"
-      :values="source.nested?.[styleTarget.id] ?? {}"
+      :values="source.nested?.[templateId(styleTarget.id)] ?? {}"
       :text-layer="!!styleTarget.texts.length || !!styleTarget.element.label"
       :scope="styleScope"
       :utilities="styleTarget.element.utilities"

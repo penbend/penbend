@@ -12,6 +12,8 @@ export type TextSource =
     | { kind: 'prop'; key: string };
 
 export interface Site {
+    repeated?: boolean;
+    itemLabel?: boolean;
     jsx?: JSXSite;
     importName?: string;
     selectionParent?: string;

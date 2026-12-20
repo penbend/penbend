@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
 
-import { editInstance } from '../../core/instanceChanges';
+import { editInstance, templateId } from '../../core/instanceChanges';
 import { ToolButton } from '../../ui';
 import { useInspectorDrag } from '../../ui/composables/useInspectorDrag';
 import { type ChildView } from '../preview/session';
@@ -26,7 +26,7 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
     const { view, source, zoom } = p;
     const side = grip.side;
     const list = view.element?.utilities ?? [];
-    const values = source.nested?.[view.id] ?? {};
+    const values = source.nested?.[templateId(view.id)] ?? {};
     const base = spacingField(
         list.filter((utility) => ! utility.breakpoint),
         values,
@@ -97,7 +97,8 @@ function hug(axis: 'width' | 'height'): void {
     }
 
     const useClass =
-        field?.choices.includes(name) && ! (axis in (p.source.nested?.[p.view.id] ?? {}));
+        field?.choices.includes(name) &&
+        ! (axis in (p.source.nested?.[templateId(p.view.id)] ?? {}));
     emit(
         'edit',
         editInstance(

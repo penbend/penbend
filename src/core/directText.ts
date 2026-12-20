@@ -1,4 +1,4 @@
-import { editSlot } from './instanceChanges.ts';
+import { editItemLabel, editSlot, templateId } from './instanceChanges.ts';
 
 import type { ChildView, Field } from '../editor/preview/session';
 import type { Site } from '../frameworks/vue/nested';
@@ -13,19 +13,19 @@ export type TextHit = Box & {
 };
 
 export type TextTarget = TextHit & {
-    scope: 'literal' | 'instance' | 'nested' | 'slot';
+    scope: 'item' | 'literal' | 'instance' | 'nested' | 'slot';
     id: string;
 };
 
 // Geometry comes from the sandbox. Source ranges and native bindings come only
 // from the parsed entry. Component labels must match a writable string field.
 export function readTextHits(
-    site: Pick<Site, 'element' | 'slotText' | 'namedTexts'>,
+    site: Pick<Site, 'repeated' | 'itemLabel' | 'element' | 'slotText' | 'namedTexts'>,
     items: unknown,
 ): TextHit[] {
     const text = site.element?.text;
 
-    if (! Array.isArray(items) || (site.element && ! text)) {
+    if (! Array.isArray(items) || (site.element && ! text && ! site.itemLabel)) {
         return [];
     }
 
@@ -58,11 +58,18 @@ export function readTextHits(
             label = undefined;
         }
 
+        if (site.repeated && (! site.itemLabel || item.key !== '$item')) {
+            continue;
+        }
+
         const key = text?.kind === 'literal' ? '$text' : (text?.key ?? item.key);
 
         if (
             typeof key !== 'string' ||
-            (! text && label?.kind !== 'literal' && ! /^[a-zA-Z][\w-]{0,80}$/.test(key))
+            (! site.itemLabel &&
+                ! text &&
+                label?.kind !== 'literal' &&
+                ! /^[a-zA-Z][\w-]{0,80}$/.test(key))
         ) {
             continue;
         }
@@ -92,6 +99,10 @@ export function textTarget(
         return;
     }
 
+    if (child.repeated && hit.key === '$item') {
+        return { ...hit, id: child.id, scope: 'item' };
+    }
+
     if (
         (child.element && hit.key === '$text') ||
         (! child.element && hit.initial !== undefined && hit.key.startsWith('$'))
@@ -119,10 +130,15 @@ export function editText(source: Instance, target: TextTarget, value: string): I
         throw new Error('Use a single line of text.');
     }
 
-    const { scope, id, key } = target;
+    const { scope, key } = target;
+    const id = templateId(target.id);
 
     if (value === target.value) {
         return source;
+    }
+
+    if (scope === 'item') {
+        return editItemLabel(source, target.id, value);
     }
 
     if (scope === 'slot') {

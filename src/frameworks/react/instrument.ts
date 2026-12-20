@@ -1,4 +1,5 @@
 import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
+import { itemProperty, repetition, type Repetition } from '../shared/repetition.ts';
 import { type EntrySource, type Site, type TextSource } from '../vue/nested.ts';
 import { inspectReact, primitive } from './inspect.ts';
 import { editableProp, type JSXSite } from './patch.ts';
@@ -410,7 +411,50 @@ function scan(
         return site;
     }
 
-    // Only descend into JSX children, never arbitrary callbacks or repeated map bodies.
+    let repeatCount = 0;
+    const counts = { e: 0, c: 0 };
+
+    // Only follow keyed JSX returned directly by a map callback.
+    function mappedRow(node: Node, depth: number, parent: Site | undefined, slot: boolean): void {
+        if (
+            node.type !== 'CallExpression' ||
+            node.callee.type !== 'MemberExpression' ||
+            node.callee.computed ||
+            node.callee.property.type !== 'Identifier' ||
+            node.callee.property.name !== 'map'
+        ) {
+            return;
+        }
+
+        const callback = node.arguments[0];
+
+        if (
+            callback?.type !== 'ArrowFunctionExpression' ||
+            callback.body.type !== 'JSXElement' ||
+            callback.params[0]?.type !== 'Identifier'
+        ) {
+            return;
+        }
+
+        const key = callback.body.openingElement.attributes.find(
+            (prop) => prop.type === 'JSXAttribute' && prop.name.name === 'key',
+        );
+
+        if (key?.type !== 'JSXAttribute' || key.value?.type !== 'JSXExpressionContainer') {
+            return;
+        }
+
+        const expression = key.value.expression;
+        const loop = repetition(
+            callback.params[0].name,
+            source.slice(expression.start!, expression.end!),
+        );
+
+        if (loop) {
+            visit(callback.body, depth, parent, undefined, false, slot, loop);
+        }
+    }
+
     // Expressions can own selectable nodes but never movable sibling ranges.
     function visit(
         node: Node,
@@ -419,9 +463,16 @@ function scan(
         index?: number,
         child = false,
         slot = false,
+        loop?: Repetition,
     ): boolean {
+        if (node.type === 'CallExpression' && ! direct && ! loop) {
+            mappedRow(node, depth, parent, slot);
+
+            return true;
+        }
+
         if (node.type === 'JSXExpressionContainer') {
-            visit(node.expression, depth, parent, undefined, false, slot);
+            visit(node.expression, depth, parent, undefined, false, slot, loop);
 
             return (
                 node.expression.type !== 'JSXEmptyExpression' &&
@@ -431,21 +482,21 @@ function scan(
         }
 
         if (node.type === 'ConditionalExpression') {
-            visit(node.consequent, depth, parent, undefined, false, slot);
-            visit(node.alternate, depth, parent, undefined, false, slot);
+            visit(node.consequent, depth, parent, undefined, false, slot, loop);
+            visit(node.alternate, depth, parent, undefined, false, slot, loop);
 
             return true;
         }
 
         if (node.type === 'LogicalExpression') {
-            visit(node.right, depth, parent, undefined, false, slot);
+            visit(node.right, depth, parent, undefined, false, slot, loop);
 
             return true;
         }
 
         if (node.type === 'JSXFragment') {
             for (const part of node.children) {
-                visit(part, depth, parent, undefined, true, slot);
+                visit(part, depth, parent, undefined, true, slot, loop);
             }
 
             return true;
@@ -467,9 +518,14 @@ function scan(
                 throw new Error('Cannot safely match layers after this edit.');
             }
 
-            site.id =
-                identities?.[ordinal].id ??
-                (site.element ? 'e' : 'c') + group.length + '_' + version;
+            const prefix = site.element ? 'e' : 'c';
+            const token = loop ? 'loop' + repeatCount++ : prefix + counts[prefix]++;
+            site.id = identities?.[ordinal].id ?? token + '_' + version;
+
+            if (loop) {
+                site.repeated = true;
+            }
+
             group.push(site);
 
             if (parent) {
@@ -498,6 +554,7 @@ function scan(
                     (site.element ? ', null' : ', ' + JSON.stringify(site.name)) +
                     ', ' +
                     draft +
+                    (loop ? ', ' + loop.key : '') +
                     ')' +
                     (child ? '}' : '');
             } else if (root && site.element) {
@@ -537,7 +594,27 @@ function scan(
         let count = 0;
         const container = site?.tree?.close !== undefined;
 
+        const expressions = node.children.filter((part) => part.type === 'JSXExpressionContainer');
+
         for (const part of node.children) {
+            if (
+                loop &&
+                site &&
+                expressions.length === 1 &&
+                part.type === 'JSXExpressionContainer'
+            ) {
+                const { start, end } = part.expression;
+
+                if (itemProperty(loop.item, source.slice(start!, end!))) {
+                    site.itemLabel = true;
+                    edits.push({
+                        at: start!,
+                        text: `window.$canvasLabel(window.$canvasItem('${site.id}', ${loop.key}), `,
+                    });
+                    edits.push({ at: end!, text: ', ' + draft + ')' });
+                }
+            }
+
             if (part.type === 'JSXText' && ! part.value.trim()) {
                 continue;
             }
@@ -550,6 +627,7 @@ function scan(
                     container ? count : undefined,
                     true,
                     slot || (!! site && ! site.element),
+                    loop,
                 )
             ) {
                 blocked = true;

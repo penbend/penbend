@@ -1,0 +1,83 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join, resolve } = require('node:path');
+const test = require('node:test');
+const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+
+const fixtures = {
+    vue: `<script setup>
+        import Button from './Button.vue';
+        defineProps({ items: Array });
+    </script>
+    <template><nav><Button v-for="item in items" :key="item.id">
+      <svg width="8" height="8" />{{ item.name }}
+    </Button></nav></template>`,
+    tsx: `import Button from './Button';
+        export default function Menu({items}) {
+            return <nav>{items.map(item => <Button key={item.id}><svg width="8" height="8"/>{item.name}</Button>)}</nav>
+        }`,
+};
+
+for (const [extension, source] of Object.entries(fixtures)) {
+    test(extension + ' rows retain preview labels by key and share props across the loop', async t => {
+        const { buildPreview, viteProject } = await import('../../src/frameworks/shared/vite.ts');
+        const { sandboxDocument } = await import('../../src/editor/preview/document.ts');
+        const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-rows-'));
+        t.after(() => fs.rm(dir, { recursive: true, force: true }));
+        await fs.symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
+        const vue = extension === 'vue';
+        const plugin = vue ? 'vue' : 'react';
+        await fs.writeFile(join(dir, 'vite.config.ts'), `
+            import plugin from '@vitejs/plugin-${plugin}';
+            export default { plugins: [plugin()] };
+        `);
+        await fs.writeFile(join(dir, 'Button.' + extension), vue
+            ? '<script setup>defineProps({title: String})</script><template><button :title="title"><slot /></button></template>'
+            : 'export default function Button({title = "",children}) { return <button title={title}>{children}</button> }');
+        const path = 'Menu.' + extension;
+        await fs.writeFile(join(dir, path), source);
+        const { js, entry } = await buildPreview(await viteProject(dir), path);
+        const template = entry.sites.find(site => site.name === 'Button').id;
+        const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+        t.after(() => browser.close());
+        const page = await browser.newPage();
+        page.setDefaultTimeout(5000);
+        await page.evaluate(doc => {
+            window.messages = [];
+            window.addEventListener('message', e => window.messages.push(e.data));
+            const frame = document.createElement('iframe');
+            frame.sandbox = 'allow-scripts';
+            frame.srcdoc = doc;
+            document.body.append(frame);
+        }, sandboxDocument(js));
+        await page.waitForFunction(() => window.messages.some(message => message.fields));
+        const items = [{ id: 'a', name: 'Recent' }, { id: 'b', name: 'Starred' }];
+        const send = options => page.evaluate(options => {
+            window.messages = [];
+            window.frames[0].postMessage({ action: 'props', ...options }, '*');
+        }, options);
+        const buttons = page.frameLocator('iframe').locator('button');
+        await send({values: {items}});
+        await buttons.nth(1).waitFor();
+        await page.waitForFunction(() => window.messages.some(message => message.sites?.length));
+        const hits = await page.evaluate(() => window.messages.find(message => message.sites?.length).sites);
+        const recent = hits.find(hit => hit.label === 'Recent');
+        assert.equal(recent.texts.find(text => text.key === '$item').value, 'Recent');
+        await send({
+            values: {items: [...items].reverse()},
+            itemLabels: { [recent.id]: 'History' },
+            nested: { [template]: { title: 'Shared' } },
+        });
+        await buttons.filter({hasText: 'History'}).waitFor();
+        assert.deepEqual(await buttons.allTextContents(), ['Starred', 'History']);
+        await page.waitForFunction(() => window.messages.some(message => message.sites?.some(site => site.label === 'History')));
+        const reordered = await page.evaluate(() => window.messages.filter(message => message.sites).at(-1).sites);
+        assert.deepEqual(reordered.filter(site => site.fields).map(site => site.label), ['Starred', 'History']);
+        assert.deepEqual(await buttons.evaluateAll(list => list.map(el => el.title)), ['Shared', 'Shared']);
+        await send({values: {items}});
+        await buttons.filter({hasText: 'Recent'}).waitFor();
+        assert.deepEqual(await buttons.allTextContents(), ['Recent', 'Starred']);
+        assert.equal(await fs.readFile(join(dir, path), 'utf8'), source);
+    });
+}

@@ -68,6 +68,7 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
         const classes = Vue.shallowRef({})
         let texts = {}
         const slotTexts = Vue.shallowRef({})
+        const itemLabels = Vue.shallowRef({})
         // Track the actual text VNodes supplied by this instance. Matching by label
         // alone would confuse equal text in two different slots.
         let suppliedSlots = {}
@@ -142,6 +143,7 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
                 classes.value = data.classes || {}
                 texts = data.texts || {}
                 slotTexts.value = texts
+                itemLabels.value = data.itemLabels ?? {}
                 if (current) {
                     current.value = next
                     Vue.nextTick(committed)
@@ -159,6 +161,9 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
                     pageLabels.get(id).set(name ? '$slot-' + name : '$text', value)
                     return value
                 }
+                app.config.globalProperties.$canvasItem = window.$canvasItem
+                app.config.globalProperties.$canvasLabel = (id, value) =>
+                    typeof value === 'string' ? itemLabels.value[id] ?? value : value
                 app.config.globalProperties.$canvasRef = canvasRef
                 app.config.globalProperties.$canvasClass = (id, initial) => classes.value[id] ?? initial
                 app.config.errorHandler = fail

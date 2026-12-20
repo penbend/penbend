@@ -8,7 +8,7 @@ import {
     styleKeys,
     tokenLinks,
 } from '../../core/elementStyle.ts';
-import { type EntrySource, targets } from '../../frameworks/vue/nested.ts';
+import { type EntrySource, type Site, targets } from '../../frameworks/vue/nested.ts';
 
 import type { Box, Instance, PropValue } from '../../core/model';
 import type { Theme } from '../../core/theme.ts';
@@ -66,6 +66,7 @@ export function slotInitial(
 }
 
 export type ChildView = Box & {
+    repeated?: boolean;
     slotLabel?: string;
     parentId?: string;
     level: number;
@@ -102,6 +103,7 @@ export function readChildren(
     media?: Record<string, unknown>,
 ): ChildView[] {
     const result: ChildView[] = [];
+    const rows = new Map<string, string[]>();
     const hits = new Map<
         string,
         Box & {
@@ -115,25 +117,53 @@ export function readChildren(
 
     for (const item of items) {
         if (item && typeof item === 'object' && 'id' in item && typeof item.id === 'string') {
+            const separator = item.id.indexOf('~');
+
+            if (separator > 0 && ! hits.has(item.id)) {
+                const template = item.id.slice(0, separator);
+                const ids = rows.get(template) ?? [];
+                ids.push(item.id);
+                rows.set(template, ids);
+            }
+
             hits.set(item.id, item as Box & { id: string });
         }
     }
 
     const visibleParent = new Map<string, ChildView | undefined>();
 
-    for (const site of targets(entry)) {
-        const parent = site.selectionParent ? visibleParent.get(site.selectionParent) : undefined;
-        visibleParent.set(site.id, parent);
-        const hit = hits.get(site.id);
+    const ordered = targets(entry);
+    const templates = new Map(ordered.map((site) => [site.id, site]));
+
+    for (const site of ordered) {
+        if (site.repeated) {
+            for (const id of rows.get(site.id) ?? []) {
+                append(site, id);
+            }
+        } else {
+            append(site, site.id);
+        }
+    }
+
+    function append(site: Site, id: string): void {
+        let parentId = site.selectionParent;
+
+        if (parentId && templates.get(parentId)?.repeated) {
+            parentId += id.slice(site.id.length);
+        }
+
+        const parent = parentId ? visibleParent.get(parentId) : undefined;
+        visibleParent.set(id, parent);
+        const hit = hits.get(id);
 
         if (! hit || (site.element?.forwarded && ! hit.style)) {
-            continue;
+            return;
         }
 
         const { x, y, w: width, h: height } = hit;
 
         if (! [x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) {
-            continue;
+            return;
         }
 
         const locked = site.attrs
@@ -141,7 +171,8 @@ export function readChildren(
             .map((attribute) => attribute.key);
         const fields = readFields(hit.fields).filter((field) => ! locked.includes(field.key));
         const view: ChildView = {
-            ...(site.slotText && typeof hit.label === 'string'
+            ...(site.repeated ? { repeated: true } : {}),
+            ...(! site.element && typeof hit.label === 'string' && hit.label
                 ? { slotLabel: hit.label.slice(0, 44) }
                 : {}),
             parentId: parent?.id,
@@ -151,7 +182,7 @@ export function readChildren(
             y,
             w: width,
             h: height,
-            id: site.id,
+            id,
             name: site.name,
             line: site.line,
             fields,
@@ -195,7 +226,7 @@ export function readChildren(
             };
         }
 
-        visibleParent.set(site.id, view);
+        visibleParent.set(id, view);
         result.push(view);
     }
 

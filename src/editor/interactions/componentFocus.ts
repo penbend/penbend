@@ -104,7 +104,11 @@ export function mergeFocus(page: Page, focus: ComponentFocus, working: Page): Pa
             (layer) => layer.id !== root.id,
         );
 
-        if (root.source.structure || Object.keys(root.source.nested ?? {}).length) {
+        if (
+            root.source.itemLabels ||
+            root.source.structure ||
+            Object.keys(root.source.nested ?? {}).length
+        ) {
             currentPage.definitions.push(copy(root));
         }
 
@@ -151,7 +155,9 @@ export function splitReview(page: Page): Page {
     const definitions = page.nodes.filter(
         (layer) =>
             layer.id.startsWith('definition-') &&
-            (layer.source?.structure || Object.keys(layer.source?.nested ?? {}).length),
+            (layer.source?.itemLabels ||
+                layer.source?.structure ||
+                Object.keys(layer.source?.nested ?? {}).length),
     );
 
     return { ...page, nodes, definitions };

@@ -1,5 +1,23 @@
 import type { Instance, PropValue } from './model';
 
+// The suffix addresses a rendered row. Only the template id belongs in source edits.
+export function templateId(id: string): string {
+    return id.split('~', 1)[0];
+}
+
+export function editItemLabel(source: Instance, id: string, value: string): Instance {
+    const itemLabels = { ...source.itemLabels };
+    const label = value.trim();
+
+    if (label) {
+        itemLabels[id] = label;
+    } else {
+        delete itemLabels[id];
+    }
+
+    return { ...source, itemLabels: Object.keys(itemLabels).length ? itemLabels : undefined };
+}
+
 export function editSlot(source: Instance, name: string, value: string, initial: string): Instance {
     const slots = { ...source.slots };
     const text = value.trim();
@@ -21,9 +39,10 @@ export function editSlot(source: Instance, name: string, value: string, initial:
 
 export function editInstance(
     source: Instance,
-    id: string | undefined,
+    target: string | undefined,
     changes: Record<string, PropValue | undefined>,
 ): Instance {
+    const id = target && templateId(target);
     const edited = { ...(id ? source.nested?.[id] : source.values) };
 
     for (const [name, value] of Object.entries(changes)) {

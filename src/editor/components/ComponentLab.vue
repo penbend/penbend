@@ -2,7 +2,7 @@
 import { Check, Component as ComponentIcon, Diamond, Plus, Trash2, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
-import { editInstance } from '../../core/instanceChanges';
+import { editInstance, templateId } from '../../core/instanceChanges';
 import { copy, type Instance, type Layer, type Variant } from '../../core/model';
 import { DialogSurface, InputControl, ToolButton } from '../../ui';
 import LiveView from '../preview/LiveView.vue';
@@ -30,7 +30,7 @@ const emit = defineEmits<{
     save: [variants: Variant[]];
 }>();
 const name = ref(p.suggestion);
-const initial = p.child ? (p.source.nested?.[p.child.id] ?? {}) : p.source.values;
+const initial = p.child ? (p.source.nested?.[templateId(p.child.id)] ?? {}) : p.source.values;
 const toggle = p.fields.find((field) => field.kind === 'boolean');
 const options = ref<Variant[]>(
     p.presets?.length

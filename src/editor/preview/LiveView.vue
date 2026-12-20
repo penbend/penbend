@@ -46,6 +46,7 @@ const dependencies = computed(
     () =>
         props.definitions?.filter(
             (layer) =>
+                (layer.source?.structure || Object.keys(layer.source?.nested ?? {}).length) &&
                 layer.source?.vite === props.source.vite &&
                 preview.value?.dependencies?.includes(
                     layer.source!.path.split('/').slice(1).join('/'),
@@ -117,6 +118,7 @@ function send(): void {
                 ),
             ],
             values: { ...props.source.values },
+            itemLabels: { ...props.source.itemLabels },
             slotColor: props.slotColor,
             fillWidth: props.fillWidth,
             fillHeight: props.fillHeight,
@@ -324,6 +326,7 @@ watch(
             props.source.slots,
             props.colors,
             props.source.nested,
+            props.source.itemLabels,
             props.slotColor,
             props.fillWidth,
             props.fillHeight,

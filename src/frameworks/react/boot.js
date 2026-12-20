@@ -57,15 +57,18 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
                 return h(Site.Provider, { value: null }, element)
             })
 
+        window.$canvasLabel = (id, value, draft) =>
+            typeof value === 'string' ? draft.itemLabels?.[id] ?? value : value
         window.useCanvasDraft = () => React.useContext(Draft)
-        window.$canvasNode = (id, node, name, draft) => {
-            const edits = draft.nested?.[id] ?? {}
-            const text = draft.texts?.[id]
+        window.$canvasNode = (template, node, name, draft, key) => {
+            const id = window.$canvasItem(template, key)
+            const edits = draft.nested?.[template] ?? {}
+            const text = draft.texts?.[template]
             const props = {}
             if (typeof text === 'string') props.children = text
             if (name) {
                 const child = cloneElement(node, { ...edits, ...props })
-                const definitions = window.$canvasFields?.[id]
+                const definitions = window.$canvasFields?.[template]
                 // Unresolved imports, e.g. third-party controls, may depend
                 // on their parent's ability to inspect their element type.
                 if (!Array.isArray(definitions)) return child
@@ -75,7 +78,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
                 else pageLabels.delete(id)
                 return h(Site.Provider, { key: node.key ?? undefined, value: id }, child)
             }
-            if (draft.classes?.[id] !== undefined) props.className = draft.classes[id]
+            if (draft.classes?.[template] !== undefined) props.className = draft.classes[template]
             if (Object.keys(edits).length) {
                 props.style = { ...node.props.style }
                 for (const [key, value] of Object.entries(edits)) {

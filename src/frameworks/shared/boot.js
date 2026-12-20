@@ -11,6 +11,12 @@ window.startCanvas = function startCanvas(createRenderer) {
     window.addEventListener('unhandledrejection', (e) => fail(e.reason))
     try {
         const refs = new Map()
+        // The same key follows a row through filtering and reordering.
+        window.$canvasItem = (id, key) => {
+            if (typeof key !== 'string' && typeof key !== 'number') return id
+            const prefix = typeof key === 'number' ? 'n' : 's'
+            return id + '~' + prefix + encodeURIComponent(String(key).toWellFormed())
+        }
         function computedStyle(el) {
             const s = getComputedStyle(el)
             const values = {}
@@ -146,6 +152,12 @@ window.startCanvas = function startCanvas(createRenderer) {
                     },
                 ]
             })
+        }
+        function componentLabel(el) {
+            const direct = Array.from(el.childNodes).find(node => node.nodeType === Node.TEXT_NODE && node.data.trim())
+            const label = direct?.data || el.querySelector('strong')?.textContent ||
+                el.getAttribute('aria-label') || el.textContent
+            return label.trim().slice(0, 44)
         }
         function textBox(el, key) {
             const nodes = Array.from(el.childNodes).filter(
@@ -327,17 +339,20 @@ window.startCanvas = function startCanvas(createRenderer) {
                 if (!ready) return
                 renderer.beforeMeasure?.(refs)
                 const sites = []
+                // A keyed reorder can move DOM nodes without reattaching refs.
+                const rows = []
                 for (const [id, vm] of refs) {
                     const el = nodeOf(vm)
                     if (!el?.getBoundingClientRect || !el.isConnected) continue
                     const { x, y, width: w, height: h } = renderer.boundsFor?.(vm, el) ?? el.getBoundingClientRect()
                     if (!w || !h) continue
+                    if (id.includes('~')) rows.push({ el, index: sites.length })
                     const box = { id, x, y, w, h }
                     const fields = renderer.fieldsFor(vm, id)
                     if (!fields) {
                         sites.push({
                             ...box,
-                            texts: textBox(el),
+                            texts: textBox(el, id.includes('~') ? '$item' : undefined),
                             style: computedStyle(el),
                             spacing: spacingUnit(el),
                             label: el.childElementCount ? '' : el.textContent.trim().slice(0, 44),
@@ -353,6 +368,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                                 )
                             },
                         )
+                        if (id.includes('~')) labels.push(...textBox(el, '$item'))
                         for (const key of pageLabels.get(id)?.keys() ?? []) {
                             const text = labelNode(el, id, key)
                             if (text) labels.push(...textBounds(text, key))
@@ -361,9 +377,19 @@ window.startCanvas = function startCanvas(createRenderer) {
                             ...box,
                             fields,
                             texts: labels,
-                            label: el.textContent.trim().slice(0, 44),
+                            label: componentLabel(el),
                         })
                     }
+                }
+                if (rows.length > 1) {
+                    const sorted = rows.slice().sort((a, b) => {
+                        const relation = a.el.compareDocumentPosition(b.el)
+                        if (relation & Node.DOCUMENT_POSITION_FOLLOWING) return -1
+                        if (relation & Node.DOCUMENT_POSITION_PRECEDING) return 1
+                        return 0
+                    })
+                    const order = sorted.map(row => sites[row.index])
+                    rows.forEach((row, i) => { sites[row.index] = order[i] })
                 }
                 if (compare) {
                     const impact = Array.from(

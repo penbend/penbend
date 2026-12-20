@@ -1,0 +1,34 @@
+name: Local editor
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  editor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        node: [24, 26]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm run check
+      - name: Save and recover a local file in Chromium
+        if: matrix.node == 24
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright-core@1.62.1
+          export PLAYWRIGHT_CORE="$RUNNER_TEMP/browser/node_modules/playwright-core"
+          node "$PLAYWRIGHT_CORE/cli.js" install --with-deps chromium
+          npm run test:browser
+      - name: Verify the private package
+        if: matrix.node == 26
+        run: |
+          npm run pack:local
+          npm install --prefix "$RUNNER_TEMP/installed" --no-audit --no-fund "$PWD/penbend-0.0.0-local.tgz"
+          "$RUNNER_TEMP/installed/node_modules/.bin/penbend" --help
+      - run: git diff --exit-code

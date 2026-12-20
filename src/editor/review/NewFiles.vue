@@ -1,16 +1,5 @@
 <script setup lang="ts">
-import {
-    ArrowLeft,
-    ArrowRight,
-    Diamond,
-    Download,
-    File,
-    FilePlus2,
-    Monitor,
-    Smartphone,
-    Tablet,
-    X,
-} from '@lucide/vue';
+import { ArrowLeft, ArrowRight, Diamond, Download, File, FilePlus2, X } from '@lucide/vue';
 import { computed, ref, shallowRef, watch } from 'vue';
 
 import { browserKey } from '../../core/browserStorage.ts';
@@ -40,10 +29,16 @@ import {
 } from '../../ui';
 import { insertionFields, usePageInsertion } from '../interactions/usePageInsertion';
 import ImpactFrame from '../preview/ImpactFrame.vue';
-import { type Catalog, loadInputs, planCreation, recoverFiles } from '../preview/vite';
+import {
+    type Catalog,
+    loadInputs,
+    type CreationPlan as Plan,
+    planCreation,
+    recoverFiles,
+} from '../preview/vite';
+import NewFilesSource from './_NewFilesSource.vue';
+import NewFilesWidth from './_NewFilesWidth.vue';
 import { newCreationForm, restoreCreationForm } from './creationForm';
-
-type Plan = Awaited<ReturnType<typeof planCreation>>;
 
 const props = defineProps<{
     react?: boolean;
@@ -543,11 +538,6 @@ const ready = ref<Record<number, boolean>>({});
 const empty = {};
 const file = computed(() => plan.value?.files[active.value]);
 const count = computed(() => plan.value?.files.length ?? 0);
-const widths = [
-    { width: 390, icon: Smartphone },
-    { width: 768, icon: Tablet },
-    { width: 1440, icon: Monitor },
-];
 const allReady = computed(() => plan.value?.files.every((_, index) => ready.value[index]));
 
 function close(): void {
@@ -1212,16 +1202,7 @@ function download(patch = false): void {
         v-if="comparison"
         class="comparison"
       >
-        <SegmentedControl>
-          <ToolButton
-            v-for="size in widths"
-            :key="size.width"
-            :active="width === size.width"
-            @click="width = size.width"
-          >
-            <component :is="size.icon" />{{ size.width }}
-          </ToolButton>
-        </SegmentedControl>
+        <NewFilesWidth v-model="width" />
         <div class="pair">
           <ImpactFrame
             v-for="(side, i) in comparison"
@@ -1238,46 +1219,12 @@ function download(patch = false): void {
         v-if="! (comparison)"
         class="split"
       >
-        <div class="source-pane">
-          <div>
-            <span
-              class="badge"
-              :class="{ existing: file.patch }"
-            >{{
-              file.patch ? 'Update' : 'New'
-            }}</span>{{ file.path }}
-            <ToolButton
-              v-if="file.patch"
-              class="ml-auto"
-              @click="sourceView = !sourceView"
-            >
-              {{ sourceView ? 'Show changes' : 'Full source' }}
-            </ToolButton>
-          </div>
-          <pre
-            v-if="file.patch && !sourceView"
-            class="diff"
-          ><span
-v-for="(line,i) in file.patch.split('\n')"
-                 :key="i"
-:class="{addition:line.startsWith('+')&&!line.startsWith('+++'),deletion:line.startsWith('-')&&!line.startsWith('---')}"
-          >{{ line }}&#10;</span></pre>
-          <pre
-            v-if="! (file.patch && !sourceView)"
-            :key="active"
-          >{{ file.code }}</pre>
-        </div>
+        <NewFilesSource
+          v-model="sourceView"
+          :file="file"
+        />
         <div class="preview-pane">
-          <SegmentedControl>
-            <ToolButton
-              v-for="size in widths"
-              :key="size.width"
-              :active="width === size.width"
-              @click="width = size.width"
-            >
-              <component :is="size.icon" />{{ size.width }}
-            </ToolButton>
-          </SegmentedControl>
+          <NewFilesWidth v-model="width" />
           <div class="preview-scroll">
             <div
               v-for="(f, i) in plan.files"
@@ -1440,25 +1387,6 @@ v-for="(line,i) in file.patch.split('\n')"
   </DialogSurface>
 </template>
 <style scoped>
-.badge.existing {
-    color: #334e80;
-    background: #e6edf9;
-}
-.diff span {
-    display: block;
-    min-height: 1.55em;
-}
-.diff .addition {
-    background: #dff4e6;
-    color: #124a35;
-}
-.diff .deletion {
-    background: #ffe5e2;
-    color: #772517;
-}
-.source-pane button {
-    white-space: nowrap;
-}
 .new-files {
     padding: 0;
     width: min(510px, 95vw);
@@ -1690,32 +1618,13 @@ nav button[aria-pressed='true'] {
     min-height: 0;
     min-width: 0;
 }
-.source-pane > div {
-    padding: 18px 20px;
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    color: #56565e;
-    overflow-wrap: anywhere;
-}
-.badge {
+.badge,
+.source-pane :deep(.badge) {
     color: #21624c;
     background: #e1f3eb;
     border-radius: 5px;
     padding: 3px 7px;
     font-size: 11px;
-}
-pre {
-    margin: 0;
-    padding: 3px 20px 20px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    user-select: text;
-    overflow: auto;
-    font:
-        12px/1.65 ui-monospace,
-        monospace;
-    color: #2d3f39;
 }
 .preview-pane {
     background: #eeeeef;
@@ -1726,7 +1635,7 @@ pre {
     align-self: center;
     background: #e2e2e4;
 }
-.preview-pane .tabs button {
+.preview-pane .tabs :deep(button) {
     padding-inline: 13px;
 }
 .parked {

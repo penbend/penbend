@@ -4,7 +4,6 @@ import { historyKey, indexKey, readCanvas, readIndex } from '../core/canvasFiles
 import { createDocument, type DesignDoc } from '../core/document';
 import { history } from '../core/model';
 
-
 export type Info = {
     root: string
     cloud?: string

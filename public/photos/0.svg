@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="768" viewBox="0 0 1000 640">
+  <title>Dolomites at first light</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#6da4b2"/><stop offset="1" stop-color="#f8d3a6"/>
+    </linearGradient>
+    <path id="pine" d="M0 0l-4 3 2-10-6 2 5-11-3 1 4-9-2 2 4-17 4 17-2-2 4 9-3-1 5 11-6-2 2 10z"/>
+    <pattern id="forest" width="33" height="62" patternUnits="userSpaceOnUse">
+      <g fill="#183f44"><use href="#pine" x="9" y="46"/><use href="#pine" transform="translate(24 54) scale(1.35)"/><path d="M0 41h33v21H0z"/></g>
+    </pattern>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1000v640H0z"/>
+  <circle cx="750" cy="224" r="118" fill="#ffda91"/>
+  <path fill="#f3e7cd" d="M34 166h275l-24-5-130-3-31 4zm703-32h242l-19-4-78-7-28 7zM90 223h308l-8-4-145-6-23 5z"/>
+  <path fill="#799498" d="M0 252l116-81 167 144 47-12 159 88 298-104 91-107 42 21 80-51v490H0z"/>
+  <path fill="#f9ab78" d="M111 398l137-113 77-18 70-79 20 9 36-73 16 6 16-28 32 102 27-6 33-95 29-8 39 150 56-82 29 92 32 35 76 129z"/>
+  <path fill="#b55e52" d="M483 102l-8 114-22 60-7 58-38 42 116-42 12-84-21-46zm121-7-13 72-26 113 11 33-34 60 136-46-35-82zm95 68l-22 88 20 68 42 14 21-43-32-35z"/>
+  <path fill="#ffe1bb" d="M451 124l16 6 16-28 15 50-16-16-13 42-11-12-27 31zm124-21 29-8 16 61-16-20-20 27-3-24-25 21zm95 101 29-41 8 25-11-8z"/>
+  <path fill="#646276" d="M0 389l204-78 102 34 85-65 37 19 63-28 51 24 115 52 40-30 135 20 168-49v352H0z"/>
+  <path fill="#41636b" d="M0 269l185 125 71-15 177 63 154-30 94-56 58 16 261-136v404H0z"/>
+  <path fill="#9eaf83" d="M0 640V408q125-23 315 29t299-17q150-60 386 19v201z"/>
+  <path fill="#f3d9a0" d="M597 421q-151 34-48 59t-142 83l-133 77h84l73-59q267-88 132-109-86-16 34-51"/>
+  <path fill="#215956" d="M0 348q215 20 370 147L0 612zm1000-43Q742 404 590 539l410 88z"/>
+  <path fill="url(#forest)" d="M0 425h181v62h147v62h324v-62h98v-62h126v-62h124v277H0z"/>
+  <path fill="#102f39" d="M0 460q290 16 558 180H0zm1000-57L592 640h408z"/>
+  <g fill="#102f39"><use href="#pine" transform="translate(932 527) scale(6)"/><use href="#pine" transform="translate(985 538) scale(5)"/><use href="#pine" transform="translate(67 497) scale(4)"/></g>
+</svg>

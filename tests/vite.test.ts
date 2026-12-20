@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+
+import { buildPreview, indexProject, viteProject } from '../engine/vite.ts';
+
+test('indexes Vue and CSS metadata without loading Vite config or crossing links', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'editor-vite-'));
+    try {
+        await writeFile(join(root, 'vite.config.ts'), 'throw Error("must not execute")');
+        await mkdir(join(root, 'pages'));
+        await writeFile(join(root, 'pages/Home.vue'), '<template><HeroCard /></template>');
+        await writeFile(join(root, 'theme.css'), ':root {--pine:#165537}');
+        await writeFile(join(root, '.private.vue'), '<template>hidden</template>');
+        await symlink(join(root, 'pages'), join(root, 'external'));
+        await symlink(join(root, 'pages/Home.vue'), join(root, 'linked.vue'));
+        const project = await viteProject(root, 'theme.css');
+        const catalog = await indexProject(project);
+        assert.equal(catalog.entries.length, 2);
+        assert.equal(catalog.entries[0].type, 'page');
+        assert.deepEqual(catalog.entries[0].uses, ['HeroCard']);
+        assert.equal(catalog.entries[1].tokens[0].name, '--pine');
+        for (const path of [
+            '../other.vue',
+            'linked.vue',
+            'external/Home.vue',
+            '.private.vue',
+            'theme.css',
+            '/file.vue',
+        ]) {
+            await assert.rejects(buildPreview(project, path), /Invalid|outside|linked/);
+        }
+        await assert.rejects(viteProject(root, '../other.css'));
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+test('real Vite build resolves aliases, shared components, packages, assets and Tailwind without writing dist', async () => {
+    const root = resolve('samples/atlas');
+    const project = await viteProject(root);
+    const catalog = await indexProject(project);
+    assert.equal(catalog.css, 'src/style.css');
+    const file = join(root, 'src/pages/Board.vue');
+    const before = await readFile(file, 'utf8');
+    const result = await buildPreview(project, 'src/pages/Board.vue');
+    assert.match(result.css, /\.bg-lagoon/);
+    assert.match(result.css, /--color-lagoon/);
+    assert.equal(result.entry?.source, before);
+    assert.deepEqual(
+        result.entry?.sites
+            .filter((site) => site.name === 'SessionCard')
+            .map((site) => site.componentPath),
+        ['src/components/SessionCard.vue', 'src/components/SessionCard.vue'],
+    );
+    assert.match(result.js, /Studio day/);
+    assert.match(result.js, /lucide/);
+    assert.doesNotMatch(result.js, /process\.env\.NODE_ENV/);
+    assert.match(result.js, /data:image\/svg/);
+    assert.equal(await readFile(file, 'utf8'), before);
+    assert.ok(! (await readdir(root)).includes('dist'));
+});
+
+test('Vite colors apply only to that project and travel with Vue exports', async () => {
+    const { empty, add } = await import('../resources/ts/playground/model.ts');
+    const { styleFor, exportVue } = await import('../resources/ts/playground/export.ts');
+    const { keyFor } = await import('../resources/ts/preview/session.ts');
+    const page = empty();
+    const a = add(page, 'vue', 0, 0),
+        b = add(page, 'vue', 380, 0);
+    a.source = { vite: 'alpha', stylesheet: 'src/style.css', path: 'atlas/src/Card.vue', values: {} };
+    b.source = { vite: 'beta', path: 'atlas/src/Card.vue', values: {} };
+    assert.notEqual(keyFor(a.source), keyFor(b.source));
+    assert.notEqual(keyFor(a.source), keyFor({ path: a.source.path, values: {} }));
+    page.viteTokens = { alpha: { '--color-lagoon': '#187562' } };
+    assert.equal(styleFor(page, a)['--color-lagoon'], '#187562');
+    assert.equal(styleFor(page, b)['--color-lagoon'], undefined);
+    const source = exportVue(page);
+    assert.match(source, /import ".\/src\/style.css"/);
+    assert.equal(source.match(/--color-lagoon/g)?.length, 1);
+});
+
+test('Laravel Vite projects build the selected component independently from the application entry', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'editor-laravel-'));
+    try {
+        await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+        await mkdir(join(root, 'resources/js'), { recursive: true });
+        await mkdir(join(root, 'resources/css'));
+        await writeFile(
+            join(root, 'vite.config.ts'),
+            `
+        import laravel from 'laravel-vite-plugin'
+        import vue from '@vitejs/plugin-vue'
+        export default {plugins:[laravel({input:['resources/js/app.ts']}),vue()]}
+    `,
+        );
+        await writeFile(join(root, 'resources/js/app.ts'), 'throw Error("app bootstrap excluded")');
+        await writeFile(
+            join(root, 'resources/js/Greeting.vue'),
+            '<template><h1>Welcome aboard</h1></template>',
+        );
+        await writeFile(join(root, 'resources/css/app.css'), ':root {--brand:#335577}');
+        const project = await viteProject(root);
+        const result = await buildPreview(project, 'resources/js/Greeting.vue');
+        assert.match(result.js, /Welcome aboard/);
+        assert.doesNotMatch(result.js, /app bootstrap excluded/);
+        assert.equal(result.colors['--brand'], '#335577');
+        assert.ok(! (await readdir(root)).includes('public'));
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test('custom page paths respect project boundaries and exclude only exact files or subtrees', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'editor-catalog-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await writeFile(join(root, 'vite.config.ts'), 'throw Error("indexing must not run Vite")');
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+        penbend: {
+            pages: ['Auth.vue', 'theme.css', 'samples/views/Test.vue', 'alias.vue', '../Outside.vue'],
+            exclude: ['samples', 'Hide.vue'],
+        },
+    }));
+    for (const dir of ['samples/views', 'samples-new/views', 'pages'])
+        await mkdir(join(root, dir), { recursive: true });
+    for (const path of ['Auth.vue', 'Hide.vue', 'samples/views/Test.vue', 'samples-new/views/Keep.vue', 'pages/Home.vue'])
+        await writeFile(join(root, path), '<template><main /></template>');
+    await writeFile(join(root, 'theme.css'), ':root { --ink: black }');
+    await symlink(join(root, 'Auth.vue'), join(root, 'alias.vue'));
+    const catalog = await indexProject(await viteProject(root));
+    assert.deepEqual(Object.fromEntries(catalog.entries.map((entry) => [entry.name, entry.type])), {
+        'Auth.vue': 'page', 'Keep.vue': 'page', 'Home.vue': 'page', 'theme.css': 'css',
+    });
+    assert.ok(! catalog.folders.includes('samples/views'));
+});
+
+test('Penbend discovers the JavaScript setup and prefers TypeScript when both are present', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'penbend-setup-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await writeFile(join(root, 'vite.config.ts'), '');
+    await writeFile(join(root, 'Start.vue'), '<template><main /></template>');
+    const penbend = { pages: ['Start.vue'] };
+    await writeFile(join(root, 'package.json'), JSON.stringify({ penbend }));
+    await writeFile(join(root, 'penbend.preview.js'), '');
+    const existing = await indexProject(await viteProject(root));
+    assert.equal(existing.setup, 'penbend.preview.js');
+    assert.equal(existing.entries[0].type, 'page');
+    await writeFile(join(root, 'package.json'), JSON.stringify({ penbend: { exclude: ['Start.vue'] } }));
+    await writeFile(join(root, 'penbend.preview.ts'), '');
+    const updated = await indexProject(await viteProject(root));
+    assert.equal(updated.setup, 'penbend.preview.ts');
+    assert.equal(updated.entries.length, 0);
+});

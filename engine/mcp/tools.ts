@@ -1,0 +1,355 @@
+// Public tool definitions double as validation rules. Named operations keep
+// the underlying canvas vocabulary (x, y, w, h, parent, responsive, etc.).
+type Rule = {
+    type: string
+    description?: string
+    enum?: string[]
+    properties?: Record<string, Rule>
+    additionalProperties?: boolean
+    required?: string[]
+    items?: Rule
+    minimum?: number
+    maximum?: number
+    maxLength?: number
+    minLength?: number
+    minItems?: number
+    maxItems?: number
+}
+type Fields = Record<string, Rule>
+const str = (maxLength = 100, minLength = 1): Rule => ({ type: 'string', minLength, maxLength });
+const choice = (...values: string[]): Rule => ({ type: 'string', enum: values });
+const num = (minimum = 0, maximum = 10000): Rule => ({ type: 'number', minimum, maximum });
+const int = (minimum = 0, maximum = 10000): Rule => ({ type: 'integer', minimum, maximum });
+const list = (items: Rule, maxItems = 100): Rule => ({ type: 'array', items, minItems: 1, maxItems });
+const obj = (properties: Fields, required: string[] = []): Rule => ({
+    type: 'object',
+    properties,
+    required,
+    additionalProperties: false,
+});
+const bool: Rule = { type: 'boolean' },
+    map: Rule = { type: 'object' };
+const id = str(128),
+    name = str(),
+    text = str(10000, 0),
+    canvas = str(40),
+    parent = { ...id, description: 'Parent ID. Use root for the canvas.' };
+const version = {
+    ...int(1, Number.MAX_SAFE_INTEGER),
+    description: 'Current revision returned by get_basic_info or the preceding edit.',
+};
+const coordinate = num(- 100000, 100000);
+const size = num(1);
+const rect = { x: coordinate, y: coordinate, w: size, h: size };
+const font = {
+    size: num(1, 1024),
+    weight: int(1, 1000),
+    font: str(120),
+    align: choice('left', 'center', 'right'),
+    italic: bool,
+    decoration: choice('none', 'underline', 'line-through'),
+    lineHeight: num(1, 2048),
+    spacing: num(- 100, 100),
+};
+const layout = {
+    layout: choice('free', 'row', 'column', 'grid'),
+    gap: num(),
+    padding: num(),
+    rowGap: num(),
+    wrap: bool,
+    columns: int(1, 100),
+    rows: int(1, 100),
+    items: choice('flex-start', 'center', 'flex-end', 'stretch'),
+    justify: choice('flex-start', 'center', 'flex-end', 'space-between', 'space-around', 'space-evenly'),
+};
+const sizing = choice('fixed', 'fill', 'hug');
+const paint = {
+    fill: { ...str(), description: 'Hex color or var(--token)' },
+    border: str(),
+    stroke: num(),
+    radius: num(),
+    opacity: num(0, 100),
+};
+const appearance = { ...rect, ...paint, ...font, ...layout, widthMode: sizing, heightMode: sizing };
+const position = { parent, ...rect };
+const breakpoint = choice('tablet', 'mobile');
+const layer = { name, text, ...appearance };
+const kind = choice('frame', 'rect', 'text', 'circle');
+const token = str(80),
+    path = {
+        ...str(512),
+        description: 'Exact path from list_project_entries, including the project name.',
+    };
+const props = {
+    values: { ...map, description: 'Map of plain prop names to string, boolean or number values.' },
+};
+export type Mode = 'read' | 'edit' | 'project' | 'projectEdit' | 'render'
+type Tool = {
+    name: string
+    description: string
+    inputSchema: Rule
+    mode: Mode
+    annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean }
+}
+export const registry: Tool[] = [];
+function tool(
+    mode: Mode,
+    toolName: string,
+    description: string,
+    fields: Fields = {},
+    required: string[] = [],
+    destructive = false,
+) {
+    const write = mode === 'edit' || mode === 'projectEdit';
+    const inputSchema = obj(
+        write ? { version, ...fields } : fields,
+        write ? ['version', ...required] : required,
+    );
+    registry.push({
+        name: toolName,
+        description,
+        inputSchema,
+        mode,
+        annotations: {
+            readOnlyHint: ! write,
+            destructiveHint: destructive,
+            openWorldHint: false,
+        },
+    });
+}
+function read(n: string, d: string, extra: Fields = {}, req: string[] = []) {
+    tool('read', n, d, { canvas, ...extra }, ['canvas', ...req]);
+}
+function edit(n: string, d: string, extra: Fields = {}, req: string[] = [], destructive = false) {
+    tool('edit', n, d, { canvas, ...extra }, ['canvas', ...req], destructive);
+}
+function update(n: string, d: string, extra: Fields = {}, req: string[] = [], destructive = false) {
+    edit(n, d, { id, ...extra }, ['id', ...req], destructive);
+}
+tool(
+    'read',
+    'get_basic_info',
+    'Start here. Get file name, version, canvas IDs, layer totals, bounds and connection state.',
+);
+tool(
+    'read',
+    'read_file',
+    'Return the entire draft document, including all canvases. Prefer targeted reads for large files.',
+);
+read(
+    'get_tree_summary',
+    'Compact nested layer hierarchy. Optionally start at one layer and limit depth.',
+    { id, depth: int(0, 30) },
+);
+read(
+    'get_layer',
+    'Read one complete layer including source, props, slot overrides and responsive values.',
+    { id },
+    ['id'],
+);
+read('get_children', 'List direct children in layer order. Omit parent for roots.', { parent });
+read('find_layers', 'Filter by name or text, layer kind, or token. All supplied filters must match.', {
+    query: str(256),
+    kind: choice('frame', 'rect', 'text', 'circle', 'image', 'card', 'vue'),
+    token,
+});
+read(
+    'get_layer_styles',
+    'Read editor CSS rules and variables at a breakpoint. Use get_computed_styles for actual rendered pixels.',
+    { id, breakpoint },
+    ['id'],
+);
+read('get_tokens', 'Read canvas colors, metrics, and Vite token overrides.');
+read('find_token_usage', 'Find layers linked to a local color or metric.', { token }, ['token']);
+read('list_instances', 'List component instances, their sources, props and slot overrides.');
+read('get_slot_contents', 'Inspect slot text and child layers on one Vue instance.', { id }, ['id']);
+read('export_vue', 'Generate Vue source for the canvas or a frame. Leaves project files unchanged.', {
+    id,
+});
+tool(
+    'render',
+    'get_screenshot',
+    'Render the saved canvas or one visible layer as a PNG in Chromium. Local component previews require project access.',
+    { canvas, id, scale: int(1, 2) },
+    ['canvas'],
+);
+tool(
+    'render',
+    'get_computed_styles',
+    'Get measured bounds and computed CSS from the saved canvas rendered in Chromium.',
+    { canvas, ids: list(id, 40) },
+    ['canvas', 'ids'],
+);
+tool('edit', 'create_canvas', 'Add an empty canvas to this file.', { name: str(60) }, ['name']);
+edit('rename_canvas', 'Rename one canvas.', { name: str(60) }, ['name']);
+edit('duplicate_canvas', 'Duplicate all layers and tokens into a new canvas.', { name: str(60) }, [
+    'name',
+]);
+edit('add_layer', 'Add a native layer. Geometry is in parent pixels.', { kind, parent, ...layer }, [
+    'kind',
+]);
+update('edit_layer', 'Edit a layer using native layout, paint, geometry or typography fields.', layer);
+update('set_text_content', 'Replace a text layer’s content.', { text }, ['text']);
+edit(
+    'update_styles',
+    'Apply the same style to multiple layers in one edit.',
+    { ids: list(id), style: obj(appearance) },
+    ['ids', 'style'],
+);
+update('set_layout', 'Set frame layout, alignment, gap, padding or grid tracks.', layout);
+update(
+    'set_breakpoint',
+    'Override styles at one responsive breakpoint.',
+    { breakpoint, style: obj(appearance) },
+    ['breakpoint', 'style'],
+);
+update('clear_breakpoint', 'Remove one breakpoint override.', { breakpoint }, ['breakpoint'], true);
+update('duplicate_layer', 'Duplicate this layer and its entire subtree.', {
+    dx: coordinate,
+    dy: coordinate,
+});
+update(
+    'delete_layer',
+    'Remove this layer and its descendants. Prefer saving a version first.',
+    {},
+    [],
+    true,
+);
+update('move_layer', 'Reparent or reorder a layer. Omit before to append.', { parent, before: id }, [
+    'parent',
+]);
+update('set_visibility', 'Hide or show a layer.', { hidden: bool }, ['hidden']);
+update('set_locked', 'Lock or unlock a layer.', { locked: bool }, ['locked']);
+edit(
+    'set_color_token',
+    'Create or update a named color token using a hex color.',
+    { token, value: str(9) },
+    ['token', 'value'],
+);
+edit(
+    'set_metric_token',
+    'Set a numeric token with space-, radius-, text- or leading- prefix.',
+    { token, value: num(0, 9999) },
+    ['token', 'value'],
+);
+update(
+    'bind_token',
+    'Link paint or spacing and type metrics to an existing token.',
+    { token, property: choice('fill', 'border', 'size', 'gap', 'radius', 'padding', 'lineHeight') },
+    ['token', 'property'],
+);
+edit('delete_token', 'Delete a local token only if unused.', { token }, ['token'], true);
+update(
+    'set_instance_props',
+    'Merge primitive Vue prop overrides into this instance and linked views.',
+    props,
+    ['values'],
+);
+update('reset_instance_props', 'Reset a list of prop overrides.', { keys: list(str()) }, ['keys'], true);
+update('set_slot_text', 'Set one plain text slot override, such as default.', { slot: str(80), text }, [
+    'slot',
+    'text',
+]);
+update(
+    'move_into_slot',
+    'Move a layer into a named slot on a Vue instance.',
+    { owner: id, slot: str(80), beforeText: bool },
+    ['owner', 'slot'],
+);
+update(
+    'set_viewport',
+    'Set a root Vue preview width in pixels or show desktop, tablet and mobile together.',
+    { width: int(8, 9999), all: bool },
+);
+tool(
+    'project',
+    'list_project_entries',
+    'List indexed Vue pages, components and stylesheets from the connected local project.',
+    { kind: choice('page', 'component', 'css'), query: str(100) },
+);
+tool(
+    'project',
+    'get_project_tokens',
+    'Read declared CSS variables and their source locations in the connected project.',
+);
+tool(
+    'project',
+    'inspect_component',
+    'Inspect declared primitive props, static slots and component dependencies.',
+    { path },
+    ['path'],
+);
+tool(
+    'project',
+    'get_project_source',
+    'Read one indexed Vue or CSS file. Requires explicit project permission.',
+    { path },
+    ['path'],
+);
+tool(
+    'projectEdit',
+    'set_project_token',
+    'Override a unique project stylesheet variable on this canvas only. Use its full --name and a hex color or compatible literal. Omit value to reset.',
+    { canvas, token: str(150), value: str(240) },
+    ['canvas', 'token'],
+);
+tool(
+    'projectEdit',
+    'insert_component',
+    'Insert a real, connected Vue component or page by indexed path.',
+    { canvas, path, ...position, ...props },
+    ['canvas', 'path'],
+);
+edit(
+    'write_html',
+    'Insert a static HTML fragment as native layers. Supports basic HTML tags, inline flex, grid, pixel sizes, colors and text styles. Scripts and unsupported markup are rejected.',
+    { html: str(50000), parent, x: coordinate, y: coordinate },
+    ['html'],
+);
+edit(
+    'apply_batch',
+    'Atomically run up to 50 layer, layout, instance and token edits on one canvas. Each item has tool and args. Omit canvas and version inside args. Refer to a prior result ID with $0, $1, etc.',
+    { operations: list(obj({ tool: str(), args: map }, ['tool', 'args']), 50) },
+    ['operations'],
+    true,
+);
+export function validate(rule: Rule, value: unknown, path = 'arguments'): void {
+    const invalid = () => {
+        throw Error('Invalid ' + path + '. Check the tool schema.');
+    };
+    if (rule.type === 'object') {
+        if (! value || typeof value !== 'object' || Array.isArray(value)) invalid();
+        const data = value as Record<string, unknown>;
+        for (const k of rule.required ?? [])
+            if (! Object.hasOwn(data, k)) throw Error('Missing ' + path + '.' + k);
+        for (const [key, item] of Object.entries(data)) {
+            if (['constructor', '__proto__', 'prototype'].includes(key)) invalid();
+            if (rule.properties) {
+                if (! Object.hasOwn(rule.properties, key))
+                    throw Error('Unknown field ' + path + '.' + key);
+                validate(rule.properties[key], item, path + '.' + key);
+            }
+        }
+    } else if (rule.type === 'array') {
+        if (! Array.isArray(value) || value.length < rule.minItems! || value.length > rule.maxItems!)
+            return invalid();
+        value.forEach((v, i) => validate(rule.items!, v, path + '[' + i + ']'));
+    } else if (rule.type === 'number' || rule.type === 'integer') {
+        if (
+            typeof value !== 'number' ||
+            ! Number.isFinite(value) ||
+            value < rule.minimum! ||
+            value > rule.maximum! ||
+            (rule.type === 'integer' && ! Number.isInteger(value))
+        )
+            invalid();
+    } else if (rule.type === 'string') {
+        if (
+            typeof value !== 'string' ||
+            value.length < (rule.minLength ?? 0) ||
+            value.length > (rule.maxLength ?? Infinity) ||
+            (rule.enum && ! rule.enum.includes(value))
+        )
+            invalid();
+    } else if (typeof value !== rule.type) invalid();
+}

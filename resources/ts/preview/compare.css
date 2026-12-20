@@ -1,0 +1,161 @@
+.impact {
+    margin: auto;
+    padding: 0;
+    width: min(1240px, 96vw);
+    height: min(820px, 93vh);
+    max-width: 96vw;
+    max-height: 93vh;
+    border: 1px solid #0002;
+    border-radius: 14px;
+    box-shadow: 0 20px 70px #0002;
+    overflow: hidden;
+    color: #242429;
+    font:
+        13px/1.45 -apple-system,
+        BlinkMacSystemFont,
+        Arial,
+        sans-serif;
+}
+.impact[open] {
+    display: flex;
+    flex-direction: column;
+}
+.impact::backdrop {
+    background: #24242755;
+}
+.bar,
+.navtitle,
+.controls,
+.size,
+label,
+button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.bar {
+    height: 56px;
+    padding: 0 18px;
+    border-bottom: 1px solid #dedede;
+    flex-shrink: 0;
+}
+.bar strong {
+    font-size: 15px;
+    white-space: nowrap;
+}
+.filename {
+    margin-right: auto;
+    color: #737379;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.space {
+    display: grid;
+    grid-template-columns: 212px minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+}
+nav {
+    padding: 18px 10px;
+    overflow: auto;
+    border-right: 1px solid #dedede;
+}
+.navtitle {
+    justify-content: space-between;
+    margin: 0 9px 16px;
+}
+.navtitle span,
+small,
+nav p,
+footer {
+    color: #6b6b70;
+    font-size: 12px;
+}
+.page {
+    width: 100%;
+    height: auto;
+    justify-content: start;
+    padding: 10px;
+    gap: 10px;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+small {
+    display: block;
+    font-weight: 400;
+}
+.active {
+    background: #f0f0f2;
+    font-weight: 600;
+}
+nav p {
+    margin: 16px 10px;
+}
+.workspace {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+}
+.controls {
+    padding: 12px 20px;
+    gap: 18px;
+    flex-wrap: wrap;
+}
+label,
+select {
+    font-size: 12px;
+}
+select {
+    max-width: 210px;
+    padding: 6px;
+    border-radius: 6px;
+    border: 1px solid #ddd;
+}
+.size {
+    background: #ededee;
+    border-radius: 8px;
+    padding: 3px;
+    gap: 2px;
+}
+.size button {
+    padding: 0 13px;
+    color: #666;
+}
+.size [aria-pressed='true'] {
+    background: white;
+    box-shadow: 0 1px 3px #0002;
+    color: #202024;
+}
+.stage {
+    background: #ededee;
+    flex: 1;
+    padding: 20px 22px;
+    overflow: auto;
+}
+.pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
+.solo {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 840px;
+    margin: auto;
+}
+.problem {
+    color: #933;
+    overflow-wrap: anywhere;
+}
+footer {
+    padding: 12px 22px;
+}
+@media (max-width: 850px) {
+    .space {
+        grid-template-columns: 150px minmax(0, 1fr);
+    }
+    .pair {
+        grid-template-columns: 1fr;
+    }
+}

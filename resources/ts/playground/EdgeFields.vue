@@ -1,0 +1,90 @@
+<script setup lang="ts">
+import { Scan, SquareDashed } from '@lucide/vue';
+
+import { MetricField, ToolButton } from '../design-system';
+
+
+import type { Layer, Quad } from './model';
+const p = defineProps<{ layer: Layer; kind: 'padding' | 'radius' }>();
+const emit = defineEmits<{ patch: [value: Partial<Layer>]; preview: [value?: Partial<Layer>] }>();
+const key = p.kind === 'padding' ? 'insets' : 'corners';
+const label = p.kind === 'padding' ? 'Padding' : 'Radius';
+const titles =
+    p.kind === 'padding'
+        ? ['Top', 'Right', 'Bottom', 'Left']
+        : ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
+function toggle() {
+    const values = p.layer[key],
+        v = p.layer[p.kind];
+    emit('patch', values ? { [key]: null, [p.kind]: values[0] } : { [key]: [v, v, v, v] });
+}
+function value(n?: number, i?: number): Partial<Layer> | undefined {
+    if (n === undefined) return;
+    if (i === undefined) return { [p.kind]: n };
+    const values = [...p.layer[key]!] as Quad;
+    values[i] = n;
+    return { [key]: values };
+}
+</script>
+<template>
+  <div class="edges">
+    <div class="row">
+      <MetricField
+        v-if="!layer[key]"
+        :label="label"
+        :value="layer[kind]"
+        @preview="emit('preview', value($event))"
+        @edit="emit('patch', value($event)!)"
+      />
+      <h4
+        v-if="! (!layer[key])"
+        class="grow"
+      >
+        {{ label }}
+      </h4>
+      <ToolButton
+        v-if="layer.kind !== 'card'"
+        variant="icon"
+        :tooltip="
+          (layer[key] ? 'Link ' : 'Independent ') +
+            (kind === 'padding' ? 'padding' : 'corners')
+        "
+        :aria-pressed="!!layer[key]"
+        @click="toggle"
+      >
+        <Scan v-if="kind === 'radius'" /><SquareDashed v-if="! (kind === 'radius')" />
+      </ToolButton>
+    </div>
+    <div
+      v-if="layer[key]"
+      class="grid grid-cols-2 gap-2"
+    >
+      <MetricField
+        v-for="i in kind === 'padding' ? [0, 1, 2, 3] : [0, 1, 3, 2]"
+        :key="i"
+        :label="titles[i] + ' ' + kind"
+        :short="titles[i]"
+        :value="layer[key]![i]"
+        @preview="emit('preview', value($event, i))"
+        @edit="emit('patch', value($event, i)!)"
+      />
+    </div>
+  </div>
+</template>
+<style scoped>
+.edges {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+.edges button {
+    flex: none;
+    padding: 0;
+    width: 24px;
+    color: var(--subtle-ui);
+}
+.edges button[aria-pressed='true'] {
+    color: var(--signal);
+    background: var(--surface);
+}
+</style>

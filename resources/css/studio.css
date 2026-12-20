@@ -1,0 +1,369 @@
+.studio {
+    display: flex;
+    width: 100%;
+    background: var(--worktop);
+}
+.studio aside header {
+    height: 43px;
+    flex: none;
+    padding: 0 10px 0 14px;
+    gap: 5px;
+}
+.studio aside :is(.item svg, .muted, .field, .prop, .hex, .query, .notice, .item kbd, .clip-warning),
+.studio .float label,
+.studio .board-name,
+.studio .component-path span {
+    color: var(--subtle-ui);
+    font-size: 11.5px;
+}
+.studio .board-name {
+    font-size: calc(11.5px / var(--z));
+}
+.studio aside :is(.field, .prop, .hex) {
+    font-size: 12px;
+}
+.studio aside :is(.error, .remove, .notice, .clear, .text-red-700),
+.studio .canvas-dialog .clear {
+    color: var(--warning);
+}
+.studio .free-canvas .clip-warning,
+.studio aside .clip-warning {
+    color: var(--warn);
+}
+.studio .left .item .pink,
+.studio aside .pink,
+.studio .component-path b {
+    color: var(--component-ui);
+}
+.studio aside .canvas-copy {
+    padding: 6px 7px;
+    min-height: 54px;
+}
+.studio aside .matched {
+    color: var(--signal);
+}
+.studio aside .row,
+.studio aside .field {
+    gap: 6px;
+}
+.studio aside h4 {
+    font-size: 12px;
+    font-weight: 550;
+}
+.studio .left {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.studio .left section {
+    padding: 9px 8px;
+    gap: 2px;
+}
+.studio .left .browser-head {
+    flex: none;
+    padding-bottom: 2px;
+    border: 0;
+}
+.studio .left .browser-content {
+    overflow: auto;
+    flex: 1;
+    align-content: start;
+    scrollbar-width: thin;
+}
+.studio .left .browser-content.design {
+    flex: 0 1 auto;
+    max-height: 34vh;
+}
+.studio .left .browser-content:not(.design) h4 {
+    margin-top: 5px;
+}
+.studio .left .browser-search {
+    margin: 4px 0 7px;
+}
+.studio .left .canvases {
+    max-height: none;
+    overflow: visible;
+}
+.studio .left .page-link {
+    min-height: 26px;
+}
+.studio aside .item {
+    padding: 0 7px;
+    gap: 7px;
+    min-height: 26px;
+}
+.studio .left .canvas-row.chosen {
+    color: var(--ink-ui);
+    background: var(--surface);
+}
+.studio .left .canvas-row.chosen svg {
+    color: var(--ink-ui);
+}
+.studio .left .token-row {
+    gap: 5px;
+    min-height: 27px;
+    border-radius: 4px;
+}
+.studio .left .token-row:hover {
+    background: var(--over);
+}
+.studio .token-row button {
+    padding: 0 3px;
+}
+.studio .token-row button:disabled {
+    opacity: 0;
+}
+.studio .left .layer-tree {
+    min-height: 0;
+    flex: 1;
+    grid-template-rows: auto minmax(0, 1fr);
+    padding: 6px 0;
+    border: 0;
+    gap: 4px;
+}
+.studio .layer-tree > .row {
+    padding: 0 8px;
+}
+.studio .tree-scroll {
+    overflow: auto;
+    padding: 0 6px 8px;
+    scrollbar-width: thin;
+}
+.studio .tree-scroll.rearranging {
+    cursor: grabbing;
+    user-select: none;
+}
+.studio .drop-root {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-top: 6px;
+    padding: 6px 12px;
+    border-radius: 5px;
+    color: var(--subtle-ui);
+    border: 1px dashed var(--divider);
+}
+.studio .rearranging .drop-inside {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    color: var(--signal);
+}
+.studio .rearranging :is(.drop-before, .drop-after)::after {
+    content: '';
+    position: absolute;
+    left: var(--indent);
+    right: 2px;
+    height: 2px;
+    background: var(--accent);
+    border-radius: 1px;
+    pointer-events: none;
+    z-index: 1;
+}
+.studio .rearranging .drop-before::after {
+    top: -1px;
+}
+.studio .rearranging .drop-after::after {
+    bottom: -1px;
+}
+.studio .right {
+    scrollbar-width: thin;
+}
+.studio .right header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--chrome);
+}
+.studio .right section {
+    padding: 10px 12px;
+    gap: 7px;
+}
+.studio .right .view-tabs {
+    margin: 0;
+}
+.studio .right :is(.structure, .utilities, .element-fields) {
+    gap: 7px;
+}
+.studio .right .tools button,
+.studio .right .item.duplicate,
+.studio .overflow-notice button {
+    background: var(--surface);
+    border-color: var(--divider);
+}
+.studio .right .tools button:hover,
+.studio .right .item.duplicate:hover,
+.studio .overflow-notice button:hover {
+    background: var(--over);
+}
+.studio .right :is(.instance > .row > label.prop, .parent-row) {
+    display: grid;
+    grid-template-columns: minmax(0, 35%) minmax(0, 1fr);
+    align-items: center;
+}
+.studio .right .instance > .row > label.prop {
+    min-height: 25px;
+}
+.studio .right .instance > .row > button {
+    padding: 0 4px;
+}
+.studio .right .instance > .row > button:disabled {
+    opacity: 0.16;
+}
+.studio .right .frame-alignment {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 6px 12px;
+}
+.studio .right kbd {
+    color: var(--subtle-ui);
+    background: var(--surface);
+}
+.studio .free-canvas {
+    --pink: var(--accent);
+    --blue: var(--accent);
+}
+.studio .free-canvas .selection span {
+    color: var(--action-ink);
+    font-size: 11px;
+    padding: 2px 5px;
+}
+.studio .free-canvas .selection .template-grip {
+    padding: 3px 6px;
+}
+.studio .corner {
+    width: 8px;
+    height: 8px;
+}
+.studio .free-canvas :is(.component-path, .float, .blank-tools button),
+.studio .canvas-dialog {
+    color: var(--ink-ui);
+    background: var(--chrome);
+    box-shadow:
+        0 2px 9px #0002,
+        0 0 0 1px var(--divider);
+}
+.studio .canvas-dialog p {
+    color: var(--subtle-ui);
+}
+.studio .free-canvas .blank-tools button:hover {
+    background: var(--over);
+}
+.studio .toast {
+    pointer-events: none;
+    z-index: 8;
+    bottom: 105px;
+    max-width: min(500px, 92%);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: var(--action);
+    color: var(--action-ink);
+    font-size: 12px;
+}
+@media (max-width: 899px) {
+    .studio .left {
+        left: 39px;
+    }
+}
+
+.studio .left .project-entry {
+    gap: 0;
+    border-radius: 4px;
+}
+.studio .left .project-entry:hover {
+    background: var(--over);
+}
+.studio .left .project-entry button:last-child svg {
+    width: 13px;
+    color: var(--subtle-ui);
+}
+.studio .left .project-entry button:last-child:hover svg {
+    color: var(--ink-ui);
+}
+.studio .left .project-entry button:first-child {
+    min-width: 0;
+}
+.studio .left .project-entry button:hover {
+    background: none;
+}
+.studio .right .context-actions {
+    gap: 1px;
+    margin: -3px -6px;
+}
+.studio .right .context-actions button {
+    flex-shrink: 0;
+    gap: 3px;
+}
+.studio .right .context-actions button:first-child {
+    flex-shrink: 1;
+}
+.studio .right .structure-toggle {
+    justify-content: flex-start;
+    padding: 0;
+    font-weight: 550;
+}
+.studio .right .structure-toggle[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+}
+.studio .library {
+    background: var(--chrome);
+    outline: 1px solid var(--divider);
+}
+.studio .library :is(.muted, .tag, .field) {
+    color: var(--subtle-ui);
+}
+.studio .library .error {
+    color: var(--warning);
+}
+.studio .library .tag {
+    background: var(--surface);
+}
+.studio .library :is(summary, .token-line) {
+    border-color: var(--divider);
+}
+.studio .library summary:hover {
+    background: var(--over);
+}
+.studio .library > .row {
+    flex-wrap: wrap;
+}
+.studio .left .browser-content:not(.design) {
+    scrollbar-gutter: stable;
+}
+@media (max-height: 520px) {
+    .studio .left {
+        overflow-y: auto;
+    }
+    .studio .left .layer-tree {
+        min-height: 110px;
+    }
+    .studio .left .browser-content {
+        min-height: 96px;
+    }
+}
+
+.studio .component-path small {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--subtle-ui);
+    padding-left: 4px;
+}
+.studio .component-path svg {
+    width: 15px;
+    height: 15px;
+}
+.studio .component-path {
+    max-width: calc(100% - 16px);
+}
+.studio .component-path :is(b, button:first-child) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.studio .right .instance .row > span.muted {
+    flex-shrink: 0;
+}
+.studio .project-filters {
+    flex-direction: column;
+    align-items: stretch;
+    margin: 4px 0 8px;
+}

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" width="1200" height="768">
+  <title>Kyoto at sundown</title>
+  <defs>
+    <g id="roof">
+      <path fill="#bb4736" d="M-65 7h130v56H-65z"/>
+      <path fill="#522e3d" d="M-41 0h82v57h-82z"/>
+      <path fill="#ffc985" d="M-29 17h12v24h-12zm23 0H6v24H-6zm23 0h12v24H17z"/>
+      <path fill="#242a3e" d="M-167 4q98-4 167-64Q69 0 167 4l-38 15H-129z"/>
+      <path fill="#fb995a" d="M-167 4q167 16 334 0l-38 7H-129z"/>
+    </g>
+    <path id="house" d="M0 0l75-46 85 46h-12v90H12V0z"/>
+  </defs>
+  <path fill="#f9b887" d="M0 0h1000v640H0z"/>
+  <circle cx="391" cy="260" r="166" fill="#fa6648"/>
+  <path fill="#f9d59b" d="M68 217h349q-42-9-107-10l-18-6-72 7H95zm371-76h422l-84-5-89-5-95 4z"/>
+  <path fill="#bf7873" d="M0 283q138 0 265 48l210-67 188 38 194-95 143 37v396H0z"/>
+  <path fill="#805567" d="M0 411l140-49 352 49 116-59 189-26 203-60v374H0z"/>
+  <g transform="translate(631 174)">
+    <path fill="#302b41" d="M-4-143h8l6 80 46 37H-56l46-37zM-22 0h44v433h-44z"/>
+    <path d="M-13-114h26m-27 9h28m-29 9h30m-32 9h34m-36 9h38" stroke="#302b41" stroke-width="4"/>
+    <use href="#roof" transform="scale(.67)"/><use href="#roof" transform="translate(0 56) scale(.8)"/>
+    <use href="#roof" transform="translate(0 116) scale(.9)"/><use href="#roof" transform="translate(0 186)"/>
+    <use href="#roof" transform="translate(0 268) scale(1.18)"/>
+    <path fill="#352a40" d="M-100 327h200v104h-200z"/>
+  </g>
+  <path stroke="#472c43" stroke-width="6" fill="none" d="M203 157l21 8 15-12m43 31 16 8 18-11m50-67 19 6 12-10"/>
+  <path fill="#50394c" d="M0 449l182-33 195 38 63-34 119 45 441-49v224H0z"/>
+  <g fill="#242a3e"><use href="#house" x="-14" y="472"/><use href="#house" x="220" y="507"/><use href="#house" x="710" y="507"/>
+    <path d="M0 486l233-120 210 163-133 26-55-39L0 577zm1000-143L706 523h294zM0 532h1000v108H0z"/></g>
+  <path fill="#ffb267" d="M58 538h41v50H58zm66-12h29v48h-29zm52-6h29v48h-29zm608 15h51v22h-51zm69 0h51v22h-51z"/>
+  <path fill="#242a3e" d="M0 0h268l-66 59-87 4-51 138L0 285zm1000 0H874l50 157 76 36z"/>
+  <g fill="#242a3e"><circle cx="117" cy="119" r="61"/><circle cx="44" cy="218" r="72"/><circle cx="219" cy="10" r="66"/><circle cx="951" cy="96" r="67"/></g>
+</svg>

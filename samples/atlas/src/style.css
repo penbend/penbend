@@ -1,0 +1,16 @@
+@import 'tailwindcss' source(none);
+@source "./**/*.vue";
+
+@theme static {
+    --color-lagoon: #16534d;
+    --color-shell: #f7f6f1;
+    --color-moss: #d7ec99;
+    --color-peach: #ffc098;
+    --color-ink: #1b302e;
+    --font-display: Georgia, serif;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+    color: var(--color-ink);
+}

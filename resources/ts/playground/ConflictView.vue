@@ -1,0 +1,179 @@
+<script setup lang="ts">
+import { Download, FileWarning } from '@lucide/vue';
+import { computed, ref } from 'vue';
+
+import { ToolButton } from '../design-system';
+import { type ConflictCopy, saveConflict } from './conflictStore';
+import { conflictRegion } from './recovery';
+const props = defineProps<ConflictCopy & { archived?: boolean }>();
+const saved = ref(false),
+    busy = ref(false),
+    error = ref('');
+async function save() {
+    if (busy.value || saved.value) return;
+    busy.value = true;
+    error.value = '';
+    const { path, loaded, disk, proposed, draft } = props;
+    try {
+        await saveConflict({ path, loaded, disk, proposed, draft });
+        saved.value = true;
+    } catch {
+        error.value = 'Could not save this copy. Download the files before closing.';
+    } finally {
+        busy.value = false;
+    }
+}
+const area = computed(() => conflictRegion(props.loaded, props.disk, props.proposed));
+const versions = { loaded: 'Loaded source', disk: 'On disk at conflict', proposed: 'Selected changes' };
+function download(contents: string, suffix: string) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([contents], { type: 'text/plain;charset=utf-8' }));
+    a.download = props.path
+        .split('/')
+        .at(- 1)!
+        .replace(/\.vue$/, suffix + '.vue');
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+</script>
+<template>
+  <div class="conflict">
+    <strong class="row"><FileWarning />{{ $t('sourceChangedOnDisk') }}</strong>
+    <p v-if="archived">
+      {{ $t('theseAreSnapshotsFromTheTimeOfThe') }}
+    </p>
+    <p
+      v-if="! (archived)"
+      role="alert"
+    >
+      {{ $t('noFileWasWrittenSaveYourProposalBefore') }}
+    </p>
+    <div class="versions">
+      <div
+        v-for="(label, key) in versions"
+        :key="key"
+      >
+        <div class="row justify-between">
+          <strong>{{ label }}</strong><span>{{ $t('fromLine') }} {{ area.line }}</span>
+        </div>
+        <pre>{{ area[key] || '·' }}</pre>
+      </div>
+    </div>
+    <div class="row actions">
+      <ToolButton
+        variant="primary"
+        @click="download(proposed, 'Proposal')"
+      >
+        <Download />{{ $t('downloadProposal') }}
+      </ToolButton>
+      <ToolButton
+        v-if="draft !== proposed"
+        @click="download(draft, 'Draft')"
+      >
+        <Download />{{ $t('downloadFullDraft') }}
+      </ToolButton>
+      <ToolButton @click="download(loaded, 'Base')">
+        <Download />{{ $t('downloadBase') }}
+      </ToolButton>
+      <ToolButton @click="download(disk, 'Disk')">
+        <Download />{{ $t('downloadDiskCopy') }}
+      </ToolButton>
+    </div>
+    <div
+      v-if="!archived"
+      class="save"
+    >
+      <p
+        v-if="saved"
+        role="status"
+      >
+        {{ $t('savedInThisBrowserOpenSavedConflictsIn') }}
+      </p>
+      <template v-if="! (saved)">
+        <ToolButton
+          :disabled="busy"
+          @click="save"
+        >
+          {{ $t('saveConflictInBrowser') }}
+        </ToolButton>
+        <span class="muted">{{ $t('keepsAllVersionsOfThisFileOnThis') }}</span>
+      </template>
+      <p
+        v-if="error"
+        role="alert"
+      >
+        {{ error }}
+      </p>
+    </div>
+    <p class="muted">
+      {{ $t('theProposalAndFullDraftStartFromThe') }}
+    </p>
+  </div>
+</template>
+<style scoped>
+.conflict {
+    margin-top: 16px;
+}
+.conflict > strong {
+    color: #94551c;
+}
+.conflict p {
+    margin: 8px 0;
+    line-height: 1.55;
+}
+.versions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 20px 0 15px;
+}
+.versions .row {
+    font-size: 12px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+.versions span {
+    color: #747478;
+}
+pre {
+    background: #f5f5f6;
+    user-select: text;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 12px;
+    border-radius: 8px;
+    font:
+        12px/1.6 ui-monospace,
+        monospace;
+    max-height: 36vh;
+    overflow: auto;
+}
+.versions > div:nth-child(2) pre {
+    background: #fff4e3;
+}
+.versions > div:last-child pre {
+    background: #e8f4ee;
+}
+.save {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-block: 14px;
+    flex-wrap: wrap;
+}
+.save button {
+    background: #f1f1f2;
+}
+.save span {
+    flex: 1;
+    min-width: 170px;
+}
+.actions {
+    flex-wrap: wrap;
+}
+@media (max-width: 850px) {
+    .versions {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+</style>

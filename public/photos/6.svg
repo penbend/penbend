@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="768" viewBox="0 0 1000 640">
+  <title>Cinque Terre looking out to sea</title>
+  <defs>
+    <g id="home">
+      <path d="M0 0h90v167H0z" fill="currentColor"/><path d="M90 0l38-26v176l-38 17" fill="#984e45"/>
+      <path d="M-6 0l34-30h105L94 0z" fill="#b55036"/><path d="M-6 0h100v6H-6z" fill="#fff1cd"/>
+      <path d="M13 21h15v32H13zm48 0h15v32H61zM13 80h15v30H13zm48 0h15v30H61zM36 129h17v38H36z" fill="#264950"/>
+      <path d="M4 57h35m12 0h35M4 114h35m12 0h35" stroke="#fff1cd" stroke-width="5"/>
+    </g>
+    <g id="boat">
+      <path d="M-38 0h81L24 12h-46z" fill="#193948"/>
+      <path d="M-32-3-7-78v75zm30-80L32-4H-2z" fill="#fff3cd"/>
+    </g>
+  </defs>
+  <path fill="#90ced4" d="M0 0h1000v640H0z"/>
+  <circle cx="784" cy="145" r="95" fill="#ffe391"/>
+  <path fill="#47838a" d="M0 183L289 60l103 65 197 80 111 64 234 38H0z"/>
+  <path fill="#246f6c" d="M0 180Q297-38 421 175l218 126H0z"/>
+  <path fill="#167a96" d="M0 290h1000v350H0z"/>
+  <path fill="#36afb8" d="M0 410l609-94 265 32-223 66 137 51-229 56 441-26v145H0z"/>
+  <path fill="#285365" d="M0 134l424 34 180 153 89 55-51 26-97-11-89 53-32 81-206 46-77 69H0z"/>
+  <use href="#home" x="195" y="106" color="#f0a441"/><use href="#home" x="307" y="139" color="#f8d7a2"/>
+  <use href="#home" x="372" y="184" color="#eb7053"/><use href="#home" x="449" y="207" color="#fee0a0"/>
+  <use href="#home" x="111" y="128" color="#ed8263"/><use href="#home" x="248" y="184" color="#de876a"/>
+  <use href="#home" x="6" y="178" color="#f2bc46"/><use href="#home" x="157" y="238" color="#ffe0a2"/>
+  <use href="#home" x="334" y="250" color="#f6ad4f"/><use href="#home" x="74" y="278" color="#e56749"/>
+  <path fill="#235055" d="M0 353l121 68 152-106 77 87 108 4 25-66 78 7 28-34 51 39-83 42-115 79-176 10L0 610z"/>
+  <path fill="#89ad65" d="M0 355l101 43 178-87-71 65-42 71L0 501zm355 49 173-60 67 19-101 20z"/>
+  <path d="M76 636l165-83 172-41 56-94 100-30 65 9 44-16" fill="none" stroke="#c3e6ce" stroke-width="11"/>
+  <path d="M655 430h103m-240 98h113m157-171h122M339 603h348m149-73h90m-108 43h182" stroke="#8bd8ce" stroke-width="5"/>
+  <use href="#boat" transform="translate(735 508) scale(1.3)"/><use href="#boat" transform="translate(928 371) scale(.6)"/>
+  <path fill="#183c48" d="M0 233Q36 374 129 421L0 640zm1000 208-112 73-64 126h176z"/>
+</svg>

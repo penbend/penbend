@@ -1,0 +1,314 @@
+<script setup lang="ts">
+import { ChevronRight, RotateCcw } from '@lucide/vue';
+import { computed, ref } from 'vue';
+
+import { ColorSwatch, SelectControl, ToolButton } from '../design-system';
+import { vOptionPreview } from '../playground/optionPreview';
+import { layoutFields } from './layout';
+import { inheritedUtility, type Utility } from './utilities';
+
+import type { PropValue } from '../playground/model';
+import type { ElementStyle } from './elementStyle';
+
+const props = defineProps<{
+    all?: Utility[]
+    fields: Utility[]
+    values: Record<string, PropValue>
+    styleValues: ElementStyle
+}>();
+const emit = defineEmits<{
+    preview: [key: string, value?: string]
+    edit: [key: string, value?: string]
+}>();
+// Assign known CSS properties once and keep any future utilities reachable.
+const folded = ref<Record<string, boolean>>({});
+const groups = computed(() => {
+    const sections = new Map<string, Utility[]>();
+    for (const field of props.fields) {
+        const name = groupName(field.property);
+        if (! sections.has(name)) sections.set(name, []);
+        sections.get(name)!.push(field);
+    }
+    return ['Layout', 'Size', 'Spacing', 'Typography', 'Appearance', 'Other'].flatMap((name) => {
+        const items = sections.get(name);
+        if (! items) return [];
+        const pair =
+            items.length === 2 &&
+            ['Size', 'Spacing', 'Typography'].includes(name) &&
+            items.every((field) => computedValue(field) && ! overridden(field));
+        return [{ name, items, pair }];
+    });
+});
+function groupName(property: string) {
+    if (layoutFields.some((field) => field.property === property)) return 'Layout';
+    if (property === 'width' || property === 'height') return 'Size';
+    if (property.startsWith('padding') || property === 'gap') return 'Spacing';
+    if (property.startsWith('font-')) return 'Typography';
+    if (['border-radius', 'color', 'background-color'].includes(property)) return 'Appearance';
+    return 'Other';
+}
+function select(field: Utility, event: Event) {
+    const value = (event.target as HTMLSelectElement).value;
+    emit('edit', field.key, value === field.current ? undefined : value);
+}
+function overridden(field: Utility) {
+    const property = field.property;
+    if (field.shadowed || property in props.values) return true;
+    if (property === 'padding') return Object.keys(props.values).some((k) => k.startsWith('padding-'));
+    if (property === 'padding-inline')
+        return 'padding-left' in props.values || 'padding-right' in props.values;
+    if (property === 'padding-block')
+        return 'padding-top' in props.values || 'padding-bottom' in props.values;
+    return false;
+}
+function computedValue(field: Utility) {
+    const style = props.styleValues;
+    if (field.breakpoint) return '';
+    if (field.property === 'padding' || field.property === 'padding-block') return style['padding-top'];
+    if (field.property === 'padding-inline') return style['padding-left'];
+    return style[field.property as keyof ElementStyle];
+}
+</script>
+<template>
+  <div class="utilities">
+    <div
+      v-if="fields[0]?.media"
+      class="query"
+      :class="{ matched: fields[0].matches }"
+    >
+      <span v-if="fields[0].matches !== undefined">{{
+        fields[0].matches ? 'Active' : 'Inactive at this width'
+      }}</span>
+      <code>{{ fields[0].media }}</code><span
+        class="ml-auto"
+        :title="$t('valuesMarkedWithAnArrowComeFromSmaller')"
+      >{{ $t('inherited') }}</span>
+    </div>
+    <div
+      v-for="group in groups"
+      :key="group.name"
+      class="utility-group"
+      :class="{ pair: group.pair }"
+      role="group"
+      :aria-label="group.name"
+    >
+      <h4>
+        <ToolButton
+          class="fold"
+          :aria-expanded="!folded[group.name]"
+          @click="folded[group.name] = !folded[group.name]"
+        >
+          {{ group.name }}<ChevronRight />
+        </ToolButton>
+      </h4>
+      <div
+        v-for="field in group.items"
+        v-show="!folded[group.name]"
+        :key="field.key"
+        class="utility"
+      >
+        <div
+          class="utility-name"
+          :class="{ local: field.breakpoint && (values[field.key] ?? field.current) }"
+        >
+          <span :title="field.label">{{ field.label.split(' · ').at(-1) }}</span>
+          <ToolButton
+            v-if="field.key in values || (field.breakpoint && field.current)"
+            variant="icon"
+            :tooltip="'Reset ' + (field.current || field.label)"
+            @click="emit('edit', field.key, field.key in values ? undefined : '')"
+          >
+            <RotateCcw />
+          </ToolButton>
+        </div>
+        <div class="utility-value">
+          <ColorSwatch
+            v-if="computedValue(field)?.startsWith('#')"
+            :color="computedValue(field)"
+            :size="14"
+          />
+          <SelectControl
+            v-option-preview="(v) => emit('preview', field.key, v)"
+            :class="{ changed: field.key in values }"
+            :aria-label="'Tailwind ' + field.label"
+            :title="String(values[field.key] ?? field.current) || 'Default'"
+            :value="values[field.key] ?? field.current"
+            @change="select(field, $event)"
+          >
+            <option
+              v-if="field.breakpoint"
+              value=""
+            >
+              {{ $t('symbol8627') }} {{ inheritedUtility(field, all ?? [], values) }}
+            </option>
+            <option
+              v-if="
+                field.current
+                  ? !field.choices.includes(field.current)
+                  : !field.breakpoint
+              "
+              :value="field.current"
+            >
+              {{ field.current || 'Default' }}
+            </option>
+            <option
+              v-for="name in field.choices"
+              :key="name"
+              :data-divider="
+                ['rounded-none', 'rounded-4xl', 'font-light', 'font-semibold'].includes(
+                  name,
+                )
+                  ? ''
+                  : undefined
+              "
+              :value="name"
+            >
+              {{ name }}
+            </option>
+          </SelectControl>
+        </div>
+        <span
+          v-if="computedValue(field)"
+          class="muted reading truncate"
+          :title="computedValue(field)"
+        >
+          {{ computedValue(field) }}
+        </span>
+        <span
+          v-if="overridden(field)"
+          class="muted override"
+        >{{ $t('inlineCSSOverridesThisUtility') }}</span>
+      </div>
+    </div>
+  </div>
+</template>
+<style scoped>
+.fold {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    font-weight: 550;
+    padding: 0;
+    min-height: 20px;
+}
+.fold svg {
+    width: 12px;
+    height: 12px;
+    color: var(--subtle-ui);
+}
+.fold[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+}
+
+.utility-name.local {
+    color: var(--signal);
+    font-weight: 550;
+}
+.utility-value select:has(option[value='']:checked) {
+    color: var(--subtle-ui);
+}
+
+.utilities,
+.utility-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+}
+.utilities {
+    container-type: inline-size;
+}
+.utility-group {
+    border-top: 1px solid var(--edge);
+    padding-top: 10px;
+    margin-top: 4px;
+}
+.utility-group h4 {
+    margin-bottom: 2px;
+}
+.query {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+}
+.query span {
+    font-weight: 550;
+}
+.query.matched span {
+    color: var(--signal, #267059);
+}
+.utility {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    gap: 5px 6px;
+}
+.utility-name,
+.utility-value {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+}
+.utility-name {
+    color: var(--subtle-ui, #68686c);
+    justify-content: space-between;
+    font-size: 11.5px;
+}
+.utility-name button {
+    flex: none;
+    padding: 0;
+    width: 15px;
+    color: var(--signal, #1858b1);
+}
+.utility-value:last-child,
+.utility-value:has(+ .override) {
+    grid-column: 2/-1;
+}
+.reading {
+    width: 55px;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+.override {
+    grid-column: 1/-1;
+}
+.utility-value select.control {
+    font-size: 11.5px;
+    font-family: ui-monospace, monospace;
+}
+.utility-value .control.changed {
+    color: var(--signal, #1858b1);
+}
+@container (max-width: 257px) {
+    .pair {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: end;
+        column-gap: 14px;
+    }
+    .pair h4 {
+        grid-column: 1/-1;
+    }
+    .pair .reading {
+        width: auto;
+        max-width: 47px;
+    }
+    .pair .utility-name button {
+        min-height: 16px;
+    }
+    .pair .utility:has(.reading) {
+        column-gap: 2px;
+    }
+    .pair .utility-name {
+        gap: 0;
+    }
+    .utility:has(.reading) {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .utility:has(.reading) .utility-value {
+        grid-row: 2;
+        grid-column: 1/-1;
+    }
+}
+</style>

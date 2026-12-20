@@ -24,7 +24,7 @@ export function decode(value: unknown): Portable {
         for (const node of page.nodes) {
             if (typeof node?.id !== 'string' || ! node.id || parents.has(node.id) ||
                 ! ['frame', 'rect', 'circle', 'text', 'image', 'card', 'vue'].includes(node.kind)) throw Error('Invalid layer.');
-            parents.set(node.id, node.parent);
+            parents.set(node.id, node.parent ?? undefined);
         }
         const checked = new Set<string>();
         for (const start of parents.keys()) {
@@ -43,7 +43,7 @@ export function decode(value: unknown): Portable {
 }
 
 const digest = (raw: string) => createHash('sha256').update(raw).digest('hex');
-const valid = (name: string) => !! name && ! name.startsWith('.') && ! /[\\/:\x00-\x1f]/.test(name);
+const valid = (name: string) => !! name && ! name.startsWith('.') && ! /[\\/:\p{Cc}]/u.test(name);
 export function createLibrary(root: string) {
     async function folder(path: string) {
         let directory = root;

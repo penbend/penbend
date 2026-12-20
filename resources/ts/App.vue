@@ -1,0 +1,123 @@
+<script setup lang="ts">
+import { Check, Folder, Save, SaveAll } from '@lucide/vue';
+import { defineAsyncComponent, onBeforeUnmount, provide, ref, shallowRef } from 'vue';
+import { useI18n } from 'vue-i18n';
+
+import { fileKey } from './host';
+import { blank, type Info, localFile, type Opened, records, request } from './local/files';
+import Home from './local/Home.vue';
+import Picker from './local/Picker.vue';
+import { selectedRoot, selectRoot } from './preview/vite';
+
+const Editor = defineAsyncComponent(() => import('./playground/Playground.vue'));
+const info = shallowRef<Info>();
+const picker = ref<InstanceType<typeof Picker>>();
+const issue = ref('');
+const session = ref(0);
+const { t } = useI18n();
+const holder = shallowRef<ReturnType<typeof localFile>>();
+const host = () => holder.value!;
+const choose = () => picker.value?.show(host().file.name);
+const sourceKey = 'penbend.source';
+function switchSource(id: string) {
+    if (selectedRoot.value === id) return;
+    sessionStorage.setItem(sourceKey, id);
+    selectRoot(id);
+}
+provide(fileKey, {
+    get file() { return host().file; },
+    get store() { return host().store; },
+    get revision() { return host().revision; },
+    get status() { return host().status; },
+    get error() { return host().error; },
+    leave: () => void host().leave(),
+    retry: () => host().retry(),
+    saveCopy: choose,
+    actions: () => [
+        { label: t('localSubmit'), icon: Save, action: () => void host().save() },
+        { label: t('localCopy'), icon: SaveAll, action: choose },
+        ...info.value!.projects.map(({ id, name }) => ({
+            label: name, icon: selectedRoot.value === id ? Check : Folder,
+            action: () => void switchSource(id),
+        })),
+    ],
+});
+function edit(file: Opened, key?: string) {
+    const root = info.value!.root;
+    if (file.path) {
+        records(root).touch(file.path);
+        history.replaceState(null, '', '#file=' + encodeURIComponent(file.path));
+    }
+    holder.value = localFile(file, root, choose, key);
+}
+async function open(path: string) {
+    try {
+        edit(await request<Opened>('open', { path }));
+    } catch (e) {
+        issue.value = (e as Error).message;
+    }
+}
+function recover(key: string) {
+    const { document } = JSON.parse(localStorage.getItem(key)!);
+    edit({ ...blank(), document }, key);
+}
+async function saveAs(path: string) {
+    if (await host().save(path)) picker.value?.close();
+    else picker.value?.fail(host().error.value);
+}
+function shortcut(e: KeyboardEvent) {
+    if (! holder.value || ! (e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.shiftKey) choose();
+    else void host().save();
+}
+function guard(e: BeforeUnloadEvent) {
+    if (holder.value?.unsaved()) {
+        e.preventDefault();
+        e.returnValue = true;
+    }
+}
+window.addEventListener('keydown', shortcut, true);
+window.addEventListener('beforeunload', guard);
+onBeforeUnmount(() => {
+    window.removeEventListener('keydown', shortcut, true);
+    window.removeEventListener('beforeunload', guard);
+});
+request<Info>('info').then(data => {
+    info.value = data;
+    const current = sessionStorage.getItem(sourceKey);
+    selectRoot(data.projects.find(p => p.id === current)?.id ?? data.projects[0]?.id ?? '');
+    if (location.hash.startsWith('#file=')) void open(decodeURIComponent(location.hash.slice(6)));
+}).catch(e => issue.value = e.message);
+</script>
+<template>
+  <div
+    v-if="!info"
+    role="status"
+    class="m-auto text-muted"
+  >
+    {{ issue || $t('localLoading') }}
+  </div>
+  <Home
+    v-if="info && !holder"
+    :info="info"
+    :error="issue"
+    @create="edit(blank())"
+    @open="open"
+    @browse="picker?.show()"
+    @recover="recover"
+  />
+  <Editor
+    v-if="holder"
+    :key="session"
+    @reopen="session++"
+  />
+  <Picker
+    v-if="info"
+    ref="picker"
+    :root="info.root"
+    @open="open"
+    @save="saveAs"
+  />
+</template>

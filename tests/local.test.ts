@@ -31,3 +31,92 @@ test('portable files, concurrent saves and path safety', async () => {
     assert.throws(() => decode({ ...design, canvases: [] }));
     assert.throws(() => decode({ ...design, canvases: [...design.canvases, ...design.canvases] }));
 });
+
+test('local HTTP host requires matching origin and a per-launch token', async t => {
+    const { launch } = await import('../engine/local/server.ts');
+    const dir = await mkdtemp(join(tmpdir(), 'penbend-http-'));
+    await writeFile(join(dir, 'index.html'), 'token=__TOKEN__');
+    const host = await launch({ dir, dist: dir, projects: [], port: 0 });
+    t.after(() => host.close());
+    const html = await (await fetch(host.url)).text();
+    const token = html.split('=')[1];
+    assert.match(token, /^[a-f0-9]{64}$/);
+    const post = (body: object, secret = token, origin = host.url) => fetch(host.url + '/local/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': secret, origin },
+        body: JSON.stringify(body),
+    });
+    const data = { path: 'Example.penbend', document: design, revision: null };
+    assert.equal((await post(data, 'invalid')).status, 403);
+    assert.equal((await post(data, token, 'https://other.invalid')).status, 403);
+    assert.equal((await post(data)).status, 200);
+    assert.equal((await post(data)).status, 409);
+    assert.equal((await fetch(host.url + '/Example.penbend')).status, 404);
+    assert.equal((await fetch(host.url + '/vite-project')).status, 403);
+});
+
+test('two source roots and a reviewed Vue edit stay independent', async t => {
+    const { cp, rm } = await import('node:fs/promises');
+    const { resolve } = await import('node:path');
+    const { launch } = await import('../engine/local/server.ts');
+    const { viteProject } = await import('../engine/vite.ts');
+    const dir = await mkdtemp(join(tmpdir(), 'penbend-projects-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    await writeFile(join(dir, 'index.html'), '__TOKEN__');
+    const projects = [];
+    for (const name of ['studio', 'reference']) {
+        const path = join(dir, name);
+        await cp('samples/atlas', path, { recursive: true });
+        await symlink(resolve('node_modules'), join(path, 'node_modules'), 'dir');
+        await cp('tests/fixtures/Board.vue', join(path, 'src/pages/Board.vue'));
+        const { id, root, css } = await viteProject(path);
+        const config = join(dir, name + '.json');
+        const writable = name === 'studio';
+        await writeFile(config, JSON.stringify({ root, css, write: writable }));
+        projects.push({ id, name, config, writable });
+    }
+    const server = await launch({ dir, dist: dir, projects, port: 0 });
+    t.after(() => server.close());
+    const token = await (await fetch(server.url)).text();
+    const headers = { origin: server.url, 'X-CSRF-TOKEN': token, 'Content-Type': 'application/json' };
+    const request = async (action: string, data?: object) => {
+        const response = await fetch(server.url + '/vite-' + action, {
+            method: data ? 'POST' : 'GET', headers, body: JSON.stringify(data),
+        });
+        return { status: response.status, data: await response.json() };
+    };
+    for (const root of projects)
+        assert.equal((await request('project?id=' + root.id)).data.name, root.name);
+    const target = { path: 'src/pages/Board.vue', id: projects[0].id };
+    const read = (root: string) => readFile(join(dir, root, target.path), 'utf8');
+    const original = await read('studio');
+    const preview = await request('preview', target);
+    assert.equal(preview.status, 200, preview.data.error);
+    const draft = { ...target, version: preview.data.version, edits: { [preview.data.entry.sites[0].id]: { title: 'Reviewed change' } } };
+    const review = await request('review', draft);
+    assert.equal(review.status, 200, review.data.error);
+    assert.ok(review.data.fingerprint);
+    assert.equal(await read('studio'), original);
+    const approved = { ...draft, fingerprint: review.data.fingerprint };
+    assert.equal((await request('apply', { ...approved, id: projects[1].id })).status, 403);
+    const result = await request('apply', approved);
+    assert.equal(result.status, 200, result.data.error);
+    assert.match(await read('studio'), /Reviewed change/);
+    assert.equal(await read('reference'), original);
+});
+
+test('file-scoped MCP requires explicit draft access and rejects stale versions', async () => {
+    const { session } = await import('../engine/mcp/local.ts');
+    const dir = await mkdtemp(join(tmpdir(), 'penbend-mcp-'));
+    const library = createLibrary(dir);
+    await library.save('Draft.penbend', design, null);
+    const file = join(dir, 'Draft.penbend');
+    const readonly = session(file, false);
+    const writer = session(file, true);
+    assert.ok(! readonly.tools.some(t => t.name === 'add_layer'));
+    const { version } = await writer.call('get_basic_info', {});
+    const args = { version, canvas: 'playground', kind: 'frame' };
+    await assert.rejects(readonly.call('add_layer', args));
+    await writer.call('add_layer', args);
+    await assert.rejects(writer.call('add_layer', args));
+    assert.equal((await library.open('Draft.penbend')).document.canvases[0].page.nodes.length, 1);
+});

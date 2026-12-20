@@ -1,0 +1,244 @@
+<script setup lang="ts">
+import { Copy, Download, X } from '@lucide/vue';
+import { computed, ref } from 'vue';
+
+import { Overlay, SegmentedControl, ToolButton } from '../design-system';
+import { patchEntry } from '../preview/nested';
+import { keyFor, previewFor, previews } from '../preview/session';
+import { templateDiff } from '../preview/structure';
+import { creationName } from './creation';
+import { exportPath, exportVue, isolate } from './export';
+import { forExport, type Layer, type Page } from './model';
+const props = defineProps<{ canvasName: string; page: Page; frame?: Layer; active: string }>();
+const emit = defineEmits<{ close: []; review: [id: string] }>();
+const component = ref(!! props.frame);
+const target = computed(() => (component.value ? props.frame?.id : undefined));
+const data = computed(() => isolate(forExport(props.page), target.value));
+const group = props.page.nodes.find((n) => n.id === props.active)?.linked;
+const selected = ref(group ? props.page.nodes.find((n) => n.linked === group)!.id : props.active);
+const drafts = computed(() =>
+    data.value.nodes.flatMap((n) => {
+        if (! n.source || (! n.source.structure && ! Object.keys(n.source.nested ?? {}).length)) return [];
+        const preview = previewFor(n.source);
+        const entry = preview?.entry;
+        const path = exportPath(n);
+        const info = {
+            writable: preview?.writable,
+            id: n.id,
+            path,
+            original: n.source.path,
+            name: path.split('/').at(- 1)!,
+        };
+        try {
+            if (! entry)
+                throw Error('Reconnect ' + n.source.path + ' in Project library to export this draft.');
+            const patch = patchEntry(entry, n.source.nested ?? {});
+            if (n.source.structure)
+                patch.changes = templateDiff(previews.get(keyFor(n.source))!.entry!.source, patch.code);
+            return [{ ...info, ...patch, error: '' }];
+        } catch (error) {
+            return [{ ...info, code: '', changes: [], error: String(error) }];
+        }
+    }),
+);
+const current = computed(() => drafts.value.find((d) => d.id === selected.value) ?? drafts.value[0]);
+const wrapper = ref(false);
+const showDraft = computed(() => ! wrapper.value && current.value);
+const code = computed(() => {
+    if (showDraft.value) return showDraft.value.code;
+    return exportVue(props.page, target.value);
+});
+const warning = computed(() =>
+    showDraft.value ? showDraft.value.error : drafts.value.find((f) => f.error)?.error,
+);
+function choose(id: string) {
+    wrapper.value = ! id;
+    selected.value = id;
+    status.value = 'Copy code';
+}
+const filename = computed(() => {
+    if (showDraft.value) return showDraft.value.name;
+    if (! component.value) return creationName(props.canvasName, '', []) + '.vue';
+    const base =
+        props.frame?.name
+            .match(/[A-Za-z0-9]+/g)
+            ?.map((s) => s[0].toUpperCase() + s.slice(1))
+            .join('') || 'Frame';
+    return (/^[A-Z]/.test(base) && base !== 'PlaceCard' ? base : 'My' + base) + '.vue';
+});
+const status = ref('Copy code');
+async function copyCode() {
+    try {
+        await navigator.clipboard.writeText(code.value);
+        status.value = 'Copied';
+    } catch {
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector('.vue-source')!);
+        const sel = getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        status.value = 'Press ⌘C or Ctrl+C';
+    }
+}
+function download() {
+    const url = URL.createObjectURL(new Blob([code.value], { type: 'text/plain;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename.value;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+</script>
+<template>
+  <Overlay
+    @click.self="emit('close')"
+  >
+    <div
+      class="review"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="$t('exportVue')"
+    >
+      <div class="row">
+        <h2 class="grow">
+          {{ filename }}
+        </h2>
+        <ToolButton
+          :aria-label="$t('close')"
+          @click="emit('close')"
+        >
+          <X />
+        </ToolButton>
+      </div>
+      <SegmentedControl
+        v-if="frame"
+        class="mt-3"
+      >
+        <ToolButton
+          :active="component"
+          @click="component = true"
+        >
+          {{ $t('selectedComponent') }}
+        </ToolButton><ToolButton
+          :active="!component"
+          @click="component = false"
+        >
+          {{ $t('wholePage') }}
+        </ToolButton>
+      </SegmentedControl>
+      <div
+        v-if="drafts.length"
+        class="row flex-wrap my-3"
+      >
+        <ToolButton
+          v-for="d in drafts"
+          :key="d.id"
+          :class="{ chosen: showDraft && current?.id === d.id }"
+          @click="choose(d.id)"
+        >
+          {{ d.name }}
+        </ToolButton>
+        <ToolButton
+          :class="{ chosen: !showDraft }"
+          @click="choose('')"
+        >
+          {{ $t('canvasWrapper') }}
+        </ToolButton>
+      </div>
+      <p
+        v-if="warning"
+        class="error"
+      >
+        {{ warning }}
+      </p>
+      <template v-if="! (warning) && (showDraft)">
+        <div class="row">
+          <p class="muted grow break-all">
+            {{ $t('downloadACopyToSaveBeside') }} {{ showDraft.original }}.
+          </p>
+          <ToolButton
+            v-if="showDraft.writable"
+            variant="primary"
+            @click="emit('review', showDraft.id)"
+          >
+            {{ $t('reviewChanges') }}
+          </ToolButton>
+        </div>
+        <p
+          v-if="showDraft.writable === false"
+          class="muted mt-2"
+        >
+          {{ $t('readOnlyConnectionReconnectWith') }} <code>{{ $t('write') }}</code> {{ $t('toReviewSourceChanges') }}
+        </p>
+        <div
+          v-for="item in showDraft.changes"
+          :key="item.id"
+          class="diff my-2"
+        >
+          <div class="muted">
+            {{ $t('line2') }} {{ item.line }}
+          </div>
+          <pre
+            v-if="item.before"
+            class="removed"
+          >{{ $t('subtract') }} {{ item.before }}</pre>
+          <pre
+            v-if="item.after"
+            class="added"
+          >+ {{ item.after }}</pre>
+        </div>
+      </template>
+      <template v-if="! (warning) && ! (showDraft)">
+        <p
+          v-if="drafts.length"
+          class="muted"
+        >
+          {{ $t('downloadEachDraftAboveAsWellThisWrapper') }}
+        </p>
+        <p class="muted mt-2">
+          {{
+            component
+              ? 'Each text layer becomes a prop with its current text as the default.'
+              : 'Export canvas layers with one view per linked set. Select a frame before export to create a reusable component.'
+          }}
+        </p>
+        <p
+          v-if="data.nodes.some((n) => n.kind === 'card')"
+          class="muted mt-2"
+        >
+          {{ $t('placeTheFileBesideExamplePlaceCardVueAnd') }}
+        </p>
+        <p
+          v-if="data.nodes.some((n) => ['card', 'image'].includes(n.kind))"
+          class="muted"
+        >
+          {{ $t('imagesReferenceTheSampleSPublicPhotosDirectory') }}
+        </p>
+        <p
+          v-if="data.nodes.some((n) => n.source)"
+          class="muted mt-2"
+        >
+          {{ $t('importsAreRelativeToTheSelectedFolderSave') }}
+        </p>
+      </template>
+      <pre
+        v-if="!warning"
+        class="vue-source"
+      >{{ code }}</pre>
+      <div class="row justify-end">
+        <ToolButton
+          :disabled="!!warning"
+          @click="copyCode"
+        >
+          <Copy />{{ status }}
+        </ToolButton><ToolButton
+          variant="primary"
+          :disabled="!!warning"
+          @click="download"
+        >
+          <Download />{{ $t('downloadVue') }}
+        </ToolButton>
+      </div>
+    </div>
+  </Overlay>
+</template>

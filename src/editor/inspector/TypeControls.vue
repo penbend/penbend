@@ -15,7 +15,7 @@ import { computed, ref } from 'vue';
 
 import { fonts, type TypeKey, typeKeys } from '../../core/appearance';
 import { ControlGroup, InputControl, SegmentedControl, SelectControl, ToolButton } from '../../ui';
-import { useInspectorDrag } from '../../ui/composables/useInspectorDrag';
+import { useFieldDrag } from '../../ui/composables/useInspectorDrag';
 import { vOptionPreview } from '../review/optionPreview';
 
 const p = defineProps<{
@@ -106,7 +106,7 @@ function select(key: TypeKey, event: Event): void {
     emit('edit', key, (event.target as HTMLSelectElement).value);
 }
 
-const drag = useInspectorDrag();
+const { drag, onLabelClick } = useFieldDrag();
 
 function scrub(event: PointerEvent, metric: Metric): void {
     const key = metric[0];
@@ -215,6 +215,7 @@ function scrub(event: PointerEvent, metric: Metric): void {
           class="type-drag"
           :title="metric[1] + ' · Drag to adjust'"
           @pointerdown.left.prevent="scrub($event, metric)"
+          @click="onLabelClick"
         >
           <component :is="metric[2]" />
         </i>

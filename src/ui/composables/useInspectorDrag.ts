@@ -73,3 +73,46 @@ export function useInspectorDrag(): (
         window.addEventListener('blur', abortDrag);
     };
 }
+
+interface FieldDrag {
+    drag: ReturnType<typeof useInspectorDrag>;
+    onLabelClick: (event: MouseEvent) => void;
+}
+
+export function useFieldDrag(): FieldDrag {
+    const start = useInspectorDrag();
+    let moved = false;
+
+    const drag: FieldDrag['drag'] = (event, move, finish) => {
+        moved = false;
+
+        // Pointer capture keeps the previous input focused. Finish typing
+        // before previewing values so undo belongs to the canvas again.
+        const focused = document.activeElement;
+
+        if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) {
+            focused.blur();
+        }
+
+        start(
+            event,
+            (pointer) => {
+                if (pointer.clientX !== event.clientX) {
+                    moved = true;
+                }
+
+                move(pointer);
+            },
+            finish,
+        );
+    };
+
+    // A native label forwards the click after pointerup to its input.
+    function onLabelClick(event: MouseEvent): void {
+        if (moved && event.detail > 0) {
+            event.preventDefault();
+        }
+    }
+
+    return { drag, onLabelClick };
+}

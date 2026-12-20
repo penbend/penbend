@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 
-import { useInspectorDrag } from '../composables/useInspectorDrag';
+import { useFieldDrag } from '../composables/useInspectorDrag';
 import ControlGroup from './ControlGroup.vue';
 import { InputControl } from './controls';
 
@@ -18,7 +18,7 @@ const p = withDefaults(
     { min: 0, max: 9999 },
 );
 const emit = defineEmits<{ preview: [value?: number]; edit: [value: number] }>();
-const drag = useInspectorDrag();
+const { drag, onLabelClick } = useFieldDrag();
 const live = ref<number>();
 
 function clamp(value: number): number {
@@ -79,7 +79,10 @@ function start(event: PointerEvent, slider = false): void {
     :title="label"
     class="metric"
   >
-    <span @pointerdown.prevent="start($event)">{{ short ?? label }}</span>
+    <span
+      @click="onLabelClick"
+      @pointerdown.left.prevent="start($event)"
+    >{{ short ?? label }}</span>
     <InputControl
       :aria-label="label"
       :disabled="disabled"

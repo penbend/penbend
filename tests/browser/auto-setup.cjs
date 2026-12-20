@@ -330,6 +330,35 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     assert.equal(await inspector.locator('.box-model').count(), 0);
     assert.equal(await label('Gap').inputValue(), '3');
     assert.equal(await label('Padding left').inputValue(), '12');
+
+    // A click focuses the number. A drag from that same label must leave
+    // the next keyboard shortcut free to undo the entire gesture.
+    const gapHandle = inspector.locator('.metric span').getByText('Gap', { exact: true });
+    const gapInput = label('Gap');
+    await gapHandle.click();
+    assert.ok(await gapInput.evaluate(el => el.matches(':focus')));
+    const handle = await gapHandle.boundingBox();
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 41, y, { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await gapInput.inputValue(), '44');
+    assert.ok(await gapInput.evaluate(el => !el.matches(':focus')));
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.waitForFunction(() => document.querySelector('.instance input[aria-label="Gap"]')?.value === '3');
+    assert.equal(await nav.evaluate(el => getComputedStyle(el).gap), '3px');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.frameLocator('iframe').first().locator('nav[style*="44px"]').waitFor();
+    assert.equal(await gapInput.inputValue(), '44');
+    await button('Reset gap').click();
+
+    await gapHandle.click();
+    await gapInput.selectText();
+    await page.keyboard.type('12');
+    await page.keyboard.press('ControlOrMeta+z');
+    assert.equal(await gapInput.inputValue(), '3');
     await label('Gap').fill('17');
     await label('Gap').press('Enter');
     await page.frameLocator('iframe').first().locator('nav[style*="17px"]').waitFor();

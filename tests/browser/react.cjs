@@ -11,16 +11,12 @@ test('connect a React project, edit an instance, save and reopen the preview', a
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-onboarding-'));
     t.after(() => fs.rm(dir, { recursive: true, force: true }));
     const project = join(dir, 'Studio');
-    await fs.mkdir(join(project, 'src/pages'), { recursive: true });
+    await fs.cp('examples/react/studio', project, {
+        recursive: true, filter: path => ! ['node_modules', 'dist'].includes(path.split('/').pop()),
+    });
     await fs.symlink(resolve('node_modules'), join(project, 'node_modules'), 'dir');
-    await fs.writeFile(join(project, 'vite.config.ts'), "import react from '@vitejs/plugin-react'; export default {plugins: [react()]}");
-    await fs.writeFile(join(project, 'package.json'), JSON.stringify({ dependencies: { react: '^19' } }));
-    await fs.writeFile(join(project, 'src/main.tsx'), "import './theme.css'");
-    await fs.writeFile(join(project, 'src/theme.css'), 'body {font: 16px system-ui} article {padding: 24px; background: #e4dfff; color: #242236; border-radius: 16px}');
-    const code = 'type Props = {title?: string; enabled?: boolean}; export function Notice({title = "Upcoming events", enabled = true}: Props) { return <article><strong>{title}</strong>{enabled && <p>March 14, Amsterdam</p>}</article> }';
     const component = join(project, 'src/Notice.tsx');
-    await fs.writeFile(component, code);
-    await fs.writeFile(join(project, 'src/pages/Overview.jsx'), "import {Notice} from '../Notice'; export default function Overview() { return <main><Notice title='On the page' /></main> }");
+    const code = await fs.readFile(component, 'utf8');
     const folders = await connections(dir, [], dir, dir);
     const server = await launch({ dir, dist: 'dist', port: 0, projects: folders.projects, folders });
     t.after(() => server.close());

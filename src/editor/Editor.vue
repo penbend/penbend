@@ -3,37 +3,26 @@ import {
     Archive,
     ArrowUpRight,
     ChevronLeft,
-    Circle,
     Code2,
     Columns2,
     Component as ComponentIcon,
     Diamond,
-    File,
     FilePlus2,
     Files,
     FolderOpen,
     GripVertical,
-    Hand,
-    Image,
     Layers,
     Link2,
     Maximize,
     Minus,
     Monitor,
-    Moon,
-    MousePointer2,
     MoveVertical,
-    Palette,
-    PanelLeft,
     Plus,
     Redo2,
     Scan,
     Search,
     Smartphone,
-    Square,
-    Sun,
     Tablet,
-    Type,
     Undo2,
     Unlink,
     Workflow,
@@ -79,8 +68,8 @@ import FramePresets from './canvas/FramePresets.vue';
 import LayoutHandles from './canvas/LayoutHandles.vue';
 import { useCanvas } from './canvas/useCanvas';
 import ViewportBar from './canvas/ViewportBar.vue';
+import ComponentBrowser from './components/ComponentBrowser.vue';
 import ComponentLab from './components/ComponentLab.vue';
-import ProjectEntries from './components/ProjectEntries.vue';
 import SwapPicker from './components/SwapPicker.vue';
 import { fileKey } from './host';
 import InspectorToggle from './inspector/InspectorToggle.vue';
@@ -118,7 +107,9 @@ import ExportDialog from './review/ExportDialog.vue';
 import ReviewChanges from './review/ReviewChanges.vue';
 import ReviewColors from './review/ReviewColors.vue';
 import { useCommands } from './shortcuts/useCommands';
+import DrawingTools from './toolbar/DrawingTools.vue';
 import EditorHeader from './toolbar/EditorHeader.vue';
+import { icons, options, shortcuts } from './toolbar/tools';
 
 import type { SelectionTarget } from '../core/layerSelection';
 import type { Variant } from '../core/model';
@@ -523,17 +514,6 @@ function insertVue(source: Instance, isPage: boolean, event?: DragEvent) {
     });
     if (shifted || (isPage && ! event)) fit();
 }
-const icons = {
-    frame: Scan,
-    rect: Square,
-    circle: Circle,
-    image: Image,
-    text: Type,
-    card: Diamond,
-    vue: Diamond,
-};
-const shortcuts = { frame: 'F', rect: 'R', circle: 'O', text: 'T', image: 'I' };
-const options = Object.keys(shortcuts) as (keyof typeof shortcuts)[];
 const frameName = computed(() =>
     layers.value.filter(
         (n) =>
@@ -1414,99 +1394,19 @@ const projectActions = computed(() => {
             :disabled="busy || indexing || opening || !!drag"
           />
         </template>
-        <template v-if="tab === 'Components'">
-          <ControlGroup
-            v-if="browserCatalog"
-            class="browser-search"
-          >
-            <Search /><InputControl
-              v-model="componentFilter"
-              variant="bare"
-              type="search"
-              :aria-label="$t('findAComponentOrPage')"
-              :placeholder="$t('findAComponentOrPage')"
-            />
-          </ControlGroup>
-          <template v-if="draftsOnCanvas.length && !focus && !componentFilter">
-            <h4>{{ $t('draftComponents') }}</h4>
-            <ToolButton
-              v-for="d in draftsOnCanvas"
-              :key="d.project + d.path"
-              variant="item"
-              class="component-grip"
-              :aria-label="'Insert ' + d.path.split('/').at(-1)?.slice(0, -4) + ' draft'"
-              :disabled="busy || localCatalog?.id !== d.project"
-              @pointerdown.prevent="
-                insertComponent(
-                  {
-                    vite: d.project,
-                    path: localCatalog!.name + '/' + d.path,
-                    values: {},
-                  },
-                  $event,
-                  d.frame,
-                )
-              "
-              @click="
-                !$event.detail &&
-                  insertComponent(
-                    {
-                      vite: d.project,
-                      path: localCatalog!.name + '/' + d.path,
-                      values: {},
-                    },
-                    undefined,
-                    d.frame,
-                  )
-              "
-            >
-              <Diamond class="pink" />{{ d.path.split('/').at(-1)?.slice(0, -4)
-              }}<Plus class="ml-auto" />
-            </ToolButton>
-          </template>
-          <template v-if="!browserCatalog">
-            <h4>{{ $t('components') }}</h4>
-            <ToolButton
-              variant="item"
-              @click="library = true"
-            >
-              <Diamond class="pink" />{{ $t('insertFromVueProject') }}
-            </ToolButton>
-          </template>
-          <ProjectEntries
-            v-if="! (!browserCatalog)"
-            :key="browserCatalog.id"
-            :catalog="browserCatalog"
-            :filter="componentFilter"
-            :placement="placement"
-            :busy="busy || opening || library || !!modal"
-            :focused="!!focus"
-            @place="insertComponent"
-            @insert="insertVue"
-          />
-          <template v-if="previews.size && !componentFilter">
-            <h4>{{ $t('activePreviews') }}</h4>
-            <ToolButton
-              v-for="[key, preview] in previews"
-              :key="key"
-              variant="item"
-              :tooltip="preview.source.path"
-              draggable="true"
-              @dragstart="
-                $event.dataTransfer?.setData('application/x-penbend-component', key)
-              "
-              @click="insertVue(preview.source, preview.isPage)"
-            >
-              <component
-                :is="preview.isPage ? File : Diamond"
-                class="pink"
-              />
-              <span class="truncate">{{
-                preview.source.path.split('/').at(-1)
-              }}</span><Plus class="ml-auto" />
-            </ToolButton>
-          </template>
-        </template>
+        <ComponentBrowser
+          v-if="tab === 'Components'"
+          v-model="componentFilter"
+          :browser-catalog="browserCatalog"
+          :drafts-on-canvas="draftsOnCanvas"
+          :focused="!!focus"
+          :busy="busy"
+          :blocked="busy || opening || library || !!modal"
+          :placement="placement"
+          :insert-component="insertComponent"
+          :insert-vue="insertVue"
+          @library="library = true"
+        />
         <template v-if="tab === 'Theme'">
           <ControlGroup class="browser-search">
             <Search /><InputControl
@@ -1607,77 +1507,17 @@ const projectActions = computed(() => {
         @hover="treeHover = $event"
       />
     </aside>
-    <Toolbar
-      vertical
-      :aria-label="$t('drawingTools')"
-    >
-      <ToolButton
-        v-if="!left"
-        variant="icon"
-        :tooltip="$t('openDesignPanel')"
-        @click="openTab('Design')"
-      >
-        <PanelLeft />
-      </ToolButton>
-      <ToolButton
-        variant="icon"
-        :tooltip="$t('selectV')"
-        :active="!drawing && !pan"
-        @click="tool()"
-      >
-        <MousePointer2 />
-      </ToolButton>
-      <ToolButton
-        variant="icon"
-        :tooltip="$t('panHOrSpace')"
-        :active="pan"
-        @click="hand = true"
-      >
-        <Hand />
-      </ToolButton>
-      <hr>
-      <ToolButton
-        v-for="kind in options"
-        :key="kind"
-        variant="icon"
-        :tooltip="names[kind] + ' (' + shortcuts[kind] + ')'"
-        :active="drawing === kind && !pan"
-        @click="tool(kind)"
-      >
-        <component :is="icons[kind]" />
-      </ToolButton>
-      <hr>
-      <ToolButton
-        variant="icon"
-        :tooltip="'Search commands (' + shortcut('⌘K') + ')'"
-        :aria-label="$t('commandPalette')"
-        @click="palette"
-      >
-        <Search />
-      </ToolButton>
-      <ToolButton
-        variant="icon"
-        :tooltip="$t('components')"
-        @click="openTab('Components')"
-      >
-        <ComponentIcon />
-      </ToolButton>
-      <ToolButton
-        variant="icon"
-        :tooltip="$t('theme')"
-        @click="openTab('Theme')"
-      >
-        <Palette />
-      </ToolButton>
-      <ToolButton
-        variant="icon"
-        class="mt-auto"
-        :tooltip="light ? 'Use dark appearance' : 'Use light appearance'"
-        @click="toggleAppearance"
-      >
-        <Moon v-if="light" /><Sun v-if="! (light)" />
-      </ToolButton>
-    </Toolbar>
+    <DrawingTools
+      :left="left"
+      :pan="pan"
+      :drawing="drawing"
+      :light="light"
+      @tool="tool"
+      @panel="openTab"
+      @hand="hand = true"
+      @palette="palette"
+      @appearance="toggleAppearance"
+    />
     <main
       ref="stage"
       class="free-canvas"
@@ -2599,413 +2439,4 @@ const projectActions = computed(() => {
     />
   </div>
 </template>
-<style>
-.scope-details summary {
-    cursor: pointer;
-    list-style: none;
-    min-height: 22px;
-}
-.scope-details summary::-webkit-details-marker {
-    display: none;
-}
-.scope-details .disclosure {
-    transform: rotate(-90deg);
-    height: 12px;
-    width: 12px;
-}
-.scope-details[open] .disclosure {
-    transform: rotate(90deg);
-}
-.scope-note {
-    color: var(--subtle-ui);
-    padding: 6px 0;
-    line-height: 1.55;
-}
-.scope-note code {
-    display: block;
-    font-size: 10px;
-    overflow-wrap: anywhere;
-}
-.studio .right .edit-scope .item {
-    color: var(--ink-ui);
-    padding: 3px 6px;
-    background: var(--surface);
-}
-.studio .right .edit-scope .item:hover {
-    background: var(--active);
-}
-.studio .right .edit-scope.shared {
-    border-left: 2px solid var(--component-ui);
-}
-.studio .right .edit-scope {
-    --scope: var(--signal);
-    color: var(--scope);
-    background: color-mix(in srgb, var(--scope) 7%, var(--chrome));
-    gap: 4px;
-    font-size: 11.5px;
-}
-.edit-scope strong {
-    font-weight: 550;
-    white-space: nowrap;
-}
-.edit-scope .truncate {
-    font-size: 11px;
-}
-.studio .right .edit-scope.shared {
-    --scope: var(--component-ui);
-}
-.focus-backdrop {
-    pointer-events: none;
-    opacity: 0.22;
-    filter: grayscale(0.45);
-}
-.component-path {
-    position: absolute;
-    z-index: 7;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    top: 14px;
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 4px 7px;
-    background: white;
-    border-radius: 10px;
-    box-shadow:
-        0 2px 8px #0001,
-        0 0 0 1px #0002;
-    white-space: nowrap;
-}
-.component-path b {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-weight: 600;
-    color: #a52a69;
-}
-.component-path button:last-child {
-    border-left: 1px solid var(--edge);
-    margin-left: 6px;
-    padding-left: 12px;
-}
-.draft-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #ff84c3;
-}
-.linked-outline {
-    outline-style: dashed;
-    opacity: 0.72;
-}
-.view-tabs {
-    display: flex;
-    gap: 3px;
-    margin: 6px 0;
-}
-.view-tabs button {
-    flex: 1;
-}
-.view-tabs [aria-pressed='true'] {
-    background: white;
-    box-shadow: 0 1px 3px #0002;
-}
-.clip-warning {
-    color: #8e5410;
-}
-
-.veil.placing {
-    opacity: 0;
-    pointer-events: none;
-}
-.component-grip {
-    cursor: grab;
-    touch-action: none;
-}
-.component-grip:active {
-    cursor: grabbing;
-}
-.page-link,
-.rail-link {
-    display: inline-flex;
-    align-items: center;
-    cursor: pointer;
-    border-radius: 6px;
-    min-height: 28px;
-}
-.page-link:hover,
-.rail-link:hover {
-    background: #0000000a;
-}
-.rail-link {
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-}
-.free-canvas {
-    container-type: inline-size;
-}
-.free-canvas .world {
-    display: block;
-    width: 0;
-    height: 0;
-}
-.free-canvas .corner:not(.edge) {
-    border-radius: 2px;
-}
-.free-canvas .corner:not(.edge)::before {
-    content: '';
-    position: absolute;
-    inset: -3px;
-}
-.free-canvas .corner:not(.edge):hover {
-    box-shadow: 0 0 0 2px var(--blue);
-}
-.free-canvas .corner.edge {
-    background: transparent;
-    border: none;
-    transform: translate(-50%, -50%);
-    width: max(0px, calc(100% - 10px / var(--z)));
-    height: calc(8px / var(--z));
-}
-.free-canvas .corner.edge.vertical {
-    height: max(0px, calc(100% - 10px / var(--z)));
-    width: calc(8px / var(--z));
-}
-.selection .size-chip:has(button) {
-    pointer-events: auto;
-    display: inline-flex;
-    align-items: center;
-    padding: 1px;
-    gap: 2px;
-}
-.size-chip button {
-    min-height: 0;
-    font: inherit;
-    color: inherit;
-    cursor: pointer;
-    padding: 2px 6px;
-    border-radius: 3px;
-}
-.size-chip button:hover,
-.size-chip button:focus-visible {
-    background: #0003;
-}
-.size-chip:is(:hover, :focus-within) button::before {
-    content: attr(data-mode) ' ';
-    text-transform: capitalize;
-    font: 500 11px system-ui;
-}
-.free-canvas .selection.blue {
-    --pink: var(--blue);
-}
-.selection .template-grip {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    pointer-events: auto;
-    cursor: grab;
-    padding: 4px 7px 4px 3px;
-}
-.template-grip svg {
-    width: 14px;
-    height: 14px;
-}
-.free-canvas.dragging,
-.free-canvas.dragging * {
-    cursor: grabbing;
-}
-.free-canvas.dragging .site {
-    outline: none;
-}
-.frame-ghost {
-    opacity: 0.28 !important;
-    z-index: 2;
-    pointer-events: none;
-}
-.template-hint.frame-hint {
-    transform: none;
-    left: clamp(10px, calc(var(--pointer-x) + 14px), 100% - 310px);
-    top: clamp(10px, calc(var(--pointer-y) + 14px), 100% - 74px);
-    width: max-content;
-    max-width: min(300px, 100% - 20px);
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-.template-marker,
-.template-hint {
-    position: absolute;
-    pointer-events: none;
-    z-index: 3;
-}
-.template-marker {
-    background: var(--blue);
-    min-height: calc(3px / var(--z));
-    min-width: calc(3px / var(--z));
-    border-radius: calc(3px / var(--z));
-}
-.template-marker:not(.inside)::before,
-.template-marker:not(.inside)::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 0;
-    transform: translate(-50%, -50%);
-    width: calc(7px / var(--z));
-    height: calc(7px / var(--z));
-    border-radius: 50%;
-    background: var(--blue);
-    outline: calc(1px / var(--z)) solid var(--chrome);
-}
-.template-marker:not(.inside)::after {
-    left: 100%;
-}
-.template-marker[data-direction='vertical']::before,
-.template-marker[data-direction='vertical']::after {
-    left: 50%;
-    top: 0;
-}
-.template-marker[data-direction='vertical']::after {
-    top: 100%;
-}
-.template-marker.inside {
-    background: color-mix(in srgb, var(--blue) 12%, transparent);
-    outline: calc(2px / var(--z)) solid var(--blue);
-}
-.template-hint {
-    transform-origin: top left;
-    transform: scale(calc(1 / var(--z))) translate(14px, 14px);
-    padding: 5px 9px;
-    background: var(--blue);
-    color: white;
-    font-weight: 500;
-    border-radius: 5px;
-    box-shadow: 0 2px 6px #0002;
-    white-space: nowrap;
-}
-.template-hint::first-letter {
-    text-transform: uppercase;
-}
-.template-hint.invalid {
-    background: #49494c;
-}
-.free-canvas.draw {
-    cursor: crosshair;
-}
-.item.pointed:not(.chosen):not(.selected) {
-    background: #0000000a;
-}
-.free-canvas:not(.pan):not(.draw) .board-name {
-    cursor: move;
-}
-.hover-hint {
-    position: absolute;
-    pointer-events: none;
-    transform-origin: top left;
-    transform: scale(calc(1 / var(--z))) translateY(calc(-100% - 5px));
-    font: 500 11px system-ui;
-    background: var(--blue);
-    color: white;
-    border-radius: 4px;
-    white-space: nowrap;
-    padding: 2px 6px;
-}
-.file-error {
-    padding: 10px;
-    color: #ea785f;
-    line-height: 1.55;
-}
-.free-canvas .hover-layer {
-    outline: calc(1.5px / var(--z)) solid var(--blue);
-}
-.direct-text {
-    display: block;
-    min-width: 1px;
-    min-height: 1em;
-    outline: none;
-    cursor: text;
-    white-space: pre-wrap;
-    user-select: text;
-    -webkit-user-select: text;
-    caret-color: currentColor;
-}
-.blank-tools {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    align-content: center;
-    pointer-events: none;
-}
-.blank-tools button {
-    border: 1px solid #0001;
-    background: #ffffffc9;
-    box-shadow: 0 1px 3px #0001;
-    padding: 0 12px;
-    min-height: 36px;
-    border-radius: 8px;
-    pointer-events: auto;
-}
-.blank-tools button:hover {
-    background: white;
-}
-.blank-tools svg {
-    width: 16px;
-    height: 16px;
-}
-.tool-guide {
-    gap: 4px;
-    padding: 12px 10px;
-}
-.tool-guide h4 {
-    padding-left: 8px;
-}
-kbd {
-    font: 11px system-ui;
-    color: #757575;
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: #0000000a;
-}
-.canvas-copy {
-    resize: vertical;
-    min-height: 69px;
-    padding: 6px 8px;
-    user-select: text;
-}
-.photo-choice {
-    height: 44px;
-    padding: 2px;
-}
-.photo-choice.chosen {
-    outline: 2px solid #5194fa;
-}
-.photo-choice img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    border-radius: 5px;
-}
-.vue-source {
-    background: #f6f7f7;
-    border: 1px solid #eee;
-    padding: 14px;
-    overflow: auto;
-    max-height: 52vh;
-    user-select: text;
-    margin: 15px 0;
-    font:
-        12px/1.6 ui-monospace,
-        monospace;
-}
-.overflow-notice button {
-    background: white;
-    border: 1px solid var(--edge);
-}
-.overflow-notice button:hover {
-    background: #e8e8ea;
-}
-</style>
+<style src="./editor.css"></style>

@@ -3,7 +3,7 @@ import { type Bundle, previewDocument } from './compile';
 
 export async function browserDocument(bundle: Bundle) {
     const [{ default: runtime }, { default: boot }] = await (bundle.react
-        ? Promise.all([import('virtual:penbend-react-runtime'), import('../../frameworks/react/boot.js?raw')])
+        ? Promise.all([import('virtual:penbend-react-runtime?raw'), import('../../frameworks/react/boot.js?raw')])
         : Promise.all([
               import('vue/dist/vue.runtime.global.prod.js?raw'),
               import('../../frameworks/vue/boot.js?raw'),

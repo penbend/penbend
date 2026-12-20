@@ -5,9 +5,10 @@ import { build, type Plugin } from 'vite';
 // Build the trusted runtime once from Penbend's own dependencies. Project
 // modules only execute inside the isolated preview, including for GitHub files.
 export function reactSandbox(): Plugin {
-    const id = 'virtual:penbend-react-runtime';
+    const id = 'virtual:penbend-react-runtime?raw';
     return {
         name: 'penbend-react-sandbox',
+        enforce: 'pre',
         resolveId(name) {
             if (name === id) return '\0' + id;
         },

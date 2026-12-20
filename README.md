@@ -43,13 +43,18 @@ npm start -- --files ~/Designs --project ~/Code/shop --css src/style.css --write
 
 Switch sources in the logo menu. Each layer remembers its source. Penbend remembers trusted folders per design library in `~/.penbend/libraries`. Normal launches restore them read-only. With explicit `--project` arguments, only those folders are loaded at startup. Use **Relink folder** on Home after moving a checkout to keep existing design references. **Forget folder** removes a connection and leaves the project and designs on disk. A CLI argument or launching inside that project can add it again. The optional `--css` and `--write` switches apply to the preceding project. The example above allows reviewed edits in shop and keeps ui read-only.
 
-Open **Components** and insert a component or page. For Vue, edit a draft, use **Check impact**, then open **Vue** to inspect changes. Saving a design never applies a source patch.
+Open **Components** and insert a component or page. Edit a draft, use **Check impact** to compare pages that use the component, then open **Vue** or **React** to inspect changes. Saving a design never applies a source patch.
 
-### React preview
+### Editing React projects
 
 Use a React Vite project with React 18 or 19 and React DOM installed. Penbend uses the project's JSX transform and runtime. It recognizes `.jsx` and `.tsx` files with a default export or a single named component export. Files in pages and views folders appear as pages. For components, edit string, number and boolean props inferred from literal destructuring defaults, inline TypeScript props or local prop interfaces and type literals. MCP can also inspect and insert these entries.
 
-React overrides stay in the design. React source writes, JSX tree editing, Vue export of React layers and automatic provider setup are unavailable. Imported types or complex wrappers may render without prop controls. Components that require a router or another provider may need a standalone preview wrapper.
+1. Insert a page. Double-click to step into its layers or Cmd/Ctrl-click a nested component. Change a prop in the inspector to update that usage. Top-level instance overrides stay in the design.
+2. Edit literal text and React children, change inline CSS or static Tailwind classes, or reorganize supported JSX layers. Use **Edit in place** for a shared component. Explicit props on a caller still override shared defaults.
+3. Choose **React** for a visual review and a downloadable patch. A writable connection also offers **Apply** and a confirmation step. If a reviewed file changes on disk, refresh and review it again.
+4. Create pages and components from **New React files** in the project menu. Use existing Pages or Views and Components folders. Export a canvas or frame to JSX or TSX, or call the MCP tool `export_react`.
+
+Dynamic expressions, repeated callback bodies and spreads can limit editing. Imported types and complex wrappers may render without prop controls. React children use the default slot. Keep Vue and React components in separate exports. The optional project file `penbend.preview.ts` can export a setup function receiving `(React, context)`. Assign `context.wrap` a function that receives a render callback to supply a provider.
 
 ### Optional connections
 
@@ -67,7 +72,7 @@ Run `npm run check` for lint, rule tests, type checking, build and Node tests. R
 
 See [Architecture](docs/architecture.md) for the source layout and embedding contract, [Contributing](CONTRIBUTING.md) for development checks and [Security](SECURITY.md) for responsible disclosure.
 
-To try the bundled React project, run `npm start -- --project examples/react/studio` after building. Open **Components** and insert Notice or the Overview page. To work on Penbend itself, use `npm start -- --project . --css src/ui/styles/editor.css`. The editor preview uses a small native canvas so it can render inside itself.
+To try the bundled React project, run `npm start -- --project examples/react/studio` after building. Choose **Browse components**, insert **Overview** and Cmd/Ctrl-click **Type in motion**. Edit its title and open **React** for a patch. To test Apply safely, use a disposable checkout with the `--write` flag. To work on Penbend itself, use `npm start -- --project . --css src/ui/styles/editor.css`. The editor preview uses a small native canvas so it can render inside itself.
 
 Use `npm run pack:local` for a private development tarball. No registry publication is required.
 

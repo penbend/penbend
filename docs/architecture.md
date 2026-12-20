@@ -18,10 +18,10 @@ Penbend is a single TypeScript package. A browser host mounts the Vue editor. A 
 
 The host provides file identity and storage through `fileKey`. Changes go into the canvas history. Local saves serialize a versioned design and check the previous revision. Project connections are stored separately. A project ID associates layers with a trusted checkout. Relinking preserves that ID.
 
-The server builds previews through the connected project's Vite config. The adapter in `src/frameworks/adapter.ts` declares each framework's capabilities. Vue supports reviewed source edits. React JSX and TSX support previews and instance overrides. A design save and a reviewed source write are separate actions.
+The server builds previews through the connected project's Vite config. The adapter in `src/frameworks/adapter.ts` declares each framework's capabilities. Vue SFCs and React JSX and TSX share draft structure operations, the review pipeline and recovery journals. The framework adapters interpret and patch their own syntax. A design save and a reviewed source write are separate actions.
 
 ## Embedding
 
 A Vue host imports `Editor`, `fileKey` and the `EditorHost` type from `penbend/editor`. Provide a store, status refs and file actions before mounting the editor. Optional tools and review components belong to the host. See `src/app/App.vue` for the working local integration. Import shared controls from `penbend/ui`, styles from `penbend/ui/styles/editor.css` and document helpers from `penbend/core`.
 
-Use Vite with Vue, TypeScript and Tailwind CSS for the source entries. Deduplicate Vue and Vue I18n when linking a checkout. The private development tarball includes compiled Node commands and the source entries consumed by Vue. Deeper module imports are implementation details.
+Use Vite with Vue, TypeScript and Tailwind CSS for the source entries. Deduplicate Vue and Vue I18n when linking a checkout. Include the Vite plugin `reactSandbox()` from `penbend/frameworks/react/sandboxPlugin.ts` in the host and include `node_modules/penbend/src/frameworks/react/sandbox.d.ts` in its TypeScript configuration. This bundles a separate React runtime for browser-only folder and GitHub previews. Connected projects keep using their installed runtime. The private development tarball includes compiled Node commands and the source entries consumed by Vue. Deeper module imports are implementation details.

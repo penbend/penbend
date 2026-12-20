@@ -65,7 +65,7 @@ Only open trusted designs and projects. Vite configuration and plugins execute o
 
 Run `npm run check` for lint, rule tests, type checking, build and Node tests. Run `npm run test:browser` with `PLAYWRIGHT_CORE` set to the absolute path of a compatible Playwright Core installation. Set `CHROMIUM_PATH` when needed. The test-only Laravel Vite plugin checks compatibility with connected projects.
 
-The UI and shared controls live in `resources/ts`. The host contract is in `resources/ts/host.ts`. The CLI, local server and disk adapter live in `engine/local`. The engine runs separately from the browser. The MCP tools live in `engine/mcp`.
+The UI and shared controls live in `src`. The host contract is in `src/editor/host.ts`. The CLI, local server and disk adapter live in `src/server`. The engine runs separately from the browser. The MCP tools live in `src/mcp`.
 
 Use `npm run pack:local` for a private development tarball. No registry publication is required.
 

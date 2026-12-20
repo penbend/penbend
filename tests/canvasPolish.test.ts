@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { planImports } from '../engine/componentImports.ts';
-import { restructure } from '../engine/structure.ts';
-import { componentHeight, fitFreeFrame } from '../resources/ts/playground/canvasSizing.ts';
-import { absolute, add, empty, node } from '../resources/ts/playground/model.ts';
-import { editInstance } from '../resources/ts/preview/instanceChanges.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
-import { moveSteps } from '../resources/ts/preview/templateDrag.ts';
-import { spacingChange, spacingField, spacingGrips } from '../resources/ts/preview/vueSpacing.ts';
+import { componentHeight, fitFreeFrame } from '../src/core/canvasSizing.ts';
+import { editInstance } from '../src/core/instanceChanges.ts';
+import { absolute, add, empty, node } from '../src/core/model.ts';
+import { moveSteps } from '../src/editor/interactions/templateDrag.ts';
+import { spacingChange, spacingField, spacingGrips } from '../src/editor/preview/vueSpacing.ts';
+import { planImports } from '../src/frameworks/vue/componentImports.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { restructure } from '../src/frameworks/vue/transform.ts';
 
-import type { ChildView } from '../resources/ts/preview/session.ts';
+import type { ChildView } from '../src/editor/preview/session.ts';
 
 test('component measurements are transient and respect explicit canvas sizing', () => {
     const field = add(empty(), 'vue', 0, 0);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { conflictRegion } from '../resources/ts/playground/recovery.ts';
+import { conflictRegion } from '../src/editor/review/recovery.ts';
 test('the recovery view shows the saved and proposed changes against their common source', () => {
     const base = '<template>\r\n <h1>Board</h1>\r\n <p>Hi</p>\r\n</template>\r\n';
     const proposed = base.replace('Hi', 'New');

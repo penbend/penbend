@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 
-import { restructure } from '../engine/structure.ts';
-import { applyPreview, buildPreview, viteProject } from '../engine/vite.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
-import { type NestedValues, patchEntry, targets } from '../resources/ts/preview/nested.ts';
-import * as structure from '../resources/ts/preview/structure.ts';
+import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { type NestedValues, patchEntry, targets } from '../src/frameworks/vue/nested.ts';
+import * as structure from '../src/frameworks/vue/structure.ts';
+import { restructure } from '../src/frameworks/vue/transform.ts';
 
 const source = `<script setup>import Card from './Card.vue'</script>
 <template>
@@ -110,7 +110,7 @@ test('fit height includes content pushed below the viewport without shrinking th
 test('Atlas duplicates the reviewed SessionCard usage without touching the imported file', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'vue-duplicate-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), dir, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
     await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
     const project = await viteProject(dir);
     const path = 'src/pages/Board.vue';

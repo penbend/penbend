@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { patchTheme, readTheme } from '../engine/theme.ts';
-import { applyTheme, buildPreview, viteProject } from '../engine/vite.ts';
+import { patchTheme, readTheme } from '../src/frameworks/shared/theme.ts';
+import { applyTheme, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
 
 test('only unique direct global hex literals can be applied and only the value changes', () => {
     const source = [
@@ -47,7 +47,7 @@ test('only unique direct global hex literals can be applied and only the value c
 test('applies selected Tailwind tokens once, rebuilding both page and component before writing', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-theme-'));
     t.after(() => rm(root, { force: true, recursive: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const file = join(root, project.css!);
@@ -131,7 +131,7 @@ test('plain CSS updates a base color without replacing aliases or touching condi
 });
 
 test('color review shows exact declarations and requires consistent writable previews', async () => {
-    const { projectTheme, reviewColors } = await import('../resources/ts/preview/theme.ts');
+    const { projectTheme, reviewColors } = await import('../src/core/theme.ts');
     const theme = {
         path: 'colors.css',
         version: 'a',

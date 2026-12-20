@@ -1,0 +1,85 @@
+import { type EntrySource, type NestedValues, targets } from '../../frameworks/vue/nested.ts';
+import { keyFor } from '../preview/session.ts';
+
+import type { Layer, Page } from '../../core/model.ts';
+
+export function templateConflict(page: Page, layer: Layer, draft: EntrySource) {
+    const target = layer.source;
+    if (! target?.structure) return '';
+    const available = new Map(targets(draft).map((s) => [s.id, s]));
+    for (const n of page.nodes) {
+        const source = n.source;
+        if (! source || n.id === layer.id || keyFor(source) !== keyFor(target)) continue;
+        if (source.structure && JSON.stringify(source.structure) !== JSON.stringify(target.structure))
+            return (
+                'Another copy of ' +
+                n.name +
+                ' has a different template draft. Export it and reset its template changes before applying this one.'
+            );
+        if (Object.keys(source.nested ?? {}).some((id) => ! available.has(id)))
+            return (
+                'A layer removed here has edits in another copy of ' +
+                n.name +
+                '. Keep that layer or resolve those edits first.'
+            );
+        if (
+            Object.entries(source.nested ?? {}).some(
+                ([id, edits]) =>
+                    edits.$text !== undefined && available.get(id)?.element?.text?.kind !== 'literal',
+            )
+        )
+            return (
+                'This would replace a text edit in another copy of ' +
+                n.name +
+                '. Apply or reset that edit first.'
+            );
+    }
+    return '';
+}
+
+// A literal change alters every site ID in the entry. Only the reviewed draft
+// loses overrides, but all variants of that entry follow the new source IDs.
+export function rebaseDrafts(
+    page: Page,
+    layer: string,
+    applied: NestedValues,
+    before: EntrySource,
+    after: EntrySource,
+    version?: string,
+    previousVersion?: string,
+) {
+    const reviewed = page.nodes.find((n) => n.id === layer);
+    const target = reviewed?.source;
+    if (! target) return;
+    const structure = target.structure;
+    const nextSites = targets(after);
+    const ids = new Map(targets(before).map((s, i) => [s.id, nextSites[i].id]));
+    for (const n of page.nodes) {
+        const source = n.source;
+        if (! source || keyFor(source) !== keyFor(target)) continue;
+        if (structure && JSON.stringify(source.structure) === JSON.stringify(structure))
+            delete source.structure;
+        if (! structure && source.structure && version) {
+            if (source.structure.version !== previousVersion) continue;
+            const map = (id: string) => ids.get(id) ?? id;
+            source.structure = {
+                version,
+                steps: source.structure.steps.map((step) =>
+                    step.kind === 'nest'
+                        ? { ...step, id: map(step.id), parent: map(step.parent) }
+                        : { ...step, id: map(step.id) },
+                ),
+            };
+        }
+        if (! source.nested) continue;
+        const next: NestedValues = {};
+        for (const [id, props] of Object.entries(source.nested)) {
+            const pending = { ...props };
+            if (n.id === layer || (reviewed?.linked && reviewed.linked === n.linked))
+                for (const key of Object.keys(applied[id] ?? {})) delete pending[key];
+            if (Object.keys(pending).length) next[ids.get(id) ?? id] = pending;
+        }
+        if (Object.keys(next).length) source.nested = next;
+        else delete source.nested;
+    }
+}

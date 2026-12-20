@@ -9,5 +9,5 @@
         "noEmit": true,
         "skipLibCheck": true
     },
-    "include": ["engine/**/*", "tests/*.ts", "resources/**/*", "example/**/*", "vite.config.ts", "penbend.preview.ts", "design/**/*.ts"]
+    "include": ["src/**/*", "tests/*.ts", "vite.config.ts", "penbend.preview.ts"]
 }

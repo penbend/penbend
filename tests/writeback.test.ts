@@ -4,16 +4,16 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { applyPreview, buildPreview, viteProject } from '../engine/vite.ts';
-import { add, empty } from '../resources/ts/playground/model.ts';
-import { rebaseDrafts } from '../resources/ts/playground/rebase.ts';
+import { add, empty } from '../src/core/model.ts';
+import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
+import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
 
-import type { NestedValues } from '../resources/ts/preview/nested.ts';
+import type { NestedValues } from '../src/frameworks/vue/nested.ts';
 
 test('reviewed writes rebuild an isolated project and keep other props and variants in draft', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-write-'));
     t.after(() => rm(root, { force: true, recursive: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const path = 'src/pages/Board.vue';
@@ -103,7 +103,7 @@ test('reviewed writes rebuild an isolated project and keep other props and varia
 });
 
 test('write permissions are limited to verifiable primitive props', async () => {
-    const { declaredProps } = await import('../engine/props.ts');
+    const { declaredProps } = await import('../src/frameworks/vue/props.ts');
     assert.deepEqual(
         declaredProps(`<script setup>defineProps({
         amount: Number, text: {type:String}, active:Boolean,

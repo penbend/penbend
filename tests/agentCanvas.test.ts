@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { edit, finalize, type Input, read } from '../engine/mcp/canvas.ts';
-import { registry, validate } from '../engine/mcp/tools.ts';
-import { add, empty } from '../resources/ts/playground/model.ts';
+import { add, empty } from '../src/core/model.ts';
+import { edit, finalize, type Input, read } from '../src/mcp/canvas.ts';
+import { registry, validate } from '../src/mcp/tools.ts';
 
 function fixture() {
     const page = empty();

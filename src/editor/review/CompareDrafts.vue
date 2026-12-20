@@ -1,0 +1,186 @@
+<script setup lang="ts">
+import { ArrowRight, Columns2, Monitor, Plus, Smartphone, Tablet, X } from '@lucide/vue';
+import { computed, ref } from 'vue';
+
+import { DialogSurface, InputControl, SelectControl, ToolButton } from '../../ui';
+import { alternatives, resolveDraft } from '../interactions/explore';
+import ImpactFrame from '../preview/ImpactFrame.vue';
+
+import type { Layer, Page } from '../../core/model';
+const props = defineProps<{ page: Page; layer: Layer }>();
+const emit = defineEmits<{ close: []; create: [name: string]; select: [id: string] }>();
+const options = computed(() => alternatives(props.page, props.layer));
+const current = options.value.find(
+    (n) => n.id === props.layer.id || (n.linked && n.linked === props.layer.linked),
+)!;
+const selected = ref([options.value.find((n) => n !== current)?.id ?? '', current.id]);
+const name = ref('');
+const duplicate = computed(() =>
+    options.value.some((n) => n.name.toLowerCase() === name.value.trim().toLowerCase()),
+);
+const sizes = [
+    { icon: Smartphone, width: 390 },
+    { icon: Tablet, width: 768 },
+    { icon: Monitor, width: 1440 },
+];
+const width = ref(props.layer.w);
+const colors = computed(() =>
+    props.layer.source?.vite ? props.page.viteTokens?.[props.layer.source.vite] : undefined,
+);
+const panels = computed(() =>
+    selected.value.map((id) => {
+        const layer = options.value.find((n) => n.id === id);
+        try {
+            const source = layer?.source ?? props.layer.source!;
+            return { id, layer, display: resolveDraft(source, ! id) };
+        } catch (e) {
+            return { id, error: String(e) };
+        }
+    }),
+);
+function create() {
+    if (name.value.trim() && ! duplicate.value) emit('create', name.value.trim());
+}
+</script>
+<template>
+  <DialogSurface
+    modal
+    class="impact"
+    :aria-label="$t('compareDrafts')"
+    @cancel.prevent="$emit('close')"
+  >
+    <div class="bar">
+      <Columns2 /><strong>{{ $t('compareDrafts') }}</strong><span class="filename">{{ layer.source?.path }}</span><ToolButton
+        :aria-label="$t('closeComparison')"
+        @click="$emit('close')"
+      >
+        <X />
+      </ToolButton>
+    </div>
+    <div class="workspace drafts">
+      <div class="controls">
+        <div class="size">
+          <ToolButton
+            v-for="size in sizes"
+            :key="size.width"
+            :aria-pressed="width === size.width"
+            @click="width = size.width"
+          >
+            <component :is="size.icon" />{{ size.width }}
+          </ToolButton>
+        </div>
+        <ToolButton
+          v-if="!sizes.some((s) => s.width === layer.w)"
+          :aria-pressed="width === layer.w"
+          @click="width = layer.w"
+        >
+          {{ $t('canvas') }} {{ layer.w }} {{ $t('px') }}
+        </ToolButton>
+        <span class="muted">{{ $t('sameWidthOnBothSides') }}</span>
+      </div>
+      <div class="stage">
+        <div class="pair">
+          <div
+            v-for="(side, i) in panels"
+            :key="i"
+            class="side"
+          >
+            <div class="choose">
+              <SelectControl
+                v-model="selected[i]"
+                variant="bare"
+                :aria-label="i ? 'Right draft' : 'Left draft'"
+              >
+                <option value="">
+                  {{ $t('loadedSource') }}
+                </option>
+                <option
+                  v-for="(n, k) in options"
+                  :key="n.id"
+                  :value="n.id"
+                >
+                  {{ n.name
+                  }}{{
+                    options.filter((other) => other.name === n.name).length > 1
+                      ? ' · ' + (k + 1)
+                      : ''
+                  }}
+                </option>
+              </SelectControl>
+              <ToolButton
+                v-if="side.id"
+                @click="emit('select', side.id)"
+              >
+                {{ $t('editOnCanvas') }} <ArrowRight />
+              </ToolButton>
+            </div>
+            <p
+              v-if="side.error"
+              class="problem"
+            >
+              {{ side.error }}
+            </p>
+            <ImpactFrame
+              v-if="! (side.error) && (side.display)"
+              :key="side.id + '-' + width"
+              :label="side.layer?.name ?? 'Loaded source'"
+              :width="width"
+              :colors="side.id ? colors : undefined"
+              v-bind="side.display"
+              standalone
+            />
+          </div>
+        </div>
+      </div>
+      <footer>
+        <form @submit.prevent="create">
+          <InputControl
+            v-model="name"
+            :aria-label="$t('explorationName')"
+            maxlength="60"
+            :placeholder="$t('nameANewExploration')"
+          />
+          <ToolButton
+            type="submit"
+            variant="primary"
+            :disabled="!name.trim() || duplicate"
+          >
+            <Plus />{{ $t('newExploration') }}
+          </ToolButton>
+          <span
+            v-if="duplicate"
+            class="problem"
+          >{{ $t('nameAlreadyInUse') }}</span>
+          <span v-if="! (duplicate)">{{ $t('independentCopyOf') }} {{ layer.name }} {{ $t('at') }} {{ layer.w }} {{ $t('pxThemeColorsStayShared') }}</span>
+        </form>
+      </footer>
+    </div>
+  </DialogSurface>
+</template>
+<style scoped src="../preview/compare.css"></style>
+<style scoped>
+.drafts {
+    flex: 1;
+}
+.choose,
+form {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.choose {
+    margin-bottom: 14px;
+    justify-content: space-between;
+}
+.choose select {
+    flex: 1;
+    background: white;
+}
+.side {
+    min-width: 0;
+}
+form input {
+    width: 205px;
+}
+</style>

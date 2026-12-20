@@ -4,18 +4,18 @@ import { test } from 'node:test';
 import { parse } from '@vue/compiler-sfc';
 import postcss from 'postcss';
 
-import { extractComponent } from '../engine/extract.ts';
-import { declaredProps, promoteDefaults } from '../engine/props.ts';
-import { restructure } from '../engine/structure.ts';
-import { patchTheme, readTheme, tokenUsage } from '../engine/theme.ts';
-import { snap } from '../resources/ts/playground/geometry.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
-import { capturePaint, pastePaint } from '../resources/ts/preview/styleClipboard.ts';
+import { snap } from '../src/core/geometry.ts';
 import {
     activeBreakpoint,
     inheritedUtility,
     replaceUtilities,
-} from '../resources/ts/preview/utilities.ts';
+} from '../src/core/utilities.ts';
+import { capturePaint, pastePaint } from '../src/editor/preview/styleClipboard.ts';
+import { patchTheme, readTheme, tokenUsage } from '../src/frameworks/shared/theme.ts';
+import { extractComponent } from '../src/frameworks/vue/extract.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { declaredProps, promoteDefaults } from '../src/frameworks/vue/props.ts';
+import { restructure } from '../src/frameworks/vue/transform.ts';
 
 test('extracts nested HTML as one Vue component with inline edits and escaped text defaults', () => {
     const source =

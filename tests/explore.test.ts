@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { alternatives, explore, resolveDraft } from '../resources/ts/playground/explore.ts';
-import { add, copy, empty, linkViews, setSource } from '../resources/ts/playground/model.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
-import { activate, previews } from '../resources/ts/preview/session.ts';
+import { add, copy, empty, linkViews, setSource } from '../src/core/model.ts';
+import { alternatives, explore, resolveDraft } from '../src/editor/interactions/explore.ts';
+import { activate, previews } from '../src/editor/preview/session.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
 function setup() {
     const page = empty(),
         first = add(page, 'vue', 60, 50);

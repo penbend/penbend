@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { restructure } from '../engine/structure.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
-import { patchEntry } from '../resources/ts/preview/nested.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { patchEntry } from '../src/frameworks/vue/nested.ts';
+import { restructure } from '../src/frameworks/vue/transform.ts';
 
 const scope = `<script setup>
 import Track from './Track.vue'

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { exportVue } from '../resources/ts/playground/export.ts';
 import {
     add,
     cloneTree,
@@ -18,9 +17,10 @@ import {
     setViewport,
     travel,
     unlinkView,
-} from '../resources/ts/playground/model.ts';
-import { rebaseDrafts } from '../resources/ts/playground/rebase.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
+} from '../src/core/model.ts';
+import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
+import { exportVue } from '../src/frameworks/vue/export.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
 function setup() {
     const page = empty(),
         layer = add(page, 'vue', 30, 20);

@@ -6,8 +6,8 @@ const test = require('node:test');
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
 test('connect a React project, edit an instance, save and reopen the preview', async t => {
-    const { launch } = await import('../../engine/local/server.ts');
-    const { connections } = await import('../../engine/local/connections.ts');
+    const { launch } = await import('../../src/server/server.ts');
+    const { connections } = await import('../../src/server/connections.ts');
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-onboarding-'));
     t.after(() => fs.rm(dir, { recursive: true, force: true }));
     const project = join(dir, 'Studio');

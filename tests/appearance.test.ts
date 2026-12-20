@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { hexColor, toHex, toHSV } from '../resources/ts/design-system/lib/color.ts';
-import { textStyle, typePatch } from '../resources/ts/playground/appearance.ts';
-import { exportVue, styleFor } from '../resources/ts/playground/export.ts';
-import { add, atBreakpoint, empty } from '../resources/ts/playground/model.ts';
-import { simpleStyle, styleEdit, validStyle } from '../resources/ts/preview/elementStyle.ts';
+import { textStyle, typePatch } from '../src/core/appearance.ts';
+import { simpleStyle, styleEdit, validStyle } from '../src/core/elementStyle.ts';
+import { add, atBreakpoint, empty } from '../src/core/model.ts';
+import { exportVue, styleFor } from '../src/frameworks/vue/export.ts';
+import { hexColor, toHex, toHSV } from '../src/ui/composables/color.ts';
 
 test('existing text keeps its metrics and exports scoped type adjustments independently', () => {
     const page = empty(),

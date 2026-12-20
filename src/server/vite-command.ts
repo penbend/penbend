@@ -1,0 +1,162 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { isReact } from '../core/model.ts';
+import { renderShared } from '../frameworks/shared/vite.ts';
+import {
+    applyPreview,
+    applyTheme,
+    indexProject,
+    reviewPreview,
+    SourceConflict,
+    viteProject,
+} from '../frameworks/shared/vite.ts';
+import { componentInputs } from '../frameworks/vue/generateVue.ts';
+import { applyChanges, pendingChanges, resolveChanges } from './changeRecovery.ts';
+import { reviewChanges } from './changeSet.ts';
+import { buildImpact } from './impact.ts';
+import {
+    createFiles,
+    insertionTargets,
+    pendingCreation,
+    recoverCreation,
+    reviewFiles,
+} from './newFiles.ts';
+
+function respond(data: unknown) {
+    // Config files and plugins can log to stdout before the response.
+    process.stdout.write('\nCANVAS_RESULT ' + JSON.stringify(data) + '\n');
+}
+try {
+    const input = JSON.parse(readFileSync(0, 'utf8'));
+    const path = resolve(process.argv[2]);
+    const storage = dirname(path);
+    if (path.startsWith(resolve(storage, 'vite-local-')) && ! existsSync(path))
+        throw Error('This local connection has been removed.');
+    const location = () =>
+        existsSync(path)
+            ? JSON.parse(readFileSync(path, 'utf8'))
+            : {
+                  root: process.argv[3] || fileURLToPath(new URL('../../examples/vue/atlas', import.meta.url)),
+                  write: true,
+              };
+    const selected = location();
+    const project = await viteProject(selected.root, selected.css);
+    if (selected.id && selected.root !== project.root) throw Error('The project path changed. Reconnect the folder.');
+    if (selected.id && selected.name) {
+        project.id = selected.id;
+        project.name = selected.name;
+    }
+    const canWrite = () => {
+        const current = location();
+        return (
+            selected.write === true &&
+            current.write === true &&
+            current.root === project.root &&
+            current.css === selected.css
+        );
+    };
+    if (input.action === 'index') {
+        respond({
+            ...(await indexProject(project)),
+            interrupted: await pendingChanges(project, storage),
+            pending: await pendingCreation(project, storage),
+            writable: canWrite(),
+        });
+    } else {
+        if (input.id !== project.id)
+            throw new SourceConflict('The connected project changed. Open Local Vite again.');
+        process.chdir(project.root);
+        const { action, path: target, consumer, version, edits, structure, entries, fingerprint } = input;
+        let result;
+        if (
+            ['create', 'apply', 'theme', 'batch'].includes(action) &&
+            (await pendingChanges(project, storage))
+        )
+            throw new SourceConflict('An update was interrupted. Open Local Vite to recover it first.');
+        if (action === 'batch' && (await pendingCreation(project, storage)))
+            throw new SourceConflict('A creation was interrupted. Open New Vue files to recover first.');
+        switch (action) {
+            case 'batch':
+                result = await applyChanges(
+                    project,
+                    input.files,
+                    fingerprint,
+                    canWrite,
+                    storage,
+                    undefined,
+                    input.theme,
+                );
+                break;
+            case 'restore':
+                result = await resolveChanges(project, storage, input.record, input.operation, canWrite);
+                break;
+            case 'targets':
+                result = await insertionTargets(project, target);
+                break;
+            case 'inputs':
+                result = await componentInputs(project, target);
+                break;
+            case 'changes':
+                result = await reviewChanges(project, input.files, input.theme);
+                break;
+            case 'recover':
+                result = await recoverCreation(project, storage, fingerprint, input.operation, canWrite);
+                break;
+            case 'plan':
+                result = await reviewFiles(project, input.design);
+                break;
+            case 'create':
+                result = await createFiles(
+                    project,
+                    input.design,
+                    fingerprint,
+                    canWrite,
+                    undefined,
+                    storage,
+                );
+                break;
+            case 'review':
+                result = await reviewPreview(project, target, version, edits, structure);
+                break;
+            case 'impact':
+                result = await buildImpact(project, consumer, input);
+                break;
+            case 'theme':
+                result = {
+                    previews: await applyTheme(project, target, version, edits, entries, canWrite),
+                };
+                break;
+            case 'apply':
+                result = await applyPreview(
+                    project,
+                    target,
+                    version,
+                    edits,
+                    canWrite,
+                    structure,
+                    fingerprint,
+                );
+                break;
+            case 'preview':
+                result = await renderShared(project, target, structure, input.shared);
+                break;
+            default:
+                throw Error('Unknown preview action.');
+        }
+        if ('stylesheet' in result && result.stylesheet) {
+            const { path, patch } = result.stylesheet;
+            respond({ ...result, stylesheet: { path, patch }, writable: canWrite() });
+        } else respond({ ...result, writable: ! isReact(target) && canWrite() });
+    }
+} catch (error) {
+    respond({
+        conflict: error instanceof SourceConflict,
+        disk: error instanceof SourceConflict ? error.disk : undefined,
+        error: String(error)
+            .replace(new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g'), '')
+            .slice(0, 480),
+    });
+    process.exitCode = 1;
+}

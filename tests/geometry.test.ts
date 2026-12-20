@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { distances, intersects, snap, union } from '../resources/ts/playground/geometry.ts';
-import { resizeBox } from '../resources/ts/playground/model.ts';
+import { distances, intersects, snap, union } from '../src/core/geometry.ts';
+import { resizeBox } from '../src/core/model.ts';
 
 const a = { x: 20, y: 10, w: 120, h: 60 };
 test('marquee works backwards, ignores contact, and unions selected bounds', () => {

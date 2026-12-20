@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { applyPreview, buildPreview, viteProject } from '../engine/vite.ts';
-import { add, empty } from '../resources/ts/playground/model.ts';
-import { rebaseDrafts } from '../resources/ts/playground/rebase.ts';
-import { patchEntry } from '../resources/ts/preview/nested.ts';
-import { previewEdits } from '../resources/ts/preview/utilities.ts';
+import { add, empty } from '../src/core/model.ts';
+import { previewEdits } from '../src/core/utilities.ts';
+import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
+import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import { patchEntry } from '../src/frameworks/vue/nested.ts';
 
 const source = `<script setup lang="ts">const dark=false</script>
 <template>
@@ -26,7 +26,7 @@ const source = `<script setup lang="ts">const dark=false</script>
 test('static utility choices are compiled by Tailwind and preserve variants, whitespace and draft overrides', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-tw-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const path = 'src/Card.vue';

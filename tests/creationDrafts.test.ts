@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readOptions, saveOption, unusedNames } from '../resources/ts/playground/creationDrafts.ts';
+import { readOptions, saveOption, unusedNames } from '../src/core/creationDrafts.ts';
 
 const design = {
     page: 'src/pages/Show.vue',

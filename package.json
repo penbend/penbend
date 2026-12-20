@@ -8,11 +8,11 @@
   "type": "module",
   "penbend": {
     "pages": [
-      "resources/ts/local/Home.vue",
-      "resources/ts/playground/Playground.vue"
+      "src/app/Home.vue",
+      "src/editor/Editor.vue"
     ],
     "exclude": [
-      "samples"
+      "examples"
     ]
   },
   "scripts": {
@@ -23,10 +23,10 @@
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "check": "npm run lint && npm run test:lint && npm run build && npm test",
-    "test:lint": "node --test tools/eslint-rules/*.test.js",
-    "start": "node engine/local/cli.ts",
-    "mcp": "node engine/mcp/local.ts",
-    "pack:local": "npm run build && node tools/pack.mjs"
+    "test:lint": "node --test scripts/eslint-rules/*.test.js",
+    "start": "node src/cli/index.ts",
+    "mcp": "node src/mcp/local.ts",
+    "pack:local": "npm run build && node scripts/pack.mjs"
   },
   "dependencies": {
     "@lucide/vue": "^1.33.0",
@@ -61,5 +61,11 @@
     "vite": "^8.0.0",
     "vue-eslint-parser": "^10.4.1",
     "vue-tsc": "^3.0.0"
+  },
+  "exports": {
+    "./editor": "./src/editor/index.ts",
+    "./ui": "./src/ui/index.ts",
+    "./core": "./src/core/index.ts",
+    "./*": "./src/*"
   }
 }

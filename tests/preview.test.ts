@@ -6,9 +6,9 @@ import { compileScript, parse } from '@vue/compiler-sfc';
 import * as Vue from 'vue';
 import { renderToString } from 'vue/server-renderer';
 
-import { exportVue } from '../resources/ts/playground/export.ts';
-import { add, cloneTree, empty } from '../resources/ts/playground/model.ts';
-import { bundlePreview, previewDocument, resolveLocal } from '../resources/ts/preview/compile.ts';
+import { add, cloneTree, empty } from '../src/core/model.ts';
+import { bundlePreview, previewDocument, resolveLocal } from '../src/editor/preview/compile.ts';
+import { exportVue } from '../src/frameworks/vue/export.ts';
 
 test('resolves dependencies only inside the chosen project', () => {
     const path = 'demo/src/pages/Home.vue';
@@ -29,7 +29,7 @@ test('resolves dependencies only inside the chosen project', () => {
 
 test('Vue page renders an imported TypeScript component with scoped CSS and editable props', async () => {
     const bundle = await bundlePreview('weekend/pages/Itinerary.vue', (path) =>
-        readFile('samples/' + path, 'utf8'),
+        readFile('examples/vue/' + path, 'utf8'),
     );
     assert.equal(bundle.files.length, 3);
     assert.match(bundle.css, /data-v-/);
@@ -92,7 +92,7 @@ test('exported component renders the edited instance props when loaded into the 
     };
     const code = exportVue(page);
     const bundle = await bundlePreview('weekend/Draft.vue', (path) =>
-        path === 'weekend/Draft.vue' ? Promise.resolve(code) : readFile('samples/' + path, 'utf8'),
+        path === 'weekend/Draft.vue' ? Promise.resolve(code) : readFile('examples/vue/' + path, 'utf8'),
     );
     const component = Function('Vue', 'return ' + bundle.factory)(Vue);
     const html = await renderToString(Vue.createSSRApp(component));
@@ -102,7 +102,7 @@ test('exported component renders the edited instance props when loaded into the 
 });
 
 test('clicking to insert a preview leaves existing layers visible', async () => {
-    const { placePreview } = await import('../resources/ts/playground/model.ts');
+    const { placePreview } = await import('../src/core/model.ts');
     const page = empty(),
         first = add(page, 'vue', 0, 0),
         second = add(page, 'vue', 0, 0);

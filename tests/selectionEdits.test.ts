@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { exportVue, styleFor } from '../resources/ts/playground/export.ts';
+import { validStyle } from '../src/core/elementStyle.ts';
 import {
     absolute,
     add,
@@ -11,7 +11,7 @@ import {
     empty,
     node,
     resizeBox,
-} from '../resources/ts/playground/model.ts';
+} from '../src/core/model.ts';
 import {
     copyLayers,
     pasteLayers,
@@ -19,8 +19,8 @@ import {
     unwrapSelection,
     wrapFlexSelection,
     wrapSelection,
-} from '../resources/ts/playground/selectionEdits.ts';
-import { validStyle } from '../resources/ts/preview/elementStyle.ts';
+} from '../src/core/selectionEdits.ts';
+import { exportVue, styleFor } from '../src/frameworks/vue/export.ts';
 
 test('grouping nested siblings keeps document order and world positions at both sizes', () => {
     const page = empty();

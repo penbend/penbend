@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { exportVue } from '../resources/ts/playground/export.ts';
-import { editRow, moveRows } from '../resources/ts/playground/layerActions.ts';
+import { editRow, moveRows } from '../src/core/layerActions.ts';
 import {
     add,
     blockedLayer,
@@ -12,7 +11,8 @@ import {
     empty,
     frameAt,
     linkViews,
-} from '../resources/ts/playground/model.ts';
+} from '../src/core/model.ts';
+import { exportVue } from '../src/frameworks/vue/export.ts';
 
 test('moving siblings into a frame retains their order and visual spacing and prevents cycles', () => {
     const page = empty();

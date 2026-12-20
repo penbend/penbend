@@ -7,8 +7,8 @@ import {
     readCanvas,
     readIndex,
     saveCanvas,
-} from '../resources/ts/playground/canvasFiles.ts';
-import { add, copy, history, travel } from '../resources/ts/playground/model.ts';
+} from '../src/core/canvasFiles.ts';
+import { add, copy, history, travel } from '../src/core/model.ts';
 
 function fixture() {
     const saved = new Map<string, string>();

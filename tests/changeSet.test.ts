@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { patchFile, reviewChanges } from '../engine/changeSet.ts';
-import { buildPreview, SourceConflict, viteProject } from '../engine/vite.ts';
+import { buildPreview, SourceConflict, viteProject } from '../src/frameworks/shared/vite.ts';
+import { patchFile, reviewChanges } from '../src/server/changeSet.ts';
 
 test('combine a shared component and its page, reject stale or ambiguous sources and export an applicable patch', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'vue-changes-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const path = 'src/pages/Board.vue';
@@ -58,13 +58,13 @@ test('unified patch preserves CRLF and missing final newline', () => {
 });
 
 test('drawn components stay virtual until a reviewed page and its dependencies are applied together', async (t) => {
-    const { empty, add } = await import('../resources/ts/playground/model.ts');
-    const { applyChanges } = await import('../engine/changeRecovery.ts');
-    const { applyPreview } = await import('../engine/vite.ts');
+    const { empty, add } = await import('../src/core/model.ts');
+    const { applyChanges } = await import('../src/server/changeRecovery.ts');
+    const { applyPreview } = await import('../src/frameworks/shared/vite.ts');
     const { existsSync } = await import('node:fs');
     const root = await mkdtemp(join(tmpdir(), 'canvas-drop-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const path = 'src/pages/Board.vue';
@@ -110,7 +110,7 @@ test('drawn components stay virtual until a reviewed page and its dependencies a
     );
     const draft = await buildPreview(project, path, { draft: structure });
     assert.match(draft.js, /Poster club/);
-    const edits: import('../resources/ts/preview/nested.ts').NestedValues = {
+    const edits: import('../src/frameworks/vue/nested.ts').NestedValues = {
         n0: { eventTitle: 'Film night' },
         [id]: { title: 'Studio visit' },
     };
@@ -157,10 +157,10 @@ test('drawn components stay virtual until a reviewed page and its dependencies a
 });
 
 test('one review publishes scoped Vue and CSS changes together and rolls both back on failure', async (t) => {
-    const { applyChanges } = await import('../engine/changeRecovery.ts');
+    const { applyChanges } = await import('../src/server/changeRecovery.ts');
     const root = await mkdtemp(join(tmpdir(), 'vue-css-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const path = 'src/pages/Board.vue';

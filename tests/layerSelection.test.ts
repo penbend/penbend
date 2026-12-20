@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { add, empty } from '../resources/ts/playground/model.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
-import { targets } from '../resources/ts/preview/nested.ts';
-import { readChildren } from '../resources/ts/preview/session.ts';
+import { add, empty } from '../src/core/model.ts';
+import { readChildren } from '../src/editor/preview/session.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { targets } from '../src/frameworks/vue/nested.ts';
 
 test('selection ancestry includes conditional and non-movable Vue layers without making them reorderable', async () => {
     const { entry } = instrumentEntry(
@@ -21,7 +21,7 @@ test('selection ancestry includes conditional and non-movable Vue layers without
     );
     assert.equal(views[3].parentId, views[2].id);
     assert.equal(sites[3].tree, undefined);
-    const { selectionPath, resolveTarget } = await import('../resources/ts/playground/layerSelection.ts');
+    const { selectionPath, resolveTarget } = await import('../src/core/layerSelection.ts');
     const d = empty();
     const frame = add(d, 'frame', 0, 0);
     const board = add(d, 'vue', 0, 0, frame.id);

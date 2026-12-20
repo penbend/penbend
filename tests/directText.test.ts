@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { applyPreview, buildPreview, viteProject } from '../engine/vite.ts';
-import { bundlePreview } from '../resources/ts/preview/compile.ts';
-import { editText, textTarget } from '../resources/ts/preview/directText.ts';
-import { startInlineEdit } from '../resources/ts/preview/inlineEdit.ts';
-import { instrumentEntry, markPropText } from '../resources/ts/preview/instrument.ts';
-import { type NestedValues, patchEntry } from '../resources/ts/preview/nested.ts';
-import { readChildren } from '../resources/ts/preview/session.ts';
-import { previewEdits } from '../resources/ts/preview/utilities.ts';
+import { editText, textTarget } from '../src/core/directText.ts';
+import { previewEdits } from '../src/core/utilities.ts';
+import { bundlePreview } from '../src/editor/preview/compile.ts';
+import { startInlineEdit } from '../src/editor/preview/inlineEdit.ts';
+import { readChildren } from '../src/editor/preview/session.ts';
+import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import { instrumentEntry, markPropText } from '../src/frameworks/vue/instrument.ts';
+import { type NestedValues, patchEntry } from '../src/frameworks/vue/nested.ts';
 
 const source = `<script setup lang="ts">
 const props=withDefaults(defineProps<{heading?:string; minutes?:number}>(),{heading:'Sunday'})
@@ -93,7 +93,7 @@ test('prop text edits follow the instance and protect code-owned bindings', () =
 test('Vite applies reviewed text and nested props only in the page, folder previews mark prop text too', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'vue-text-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), dir, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
     await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
     const project = await viteProject(dir);
     const path = 'src/pages/Board.vue',
@@ -118,7 +118,7 @@ test('Vite applies reviewed text and nested props only in the page, folder previ
     assert.equal(await readFile(card, 'utf8'), child);
     const folder = await bundlePreview(
         'weekend/pages/Itinerary.vue',
-        (p) => readFile('samples/' + p, 'utf8'),
+        (p) => readFile('examples/vue/' + p, 'utf8'),
         true,
     );
     assert.match(folder.factory, /data-canvas-prop/);

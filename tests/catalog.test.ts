@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { canIndex, catalogFile, resolveColor } from '../resources/ts/catalog/scan.ts';
+import { canIndex, catalogFile, resolveColor } from '../src/frameworks/shared/scan.ts';
 test('folder scan omits dependencies, build output, hidden files, env and unrelated files', () => {
     for (const path of [
         'vendor/a.vue',
@@ -45,7 +45,7 @@ test('reads theme aliases and rejects ambiguous or cyclic color links', () => {
     assert.equal(resolveColor({ ...tokens[0], value: 'url(//example.com)' }, tokens), undefined);
 });
 test('preview helpers are available without adding them to the Vue and CSS catalog', async () => {
-    const { canPreview } = await import('../resources/ts/catalog/scan.ts');
+    const { canPreview } = await import('../src/frameworks/shared/scan.ts');
     for (const path of ['project/src/prices.ts', 'project/src/dates.js']) {
         assert.equal(canPreview(path), true);
         assert.equal(canIndex(path), false);

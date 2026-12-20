@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { buildImpact } from '../engine/impact.ts';
-import * as engine from '../engine/vite.ts';
+import * as engine from '../src/frameworks/shared/vite.ts';
+import { buildImpact } from '../src/server/impact.ts';
 const card = 'src/components/SessionCard.vue',
     board = 'src/pages/Board.vue';
 async function fixture(t: import('node:test').TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'vue-usage-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     await writeFile(
         join(root, 'penbend.preview.ts'),
@@ -92,7 +92,7 @@ test('impact composes a reviewed page structure on both sides and rejects stale 
     const project = await fixture(t);
     const base = await engine.buildPreview(project, card);
     const page = await engine.buildPreview(project, board);
-    const structure: import('../resources/ts/preview/structure.ts').Structure = {
+    const structure: import('../src/frameworks/vue/structure.ts').Structure = {
         version: page.version!,
         steps: [
             { kind: 'duplicate', id: page.entry!.sites.find((site) => site.componentPath === card)!.id },
@@ -188,16 +188,16 @@ test('impact classifies noneditable direct imports, lazy imports and unrelated p
 });
 
 test('a shared Button draft reaches the local home without writing source', async () => {
-    const project = await engine.viteProject('.', 'resources/css/editor.css');
+    const project = await engine.viteProject('.', 'src/ui/styles/editor.css');
     const catalog = await engine.indexProject(project);
     const pages = catalog.entries.filter((entry) => entry.type === 'page').map((entry) => entry.path);
-    assert.ok(! catalog.entries.some((entry) => entry.path.startsWith(project.name + '/samples/')));
-    const path = 'resources/ts/design-system/components/Button.vue';
+    assert.ok(! catalog.entries.some((entry) => entry.path.startsWith(project.name + '/examples/')));
+    const path = 'src/ui/components/Button.vue';
     const original = await readFile(join(project.root, path), 'utf8');
     const button = await engine.buildPreview(project, path);
     const root = button.entry!.elements.find((el) => el.tree?.parent === - 1)!;
     for (const name of ['Home']) {
-        const consumer = 'resources/ts/local/' + name + '.vue';
+        const consumer = 'src/app/' + name + '.vue';
         assert.ok(pages.includes(project.name + '/' + consumer));
         const result = await buildImpact(project, consumer, {
             path, version: button.version!, edits: { [root.id]: { 'border-radius': '18px' } },

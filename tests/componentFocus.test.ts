@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { add, commit, copy, empty, history, travel } from '../src/core/model.ts';
 import {
     type ComponentFocus,
     definitionsFor,
     focusPage,
     mergeFocus,
-} from '../resources/ts/playground/componentFocus.ts';
-import { add, commit, copy, empty, history, travel } from '../resources/ts/playground/model.ts';
-import { drawnComponents } from '../resources/ts/preview/structure.ts';
+} from '../src/editor/interactions/componentFocus.ts';
+import { drawnComponents } from '../src/frameworks/vue/structure.ts';
 
 test('editing one shared definition updates all uses in one history step, keeping overrides and project boundaries', () => {
     const h = history();
@@ -71,7 +71,7 @@ test('editing one shared definition updates all uses in one history step, keepin
     assert.deepEqual(texts(), ['Default', 'Default', 'Default']);
 });
 test('frame sizing, alignment and mobile overrides round trip into scoped CSS', async () => {
-    const { exportVue, styleFor } = await import('../resources/ts/playground/export.ts');
+    const { exportVue, styleFor } = await import('../src/frameworks/vue/export.ts');
     const d = empty();
     const frame = add(d, 'frame', 0, 0);
     const title = add(d, 'text', 8, 8, frame.id);

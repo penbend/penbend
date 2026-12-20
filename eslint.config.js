@@ -10,14 +10,14 @@ import * as pluginImport from 'eslint-plugin-import-x';
 import betterTailwindcss from 'eslint-plugin-better-tailwindcss';
 import globals from 'globals';
 
-import ui from './tools/eslint-rules/index.js';
+import ui from './scripts/eslint-rules/index.js';
 
-const sharedComponents = readdirSync(new URL('./resources/ts/design-system/components/', import.meta.url))
+const sharedComponents = readdirSync(new URL('./src/ui/components/', import.meta.url))
   .filter(name => name.endsWith('.vue'))
   .map(name => name.slice(0, -4));
 
 // The example projects are editable fixtures with their own UI conventions.
-const examples = ['example/**', 'samples/**'];
+const examples = ['examples/**'];
 
 export default defineConfig(
   {
@@ -146,12 +146,12 @@ export default defineConfig(
         },
       },
       {
-        files: ['resources/ts/**/*.vue'],
-        ignores: ['resources/ts/design-system/**'],
+        files: ['src/**/*.vue'],
+        ignores: ['src/ui/**'],
         rules: { 'ui/use-design-system': ['error', sharedComponents] },
       },
       {
-        files: ['resources/ts/design-system/**/*.vue'],
+        files: ['src/ui/**/*.vue'],
         rules: {
           'vue/attributes-order': ['error', {
             order: [
@@ -175,12 +175,12 @@ export default defineConfig(
         },
       },
       {
-        files: ['resources/ts/design-system/**/*.{ts,vue}'],
+        files: ['src/ui/**/*.{ts,vue}'],
         plugins: { 'better-tailwindcss': betterTailwindcss },
         settings: {
           'better-tailwindcss': {
             cwd: fileURLToPath(new URL('./', import.meta.url)),
-            entryPoint: 'resources/css/editor.css',
+            entryPoint: 'src/ui/styles/editor.css',
           },
         },
         rules: {
@@ -188,7 +188,7 @@ export default defineConfig(
         },
       },
       {
-        files: ['resources/ts/preview/boot.js', 'resources/ts/preview/react.js'],
+        files: ['src/frameworks/vue/boot.js', 'src/frameworks/react/boot.js'],
         languageOptions: { globals: { ...globals.browser, Vue: "readonly" } },
       },
       {
@@ -197,7 +197,7 @@ export default defineConfig(
         rules: { '@typescript-eslint/no-require-imports': 'off' },
       },
       {
-        files: ['resources/ts/**/*.vue'],
+        files: ['src/**/*.vue'],
         rules: {
           'vue/no-bare-strings-in-template': ['error', {
             allowlist: ['(', ')', ',', '.', '&', '+', '-', '=', '*', '/', '#', '%', '!', '?', ':', '[', ']', '{', '}', '<', '>', '|', '…', '×', '@', '0', '↑', '↓', '↵', 'Penbend'],
@@ -208,7 +208,7 @@ export default defineConfig(
       {
         files: ['**/*.{ts,vue}'],
         ignores: [
-          'resources/ts/design-system/lib/useFormat.ts',
+          'src/ui/composables/useFormat.ts',
           '**/*.test.ts',
           '**/tests/**',
         ],

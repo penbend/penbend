@@ -1,0 +1,279 @@
+<script setup lang="ts">
+import { CornerDownLeft, Search } from '@lucide/vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+
+import { type MenuAction, shortcut } from '../composables/commands';
+import ColorSwatch from './ColorSwatch.vue';
+import { InputControl } from './controls';
+import { DialogSurface } from './DialogSurface';
+import ToolButton from './ToolButton.vue';
+
+const p = defineProps<{ menu: { palette: boolean; x: number; y: number }; actions: MenuAction[] }>();
+const emit = defineEmits<{ close: [] }>();
+const dialog = ref<HTMLDialogElement>();
+const input = ref<HTMLInputElement>();
+const query = ref('');
+const active = ref(0);
+const results = computed(() => {
+    const words = query.value.trim().toLowerCase().split(/\s+/);
+    const all = p.actions.filter((a) =>
+        words.every((w) => [a.label, a.group, a.detail].join(' ').toLowerCase().includes(w)),
+    );
+    if (query.value.trim())
+        all.sort(
+            (a, b) =>
+                Number(b.label.toLowerCase().startsWith(words[0])) -
+                Number(a.label.toLowerCase().startsWith(words[0])),
+        );
+    return all.slice(0, 100);
+});
+function activate(i: number) {
+    const item = results.value[i];
+    if (! item || item.disabled) return;
+    dialog.value?.close();
+    emit('close');
+    nextTick(() => item.run());
+}
+function move(step: number) {
+    const len = results.value.length;
+    for (let k = 1; k <= len; k ++) {
+        const i = (active.value + step * k + len) % len;
+        if (results.value[i].disabled) continue;
+        active.value = i;
+        void nextTick(() =>
+            dialog.value?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }),
+        );
+        break;
+    }
+}
+watch(results, () => {
+    active.value = results.value.findIndex((a) => ! a.disabled);
+});
+function key(e: KeyboardEvent) {
+    e.stopPropagation();
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        move(e.key === 'ArrowDown' ? 1 : - 1);
+    } else if (e.key === 'Enter') {
+        e.preventDefault();
+        activate(active.value);
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        emit('close');
+    }
+}
+onMounted(() => {
+    const el = dialog.value!;
+    el.showModal();
+    if (! p.menu.palette) {
+        el.style.left = Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, p.menu.x)) + 'px';
+        el.style.top = Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, p.menu.y)) + 'px';
+        el.focus();
+        active.value = - 1;
+    } else {
+        input.value?.focus();
+        active.value = results.value.findIndex((a) => ! a.disabled);
+    }
+});
+</script>
+<template>
+  <DialogSurface
+    ref="dialog"
+    :aria-label="menu.palette ? 'Command palette' : 'Context menu'"
+    :class="{ palette: menu.palette }"
+    class="commands"
+    tabindex="-1"
+    @cancel.prevent="emit('close')"
+    @contextmenu.prevent
+    @keydown="key"
+    @pointerdown.self="emit('close')"
+  >
+    <label
+      v-if="menu.palette"
+      class="search"
+    ><Search /><InputControl
+      ref="input"
+      v-model="query"
+      :aria-label="$t('searchCommands')"
+      :placeholder="$t('searchActionsComponentsPagesAndTokens')"
+      autocomplete="off"
+      type="text"
+      variant="bare"
+    /><kbd>{{ $t('esc') }}</kbd></label>
+    <div
+      :aria-label="$t('commands')"
+      class="results"
+      role="listbox"
+    >
+      <p v-if="!results.length">
+        {{ $t('noMatchesFor') }}{{ query }}{{ $t('symbol8221') }}
+      </p>
+      <template
+        v-for="(action, i) in results"
+        :key="i"
+      >
+        <div
+          v-if="results[i - 1]?.group !== action.group && (i || menu.palette)"
+          class="divider"
+        >
+          <template v-if="menu.palette">
+            {{ action.group }}
+          </template>
+        </div>
+        <ToolButton
+          :aria-selected="active === i"
+          :class="{ danger: action.danger }"
+          :disabled="action.disabled"
+          role="option"
+          tabindex="-1"
+          @click="activate(i)"
+          @pointermove="active = i"
+        >
+          <ColorSwatch
+            v-if="action.color"
+            :color="action.color"
+            :size="15"
+          /><component
+            :is="action.icon"
+            v-if="! (action.color)"
+          />
+          <span class="truncate">{{ action.label }}</span>
+          <small
+            v-if="action.detail"
+            class="truncate"
+          >{{ action.detail }}</small>
+          <kbd v-if="action.key">{{ shortcut(action.key) }}</kbd>
+        </ToolButton>
+      </template>
+    </div>
+    <footer v-if="menu.palette">
+      <span>{{ $t('navigate') }}</span><span class="row"><CornerDownLeft /> {{ $t('choose') }}</span>
+    </footer>
+  </DialogSurface>
+</template>
+<style scoped>
+.commands {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--chrome);
+    color: var(--ink-ui);
+    font: inherit;
+    border: 1px solid var(--active);
+    border-radius: 12px;
+    box-shadow:
+        0 12px 40px #0003,
+        0 2px 6px #0001;
+    width: 226px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    outline: none;
+}
+.commands::backdrop {
+    background: transparent;
+}
+.commands.palette {
+    width: 506px;
+    top: min(19vh, 156px);
+    left: 50%;
+    transform: translateX(-50%);
+    max-height: min(65dvh, 520px);
+    border-radius: 15px;
+}
+.palette::backdrop {
+    background: #0003;
+}
+.search,
+.results button,
+footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.search {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--divider);
+}
+.search input {
+    flex: 1;
+    background: none;
+    color: inherit;
+    font-size: 14px;
+}
+.search svg {
+    width: 18px;
+    height: 18px;
+}
+.results {
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 5px;
+    scrollbar-width: thin;
+}
+.results p {
+    padding: 20px;
+    overflow-wrap: anywhere;
+    color: var(--subtle-ui);
+}
+.results button {
+    width: 100%;
+    height: 28px;
+    justify-content: flex-start;
+    padding: 0 9px;
+    font-size: 12px;
+    gap: 9px;
+}
+.palette button {
+    height: 34px;
+    font-size: 13px;
+}
+.results button[aria-selected='true'] {
+    background: var(--active);
+}
+.results button.danger {
+    color: var(--warning);
+}
+.results button:hover {
+    background: var(--active);
+}
+svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    stroke-width: 1.6;
+}
+kbd,
+small,
+footer,
+.divider {
+    color: var(--subtle-ui);
+    font: inherit;
+    font-size: 11.5px;
+}
+kbd,
+small {
+    margin-left: auto;
+}
+small {
+    max-width: 56%;
+}
+.divider {
+    margin: 5px 9px;
+    border-top: 1px solid var(--active);
+}
+.palette .divider {
+    border: 0;
+    font-size: 11px;
+    margin: 10px 10px 5px;
+    font-weight: 550;
+}
+footer {
+    padding: 9px 16px;
+    justify-content: flex-end;
+    gap: 18px;
+    border-top: 1px solid var(--divider);
+}
+</style>

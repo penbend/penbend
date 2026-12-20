@@ -5,17 +5,17 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { applyPreview, buildPreview, viteProject } from '../engine/vite.ts';
-import { targets } from '../resources/ts/preview/nested.ts';
-import { type Step, templateDiff } from '../resources/ts/preview/structure.ts';
-import { dropTarget } from '../resources/ts/preview/templateDrag.ts';
+import { dropTarget } from '../src/editor/interactions/templateDrag.ts';
+import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import { targets } from '../src/frameworks/vue/nested.ts';
+import { type Step, templateDiff } from '../src/frameworks/vue/structure.ts';
 
 const path = 'src/pages/Board.vue';
 const card = 'src/components/SessionCard.vue';
 async function setup(t: import('node:test').TestContext, source?: string) {
     const dir = await mkdtemp(join(tmpdir(), 'insert-component-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), dir, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
     await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
     const project = await viteProject(dir);
     const file = join(dir, path);

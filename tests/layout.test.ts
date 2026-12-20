@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { applyPreview, buildPreview, viteProject } from '../engine/vite.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
-import { type NestedValues, patchEntry } from '../resources/ts/preview/nested.ts';
-import { readChildren } from '../resources/ts/preview/session.ts';
-import { previewEdits } from '../resources/ts/preview/utilities.ts';
+import { previewEdits } from '../src/core/utilities.ts';
+import { readChildren } from '../src/editor/preview/session.ts';
+import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { type NestedValues, patchEntry } from '../src/frameworks/vue/nested.ts';
 
 test('inline layout captures computed styles and safely edits only supported layout values', () => {
     const { entry } = instrumentEntry(
@@ -45,7 +45,7 @@ test('inline layout captures computed styles and safely edits only supported lay
 test('verified Tailwind layout adds and replaces classes, including existing breakpoint controls, and writes selected changes', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'vue-layout-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), dir, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
     await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
     const project = await viteProject(dir);
     const path = 'src/Layout.vue',
@@ -103,7 +103,7 @@ test('verified Tailwind layout adds and replaces classes, including existing bre
 });
 
 test('visual alignment follows flex direction, reverse wrapping and RTL', async () => {
-    const { alignmentAt } = await import('../resources/ts/preview/layout.ts');
+    const { alignmentAt } = await import('../src/core/layout.ts');
     assert.deepEqual(alignmentAt(2, 'row', 'nowrap'), { justify: 2, items: 0 });
     assert.deepEqual(alignmentAt(2, 'column', 'nowrap'), { justify: 0, items: 2 });
     assert.deepEqual(alignmentAt(2, 'column-reverse', 'wrap-reverse'), { justify: 2, items: 0 });
@@ -112,7 +112,7 @@ test('visual alignment follows flex direction, reverse wrapping and RTL', async 
 });
 
 test('mixed, important and arbitrary layout values do not get competing classes', async () => {
-    const { classFields, utilityFamilies } = await import('../engine/tailwind.ts');
+    const { classFields, utilityFamilies } = await import('../src/frameworks/shared/tailwind.ts');
     const source =
         'flex hidden flex-row !flex-col gap-[3rem] grid-cols-2 grid-cols-[2fr_auto] sm:grid-cols-3 sm:grid-cols-[1fr_auto] [align-items:baseline]';
     const fields = classFields(source, undefined, utilityFamilies('', source), true);
@@ -131,7 +131,7 @@ test('mixed, important and arbitrary layout values do not get competing classes'
 test('responsive fields follow project media rules and report the active viewport independently', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'vue-rules-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), dir, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
     await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
     const project = await viteProject(dir);
     const file = join(dir, 'src/style.css');
@@ -161,7 +161,7 @@ test('responsive fields follow project media rules and report the active viewpor
 test('add a new breakpoint override to an existing container without disturbing base or hover classes', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'vue-breakpoint-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), dir, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
     await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
     const project = await viteProject(dir);
     const file = 'src/LayoutTest.vue';

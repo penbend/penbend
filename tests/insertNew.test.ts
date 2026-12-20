@@ -5,17 +5,17 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import { pendingChanges, resolveChanges } from '../engine/changeRecovery.ts';
-import { createFiles, reviewFiles } from '../engine/newFiles.ts';
-import { buildPreview, SourceConflict, viteProject } from '../engine/vite.ts';
+import { buildPreview, SourceConflict, viteProject } from '../src/frameworks/shared/vite.ts';
+import { pendingChanges, resolveChanges } from '../src/server/changeRecovery.ts';
+import { createFiles, reviewFiles } from '../src/server/newFiles.ts';
 
-import type { Creation } from '../resources/ts/playground/creation.ts';
+import type { Creation } from '../src/core/creation.ts';
 
 async function fixture(t: TestContext) {
     const storage = await mkdtemp(join(tmpdir(), 'vue-insert-new-'));
     t.after(() => rm(storage, { recursive: true, force: true }));
     const root = join(storage, 'atlas');
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const path = 'src/pages/Board.vue';
@@ -116,7 +116,7 @@ for (const position of [1, 2])
     test('mixed recovery rolls back a crash after file ' + position, async (t) => {
         const { project, storage, design, created, target, before } = await fixture(t);
         const plan = await reviewFiles(project, design);
-        const job = `import {createFiles} from './engine/newFiles.ts'
+        const job = `import {createFiles} from './src/server/newFiles.ts'
  let i=0
  await createFiles(${JSON.stringify(project)},${JSON.stringify(design)},'${plan.fingerprint}',()=>true,async()=>{if(++i===${position})process.exit(79)},${JSON.stringify(storage)})`;
         assert.throws(

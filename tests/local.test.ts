@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { createLibrary, decode } from '../engine/local/library.ts';
+import { createLibrary, decode } from '../src/server/library.ts';
 
 const design = { format: 'penbend', version: 1, active: 'playground', canvases: [
     { id: 'playground', name: 'Canvas 1', page: { nodes: [], tokens: {}, serial: 0 } },
@@ -33,7 +33,7 @@ test('portable files, concurrent saves and path safety', async () => {
 });
 
 test('local HTTP host requires matching origin and a per-launch token', async t => {
-    const { launch } = await import('../engine/local/server.ts');
+    const { launch } = await import('../src/server/server.ts');
     const dir = await mkdtemp(join(tmpdir(), 'penbend-http-'));
     await writeFile(join(dir, 'index.html'), 'token=__TOKEN__');
     const host = await launch({ dir, dist: dir, projects: [], port: 0 });
@@ -57,15 +57,15 @@ test('local HTTP host requires matching origin and a per-launch token', async t 
 test('two source roots and a reviewed Vue edit stay independent', async t => {
     const { cp, rm } = await import('node:fs/promises');
     const { resolve } = await import('node:path');
-    const { launch } = await import('../engine/local/server.ts');
-    const { viteProject } = await import('../engine/vite.ts');
+    const { launch } = await import('../src/server/server.ts');
+    const { viteProject } = await import('../src/frameworks/shared/vite.ts');
     const dir = await mkdtemp(join(tmpdir(), 'penbend-projects-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     await writeFile(join(dir, 'index.html'), '__TOKEN__');
     const projects = [];
     for (const name of ['studio', 'reference']) {
         const path = join(dir, name);
-        await cp('samples/atlas', path, { recursive: true });
+        await cp('examples/vue/atlas', path, { recursive: true });
         await symlink(resolve('node_modules'), join(path, 'node_modules'), 'dir');
         await cp('tests/fixtures/Board.vue', join(path, 'src/pages/Board.vue'));
         const { id, root, css } = await viteProject(path);
@@ -105,7 +105,7 @@ test('two source roots and a reviewed Vue edit stay independent', async t => {
 });
 
 test('file-scoped MCP requires explicit draft access and rejects stale versions', async () => {
-    const { session } = await import('../engine/mcp/local.ts');
+    const { session } = await import('../src/mcp/local.ts');
     const dir = await mkdtemp(join(tmpdir(), 'penbend-mcp-'));
     const library = createLibrary(dir);
     await library.save('Draft.penbend', design, null);

@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { connections } from '../engine/local/connections.ts';
-import { command } from '../engine/local/server.ts';
-import { projectTool } from '../engine/mcp/project.ts';
-import { reactComponent } from '../engine/react.ts';
-import { buildPreview, indexProject, viteProject } from '../engine/vite.ts';
-import { exportVue } from '../resources/ts/playground/export.ts';
-import { empty } from '../resources/ts/playground/model.ts';
+import { empty } from '../src/core/model.ts';
+import { reactComponent } from '../src/frameworks/react/inspect.ts';
+import { buildPreview, indexProject, viteProject } from '../src/frameworks/shared/vite.ts';
+import { exportVue } from '../src/frameworks/vue/export.ts';
+import { projectTool } from '../src/mcp/project.ts';
+import { connections } from '../src/server/connections.ts';
+import { command } from '../src/server/server.ts';
 
 test('launch from a checkout, restart read-only and reattach a moved project without breaking design IDs', async t => {
     const home = await mkdtemp(join(tmpdir(), 'penbend-home-'));

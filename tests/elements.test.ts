@@ -8,12 +8,12 @@ import { createSSRApp } from 'vue';
 import * as Vue from 'vue';
 import { renderToString } from 'vue/server-renderer';
 
-import { applyPreview, buildPreview, reviewPreview, viteProject } from '../engine/vite.ts';
-import { add, empty } from '../resources/ts/playground/model.ts';
-import { rebaseDrafts } from '../resources/ts/playground/rebase.ts';
-import { bundlePreview } from '../resources/ts/preview/compile.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
-import { patchEntry } from '../resources/ts/preview/nested.ts';
+import { add, empty } from '../src/core/model.ts';
+import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
+import { bundlePreview } from '../src/editor/preview/compile.ts';
+import { applyPreview, buildPreview, reviewPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { patchEntry } from '../src/frameworks/vue/nested.ts';
 
 const source = `<script setup>
 import Tile from './Tile.vue'
@@ -108,11 +108,11 @@ test('only native branches of a polymorphic control can be styled', () => {
 test('editing the Penbend button preserves the dynamic tag, classes and slot', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-button-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const path = 'src/components/Button.vue';
     const file = join(root, path);
-    const original = await readFile('resources/ts/design-system/components/Button.vue', 'utf8');
+    const original = await readFile('src/ui/components/Button.vue', 'utf8');
     await writeFile(file, original);
     const project = await viteProject(root);
     const before = await buildPreview(project, path);
@@ -129,7 +129,7 @@ test('editing the Penbend button preserves the dynamic tag, classes and slot', a
 test('reviewing a component style changes only the chosen property, preserving other drafts and the page', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-element-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const path = 'src/components/SessionCard.vue';
@@ -183,7 +183,7 @@ test('reviewing a component style changes only the chosen property, preserving o
 });
 
 test('the inspector reports exact sRGB values, keeps saved token links and ignores injected fields', async () => {
-    const { readChildren } = await import('../resources/ts/preview/session.ts');
+    const { readChildren } = await import('../src/editor/preview/session.ts');
     const { entry } = instrumentEntry(
         '<template><main style="color: var(--color-shell);">Hello</main></template>',
     );
@@ -222,15 +222,15 @@ test('style writes reject empty, conflicting and unsupported values', () => {
 });
 
 test('scoped component roots accept styles without rewriting their slot or bound props', async () => {
-    const project = await viteProject('.', 'resources/css/editor.css');
-    const path = 'resources/ts/design-system/components/TextField.vue';
+    const project = await viteProject('.', 'src/ui/styles/editor.css');
+    const path = 'src/ui/components/TextField.vue';
     const original = await readFile(path, 'utf8');
     const base = await buildPreview(project, path);
     const [field] = base.entry!.elements;
     assert.equal(base.entry!.elements.length, 1);
     assert.equal(field.name, 'Field');
     assert.ok(field.element?.forwarded);
-    const { readChildren } = await import('../resources/ts/preview/session.ts');
+    const { readChildren } = await import('../src/editor/preview/session.ts');
     const hit = { id: field.id, x: 0, y: 0, w: 376, h: 96 };
     // Without attribute fallthrough the runtime can measure the node but cannot style it.
     assert.deepEqual(readChildren(base.entry!, [hit]), []);

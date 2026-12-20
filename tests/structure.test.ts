@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { restructure } from '../engine/structure.ts';
-import { applyPreview, buildPreview, viteProject } from '../engine/vite.ts';
-import { add, empty } from '../resources/ts/playground/model.ts';
-import { rebaseDrafts, templateConflict } from '../resources/ts/playground/rebase.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
-import { patchEntry, targets } from '../resources/ts/preview/nested.ts';
-import { resolveDraft, type Step } from '../resources/ts/preview/structure.ts';
+import { add, empty } from '../src/core/model.ts';
+import { rebaseDrafts, templateConflict } from '../src/editor/interactions/rebase.ts';
+import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { patchEntry, targets } from '../src/frameworks/vue/nested.ts';
+import { resolveDraft, type Step } from '../src/frameworks/vue/structure.ts';
+import { restructure } from '../src/frameworks/vue/transform.ts';
 
 const source = `<script setup lang="ts">const title='First'</script>
 <template>
@@ -86,7 +86,7 @@ test('rejects root deletion, conditional moves, cycles, raw tags and invalid tar
 test('a structural Vite draft builds without writing, applies once, and rebases another variant by identity', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'canvas-tree-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), dir, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
     await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
     const project = await viteProject(dir);
     const path = 'src/Example.vue',

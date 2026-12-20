@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { buildPreview, indexProject, viteProject } from '../engine/vite.ts';
+import { buildPreview, indexProject, viteProject } from '../src/frameworks/shared/vite.ts';
 
 test('indexes Vue and CSS metadata without loading Vite config or crossing links', async () => {
     const root = await mkdtemp(join(tmpdir(), 'editor-vite-'));
@@ -38,7 +38,7 @@ test('indexes Vue and CSS metadata without loading Vite config or crossing links
     }
 });
 test('real Vite build resolves aliases, shared components, packages, assets and Tailwind without writing dist', async () => {
-    const root = resolve('samples/atlas');
+    const root = resolve('examples/vue/atlas');
     const project = await viteProject(root);
     const catalog = await indexProject(project);
     assert.equal(catalog.css, 'src/style.css');
@@ -63,9 +63,9 @@ test('real Vite build resolves aliases, shared components, packages, assets and 
 });
 
 test('Vite colors apply only to that project and travel with Vue exports', async () => {
-    const { empty, add } = await import('../resources/ts/playground/model.ts');
-    const { styleFor, exportVue } = await import('../resources/ts/playground/export.ts');
-    const { keyFor } = await import('../resources/ts/preview/session.ts');
+    const { empty, add } = await import('../src/core/model.ts');
+    const { styleFor, exportVue } = await import('../src/frameworks/vue/export.ts');
+    const { keyFor } = await import('../src/editor/preview/session.ts');
     const page = empty();
     const a = add(page, 'vue', 0, 0),
         b = add(page, 'vue', 380, 0);

@@ -1,0 +1,362 @@
+<script setup lang="ts">
+import {
+    ArrowDown,
+    ArrowLeft,
+    ArrowRight,
+    ArrowUp,
+    Columns2,
+    Grid2X2,
+    RotateCcw,
+    Square,
+} from '@lucide/vue';
+import { computed } from 'vue';
+
+import { alignmentPoints, layoutFields } from '../../core/layout';
+import { AlignmentGrid, SegmentedControl, SelectControl, ToolButton } from '../../ui';
+import { vOptionPreview } from '../review/optionPreview';
+
+import type { ElementStyle } from '../../core/elementStyle';
+import type { PropValue } from '../../core/model';
+import type { Utility } from '../../core/utilities';
+
+const props = defineProps<{
+    values: Record<string, PropValue>
+    styleValues: ElementStyle
+    fields?: Utility[]
+}>();
+const emit = defineEmits<{
+    preview: [changes?: Record<string, string | undefined>]
+    change: [changes: Record<string, string | undefined>]
+}>();
+const controls = computed(() =>
+    layoutFields.flatMap((field) => {
+        const tw = props.fields?.find((u) => u.key === 'tw-' + field.key);
+        if (props.fields && ! tw) return [];
+        const key = tw?.key ?? field.property;
+        const raw = String(props.values[key] ?? tw?.current ?? props.styleValues[field.property] ?? '');
+        const options = field.options
+            .map(([css, utility, label]) => ({ value: tw ? utility : css, label, css }))
+            .filter((o) => ! tw || tw.choices.includes(o.value));
+        const current = options.find((o) => o.value === raw);
+        return [{ ...field, tw, key, options, current, raw, changed: key in props.values }];
+    }),
+);
+type Control = (typeof controls.value)[number]
+const field = (name: string) => controls.value.find((f) => f.property === name);
+const display = computed(() => field('display'));
+const direction = computed(() => field('flex-direction'));
+const align = computed(() => field('align-items'));
+const justify = computed(() => field('justify-content'));
+const mode = computed(() => display.value?.current?.css || props.styleValues.display || 'block');
+const flex = computed(() => mode.value.endsWith('flex'));
+const grid = computed(() => mode.value.endsWith('grid'));
+const displayIcons: Record<string, typeof Square> = { block: Square, flex: Columns2, grid: Grid2X2 };
+const arrowIcons: Record<string, typeof ArrowRight> = {
+    row: ArrowRight,
+    column: ArrowDown,
+    'row-reverse': ArrowLeft,
+    'column-reverse': ArrowUp,
+};
+const points = computed(() =>
+    alignmentPoints(
+        props.styleValues['flex-direction'] ?? 'row',
+        props.styleValues['flex-wrap'] ?? 'nowrap',
+        props.styleValues.direction === 'rtl',
+    ).map(({ items, justify: mainAxis }) => {
+        const main = justify.value?.options.find((o) => o.css === mainAxis);
+        const cross = align.value?.options.find((o) => o.css === items);
+        return {
+            main,
+            cross,
+            on:
+                !! main &&
+                !! cross &&
+                main.css === props.styleValues['justify-content'] &&
+                cross.css === props.styleValues['align-items'],
+        };
+    }),
+);
+function edit(f: Control, value?: string) {
+    return { [f.key]: value === f.tw?.current ? undefined : value };
+}
+function select(f: Control, event: Event) {
+    emit('change', edit(f, (event.target as HTMLSelectElement).value || undefined));
+}
+function place(point: (typeof points.value)[number]) {
+    if (align.value && justify.value && point.main && point.cross)
+        emit('change', {
+            ...edit(align.value, point.cross.value),
+            ...edit(justify.value, point.main.value),
+        });
+}
+const selects = computed(() =>
+    controls.value.filter((f) => {
+        if (f === display.value || f === direction.value) return false;
+        return (
+            f.changed ||
+            (f.property === 'flex-wrap'
+                ? flex.value
+                : f.property === 'grid-template-columns'
+                  ? grid.value
+                  : flex.value || grid.value)
+        );
+    }),
+);
+const columnCount = computed(() => {
+    const value = props.styleValues['grid-template-columns'];
+    if (! value || value === 'none') return '';
+    const sizes = value.split(/\s+/);
+    return sizes.every((s) => s.endsWith('px')) ? sizes.length : '';
+});
+function defaultText(f: Control) {
+    if (f.tw) return 'Default';
+    if (f.property === 'grid-template-columns')
+        return columnCount.value ? 'Auto · ' + columnCount.value : 'Auto';
+    return f.raw || 'Default';
+}
+const placement = computed(() => selects.value.filter((f) => f === align.value || f === justify.value));
+const options = computed(() => selects.value.filter((f) => ! placement.value.includes(f)));
+const showPoints = computed(() => flex.value && align.value && justify.value);
+const shadowed = computed(() =>
+    controls.value.some((f) => f.tw && (f.tw.shadowed || f.property in props.values)),
+);
+</script>
+<template>
+  <div
+    v-if="controls.length"
+    class="layout"
+    :class="{ separated: fields }"
+    role="group"
+    :aria-label="$t('layout')"
+  >
+    <div
+      v-if="fields || (grid && columnCount)"
+      class="row layout-heading"
+    >
+      <h4
+        v-if="fields"
+        class="grow"
+      >
+        {{ $t('layout') }}
+      </h4>
+      <span
+        v-if="grid && columnCount"
+        class="muted"
+      >{{ columnCount }} {{ columnCount === 1 ? 'column' : 'columns' }}</span>
+      <ToolButton
+        v-if="fields && display?.changed"
+        variant="icon"
+        class="reset"
+        :tooltip="$t('resetDisplay')"
+        @click="emit('change', edit(display))"
+      >
+        <RotateCcw />
+      </ToolButton>
+    </div>
+    <div
+      v-if="display"
+      class="row"
+    >
+      <SegmentedControl class="grow">
+        <ToolButton
+          v-for="opt in display.options.filter((o) => displayIcons[o.css])"
+          :key="opt.value"
+          :class="{ on: mode === opt.css }"
+          :aria-pressed="mode === opt.css"
+          :tooltip="opt.value"
+          @click="emit('change', edit(display, opt.value))"
+        >
+          <component :is="displayIcons[opt.css]" />{{ opt.label }}
+        </ToolButton>
+      </SegmentedControl>
+      <ToolButton
+        v-if="!fields && display.changed"
+        variant="icon"
+        class="reset"
+        :tooltip="$t('resetDisplay')"
+        @click="emit('change', edit(display))"
+      >
+        <RotateCcw />
+      </ToolButton>
+    </div>
+    <div
+      v-if="direction && (flex || direction.changed)"
+      class="row direction"
+    >
+      <span class="muted">{{ $t('direction') }}</span>
+      <SegmentedControl class="grow">
+        <ToolButton
+          v-for="opt in direction.options"
+          :key="opt.value"
+          variant="icon"
+          :tooltip="opt.label"
+          :aria-pressed="
+            direction.current?.value === opt.value ||
+              (!direction.raw && styleValues['flex-direction'] === opt.css)
+          "
+          @click="emit('change', edit(direction, opt.value))"
+        >
+          <component :is="arrowIcons[opt.css]" />
+        </ToolButton>
+      </SegmentedControl>
+      <ToolButton
+        v-if="direction.changed"
+        variant="icon"
+        class="reset"
+        :tooltip="$t('resetDirection')"
+        @click="emit('change', edit(direction))"
+      >
+        <RotateCcw />
+      </ToolButton>
+    </div>
+    <template
+      v-for="(group, index) in [options, placement]"
+      :key="index"
+    >
+      <div
+        v-if="group.length"
+        class="settings"
+        :class="{ aligned: index === 1 && showPoints }"
+      >
+        <AlignmentGrid
+          v-if="index === 1 && showPoints"
+          :active="points.findIndex((p) => p.on)"
+          :disabled="points.map((p) => !p.main || !p.cross)"
+          @place="place(points[$event])"
+        />
+        <div
+          v-for="f in group"
+          :key="f.key"
+          class="row choice"
+        >
+          <label
+            class="muted"
+            :for="f.key"
+            :title="f.label"
+          >{{
+            f === align ? 'Align' : f.label
+          }}</label>
+          <SelectControl
+            :id="f.key"
+            v-option-preview="
+              (v) => emit('preview', v === undefined ? undefined : edit(f, v || undefined))
+            "
+            class="grow"
+            :class="{ changed: f.changed }"
+            :aria-label="(fields ? 'Tailwind ' : '') + f.label"
+            :value="f.current?.value ?? ''"
+            @change="select(f, $event)"
+          >
+            <option
+              v-if="!f.current || f.tw?.current === ''"
+              value=""
+            >
+              {{ defaultText(f) }}
+            </option>
+            <option
+              v-for="opt in f.options"
+              :key="opt.value"
+              :data-divider="f === justify && opt.css === 'flex-end' ? '' : undefined"
+              :value="opt.value"
+            >
+              {{ opt.label }}
+            </option>
+          </SelectControl>
+          <ToolButton
+            v-if="f.changed"
+            variant="icon"
+            class="reset"
+            :tooltip="'Reset ' + f.label"
+            @click="emit('change', edit(f))"
+          >
+            <RotateCcw />
+          </ToolButton>
+        </div>
+      </div>
+    </template>
+    <p
+      v-if="shadowed"
+      class="muted"
+    >
+      {{ $t('inlineCSSOverridesSomeLayoutClasses') }}
+    </p>
+  </div>
+</template>
+<style scoped>
+.layout,
+.settings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+}
+.layout.separated {
+    border-top: 1px solid var(--edge);
+    padding-top: 10px;
+    margin-top: 4px;
+}
+.layout-heading {
+    min-height: 19px;
+}
+.layout .layout-heading button.reset {
+    min-height: 18px;
+}
+.direction span,
+.choice label {
+    flex: 0 0 72px;
+}
+.choice select {
+    width: 0;
+}
+.settings.aligned {
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 6px;
+    margin-top: 2px;
+}
+.aligned .points {
+    grid-row: span 2;
+}
+.aligned .points :deep(button) {
+    width: auto;
+    height: auto;
+    min-height: 0;
+}
+.aligned .choice label {
+    flex-basis: 42px;
+}
+.layout {
+    container-type: inline-size;
+}
+@container (max-width:248px) {
+    .aligned .choice {
+        flex-wrap: wrap;
+        gap: 3px;
+    }
+    .aligned .choice label {
+        flex-basis: 100%;
+    }
+}
+.choice {
+    min-width: 0;
+}
+.tabs button {
+    gap: 4px;
+}
+.tabs button[aria-pressed='true'] {
+    background: var(--active, white);
+    color: var(--ink-ui, #222);
+    box-shadow: 0 1px 3px #0002;
+}
+.layout svg {
+    width: 14px;
+    height: 14px;
+}
+.reset {
+    width: 18px;
+    flex-shrink: 0;
+    padding: 0;
+    color: var(--signal, #1858b1);
+}
+.layout .control.changed {
+    color: var(--signal, #1858b1);
+}
+</style>

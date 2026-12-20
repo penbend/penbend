@@ -1,0 +1,418 @@
+<script setup lang="ts">
+import { CircleAlert, Unlink } from '@lucide/vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
+
+import { readTextHits, type TextHit, textTarget } from '../../core/directText';
+import { previewEdits } from '../../core/utilities';
+import { Skeleton } from '../../ui';
+import {
+    childViews,
+    componentHeights,
+    fields,
+    horizontalOverflow,
+    inlineWidths,
+    keyFor,
+    previewFor,
+    previews,
+    readChildren,
+    readFields,
+    restoreFailures,
+    restoring,
+    type SlotBox,
+    slotPositions,
+} from './session';
+import { buildVariant, sharedDocument } from './vite';
+
+import type { Instance, Layer } from '../../core/model';
+const props = defineProps<{
+    candidate?: import('./session').Preview
+    layerId: string
+    slotColor?: string
+    hugWidth?: boolean
+    fillWidth?: boolean
+    fillHeight?: boolean
+    slotLayers?: { id: string; name: string; before: boolean; w: number; h: number }[]
+    hoverChild?: string
+    source: Instance
+    definitions?: Layer[]
+    colors?: Record<string, string>
+}>();
+const key = computed(() => keyFor(props.source));
+const emit = defineEmits<{ ready: []; error: [message: string] }>();
+const preview = computed(() => props.candidate ?? previewFor(props.source));
+const composed = ref('');
+const dependencies = computed(
+    () =>
+        props.definitions?.filter(
+            (d) =>
+                d.source?.vite === props.source.vite &&
+                preview.value?.dependencies?.includes(d.source!.path.split('/').slice(1).join('/')),
+        ) ?? [],
+);
+const doc = computed(() => composed.value || preview.value?.document);
+const frame = ref<HTMLIFrameElement>();
+const slotHits = ref<TextHit[]>([]);
+const error = ref(''),
+    ready = ref(false);
+const failure = computed(() => error.value || (doc.value ? undefined : restoreFailures.get(key.value)));
+const loading = computed(() => {
+    if (failure.value || ready.value) return false;
+    return !! doc.value || restoring.has(key.value) || (!! props.source.structure && previews.has(key.value));
+});
+// Use saved text only to estimate geometry. No component code runs in the editor.
+const label = computed(() => props.source.values.label);
+const skeletonWidth = computed(() => {
+    const text = props.source.slots?.default;
+    return props.hugWidth && text ? `calc(${text.length}ch + 24px)` : '100%';
+});
+watch(error, (value) => {
+    if (value) emit('error', value);
+});
+let timer = 0;
+function send() {
+    if (! ready.value) return;
+    let overrides;
+    try {
+        overrides = previewEdits(
+            preview.value?.entry,
+            JSON.parse(JSON.stringify(props.source.nested ?? {})),
+        );
+    } catch (e) {
+        error.value = String(e);
+        return;
+    }
+    frame.value?.contentWindow?.postMessage(
+        {
+            action: 'props',
+            media: [
+                ...new Set(
+                    preview.value?.entry?.elements.flatMap(
+                        (site) =>
+                            site.element?.classes?.fields.flatMap((f) => (f.media ? [f.media] : [])) ??
+                            [],
+                    ),
+                ),
+            ],
+            values: { ...props.source.values },
+            slotColor: props.slotColor,
+            fillWidth: props.fillWidth,
+            fillHeight: props.fillHeight,
+            measureComponent: preview.value?.isPage === false,
+            measureSlots: !! preview.value?.entry?.slots,
+            slots: { ...props.source.slots },
+            slotLayers: props.slotLayers?.map((n) => ({ ...n })),
+            colors: { ...props.colors },
+            ...overrides,
+        },
+        '*',
+    );
+}
+function receive(e: MessageEvent) {
+    if (
+        ! frame.value ||
+        e.source !== frame.value.contentWindow ||
+        e.origin !== 'null' ||
+        e.data?.preview !== true
+    )
+        return;
+    clearTimeout(timer);
+    if (typeof e.data.error === 'string') {
+        error.value = e.data.error.slice(0, 250);
+        return;
+    }
+    const entry = preview.value?.entry;
+    if (Array.isArray(e.data.sites)) {
+        const height = e.data.componentHeight;
+        if (preview.value?.isPage === false && Number.isInteger(height) && height > 0 && height <= 9999)
+            componentHeights.set(props.layerId, height);
+        else componentHeights.delete(props.layerId);
+        if (! entry) return;
+        if (e.data.overflow === true) horizontalOverflow.add(props.layerId);
+        else horizontalOverflow.delete(props.layerId);
+        if (props.slotLayers?.length && Array.isArray(e.data.slotBoxes)) {
+            const boxes: Record<string, SlotBox> = {};
+            for (const b of e.data.slotBoxes.slice(0, props.slotLayers.length)) {
+                if (
+                    ! b ||
+                    ! props.slotLayers.some((item) => item.id === b.id) ||
+                    ! [b.x, b.y, b.w, b.h].every(Number.isFinite)
+                )
+                    continue;
+                const color = typeof b.color === 'string' && b.color.length <= 120 ? b.color : undefined;
+                boxes[b.id] = { x: b.x, y: b.y, w: b.w, h: b.h, color };
+            }
+            if (JSON.stringify(boxes) !== JSON.stringify(slotPositions.get(props.layerId)))
+                slotPositions.set(props.layerId, boxes);
+        } else slotPositions.delete(props.layerId);
+        const width = e.data.inlineWidth;
+        if (entry.slots && Number.isInteger(width) && width > 0 && width <= 9999)
+            inlineWidths.set(props.layerId, width);
+        else inlineWidths.delete(props.layerId);
+        slotHits.value = entry.slots
+            ? readTextHits({}, e.data.slotHits).filter(
+                  (hit) =>
+                      Object.hasOwn(entry.slots!, hit.key) &&
+                      hit.value === (props.source.slots?.[hit.key] ?? entry.slots![hit.key]),
+              )
+            : [];
+        childViews.set(props.layerId, readChildren(entry, e.data.sites, e.data.media));
+        return;
+    }
+    if (! Array.isArray(e.data.fields)) return;
+    fields.set(key.value, readFields(e.data.fields));
+    ready.value = true;
+    emit('ready');
+    send();
+}
+watch(
+    [() => previews.get(key.value), () => JSON.stringify(props.source.structure)],
+    async ([base], _, onCleanup) => {
+        const structure = props.source.structure;
+        if (! base || ! structure || preview.value) return;
+        let stale = false;
+        onCleanup(() => {
+            stale = true;
+        });
+        try {
+            await buildVariant(base, structure);
+        } catch (e) {
+            if (! stale) error.value = String(e);
+        }
+    },
+    { immediate: true },
+);
+watch(
+    [preview, () => JSON.stringify(dependencies.value)],
+    ([base], _, cleanup) => {
+        composed.value = '';
+        if (! base || ! dependencies.value.length) return;
+        let stale = false;
+        cleanup(() => {
+            stale = true;
+        });
+        void sharedDocument(base, props.source, dependencies.value)
+            .then((doc) => {
+                if (! stale) composed.value = doc;
+            })
+            .catch((e) => {
+                if (! stale) error.value = String(e);
+            });
+    },
+    { immediate: true },
+);
+window.addEventListener('message', receive);
+onUnmounted(() => {
+    horizontalOverflow.delete(props.layerId);
+    childViews.delete(props.layerId);
+    slotPositions.delete(props.layerId);
+    componentHeights.delete(props.layerId);
+    inlineWidths.delete(props.layerId);
+    window.removeEventListener('message', receive);
+    clearTimeout(timer);
+});
+watch(
+    doc,
+    () => {
+        horizontalOverflow.delete(props.layerId);
+        childViews.delete(props.layerId);
+        slotPositions.delete(props.layerId);
+        componentHeights.delete(props.layerId);
+        inlineWidths.delete(props.layerId);
+        slotHits.value = [];
+        ready.value = false;
+        error.value = '';
+        clearTimeout(timer);
+        if (doc.value)
+            timer = window.setTimeout(() => (error.value = 'The preview did not start.'), 8000);
+    },
+    { immediate: true },
+);
+watch(
+    () =>
+        JSON.stringify([
+            props.source.values,
+            props.source.slots,
+            props.colors,
+            props.source.nested,
+            props.slotColor,
+            props.fillWidth,
+            props.fillHeight,
+            props.slotLayers,
+        ]),
+    () => {
+        if (ready.value) {
+            error.value = '';
+            send();
+        }
+    },
+);
+</script>
+<template>
+  <iframe
+    v-if="doc"
+    ref="frame"
+    sandbox="allow-scripts"
+    referrerpolicy="no-referrer"
+    :srcdoc="doc"
+    :title="source.path"
+    tabindex="-1"
+  />
+  <div
+    v-for="c in childViews.get(layerId)"
+    :key="c.id"
+    :data-child="c.id"
+    class="site"
+    :class="{ targeted: hoverChild === c.id }"
+    :data-site-name="c.name"
+    :title="hoverChild === c.id ? c.name : undefined"
+    :style="{ left: c.x + 'px', top: c.y + 'px', width: c.w + 'px', height: c.h + 'px' }"
+  >
+    <template
+      v-for="(hit, i) in c.texts"
+      :key="i"
+    >
+      <span
+        v-if="textTarget(c, hit, fields.get(key) ?? [])"
+        :data-text-index="i"
+        :data-page-slot="!c.element && hit.key.startsWith('$') ? hit.key : undefined"
+        :title="hoverChild === c.id ? 'Double-click to edit text' : undefined"
+        class="text-hit"
+        :style="{
+          left: hit.x - c.x + 'px',
+          top: hit.y - c.y + 'px',
+          width: hit.w + 'px',
+          height: hit.h + 'px',
+        }"
+      />
+    </template>
+  </div>
+  <span
+    v-for="hit in slotHits"
+    :key="hit.key"
+    :data-slot-name="hit.key"
+    :data-font-size="hit.size"
+    :data-font-weight="hit.weight"
+    class="text-hit"
+    :title="$t('doubleClickToEditSlotText')"
+    :style="{ left: hit.x + 'px', top: hit.y + 'px', width: hit.w + 'px', height: hit.h + 'px' }"
+  />
+  <div
+    v-if="loading"
+    class="view-loading"
+    aria-busy="true"
+    :aria-label="$t('restoringPreview')"
+    role="status"
+  >
+    <Skeleton
+      v-if="typeof label === 'string' && label"
+      class="skeleton-label"
+      :style="{ width: label.length + 'ch' }"
+    />
+    <Skeleton
+      class="skeleton-body h-full max-w-full text-ui"
+      :style="{ width: skeletonWidth }"
+    />
+  </div>
+  <div
+    v-if="!loading && (failure || !doc)"
+    class="view-status"
+  >
+    <div class="view-message">
+      <CircleAlert
+        v-if="failure"
+        aria-hidden="true"
+        :size="14"
+        class="shrink-0 text-critical"
+      />
+      <Unlink
+        v-if="!failure"
+        aria-hidden="true"
+        :size="14"
+        class="shrink-0 text-muted"
+      />
+      <div class="min-w-0">
+        <b class="truncate">{{ source.path.split('/').at(-1) }}</b>
+        <span>{{ failure || $t('reconnectInProjectLibrary') }}</span>
+      </div>
+    </div>
+  </div>
+</template>
+<style scoped>
+iframe.editing-text {
+    pointer-events: auto;
+}
+iframe.editing-text ~ .site,
+iframe.editing-text ~ .text-hit {
+    pointer-events: none;
+}
+.site {
+    position: absolute;
+}
+.text-hit {
+    position: absolute;
+}
+.targeted .text-hit,
+[data-slot-name] {
+    cursor: text;
+}
+.site.targeted {
+    outline: calc(1.5px / var(--z)) solid var(--pink);
+    outline-offset: calc(-1.5px / var(--z));
+}
+iframe,
+.view-loading,
+.view-status {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    pointer-events: none;
+}
+.view-loading,
+.view-status {
+    container-type: size;
+}
+.skeleton-label {
+    display: none;
+}
+@container (height >= 60px) and (height <= 140px) and (width >= 128px) {
+    .skeleton-label {
+        display: block;
+        height: 12px;
+        max-width: 65%;
+        margin: 4px 0 10px;
+    }
+    .skeleton-label + .skeleton-body {
+        height: min(var(--spacing-control-lg), calc(100% - 26px));
+    }
+}
+.view-status {
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--color-quiet) 9%, transparent);
+}
+.view-message {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: min(100%, 340px);
+    padding: 5px 8px;
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-size: 12px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+.view-message b {
+    display: none;
+}
+@container (height >= 64px) and (width >= 180px) {
+    .view-message b {
+        display: block;
+        margin-bottom: 2px;
+    }
+}
+</style>

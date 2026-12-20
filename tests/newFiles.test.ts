@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import { createFiles, reviewFiles } from '../engine/newFiles.ts';
-import { buildPreview, indexProject, SourceConflict, viteProject } from '../engine/vite.ts';
-import { add, empty } from '../resources/ts/playground/model.ts';
+import { add, empty } from '../src/core/model.ts';
+import { buildPreview, indexProject, SourceConflict, viteProject } from '../src/frameworks/shared/vite.ts';
+import { createFiles, reviewFiles } from '../src/server/newFiles.ts';
 
-import type { Creation } from '../resources/ts/playground/creation.ts';
+import type { Creation } from '../src/core/creation.ts';
 
 const draft: Creation = {
     page: 'src/pages/NightStudio.vue',
@@ -22,7 +22,7 @@ const draft: Creation = {
 async function fixture(t: TestContext) {
     const root = await mkdtemp(join(tmpdir(), 'vue-create-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     return viteProject(root);
 }
@@ -182,7 +182,7 @@ test('interruption rolls back both publications, preserving an external edit to 
 });
 test('a project can use a standalone page or a standalone component with fresh filenames', async (t) => {
     const project = await fixture(t);
-    const { creationName, projectFolders } = await import('../resources/ts/playground/creation.ts');
+    const { creationName, projectFolders } = await import('../src/core/creation.ts');
     const index = await indexProject(project);
     assert.deepEqual(projectFolders(index.folders, 'page'), ['src/pages']);
     assert.equal(

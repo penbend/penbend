@@ -1,0 +1,114 @@
+<script setup lang="ts">
+import { ArrowRight } from '@lucide/vue';
+import { ref } from 'vue';
+
+import { projectTheme, reviewColors } from '../../core/theme';
+import { ColorSwatch, InputControl, ToolButton } from '../../ui';
+import { type Preview, previews } from '../preview/session';
+import { applyColors } from '../preview/vite';
+import ReviewDialog from './ReviewDialog.vue';
+const props = defineProps<{ project: string; overrides: Record<string, string> }>();
+const emit = defineEmits<{ close: []; export: []; applied: [updates: Preview[], names: string[]] }>();
+const active = [...previews.values()].filter((p) => p.source.vite === props.project);
+const { theme: connected, reason } = projectTheme(active);
+const theme = connected ?? { tokens: {}, path: 'Draft colors', version: '' };
+const projectName = active[0]?.source.path.split('/')[0];
+const fields = reviewColors(theme, props.overrides);
+const selected = ref(fields.filter((f) => ! f.reason).map((f) => f.name));
+async function apply() {
+    if (reason || ! connected) return;
+    const edits = Object.fromEntries(selected.value.map((name) => [name, props.overrides[name]]));
+    const updates = await applyColors(active, edits);
+    emit('applied', updates, selected.value);
+}
+</script>
+<template>
+  <ReviewDialog
+    v-slot="{ busy }"
+    :title="fields.some((f) => !f.value.startsWith('#')) ? 'Review tokens' : 'Review colors'"
+    :path="projectName ? projectName + '/' + theme.path : theme.path"
+    :read-only="!!reason"
+    :count="selected.length"
+    :submit="apply"
+    @close="emit('close')"
+  >
+    <ToolButton
+      :disabled="busy"
+      @click="emit('export')"
+    >
+      {{ $t('exportVue') }}
+    </ToolButton>
+    <p
+      v-if="reason"
+      class="my-3"
+    >
+      {{ reason }}
+    </p>
+    <p
+      v-if="! (reason)"
+      class="my-3"
+    >
+      {{ $t('theseTokensAreSharedAcross') }} {{ projectName }}{{ $t('applyingThemUpdatesEveryUseOfTheSelected') }}
+    </p>
+    <div
+      v-for="field in fields"
+      :key="field.name"
+      class="token"
+    >
+      <label class="row">
+        <InputControl
+          v-model="selected"
+          variant="bare"
+          type="checkbox"
+          :value="field.name"
+          :disabled="busy || !!reason || !!field.reason"
+          :aria-label="field.name"
+        />
+        <strong class="grow break-all">{{ field.name }}</strong>
+        <span
+          v-if="field.reason"
+          class="muted"
+        >{{ field.reason }}</span>
+        <template v-if="field.previous">
+          <ColorSwatch
+            :color="field.previous"
+            :size="22"
+          /><code>{{ field.previous }}</code><ArrowRight />
+        </template>
+        <ColorSwatch
+          :color="field.value"
+          :size="22"
+        /><code>{{ field.value }}</code>
+      </label>
+      <div
+        v-if="selected.includes(field.name)"
+        class="diff mt-2"
+      >
+        <div class="muted">
+          {{ $t('line2') }} {{ field.line }}
+        </div>
+        <pre class="removed">{{ $t('subtract') }} {{ field.before }}</pre>
+        <pre class="added">+ {{ field.after }}</pre>
+      </div>
+    </div>
+    <p
+      v-if="fields.some((f) => f.reason === 'Export only')"
+      class="muted mt-2"
+    >
+      {{ $t('onlySupportedTokensDeclaredOnceInTheConnected') }}
+    </p>
+  </ReviewDialog>
+</template>
+<style scoped>
+.token {
+    border-top: 1px solid var(--edge);
+    padding: 14px 0;
+}
+label {
+    cursor: pointer;
+    flex-wrap: wrap;
+}
+code {
+    font-size: 12px;
+}
+</style>

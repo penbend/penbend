@@ -5,15 +5,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import { applyChanges, pendingChanges, resolveChanges } from '../engine/changeRecovery.ts';
-import { reviewChanges } from '../engine/changeSet.ts';
-import { buildPreview, SourceConflict, viteProject } from '../engine/vite.ts';
+import { buildPreview, SourceConflict, viteProject } from '../src/frameworks/shared/vite.ts';
+import { applyChanges, pendingChanges, resolveChanges } from '../src/server/changeRecovery.ts';
+import { reviewChanges } from '../src/server/changeSet.ts';
 
 async function fixture(t: TestContext) {
     const storage = await mkdtemp(join(tmpdir(), 'vue-apply-set-'));
     const root = join(storage, 'atlas');
     t.after(() => rm(storage, { recursive: true, force: true }));
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const path = 'src/pages/Board.vue';
@@ -38,7 +38,7 @@ async function fixture(t: TestContext) {
     const first = join(root, path),
         second = join(root, shared);
     const crash = () => {
-        const script = `import {applyChanges} from './engine/changeRecovery.ts'
+        const script = `import {applyChanges} from './src/server/changeRecovery.ts'
  await applyChanges(${JSON.stringify(project)},${JSON.stringify(proposals)},'${review.fingerprint}',()=>true,${JSON.stringify(storage)},async()=>process.exit(79))`;
         assert.throws(
             () =>

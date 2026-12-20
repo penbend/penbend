@@ -6,11 +6,11 @@ const test = require('node:test');
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
 test('offline start, recovery, save, autosave, reload and reopen', async t => {
-    const { launch } = await import('../../engine/local/server.ts');
-    const { viteProject } = await import('../../engine/vite.ts');
+    const { launch } = await import('../../src/server/server.ts');
+    const { viteProject } = await import('../../src/frameworks/shared/vite.ts');
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-browser-'));
     const config = join(dir, '.project.json');
-    const { root, id, name, css } = await viteProject('samples/atlas');
+    const { root, id, name, css } = await viteProject('examples/vue/atlas');
     await fs.writeFile(config, JSON.stringify({ root, css, write: false }));
     const server = await launch({ dir, dist: 'dist', port: 0, projects: [{ id, name, config, writable: false }] });
     t.after(() => server.close());
@@ -68,8 +68,8 @@ test('offline start, recovery, save, autosave, reload and reopen', async t => {
 });
 
 test('local MCP renders only the selected canvas and reads its geometry', async () => {
-    const { add, empty } = await import('../../resources/ts/playground/model.ts');
-    const { render } = await import('../../engine/mcp/render.ts');
+    const { add, empty } = await import('../../src/core/model.ts');
+    const { render } = await import('../../src/mcp/render.ts');
     const page = empty();
     const layer = add(page, 'frame', 24, 40);
     const result = await render(page, { ids: [layer.id] });

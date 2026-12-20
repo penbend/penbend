@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import { createFiles, pendingCreation, recoverCreation, reviewFiles } from '../engine/newFiles.ts';
-import { SourceConflict, viteProject } from '../engine/vite.ts';
+import { SourceConflict, viteProject } from '../src/frameworks/shared/vite.ts';
+import { createFiles, pendingCreation, recoverCreation, reviewFiles } from '../src/server/newFiles.ts';
 
 const draft = {
     page: 'src/pages/Closing.vue',
@@ -20,12 +20,12 @@ async function interrupted(t: TestContext) {
     const parent = await mkdtemp(join(tmpdir(), 'vue-crash-'));
     t.after(() => rm(parent, { recursive: true, force: true }));
     const root = join(parent, 'atlas');
-    await cp(resolve('samples/atlas'), root, { recursive: true });
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const review = await reviewFiles(project, draft);
     const script = `
- import {createFiles} from './engine/newFiles.ts'
+ import {createFiles} from './src/server/newFiles.ts'
  await createFiles(${JSON.stringify(project)},${JSON.stringify(draft)},'${review.fingerprint}',()=>true,async()=>process.exit(79),${JSON.stringify(parent)})
  `;
     assert.throws(

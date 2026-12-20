@@ -7,9 +7,9 @@ import { createSSRApp } from 'vue';
 import * as Vue from 'vue';
 import { renderToString } from 'vue/server-renderer';
 
-import { bundlePreview } from '../resources/ts/preview/compile.ts';
-import { instrumentEntry } from '../resources/ts/preview/instrument.ts';
-import { patchEntry } from '../resources/ts/preview/nested.ts';
+import { bundlePreview } from '../src/editor/preview/compile.ts';
+import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { patchEntry } from '../src/frameworks/vue/nested.ts';
 
 test('two cards have distinct source locations and clean, reviewable draft code', async () => {
     const source = await readFile('tests/fixtures/Board.vue', 'utf8');
@@ -50,7 +50,7 @@ test('dynamic bindings are preserved and repeated components are excluded', () =
     assert.match(draft.code, /:price="price"/);
 });
 test('a change to the second TripPass renders independently on the Weekend page', async () => {
-    const load = (path: string) => readFile('samples/' + path, 'utf8');
+    const load = (path: string) => readFile('examples/vue/' + path, 'utf8');
     const path = 'weekend/pages/Itinerary.vue';
     const bundle = await bundlePreview(path, load, true);
     const [first, second] = bundle.entry!.sites;
@@ -67,8 +67,8 @@ test('a change to the second TripPass renders independently on the Weekend page'
 });
 
 test('two variations export separate local files, leaving the original import intact', async () => {
-    const { exportVue, exportPath } = await import('../resources/ts/playground/export.ts');
-    const { add, empty, cloneTree } = await import('../resources/ts/playground/model.ts');
+    const { exportVue, exportPath } = await import('../src/frameworks/vue/export.ts');
+    const { add, empty, cloneTree } = await import('../src/core/model.ts');
     const page = empty(),
         first = add(page, 'vue', 0, 0);
     first.source = { path: 'atlas/src/pages/Board.vue', values: {} };
@@ -85,7 +85,7 @@ test('two variations export separate local files, leaving the original import in
 });
 
 test('ordinary TypeScript generics still preview and bindings stay locked in the inspector', async () => {
-    const { readChildren } = await import('../resources/ts/preview/session.ts');
+    const { readChildren } = await import('../src/editor/preview/session.ts');
     const { entry } = instrumentEntry(`<script setup lang="ts">
  import Box from './Box.vue'
  const identity=<T>(value:T)=>value

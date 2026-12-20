@@ -6,9 +6,9 @@ import {
     flowSlot,
     insertAtSlot,
     spacingPatch,
-} from '../resources/ts/playground/directLayout.ts';
-import { exportVue, styleFor } from '../resources/ts/playground/export.ts';
-import { add, children, empty, ordered } from '../resources/ts/playground/model.ts';
+} from '../src/core/directLayout.ts';
+import { add, children, empty, ordered } from '../src/core/model.ts';
+import { exportVue, styleFor } from '../src/frameworks/vue/export.ts';
 
 const frame = { x: 10, y: 15, w: 420, h: 210 };
 const cells = [0, 1, 2].map((i) => ({ id: String(i), x: 30 + i * 110, y: 35, w: 90, h: 70 }));

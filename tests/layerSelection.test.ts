@@ -16,21 +16,21 @@ test('selection ancestry includes conditional and non-movable Vue layers without
         sites.map(({ id }) => ({ id, x: 0, y: 0, w: 40, h: 20 })),
     );
     assert.deepEqual(
-        views.map((v) => v.name),
+        views.map((child) => child.name),
         ['main', 'section', 'strong', 'span'],
     );
     assert.equal(views[3].parentId, views[2].id);
     assert.equal(sites[3].tree, undefined);
     const { selectionPath, resolveTarget } = await import('../src/core/layerSelection.ts');
-    const d = empty();
-    const frame = add(d, 'frame', 0, 0);
-    const board = add(d, 'vue', 0, 0, frame.id);
-    const other = add(d, 'rect', 0, 0, frame.id);
+    const page = empty();
+    const frame = add(page, 'frame', 0, 0);
+    const board = add(page, 'vue', 0, 0, frame.id);
+    const other = add(page, 'rect', 0, 0, frame.id);
     const hit = { layer: board.id, child: views[3].id };
-    const chain = selectionPath(d, hit, views);
+    const chain = selectionPath(page, hit, views);
     assert.deepEqual(
-        chain.map((s) => s.child || s.layer),
-        [frame.id, board.id, ...views.map((v) => v.id)],
+        chain.map((selectionTarget) => selectionTarget.child || selectionTarget.layer),
+        [frame.id, board.id, ...views.map((child) => child.id)],
     );
     assert.deepEqual(resolveTarget(chain, [], 'shallow'), chain[0]);
     assert.deepEqual(resolveTarget(chain, chain.slice(0, 2), 'shallow'), chain[1]);

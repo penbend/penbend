@@ -8,8 +8,8 @@ import { exportVue, styleFor } from '../src/frameworks/vue/export.ts';
 import { hexColor, toHex, toHSV } from '../src/ui/composables/color.ts';
 
 test('existing text keeps its metrics and exports scoped type adjustments independently', () => {
-    const page = empty(),
-        layer = add(page, 'text', 0, 0);
+    const page = empty();
+    const layer = add(page, 'text', 0, 0);
     assert.equal(textStyle(layer)['line-height'], '1.2');
     Object.assign(
         layer,
@@ -38,12 +38,18 @@ test('inline typography is limited to typed CSS values and merges literal styles
         'text-decoration-line': 'line-through',
         'text-align': 'center',
     };
-    const result = styleEdit(0, { start: 1, end: 20, value: 'line-height: 22px; color: red' }, styles);
+    const result = styleEdit(
+        0,
+        { start: 1, end: 20, value: 'line-height: 22px; color: red' },
+        styles,
+    );
     assert.match(result.text, /line-height: 26px; color: red; font-family: Georgia;/);
+
     for (const [key, value] of Object.entries(styles)) {
         assert.equal(validStyle(key, value), true);
         assert.equal(validStyle(key, value + ';color:red'), false);
     }
+
     assert.equal(validStyle('font-family', 'Made Up'), false);
     assert.equal(validStyle('line-height', '-12px'), false);
     assert.equal(simpleStyle('line-height: 12px; font: 14px serif'), false);
@@ -51,7 +57,8 @@ test('inline typography is limited to typed CSS values and merges literal styles
 });
 test('picker accepts short hex and preserves channel values when converting to and from HSV', () => {
     assert.equal(hexColor(' fA3 '), '#ffaa33');
-    for (const s of [
+
+    for (const style of [
         '#333333',
         '#0088ff',
         '#bb0022',
@@ -60,8 +67,11 @@ test('picker accepts short hex and preserves channel values when converting to a
         '#ffffff',
         '#aef681',
         '#ac55bf',
-    ])
-        assert.equal(toHex(toHSV(s)), s);
-    for (const s of ['#ffeeee00', 'var(--accent)', 'red', '#12', 'bad;'])
-        assert.equal(hexColor(s), undefined);
+    ]) {
+        assert.equal(toHex(toHSV(style)), style);
+    }
+
+    for (const currentStyle of ['#ffeeee00', 'var(--accent)', 'red', '#12', 'bad;']) {
+        assert.equal(hexColor(currentStyle), undefined);
+    }
 });

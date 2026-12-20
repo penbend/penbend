@@ -10,7 +10,16 @@ import {
 } from '../src/core/canvasFiles.ts';
 import { add, copy, history, travel } from '../src/core/model.ts';
 
-function fixture() {
+interface Fixture {
+    store: {
+        getItem: (key: string) => string | null;
+        setItem: (key: string, value: string) => Map<string, string>;
+    };
+    raw: string;
+    saved: Map<string, string>;
+}
+
+function fixture(): Fixture {
     const saved = new Map<string, string>();
     const store = {
         getItem: (key: string) => saved.get(key) ?? null,
@@ -21,8 +30,10 @@ function fixture() {
     original.current.viteTokens = { atlas: { lagoon: '#ff0000' } };
     const raw = JSON.stringify(original);
     store.setItem('penbend.playground.v1', raw);
+
     return { store, raw, saved };
 }
+
 test('legacy Playground content is retained byte for byte and new canvases have independent history', () => {
     const { store, raw } = fixture();
     const initial = readIndex(store);
@@ -43,30 +54,33 @@ test('legacy Playground content is retained byte for byte and new canvases have 
 });
 test('clearing resets tokens and layers together, keeps IDs unique and can be undone and redone', () => {
     const { store } = fixture();
-    const h = readCanvas(store, 'playground').history;
-    const before = copy(h.current);
-    clearCanvas(h);
-    assert.equal(h.current.nodes.length, 0);
-    assert.equal(h.current.viteTokens, undefined);
-    assert.equal(h.current.serial, before.serial);
-    travel(h, - 1);
-    assert.deepEqual(h.current, before);
-    travel(h, 1);
-    assert.equal(h.current.nodes.length, 0);
+    const currentHistory = readCanvas(store, 'playground').history;
+    const before = copy(currentHistory.current);
+    clearCanvas(currentHistory);
+    assert.equal(currentHistory.current.nodes.length, 0);
+    assert.equal(currentHistory.current.viteTokens, undefined);
+    assert.equal(currentHistory.current.serial, before.serial);
+    travel(currentHistory, -1);
+    assert.deepEqual(currentHistory.current, before);
+    travel(currentHistory, 1);
+    assert.equal(currentHistory.current.nodes.length, 0);
 });
 test('bad names, failed saves, damaged data and stale writes cannot replace a canvas', () => {
     const { store, raw } = fixture();
-    for (const name of ['  ', 'CANVAS 1', 'x'.repeat(61)])
+
+    for (const name of ['  ', 'CANVAS 1', 'x'.repeat(61)]) {
         assert.throws(() => changeIndex(store, { type: 'new', name }));
+    }
+
     assert.throws(() => changeIndex(store, { type: 'open', id: 'fake' }));
     const other = changeIndex(store, { type: 'new', name: 'Test' });
-    const h = readCanvas(store, 'playground');
+    const currentHistory = readCanvas(store, 'playground');
     assert.throws(() =>
         changeIndex(
             {
                 ...store,
-                setItem() {
-                    throw Error('Quota');
+                setItem(): never {
+                    throw new Error('Quota');
                 },
             },
             { type: 'new', name: 'Third' },
@@ -76,6 +90,6 @@ test('bad names, failed saves, damaged data and stale writes cannot replace a ca
     store.setItem('penbend.playground.v1', 'damaged');
     assert.throws(() => changeIndex(store, { type: 'open', id: 'playground' }));
     assert.deepEqual(readIndex(store), other);
-    assert.throws(() => saveCanvas(store, 'playground', h.history, raw));
+    assert.throws(() => saveCanvas(store, 'playground', currentHistory.history, raw));
     assert.equal(store.getItem('penbend.playground.v1'), 'damaged');
 });

@@ -31,6 +31,7 @@ test('inline layout captures computed styles and safely edits only supported lay
         result.code,
         /style="display: grid; margin: 0; gap: 12px; grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/,
     );
+
     for (const [key, value] of [
         ['display', 'none'],
         ['gap', '-1px'],
@@ -42,14 +43,14 @@ test('inline layout captures computed styles and safely edits only supported lay
     }
 });
 
-test('verified Tailwind layout adds and replaces classes, including existing breakpoint controls, and writes selected changes', async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'vue-layout-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
-    await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
-    const project = await viteProject(dir);
-    const path = 'src/Layout.vue',
-        file = join(dir, path);
+test('verified Tailwind layout adds and replaces classes, including existing breakpoint controls, and writes selected changes', async (context) => {
+    const directory = await mkdtemp(join(tmpdir(), 'vue-layout-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    await cp(resolve('examples/vue/atlas'), directory, { recursive: true });
+    await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir');
+    const project = await viteProject(directory);
+    const path = 'src/Layout.vue';
+    const file = join(directory, path);
     const source = `<script setup>const custom='flex'</script>
 <template>
     <main>
@@ -64,12 +65,16 @@ test('verified Tailwind layout adds and replaces classes, including existing bre
     const entry = before.entry!;
     const [main, grid, flex, dynamic, conflict] = entry.elements;
     const fields = grid.element!.classes!.fields;
-    assert.ok(fields.find((f) => f.key === 'tw-sm-columns')?.choices.includes('sm:grid-cols-3'));
-    assert.ok(fields.find((f) => f.key === 'tw-md-gap')?.choices.includes('md:gap-2'));
+    assert.ok(
+        fields
+            .find((utility) => utility.key === 'tw-sm-columns')
+            ?.choices.includes('sm:grid-cols-3'),
+    );
+    assert.ok(fields.find((utility) => utility.key === 'tw-md-gap')?.choices.includes('md:gap-2'));
     assert.equal(dynamic.element?.classes, undefined);
     assert.ok(
-        ! conflict.element?.classes?.fields.some((f) =>
-            ['tw-display', 'tw-gap', 'tw-columns'].includes(f.key),
+        ! conflict.element?.classes?.fields.some((utility) =>
+            ['tw-display', 'tw-gap', 'tw-columns'].includes(utility.key),
         ),
     );
     const edits: NestedValues = {
@@ -80,20 +85,41 @@ test('verified Tailwind layout adds and replaces classes, including existing bre
             'tw-gap': 'gap-3',
             'border-radius': '8px',
         },
-        [grid.id]: { 'tw-sm-columns': 'sm:grid-cols-3', 'tw-gap': 'gap-8', 'tw-columns': 'grid-cols-1' },
-        [flex.id]: { 'tw-items': 'items-end', 'tw-justify': 'justify-center', 'tw-wrap': 'flex-wrap' },
+        [grid.id]: {
+            'tw-sm-columns': 'sm:grid-cols-3',
+            'tw-gap': 'gap-8',
+            'tw-columns': 'grid-cols-1',
+        },
+        [flex.id]: {
+            'tw-items': 'items-end',
+            'tw-justify': 'justify-center',
+            'tw-wrap': 'flex-wrap',
+        },
     };
     const draft = patchEntry(entry, edits);
     const live = previewEdits(entry, edits);
     assert.equal(live.classes[main.id], 'flex flex-col p-4 gap-3');
-    assert.equal(live.classes[grid.id], 'grid  gap-8 sm:grid-cols-3 hover:gap-8 md:gap-6 grid-cols-1');
+    assert.equal(
+        live.classes[grid.id],
+        'grid  gap-8 sm:grid-cols-3 hover:gap-8 md:gap-6 grid-cols-1',
+    );
     assert.equal(live.classes[flex.id], 'flex items-end justify-center flex-wrap');
     assert.ok(draft.code.includes('class="flex flex-col p-4 gap-3"'));
     assert.ok(draft.code.includes('style="border-radius: 8px;"'));
     assert.equal(await readFile(file, 'utf8'), source);
-    for (const value of ['sm:grid-cols-99', 'md:grid-cols-2', 'sm:grid-cols-2" @click="x', 'hidden']) {
-        assert.throws(() => patchEntry(entry, { [grid.id]: { 'tw-sm-columns': value } }), /utility/i);
+
+    for (const value of [
+        'sm:grid-cols-99',
+        'md:grid-cols-2',
+        'sm:grid-cols-2" @click="x',
+        'hidden',
+    ]) {
+        assert.throws(
+            () => patchEntry(entry, { [grid.id]: { 'tw-sm-columns': value } }),
+            /utility/i,
+        );
     }
+
     const selected = { ...edits, [grid.id]: { 'tw-sm-columns': 'sm:grid-cols-3' } };
     const result = await applyPreview(project, path, before.version!, selected, () => true);
     assert.equal(await readFile(file, 'utf8'), patchEntry(entry, selected).code);
@@ -118,63 +144,74 @@ test('mixed, important and arbitrary layout values do not get competing classes'
     const fields = classFields(source, undefined, utilityFamilies('', source), true);
     assert.deepEqual(
         fields
-            .filter((f) =>
-                ['display', 'flex-direction', 'gap', 'grid-template-columns', 'align-items'].includes(
-                    f.property,
-                ),
+            .filter((utility) =>
+                [
+                    'display',
+                    'flex-direction',
+                    'gap',
+                    'grid-template-columns',
+                    'align-items',
+                ].includes(utility.property),
             )
-            .map((f) => f.key),
+            .map((utility) => utility.key),
         [],
     );
 });
 
-test('responsive fields follow project media rules and report the active viewport independently', async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'vue-rules-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
-    await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
-    const project = await viteProject(dir);
-    const file = join(dir, 'src/style.css');
+test('responsive fields follow project media rules and report the active viewport independently', async (context) => {
+    const directory = await mkdtemp(join(tmpdir(), 'vue-rules-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    await cp(resolve('examples/vue/atlas'), directory, { recursive: true });
+    await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir');
+    const project = await viteProject(directory);
+    const file = join(directory, 'src/style.css');
     await writeFile(
         file,
         (await readFile(file, 'utf8')) +
             '\n@theme { --breakpoint-sm: 41rem; --breakpoint-reading: 50rem; }',
     );
     await writeFile(
-        join(dir, 'src/Responsive.vue'),
+        join(directory, 'src/Responsive.vue'),
         '<template><section class="grid sm:grid-cols-2 reading:gap-6">Page</section></template>',
     );
     const { entry } = await buildPreview(project, 'src/Responsive.vue');
     const site = entry!.elements[0];
     const fields = site.element!.classes!.fields;
-    const sm = fields.find((f) => f.key === 'tw-sm-columns')!;
+    const sm = fields.find((utility) => utility.key === 'tw-sm-columns')!;
     assert.match(sm.media ?? '', /41rem/);
-    assert.match(fields.find((f) => f.key === 'tw-reading-gap')?.media ?? '', /50rem/);
+    assert.match(fields.find((utility) => utility.key === 'tw-reading-gap')?.media ?? '', /50rem/);
+
     for (const active of [true, false]) {
         const [view] = readChildren(entry!, [{ id: site.id, x: 0, y: 0, w: 10, h: 10 }], {
             [sm.media!]: active,
         });
-        assert.equal(view.element?.utilities?.find((f) => f.key === sm.key)?.matches, active);
+        assert.equal(
+            view.element?.utilities?.find((utility) => utility.key === sm.key)?.matches,
+            active,
+        );
     }
+
     assert.equal(sm.matches, undefined);
 });
-test('add a new breakpoint override to an existing container without disturbing base or hover classes', async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'vue-breakpoint-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
-    await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
-    const project = await viteProject(dir);
+test('add a new breakpoint override to an existing container without disturbing base or hover classes', async (context) => {
+    const directory = await mkdtemp(join(tmpdir(), 'vue-breakpoint-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    await cp(resolve('examples/vue/atlas'), directory, { recursive: true });
+    await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir');
+    const project = await viteProject(directory);
     const file = 'src/LayoutTest.vue';
     await writeFile(
-        join(dir, file),
+        join(directory, file),
         '<template><section class="flex gap-2 hover:gap-6">Demo</section></template>',
     );
     const { entry } = await buildPreview(project, file);
-    const el = entry!.elements[0];
-    const field = el.element!.classes!.fields.find((f) => f.key === 'tw-md-direction');
+    const site = entry!.elements[0];
+    const field = site.element!.classes!.fields.find(
+        (utility) => utility.key === 'tw-md-direction',
+    );
     assert.ok(field?.media);
     const patch = patchEntry(entry!, {
-        [el.id]: { 'tw-md-direction': 'md:flex-col', 'tw-lg-gap': 'lg:gap-8' },
+        [site.id]: { 'tw-md-direction': 'md:flex-col', 'tw-lg-gap': 'lg:gap-8' },
     });
     assert.match(patch.code, /flex gap-2 hover:gap-6 md:flex-col lg:gap-8/);
 });

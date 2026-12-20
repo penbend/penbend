@@ -35,10 +35,12 @@ test('only literal text and direct prop bindings get editing targets', () => {
     assert.equal(literal.element?.text?.kind, 'literal');
     assert.deepEqual(heading.element?.text, { kind: 'prop', key: 'heading' });
     assert.deepEqual(icon.element?.text, heading.element?.text);
+
     for (const site of [main, variable, computed, mixed, controlled]) {
         assert.equal(site.element?.text, undefined);
         assert.throws(() => patchEntry(entry, { [site.id]: { $text: 'Bad' } }), /text/i);
     }
+
     assert.throws(() => patchEntry(entry, { [heading.id]: { $text: 'Replace binding' } }), /text/i);
     assert.equal(markPropText(source).match(/data-canvas-prop="heading"/g)?.length, 2);
 });
@@ -60,8 +62,10 @@ test('literal edits are plain text and coexist with tag edits in review', () => 
     const preview = previewEdits(entry, values);
     assert.deepEqual(preview.nested[id], { color: '#123456' });
     assert.equal(preview.texts[id], text);
-    for (const invalid of ['', '  ', 'multi\nline', 42, 'x'.repeat(2001)])
+
+    for (const invalid of ['', '  ', 'multi\nline', 42, 'x'.repeat(2001)]) {
         assert.throws(() => patchEntry(entry, { [id]: { $text: invalid } }), /text/i);
+    }
 });
 test('prop text edits follow the instance and protect code-owned bindings', () => {
     const entry = instrumentEntry(source).entry;
@@ -79,28 +83,31 @@ test('prop text edits follow the instance and protect code-owned bindings', () =
     ).entry;
     const cards = readChildren(
         parent,
-        parent.sites.map((s) => ({
+        parent.sites.map((site) => ({
             ...rect,
-            id: s.id,
+            id: site.id,
             fields: [{ key: 'title', kind: 'string', initial: 'Title' }],
             texts: [{ ...rect, key: 'title', value: 'Title' }],
         })),
     );
     const nested = textTarget(cards[0], cards[0].texts[0], [])!;
-    assert.deepEqual(editText(instance, nested, 'First').nested, { [cards[0].id]: { title: 'First' } });
+    assert.deepEqual(editText(instance, nested, 'First').nested, {
+        [cards[0].id]: { title: 'First' },
+    });
     assert.equal(textTarget(cards[1], cards[1].texts[0], []), undefined);
 });
-test('Vite applies reviewed text and nested props only in the page, folder previews mark prop text too', async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'vue-text-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
-    await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
-    const project = await viteProject(dir);
-    const path = 'src/pages/Board.vue',
-        file = join(dir, path);
-    const card = join(dir, 'src/components/SessionCard.vue');
+test('Vite applies reviewed text and nested props only in the page, folder previews mark prop text too', async (context) => {
+    const directory = await mkdtemp(join(tmpdir(), 'vue-text-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    await cp(resolve('examples/vue/atlas'), directory, { recursive: true });
+    await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir');
+    const project = await viteProject(directory);
+    const path = 'src/pages/Board.vue';
+    const file = join(directory, path);
+    const card = join(directory, 'src/components/SessionCard.vue');
     const child = await readFile(card, 'utf8');
-    const original = '<script setup>import Card from \'../components/SessionCard.vue\'</script>\n<template><main><p>Hello</p><Card title="First" /></main></template>';
+    const original =
+        '<script setup>import Card from \'../components/SessionCard.vue\'</script>\n<template><main><p>Hello</p><Card title="First" /></main></template>';
     await writeFile(file, original);
     const preview = await buildPreview(project, path);
     assert.match(preview.js, /"data-canvas-prop":\s*(["`])title\1/);
@@ -118,7 +125,7 @@ test('Vite applies reviewed text and nested props only in the page, folder previ
     assert.equal(await readFile(card, 'utf8'), child);
     const folder = await bundlePreview(
         'weekend/pages/Itinerary.vue',
-        (p) => readFile('examples/vue/' + p, 'utf8'),
+        (path) => readFile('examples/vue/' + path, 'utf8'),
         true,
     );
     assert.match(folder.factory, /data-canvas-prop/);
@@ -133,8 +140,13 @@ test('the preview can update only its active text session and outside clicks fin
     Object.assign(frame, {
         ownerDocument: { defaultView: host },
         contentWindow: {
-            postMessage(message: { action: string }, _origin: string, transfer: MessagePort[]) {
+            postMessage(
+                message: { action: string },
+                _origin: string,
+                transfer: MessagePort[],
+            ): void {
                 sent.push(message.action);
+
                 if (transfer) {
                     port = transfer[0];
                     port.onmessage = () => port.postMessage({ action: 'commit', value: 'New' });
@@ -145,7 +157,7 @@ test('the preview can update only its active text session and outside clicks fin
             add: (name: string) => classes.add(name),
             remove: (name: string) => classes.delete(name),
         },
-        focus() {},
+        focus(): void {},
     });
     const target = {
         scope: 'slot',
@@ -159,6 +171,7 @@ test('the preview can update only its active text session and outside clicks fin
         size: 16,
         weight: 400,
     } as const;
+
     for (const action of ['commit', 'cancel', 'outside', 'invalid']) {
         const results: (string | undefined)[] = [];
         const updates: string[] = [];
@@ -173,12 +186,15 @@ test('the preview can update only its active text session and outside clicks fin
                 },
                 (value) => {
                     updates.push(value);
-                    if (action === 'outside') host.dispatchEvent(new Event('pointerdown'));
-                    else
+
+                    if (action === 'outside') {
+                        host.dispatchEvent(new Event('pointerdown'));
+                    } else {
                         port.postMessage({
                             action,
                             value: action === 'invalid' ? 'x'.repeat(2001) : 'New',
                         });
+                    }
                 },
             );
             assert.ok(classes.has('editing-text'));
@@ -186,7 +202,9 @@ test('the preview can update only its active text session and outside clicks fin
         });
         host.dispatchEvent(new Event('pointerdown'));
         assert.deepEqual(updates, ['New']);
-        assert.deepEqual(results, [action === 'outside' || action === 'commit' ? 'New' : undefined]);
+        assert.deepEqual(results, [
+            action === 'outside' || action === 'commit' ? 'New' : undefined,
+        ]);
         assert.equal(classes.size, 0);
         assert.deepEqual(sent.splice(0), ['edit-text', 'end-text']);
     }

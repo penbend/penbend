@@ -5,13 +5,17 @@ import type { Site } from '../frameworks/vue/nested';
 import type { Box, Instance } from './model';
 
 export type TextHit = Box & {
-    value: string
-    size: number
-    weight: number
-    key: string
-    initial?: string
-}
-export type TextTarget = TextHit & { scope: 'literal' | 'instance' | 'nested' | 'slot'; id: string }
+    value: string;
+    size: number;
+    weight: number;
+    key: string;
+    initial?: string;
+};
+
+export type TextTarget = TextHit & {
+    scope: 'literal' | 'instance' | 'nested' | 'slot';
+    id: string;
+};
 
 // Geometry comes from the sandbox. Source ranges and native bindings come only
 // from the parsed entry. Component labels must match a writable string field.
@@ -20,8 +24,13 @@ export function readTextHits(
     items: unknown,
 ): TextHit[] {
     const text = site.element?.text;
-    if (! Array.isArray(items) || (site.element && ! text)) return [];
+
+    if (! Array.isArray(items) || (site.element && ! text)) {
+        return [];
+    }
+
     const result: TextHit[] = [];
+
     for (const item of items.slice(0, 100)) {
         if (
             ! item ||
@@ -29,27 +38,40 @@ export function readTextHits(
             ! item.value.trim() ||
             item.value.length > 2000 ||
             /[\0\n\r]/.test(item.value)
-        )
+        ) {
             continue;
-        const { x, y, w, h, size, weight } = item;
-        if (! [x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) continue;
-        const label =
-            item.key === '$text'
-                ? site.slotText
-                : typeof item.key === 'string' && item.key.startsWith('$slot-')
-                  ? site.namedTexts?.[item.key.slice(6)]
-                  : undefined;
+        }
+
+        const { x, y, w: width, h: height, size, weight } = item;
+
+        if (! [x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) {
+            continue;
+        }
+
+        let label;
+
+        if (item.key === '$text') {
+            label = site.slotText;
+        } else if (typeof item.key === 'string' && item.key.startsWith('$slot-')) {
+            label = site.namedTexts?.[item.key.slice(6)];
+        } else {
+            label = undefined;
+        }
+
         const key = text?.kind === 'literal' ? '$text' : (text?.key ?? item.key);
+
         if (
             typeof key !== 'string' ||
             (! text && label?.kind !== 'literal' && ! /^[a-zA-Z][\w-]{0,80}$/.test(key))
-        )
+        ) {
             continue;
+        }
+
         result.push({
             x,
             y,
-            w,
-            h,
+            w: width,
+            h: height,
             key,
             value: item.value,
             initial: text?.kind === 'literal' ? text.value : label?.value,
@@ -57,34 +79,72 @@ export function readTextHits(
             weight: Number.isFinite(weight) ? Math.max(100, Math.min(900, weight)) : 400,
         });
     }
+
     return result;
 }
-export function textTarget(child: ChildView, hit: TextHit, fields: Field[]): TextTarget | undefined {
-    if (! hit) return;
+
+export function textTarget(
+    child: ChildView,
+    hit: TextHit,
+    fields: Field[],
+): TextTarget | undefined {
+    if (! hit) {
+        return;
+    }
+
     if (
         (child.element && hit.key === '$text') ||
         (! child.element && hit.initial !== undefined && hit.key.startsWith('$'))
-    )
+    ) {
         return { ...hit, id: child.id, scope: 'literal' };
+    }
+
     const field = (child.element ? fields : child.fields).find(
-        (f) => f.key === hit.key && f.kind === 'string',
+        (field) => field.key === hit.key && field.kind === 'string',
     );
-    if (! field || child.locked.includes(hit.key)) return;
-    if (! child.element && field.initial !== hit.value) return;
+
+    if (! field || child.locked.includes(hit.key)) {
+        return;
+    }
+
+    if (! child.element && field.initial !== hit.value) {
+        return;
+    }
+
     return { ...hit, id: child.id, scope: child.element ? 'instance' : 'nested' };
 }
 
 export function editText(source: Instance, target: TextTarget, value: string): Instance {
-    if (! value.trim() || value.length > 2000 || /[\0\n\r]/.test(value))
-        throw Error('Use a single line of text.');
+    if (! value.trim() || value.length > 2000 || /[\0\n\r]/.test(value)) {
+        throw new Error('Use a single line of text.');
+    }
+
     const { scope, id, key } = target;
-    if (value === target.value) return source;
-    if (scope === 'slot') return editSlot(source, key, value, target.initial ?? '');
-    if (scope === 'instance') return { ...source, values: { ...source.values, [key]: value } };
+
+    if (value === target.value) {
+        return source;
+    }
+
+    if (scope === 'slot') {
+        return editSlot(source, key, value, target.initial ?? '');
+    }
+
+    if (scope === 'instance') {
+        return { ...source, values: { ...source.values, [key]: value } };
+    }
+
     const nested = { ...source.nested };
     const edits = { ...nested[id], [key]: value };
-    if (scope === 'literal' && value === target.initial) delete edits[key];
-    if (Object.keys(edits).length) nested[id] = edits;
-    else delete nested[id];
+
+    if (scope === 'literal' && value === target.initial) {
+        delete edits[key];
+    }
+
+    if (Object.keys(edits).length) {
+        nested[id] = edits;
+    } else {
+        delete nested[id];
+    }
+
     return { ...source, nested };
 }

@@ -10,6 +10,7 @@ import {
     copy,
     empty,
     node,
+    type Point,
     resizeBox,
 } from '../src/core/model.ts';
 import {
@@ -24,88 +25,102 @@ import { exportVue, styleFor } from '../src/frameworks/vue/export.ts';
 
 test('grouping nested siblings keeps document order and world positions at both sizes', () => {
     const page = empty();
-    const frame = add(page, 'frame', 100, - 50);
-    const a = add(page, 'rect', 40, 70, frame.id);
-    const b = add(page, 'rect', 5, 0, frame.id);
+    const frame = add(page, 'frame', 100, -50);
+    const layer = add(page, 'rect', 40, 70, frame.id);
+    const currentLayer = add(page, 'rect', 5, 0, frame.id);
     const c = add(page, 'text', 120, 90, frame.id);
-    a.responsive = { mobile: { x: 80, y: 50 } };
-    const locations = () => [
-        absolute(page, a.id),
-        absolute(atBreakpoint(page, 'mobile'), a.id),
-        absolute(page, b.id),
-    ];
+    layer.responsive = { mobile: { x: 80, y: 50 } };
+
+    function locations(): Point[] {
+        return [
+            absolute(page, layer.id),
+            absolute(atBreakpoint(page, 'mobile'), layer.id),
+            absolute(page, currentLayer.id),
+        ];
+    }
+
     const before = locations();
-    const id = wrapSelection(page, [b.id, a.id], true)!;
+    const id = wrapSelection(page, [currentLayer.id, layer.id], true)!;
     assert.equal(node(page, id)?.group, true);
     assert.deepEqual(
         children(page, frame.id).map((n) => n.id),
         [id, c.id],
     );
     assert.deepEqual(locations(), before);
-    assert.deepEqual(unwrapSelection(page, id), [a.id, b.id]);
+    assert.deepEqual(unwrapSelection(page, id), [layer.id, currentLayer.id]);
     assert.deepEqual(locations(), before);
-    assert.deepEqual(children(page, frame.id), [a, b, c]);
+    assert.deepEqual(children(page, frame.id), [layer, currentLayer, c]);
     frame.layout = 'row';
-    assert.equal(wrapSelection(page, [a.id, b.id], true), undefined);
+    assert.equal(wrapSelection(page, [layer.id, currentLayer.id], true), undefined);
     assert.equal(wrapSelection(page, [frame.id, c.id], false), undefined);
 });
 
 test('cross-canvas paste remaps descendants, preserves token appearance and isolates the clipboard', () => {
     const page = empty();
     const frame = add(page, 'frame', 40, 10);
-    const a = add(page, 'rect', 10, 10, frame.id);
+    const layer = add(page, 'rect', 10, 10, frame.id);
     page.tokens.card = '#123456';
-    a.fill = 'var(--card)';
-    a.responsive = { mobile: { fill: 'var(--accent)' } };
+    layer.fill = 'var(--card)';
+    layer.responsive = { mobile: { fill: 'var(--accent)' } };
     const clip = copyLayers(page, [frame.id]);
     const snapshot = copy(clip);
-    const dest = empty();
-    dest.tokens.accent = '#000000';
-    const container = add(dest, 'frame', 30, 20);
-    const [id] = pasteLayers(dest, clip, container.id, { x: - 30, y: - 20 });
-    const [child] = children(dest, id);
-    assert.notEqual(child.id, a.id);
-    assert.deepEqual(absolute(dest, child.id), absolute(page, a.id));
-    assert.equal(child.fill, a.fill);
-    assert.equal(dest.tokens.card, '#123456');
-    assert.equal(dest.tokens.accent, '#000000');
+    const currentPage = empty();
+    currentPage.tokens.accent = '#000000';
+    const container = add(currentPage, 'frame', 30, 20);
+    const [id] = pasteLayers(currentPage, clip, container.id, { x: -30, y: -20 });
+    const [child] = children(currentPage, id);
+    assert.notEqual(child.id, layer.id);
+    assert.deepEqual(absolute(currentPage, child.id), absolute(page, layer.id));
+    assert.equal(child.fill, layer.fill);
+    assert.equal(currentPage.tokens.card, '#123456');
+    assert.equal(currentPage.tokens.accent, '#000000');
     assert.equal(child.responsive?.mobile?.fill, page.tokens.accent);
     child.fill = '#ffffff';
     assert.deepEqual(clip, snapshot);
-    assert.equal(a.fill, 'var(--card)');
+    assert.equal(layer.fill, 'var(--card)');
 });
 
 test('paste style changes responsive corners without replacing dimensions, content or padding', () => {
     const page = empty();
-    const a = add(page, 'rect', 10, 20);
-    a.corners = [1, 2, 3, 4];
-    const b = add(page, 'frame', 40, 40);
-    b.layout = 'row';
-    b.insets = [12, 16, 24, 32];
-    const original = copy(b);
-    pasteStyle(page, [b.id], a, page.tokens, 'mobile');
-    assert.equal(b.w, original.w);
-    assert.equal(b.fill, original.fill);
-    assert.equal(b.text, original.text);
-    assert.equal(styleFor(page, b).padding, '12px 16px 24px 32px');
+    const layer = add(page, 'rect', 10, 20);
+    layer.corners = [1, 2, 3, 4];
+    const currentLayer = add(page, 'frame', 40, 40);
+    currentLayer.layout = 'row';
+    currentLayer.insets = [12, 16, 24, 32];
+    const original = copy(currentLayer);
+    pasteStyle(page, [currentLayer.id], layer, page.tokens, 'mobile');
+    assert.equal(currentLayer.w, original.w);
+    assert.equal(currentLayer.fill, original.fill);
+    assert.equal(currentLayer.text, original.text);
+    assert.equal(styleFor(page, currentLayer).padding, '12px 16px 24px 32px');
     const mobile = atBreakpoint(page, 'mobile');
-    assert.equal(styleFor(mobile, node(mobile, b.id)!)['border-radius'], '1px 2px 3px 4px');
+    assert.equal(
+        styleFor(mobile, node(mobile, currentLayer.id)!)['border-radius'],
+        '1px 2px 3px 4px',
+    );
     assert.match(exportVue(page), /border-radius: 1px 2px 3px 4px/);
 });
 
 test('linked dimensions also constrain a single edge and centered resizing', () => {
-    const b = { x: 30, y: 60, w: 100, h: 50 };
-    assert.equal(resizeBox(b, 'e', 40, 0, true).h, 70);
-    assert.deepEqual(resizeBox(b, 's', 0, 10, true, true), { x: 10, y: 50, w: 140, h: 70 });
+    const otherBox = { x: 30, y: 60, w: 100, h: 50 };
+    assert.equal(resizeBox(otherBox, 'e', 40, 0, true).h, 70);
+    assert.deepEqual(resizeBox(otherBox, 's', 0, 10, true, true), { x: 10, y: 50, w: 140, h: 70 });
 });
 
 test('inline radius and opacity edits accept only supported CSS values', () => {
-    for (const value of ['0', '0.74', '1']) assert.ok(validStyle('opacity', value));
-    for (const value of ['-1', '1.1', '0.5!important', '0;display:none'])
+    for (const value of ['0', '0.74', '1']) {
+        assert.ok(validStyle('opacity', value));
+    }
+
+    for (const value of ['-1', '1.1', '0.5!important', '0;display:none']) {
         assert.equal(validStyle('opacity', value), false);
+    }
+
     assert.ok(validStyle('border-radius', '0px 10px 12.5px 15px'));
-    for (const value of ['-2px', '1px 2px 3px 4px 5px', '4px; color: red'])
+
+    for (const value of ['-2px', '1px 2px 3px 4px 5px', '4px; color: red']) {
         assert.equal(validStyle('border-radius', value), false);
+    }
 });
 
 test('flex wraps a vertical selection in visual order and infers the common center', () => {

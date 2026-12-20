@@ -1,13 +1,21 @@
 // The same finite choices drive inline CSS validation, Tailwind candidates and the inspector.
-type Option = [css: string, utility: string, label: string]
+type Option = [css: string, utility: string, label: string];
+
 type LayoutProperty =
     | 'display'
     | 'flex-direction'
     | 'flex-wrap'
     | 'justify-content'
     | 'align-items'
-    | 'grid-template-columns'
-export type LayoutField = { key: string; property: LayoutProperty; label: string; options: Option[] }
+    | 'grid-template-columns';
+
+export interface LayoutField {
+    key: string;
+    property: LayoutProperty;
+    label: string;
+    options: Option[];
+}
+
 export const layoutFields: LayoutField[] = [
     {
         key: 'display',
@@ -48,11 +56,11 @@ export const layoutFields: LayoutField[] = [
         label: 'Columns',
         options: Array.from(
             { length: 12 },
-            (_, i) =>
+            (_, index) =>
                 [
-                    'repeat(' + (i + 1) + ', minmax(0, 1fr))',
-                    'grid-cols-' + (i + 1),
-                    String(i + 1),
+                    'repeat(' + (index + 1) + ', minmax(0, 1fr))',
+                    'grid-cols-' + (index + 1),
+                    String(index + 1),
                 ] as Option,
         ),
     },
@@ -84,21 +92,34 @@ export const layoutFields: LayoutField[] = [
 ];
 
 // Flex direction changes which property controls each physical axis.
-export function alignmentAt(point: number, direction: string, wrap: string, rtl = false) {
+export function alignmentAt(
+    point: number,
+    direction: string,
+    wrap: string,
+    rtl = false,
+): { justify: number; items: number } {
     const column = direction.startsWith('column');
-    const x = point % 3,
-        y = Math.floor(point / 3);
+    const x = point % 3;
+    const y = Math.floor(point / 3);
     const reverseMain = direction.endsWith('reverse') !== (! column && rtl);
     const reverseCross = (wrap === 'wrap-reverse') !== (column && rtl);
-    const main = column ? y : x,
-        cross = column ? x : y;
+    const main = column ? y : x;
+    const cross = column ? x : y;
+
     return { justify: reverseMain ? 2 - main : main, items: reverseCross ? 2 - cross : cross };
 }
 
-export function alignmentPoints(direction: string, wrap = 'nowrap', rtl = false) {
+export interface AlignmentPoint {
+    items: 'flex-start' | 'center' | 'flex-end';
+    justify: 'flex-start' | 'center' | 'flex-end';
+}
+
+export function alignmentPoints(direction: string, wrap = 'nowrap', rtl = false): AlignmentPoint[] {
     const stops = ['flex-start', 'center', 'flex-end'] as const;
-    return Array.from({ length: 9 }, (_, i) => {
-        const axes = alignmentAt(i, direction, wrap, rtl);
+
+    return Array.from({ length: 9 }, (_, index) => {
+        const axes = alignmentAt(index, direction, wrap, rtl);
+
         return { items: stops[axes.items], justify: stops[axes.justify] };
     });
 }

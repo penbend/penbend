@@ -9,9 +9,11 @@ import {
     empty,
     forExport,
     history,
+    type Layer,
     layerRows,
     linkViews,
     moveInto,
+    type Page,
     removeTree,
     setSource,
     setViewport,
@@ -21,32 +23,41 @@ import {
 import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
 import { exportVue } from '../src/frameworks/vue/export.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-function setup() {
-    const page = empty(),
-        layer = add(page, 'vue', 30, 20);
+
+function setup(): { page: Page; layer: Layer } {
+    const page = empty();
+    const layer = add(page, 'vue', 30, 20);
     layer.source = { path: 'atlas/src/pages/Board.vue', vite: 'atlas', values: { heading: 'A' } };
+
     return { page, layer };
 }
+
 test('three viewports are a single undoable change and avoid overlapping existing layers', () => {
     const { page, layer } = setup();
     const other = add(page, 'rect', 500, 20);
-    const h = history();
-    commit(h, copy(page));
+    const currentHistory = history();
+    commit(currentHistory, copy(page));
     linkViews(page, layer.id);
-    commit(h, page);
-    const views = page.nodes.filter((n) => !! n.linked);
+    commit(currentHistory, page);
+    const views = page.nodes.filter((layer) => !! layer.linked);
     assert.deepEqual(
-        views.map((n) => n.w),
+        views.map((layer) => layer.w),
         [1440, 768, 390],
     );
     assert.ok(layer.x >= other.x + other.w);
-    for (const [i, n] of views.entries()) if (i) assert.ok(n.x >= views[i - 1].x + views[i - 1].w);
+
+    for (const [index, currentLayer] of views.entries()) {
+        if (index) {
+            assert.ok(currentLayer.x >= views[index - 1].x + views[index - 1].w);
+        }
+    }
+
     linkViews(page, layer.id);
     assert.equal(page.nodes.length, 4);
-    travel(h, - 1);
-    assert.equal(h.current.nodes.length, 2);
-    travel(h, 1);
-    assert.equal(h.current.nodes.length, 4);
+    travel(currentHistory, -1);
+    assert.equal(currentHistory.current.nodes.length, 2);
+    travel(currentHistory, 1);
+    assert.equal(currentHistory.current.nodes.length, 4);
 });
 test('links survive serialization, keep geometry separate and export one source and one usage', () => {
     const { page, layer } = setup();
@@ -59,7 +70,7 @@ test('links survive serialization, keep geometry separate and export one source 
         values: { heading: 'B' },
         nested: { n0: { title: 'Sunrise' } },
     });
-    assert.ok(saved.nodes.every((n) => n.source?.values.heading === 'B'));
+    assert.ok(saved.nodes.every((layer) => layer.source?.values.heading === 'B'));
     assert.notEqual(saved.nodes[0].h, 981);
     assert.equal(forExport(saved).nodes.length, 1);
     const code = exportVue(saved);
@@ -86,7 +97,7 @@ test('nesting a linked view makes it independent and a reviewed edit clears only
     moveInto(page, fork.id, add(page, 'frame', 0, 0).id);
     assert.ok(! fork.linked);
     rebaseDrafts(page, layer.id, edits, before, after);
-    assert.ok(page.nodes.filter((n) => n.linked).every((n) => ! n.source?.nested));
+    assert.ok(page.nodes.filter((layer) => layer.linked).every((layer) => ! layer.source?.nested));
     assert.equal(fork.source!.nested![after.elements[0].id].$text, 'World');
 });
 
@@ -98,14 +109,14 @@ test('switching one draft between a single width and All sizes preserves the sou
     setViewport(page, layer.id, 390);
     assert.deepEqual([layer.w, layer.h], [390, 844]);
     setViewport(page, layer.id, 'all');
-    const views = page.nodes.filter((n) => n.linked);
+    const views = page.nodes.filter((layer) => layer.linked);
     assert.deepEqual(
-        views.map((n) => n.w),
+        views.map((layer) => layer.w),
         [1440, 768, 390],
     );
     const phone = views[2];
     assert.deepEqual(
-        layerRows(page, phone.id).map((n) => n.id),
+        layerRows(page, phone.id).map((layer) => layer.id),
         [phone.id, other.id],
     );
     phone.h = 1180;
@@ -123,7 +134,7 @@ test('switching one draft between a single width and All sizes preserves the sou
     assert.deepEqual(after.nodes[1], saved);
     setViewport(after, layer.id, 'all');
     assert.deepEqual(
-        after.nodes.filter((n) => n.linked).map((n) => [n.w, n.h]),
+        after.nodes.filter((layer) => layer.linked).map((layer) => [layer.w, layer.h]),
         [
             [1440, 960],
             [768, 1024],
@@ -151,5 +162,5 @@ test('custom widths and legacy comparisons survive switching and a fork stays in
     setViewport(page, layer.id, 1440);
     setViewport(page, layer.id, 'all');
     assert.deepEqual(fork, snapshot);
-    assert.equal(page.nodes.filter((n) => n.linked).length, 3);
+    assert.equal(page.nodes.filter((layer) => layer.linked).length, 3);
 });

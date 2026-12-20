@@ -28,20 +28,22 @@ export const typeKeys = [
     'text-align',
     'text-decoration-line',
 ] as const;
-export type TypeKey = (typeof typeKeys)[number]
 
-export function textStyle(n: Layer): Record<TypeKey, string> {
+export type TypeKey = (typeof typeKeys)[number];
+
+export function textStyle(layer: Layer): Record<TypeKey, string> {
     return {
-        'font-family': n.font,
-        'font-weight': String(n.weight),
-        'font-size': n.size + 'px',
-        'font-style': n.italic ? 'italic' : 'normal',
-        'line-height': n.lineHeight ? n.lineHeight + 'px' : '1.2',
-        'letter-spacing': (n.spacing ?? 0) + 'px',
-        'text-align': n.align,
-        'text-decoration-line': n.decoration ?? 'none',
+        'font-family': layer.font,
+        'font-weight': String(layer.weight),
+        'font-size': layer.size + 'px',
+        'font-style': layer.italic ? 'italic' : 'normal',
+        'line-height': layer.lineHeight ? layer.lineHeight + 'px' : '1.2',
+        'letter-spacing': (layer.spacing ?? 0) + 'px',
+        'text-align': layer.align,
+        'text-decoration-line': layer.decoration ?? 'none',
     };
 }
+
 export function typePatch(key: TypeKey, value: string): Partial<Layer> {
     switch (key) {
         case 'font-family':
@@ -57,8 +59,8 @@ export function typePatch(key: TypeKey, value: string): Partial<Layer> {
         case 'letter-spacing':
             return { spacing: parseFloat(value) || 0 };
         case 'text-align':
-            return { align: alignments.find((a) => a === value) ?? 'left' };
+            return { align: alignments.find((alignment) => alignment === value) ?? 'left' };
         case 'text-decoration-line':
-            return { decoration: decorations.find((d) => d === value) ?? 'none' };
+            return { decoration: decorations.find((decoration) => decoration === value) ?? 'none' };
     }
 }

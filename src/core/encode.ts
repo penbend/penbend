@@ -1,4 +1,4 @@
-export function encode(value: string) {
+export function encode(value: string): string {
     return value
         .replaceAll('&', '&amp;')
         .replaceAll('"', '&quot;')

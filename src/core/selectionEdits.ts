@@ -14,28 +14,58 @@ import {
     type Point,
 } from './model.ts';
 
-type Measure = (id: string) => Box | undefined
-function rect(page: Page, item: Layer, measure?: Measure): Box {
+type Measure = (id: string) => Box | undefined;
+
+function getLayerBounds(page: Page, item: Layer, measure?: Measure): Box {
     return measure?.(item.id) ?? { ...absolute(page, item.id), w: item.w, h: item.h };
 }
-function moveOrigin(n: Layer, dx: number, dy: number) {
-    n.x += dx;
-    n.y += dy;
-    for (const mode of Object.values(n.responsive ?? {})) {
-        if (mode.x !== undefined) mode.x += dx;
-        if (mode.y !== undefined) mode.y += dy;
+
+function moveOrigin(layer: Layer, deltaX: number, deltaY: number): void {
+    layer.x += deltaX;
+    layer.y += deltaY;
+
+    for (const mode of Object.values(layer.responsive ?? {})) {
+        if (mode.x !== undefined) {
+            mode.x += deltaX;
+        }
+
+        if (mode.y !== undefined) {
+            mode.y += deltaY;
+        }
     }
 }
+
 // The first selected sibling anchors the wrapper in document order.
-export function wrapSelection(d: Page, ids: string[], group: boolean, measure?: Measure) {
-    const members = d.nodes.filter((n) => ids.includes(n.id));
+export function wrapSelection(
+    page: Page,
+    ids: string[],
+    group: boolean,
+    measure?: Measure,
+): string | undefined {
+    const members = page.nodes.filter((layer) => ids.includes(layer.id));
     const parent = members[0]?.parent;
-    if (! members.length || members.some((n) => n.parent !== parent || n.linked)) return;
-    const container = node(d, parent);
-    if (container && (container.source || container.layout !== 'free')) return;
-    const origin = container ? rect(d, container, measure) : { x: 0, y: 0 };
-    const area = union(members.map((n) => rect(d, n, measure)));
-    const wrapper = add(d, 'frame', area.x - origin.x, area.y - origin.y, parent);
+
+    if (members.length === 0) {
+        return;
+    }
+
+    const hasIncompatibleLayers = members.some((layer) => {
+        return layer.parent !== parent || Boolean(layer.linked);
+    });
+
+    if (hasIncompatibleLayers) {
+        return;
+    }
+
+    const container = node(page, parent);
+
+    if (container && (container.source || container.layout !== 'free')) {
+        return;
+    }
+
+    const origin = container ? getLayerBounds(page, container, measure) : { x: 0, y: 0 };
+    const area = union(members.map((layer) => getLayerBounds(page, layer, measure)));
+    const wrapper = add(page, 'frame', area.x - origin.x, area.y - origin.y, parent);
     Object.assign(wrapper, {
         w: area.w,
         h: area.h,
@@ -44,105 +74,170 @@ export function wrapSelection(d: Page, ids: string[], group: boolean, measure?: 
         name: group ? 'Group' : 'Frame',
         group,
     });
-    d.nodes.pop();
-    d.nodes.splice(d.nodes.indexOf(members[0]), 0, wrapper);
-    for (const n of members) {
-        n.parent = wrapper.id;
-        moveOrigin(n, - wrapper.x, - wrapper.y);
+    page.nodes.pop();
+    page.nodes.splice(page.nodes.indexOf(members[0]), 0, wrapper);
+
+    for (const currentLayer of members) {
+        currentLayer.parent = wrapper.id;
+        moveOrigin(currentLayer, -wrapper.x, -wrapper.y);
     }
-    d.nodes = ordered(d);
+
+    page.nodes = ordered(page);
+
     return wrapper.id;
 }
+
 // A flex layout has one direction, one gap and one cross-axis alignment.
 // Fit those to the visible boxes before changing their parent or document order.
-export function wrapFlexSelection(d: Page, ids: string[], measure?: Measure) {
+export function wrapFlexSelection(
+    page: Page,
+    ids: string[],
+    measure?: Measure,
+): string | undefined {
     const boxes = new Map(
-        d.nodes.filter((n) => ids.includes(n.id)).map((n) => [n.id, rect(d, n, measure)]),
+        page.nodes
+            .filter((layer) => ids.includes(layer.id))
+            .map((layer) => [layer.id, getLayerBounds(page, layer, measure)]),
     );
-    const id = wrapSelection(d, ids, false, (key) => boxes.get(key) ?? measure?.(key));
-    if (! id) return;
-    const frame = node(d, id)!;
-    const members = children(d, id);
+    const id = wrapSelection(page, ids, false, (key) => boxes.get(key) ?? measure?.(key));
+
+    if (! id) {
+        return;
+    }
+
+    const frame = node(page, id)!;
+    const members = children(page, id);
     const area = union([...boxes.values()]);
-    const sum = (size: 'w' | 'h') => [...boxes.values()].reduce((s, b) => s + b[size], 0);
-    const width = sum('w'),
-        height = sum('h');
+
+    function sum(size: 'w' | 'h'): number {
+        return [...boxes.values()].reduce((bounds, second) => bounds + second[size], 0);
+    }
+
+    const width = sum('w');
+    const height = sum('h');
     // Compare the space occupied along each axis relative to the combined child sizes.
     const row = members.length === 1 || area.w * height >= area.h * width;
-    const axis = row ? 'x' : 'y',
-        cross = row ? 'y' : 'x',
-        span = row ? 'h' : 'w';
+    const axis = row ? 'x' : 'y';
+    const cross = row ? 'y' : 'x';
+    const span = row ? 'h' : 'w';
     const space = row ? area.w - width : area.h - height;
     frame.layout = row ? 'row' : 'column';
-    if (members.length > 1)
+
+    if (members.length > 1) {
         frame.gap = Math.max(0, Math.round((100 * space) / (members.length - 1)) / 100);
+    }
+
     frame.w = Math.max(area.w, row ? width : 0);
     frame.h = Math.max(area.h, row ? 0 : height);
-    const offsets = [...boxes.values()].map((b) => ({
-        at: b[cross] - area[cross],
-        room: area[span] - b[span],
+    const offsets = [...boxes.values()].map((bounds) => ({
+        at: bounds[cross] - area[cross],
+        room: area[span] - bounds[span],
     }));
-    const score = (ratio: number) => offsets.reduce((sum, o) => sum + Math.abs(o.at - ratio * o.room), 0);
+
+    function score(ratio: number): number {
+        return offsets.reduce((sum, offset) => sum + Math.abs(offset.at - ratio * offset.room), 0);
+    }
+
     const alignments = ['flex-start', 'center', 'flex-end'] as const;
-    frame.items = alignments.reduce((best, item, i) =>
-        score(i / 2) < score(alignments.indexOf(best) / 2) ? item : best,
+    frame.items = alignments.reduce((best, item, index) =>
+        score(index / 2) < score(alignments.indexOf(best) / 2) ? item : best,
     );
+
     // Keep an explicit size on any axis where a child needs a definite parent.
-    if (! members.some((n) => n.widthMode === 'fill')) frame.widthMode = 'hug';
-    if (! members.some((n) => n.heightMode === 'fill')) frame.heightMode = 'hug';
-    members.sort((a, b) => boxes.get(a.id)![axis] - boxes.get(b.id)![axis]);
-    d.nodes = ordered({ ...d, nodes: [...d.nodes.filter((n) => n.parent !== id), ...members] });
+    if (! members.some((layer) => layer.widthMode === 'fill')) {
+        frame.widthMode = 'hug';
+    }
+
+    if (! members.some((layer) => layer.heightMode === 'fill')) {
+        frame.heightMode = 'hug';
+    }
+
+    members.sort((first, second) => boxes.get(first.id)![axis] - boxes.get(second.id)![axis]);
+    page.nodes = ordered({
+        ...page,
+        nodes: [...page.nodes.filter((layer) => layer.parent !== id), ...members],
+    });
+
     return id;
 }
 
-export function unwrapSelection(d: Page, id: string, measure?: Measure) {
-    const frame = node(d, id);
-    if (frame?.kind !== 'frame') return [];
-    const items = children(d, id);
-    if (! items.length) return [];
-    const parent = node(d, frame.parent);
-    const origin = parent ? rect(d, parent, measure) : { x: 0, y: 0 };
-    const old = d.nodes.filter((n) => ! items.includes(n));
+export function unwrapSelection(page: Page, id: string, measure?: Measure): string[] {
+    const frame = node(page, id);
+
+    if (frame?.kind !== 'frame') {
+        return [];
+    }
+
+    const items = children(page, id);
+
+    if (! items.length) {
+        return [];
+    }
+
+    const parent = node(page, frame.parent);
+    const origin = parent ? getLayerBounds(page, parent, measure) : { x: 0, y: 0 };
+    const old = page.nodes.filter((layer) => ! items.includes(layer));
     const index = old.indexOf(frame);
-    const positions = items.map((n) => rect(d, n, measure));
-    items.forEach((n, i) => {
-        const b = positions[i];
-        if (frame.layout === 'free' && (! parent || parent.layout === 'free'))
-            moveOrigin(n, frame.x, frame.y);
-        else moveOrigin(n, b.x - origin.x - n.x, b.y - origin.y - n.y);
-        n.parent = frame.parent;
+    const positions = items.map((layer) => getLayerBounds(page, layer, measure));
+    items.forEach((layer, index) => {
+        const bounds = positions[index];
+
+        if (frame.layout === 'free' && (! parent || parent.layout === 'free')) {
+            moveOrigin(layer, frame.x, frame.y);
+        } else {
+            moveOrigin(layer, bounds.x - origin.x - layer.x, bounds.y - origin.y - layer.y);
+        }
+
+        layer.parent = frame.parent;
+
         if (frame.slotName) {
-            n.slotName = frame.slotName;
-            if (frame.beforeText) n.beforeText = true;
+            layer.slotName = frame.slotName;
+
+            if (frame.beforeText) {
+                layer.beforeText = true;
+            }
         }
-        if (n.widthMode === 'fill') {
-            n.widthMode = 'fixed';
-            n.w = b.w;
+
+        if (layer.widthMode === 'fill') {
+            layer.widthMode = 'fixed';
+            layer.w = bounds.w;
         }
-        if (n.heightMode === 'fill') {
-            n.heightMode = 'fixed';
-            n.h = b.h;
+
+        if (layer.heightMode === 'fill') {
+            layer.heightMode = 'fixed';
+            layer.h = bounds.h;
         }
-        if (! n.parent) clearPositionOverrides(n);
+
+        if (! layer.parent) {
+            clearPositionOverrides(layer);
+        }
     });
     old.splice(index, 1, ...items);
-    d.nodes = ordered({ ...d, nodes: old });
-    return items.map((n) => n.id);
+    page.nodes = ordered({ ...page, nodes: old });
+
+    return items.map((layer) => layer.id);
 }
-function clearPositionOverrides(n: Layer) {
-    for (const mode of Object.values(n.responsive ?? {})) {
+
+function clearPositionOverrides(layer: Layer): void {
+    for (const mode of Object.values(layer.responsive ?? {})) {
         delete mode.x;
         delete mode.y;
     }
 }
 
-export type Clip = { metrics?: Page['metrics']; nodes: Layer[]; tokens: Page['tokens']; origin: Box }
-export function copyLayers(d: Page, ids: string[], measure?: Measure): Clip {
-    const roots = d.nodes.filter((n) => ids.includes(n.id));
-    const boxes = roots.map((n) => rect(d, n, measure));
-    const nodes = roots.flatMap((n, i) => {
-        const root = copy(n);
-        const box = boxes[i];
+export interface Clip {
+    metrics?: Page['metrics'];
+    nodes: Layer[];
+    tokens: Page['tokens'];
+    origin: Box;
+}
+
+export function copyLayers(page: Page, ids: string[], measure?: Measure): Clip {
+    const roots = page.nodes.filter((layer) => ids.includes(layer.id));
+    const boxes = roots.map((layer) => getLayerBounds(page, layer, measure));
+    const nodes = roots.flatMap((layer, index) => {
+        const root = copy(layer);
+        const box = boxes[index];
         delete root.linked;
         delete root.comparisonShift;
         delete root.slotName;
@@ -150,76 +245,119 @@ export function copyLayers(d: Page, ids: string[], measure?: Measure): Clip {
         root.parent = null;
         root.x = box.x;
         root.y = box.y;
+
         if (root.widthMode === 'fill') {
             root.w = box.w;
             root.widthMode = 'fixed';
         }
+
         if (root.heightMode === 'fill') {
             root.h = box.h;
             root.heightMode = 'fixed';
         }
+
         clearPositionOverrides(root);
-        return [root, ...copy(descendants(d, n.id))];
+
+        return [root, ...copy(descendants(page, layer.id))];
     });
+
     return {
         nodes,
         origin: union(boxes),
-        tokens: copy(d.tokens),
-        ...(d.metrics ? { metrics: copy(d.metrics) } : {}),
+        tokens: copy(page.tokens),
+        ...(page.metrics ? { metrics: copy(page.metrics) } : {}),
     };
 }
 
 // Preserve the appearance across canvases without changing existing token definitions.
-function importColor(page: Page, tokens: Page['tokens'], color: string) {
+function importColor(page: Page, tokens: Page['tokens'], color: string): string {
     const name = /^var\(--([\w-]+)\)$/.exec(color)?.[1];
-    if (! name || ! Object.hasOwn(tokens, name)) return color;
+
+    if (! name || ! Object.hasOwn(tokens, name)) {
+        return color;
+    }
+
     const value = tokens[name];
-    if (! Object.hasOwn(page.tokens, name)) page.tokens[name] = value;
+
+    if (! Object.hasOwn(page.tokens, name)) {
+        page.tokens[name] = value;
+    }
+
     return page.tokens[name] === value ? color : value;
 }
-export function pasteLayers(d: Page, clip: Clip, parent: string | null, offset: Point) {
+
+export function pasteLayers(
+    page: Page,
+    clip: Clip,
+    parent: string | null,
+    offset: Point,
+): string[] {
     const ids: string[] = [];
     const map = new Map<string, string>();
-    for (const n of copy(clip.nodes)) {
-        map.set(n.id, 'layer' + ++ d.serial);
-        n.id = map.get(n.id)!;
-        if (n.parent) n.parent = map.get(n.parent)!;
-        else {
-            n.parent = parent;
-            moveOrigin(n, offset.x, offset.y);
-            ids.push(n.id);
+
+    for (const currentLayer of copy(clip.nodes)) {
+        map.set(currentLayer.id, 'layer' + ++page.serial);
+        currentLayer.id = map.get(currentLayer.id)!;
+
+        if (currentLayer.parent) {
+            currentLayer.parent = map.get(currentLayer.parent)!;
+        } else {
+            currentLayer.parent = parent;
+            moveOrigin(currentLayer, offset.x, offset.y);
+            ids.push(currentLayer.id);
         }
-        if (n.metricLinks && clip.metrics)
-            for (const name of Object.values(n.metricLinks)) {
-                if (name && Object.hasOwn(clip.metrics, name))
-                    (d.metrics ??= {})[name] ??= clip.metrics[name];
+
+        if (currentLayer.metricLinks && clip.metrics) {
+            for (const name of Object.values(currentLayer.metricLinks)) {
+                if (name && Object.hasOwn(clip.metrics, name)) {
+                    (page.metrics ??= {})[name] ??= clip.metrics[name];
+                }
             }
-        n.fill = importColor(d, clip.tokens, n.fill);
-        n.border = importColor(d, clip.tokens, n.border);
-        for (const mode of Object.values(n.responsive ?? {}))
-            if (mode.fill) mode.fill = importColor(d, clip.tokens, mode.fill);
-        d.nodes.push(n);
+        }
+
+        currentLayer.fill = importColor(page, clip.tokens, currentLayer.fill);
+        currentLayer.border = importColor(page, clip.tokens, currentLayer.border);
+
+        for (const mode of Object.values(currentLayer.responsive ?? {})) {
+            if (mode.fill) {
+                mode.fill = importColor(page, clip.tokens, mode.fill);
+            }
+        }
+
+        page.nodes.push(currentLayer);
     }
+
     return ids;
 }
 
 export function pasteStyle(
-    d: Page,
+    page: Page,
     ids: string[],
     style: Layer,
     tokens: Page['tokens'],
     mode: Breakpoint | 'base',
-) {
+): void {
     for (const id of ids) {
-        const n = node(d, id);
-        if (! n) continue;
-        n.opacity = style.opacity;
-        if (style.source || n.source) continue;
+        const layer = node(page, id);
+
+        if (! layer) {
+            continue;
+        }
+
+        layer.opacity = style.opacity;
+
+        if (style.source || layer.source) {
+            continue;
+        }
+
         const values: Partial<Layer> = {};
-        if (! ['card', 'image'].includes(style.kind) && ! ['card', 'image'].includes(n.kind))
-            values.fill = importColor(d, tokens, style.fill);
-        if (n.kind === 'text' && style.kind === 'text') {
-            for (const k of [
+
+        if (! ['card', 'image'].includes(style.kind) && ! ['card', 'image'].includes(layer.kind)) {
+            values.fill = importColor(page, tokens, style.fill);
+        }
+
+        if (layer.kind === 'text' && style.kind === 'text') {
+            for (const property of [
                 'font',
                 'weight',
                 'size',
@@ -228,17 +366,21 @@ export function pasteStyle(
                 'lineHeight',
                 'spacing',
                 'decoration',
-            ] as const)
-                Object.assign(values, { [k]: style[k] });
+            ] as const) {
+                Object.assign(values, { [property]: style[property] });
+            }
         }
-        if (n.kind !== 'text' && style.kind !== 'text') {
-            n.stroke = style.stroke;
-            n.border = importColor(d, tokens, style.border);
-            if (n.kind !== 'circle') {
+
+        if (layer.kind !== 'text' && style.kind !== 'text') {
+            layer.stroke = style.stroke;
+            layer.border = importColor(page, tokens, style.border);
+
+            if (layer.kind !== 'circle') {
                 values.radius = style.radius;
                 values.corners = copy(style.corners ?? null);
             }
         }
-        Object.assign(mode === 'base' ? n : ((n.responsive ??= {})[mode] ??= {}), values);
+
+        Object.assign(mode === 'base' ? layer : ((layer.responsive ??= {})[mode] ??= {}), values);
     }
 }

@@ -11,6 +11,7 @@ import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
 import { restructure } from '../src/frameworks/vue/transform.ts';
 
 import type { ChildView } from '../src/editor/preview/session.ts';
+import type { EntrySource } from '../src/frameworks/vue/nested.ts';
 
 test('component measurements are transient and respect explicit canvas sizing', () => {
     const field = add(empty(), 'vue', 0, 0);
@@ -24,6 +25,7 @@ test('component measurements are transient and respect explicit canvas sizing', 
     assert.equal(componentHeight(field, heights).h, 71);
     assert.equal(field.h, 86);
     assert.equal(field.heightMode, undefined);
+
     for (const heightMode of ['fixed', 'fill'] as const) {
         const sized = { ...field, heightMode };
         assert.equal(componentHeight(sized, heights), sized);
@@ -55,7 +57,7 @@ test('spacing prefers existing axis utilities, handles active breakpoints and re
     assert.equal(spacingField([{ ...padding, shadowed: true }], {}, 'bottom'), undefined);
     assert.equal(spacingChange('top', 38, md, 5).value, 'md:p-8');
     assert.equal(spacingChange('top', 22, md, 5).value, undefined);
-    assert.equal(spacingChange('right', - 1).value, '0px');
+    assert.equal(spacingChange('right', -1).value, '0px');
     assert.equal(spacingChange('gap-y', 32).key, 'gap');
 });
 
@@ -76,7 +78,7 @@ test('Vue handles use real grid gaps, excluding margins and descendants', () => 
         { ...child, x: 160 },
     ]);
     assert.deepEqual(
-        grips.map((g) => g.side),
+        grips.map((grip) => grip.side),
         ['top', 'gap-x'],
     );
     assert.deepEqual(grips[1].area, { x: 60, y: 12, w: 8, h: 60 });
@@ -95,33 +97,45 @@ test('a gesture builds an independent Vue draft and resetting the last field rem
 });
 
 test('fit one axis to free children without moving them or exposing hidden content', () => {
-    const d = empty();
-    const frame = add(d, 'frame', 30, 20);
-    const a = add(d, 'rect', 40, 20, frame.id);
-    a.w = 140;
-    add(d, 'rect', - 200, 200, frame.id).hidden = true;
-    const measure = (id: string) => ({ ...absolute(d, id), w: node(d, id)!.w, h: node(d, id)!.h });
-    const before = measure(a.id);
-    const fit = fitFreeFrame(d, frame, 'e', measure)!;
+    const page = empty();
+    const frame = add(page, 'frame', 30, 20);
+    const layer = add(page, 'rect', 40, 20, frame.id);
+    layer.w = 140;
+    add(page, 'rect', -200, 200, frame.id).hidden = true;
+
+    function measure(id: string): { w: number; h: number; x: number; y: number } {
+        return {
+            ...absolute(page, id),
+            w: node(page, id)!.w,
+            h: node(page, id)!.h,
+        };
+    }
+
+    const before = measure(layer.id);
+    const fit = fitFreeFrame(page, frame, 'e', measure)!;
     assert.deepEqual(fit.patch, { x: 70, w: 140, widthMode: 'fixed' });
     Object.assign(frame, fit.patch);
-    for (const item of fit.offsets) Object.assign(node(d, item.id)!, item);
-    assert.deepEqual(measure(a.id), before);
+
+    for (const item of fit.offsets) {
+        Object.assign(node(page, item.id)!, item);
+    }
+
+    assert.deepEqual(measure(layer.id), before);
 });
 
 test('layer drops can move into another container and cannot cross a conditional sibling', () => {
     const source =
         '<template><main><div><p>A</p></div><section><p>B</p><p v-if="ok">C</p><p>D</p></section></main></template>';
     const { entry } = instrumentEntry(source);
-    const [, div, a, section, b, , d] = entry.elements;
-    assert.equal(moveSteps(entry, b.id, d.id, 'after'), undefined);
-    assert.equal(moveSteps(entry, div.id, a.id, 'inside'), undefined);
+    const [, div, site, section, currentSite, , d] = entry.elements;
+    assert.equal(moveSteps(entry, currentSite.id, d.id, 'after'), undefined);
+    assert.equal(moveSteps(entry, div.id, site.id, 'inside'), undefined);
     assert.equal(moveSteps(entry, div.id, section.id, 'before'), undefined);
-    const steps = moveSteps(entry, a.id, section.id, 'inside')!;
+    const steps = moveSteps(entry, site.id, section.id, 'inside')!;
     assert.match(restructure(source, steps).entry.source, /<p>D<\/p><p>A<\/p><\/section>/);
 });
 
-async function swapped(tag: string, decl = 'title?: string') {
+async function swapped(tag: string, decl = 'title?: string'): Promise<EntrySource> {
     const source =
         '<script setup>import Old from "./Old.vue"</script>\n<template><main>' +
         tag +
@@ -132,15 +146,17 @@ async function swapped(tag: string, decl = 'title?: string') {
         source,
         '/Board.vue',
         steps,
-        async (p) => '/' + p,
-        async (p) => p.slice(1),
+        async (path) => '/' + path,
+        async (path) => path.slice(1),
         async (file) =>
             '<script setup lang="ts">defineProps<{' +
             (file === '/Old.vue' ? 'title?:string;count?:number' : decl) +
             '}>()</script><template><p /></template>',
     );
+
     return restructure(source, steps, undefined, imports).entry;
 }
+
 test('a swap preserves compatible bound props, conditionals, events and component identity', async () => {
     const result = await swapped(
         '<Old v-if="visible" :title="heading" :count="2" @click="select"></Old>',

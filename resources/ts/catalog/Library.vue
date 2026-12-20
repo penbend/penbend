@@ -8,7 +8,7 @@ const project = shallowRef('');
 const skipped = shallowRef(0);
 let remote: Instance['github'];
 let inputs = new Map<string, File | string>();
-const mode = shallowRef<'sample' | 'folder' | 'snapshot' | 'vite'>('folder');
+const mode = shallowRef<'sample' | 'folder' | 'vite'>('folder');
 </script>
 <script setup lang="ts">
 import { ColorSwatch, ControlGroup, InputControl, Overlay, SegmentedControl, ToolButton } from '../design-system';
@@ -37,7 +37,6 @@ const props = defineProps<{
     repository?: string | null
     githubAccess?: import('./github').GitHubAccess
     branch?: string | null
-    playground?: boolean
     layers?: Layer[]
     placement?: string
     placing?: boolean
@@ -45,7 +44,6 @@ const props = defineProps<{
 }>();
 const canPlace = computed(
     () =>
-        props.playground &&
         mode.value === 'vite' &&
         category.value === 'component' &&
         props.layers?.some(
@@ -123,17 +121,15 @@ if (remote?.repositoryId && (
     skipped.value = 0;
 }
 // The library can open before the saved canvas has finished reconnecting.
-if (props.playground) {
-    watch(
+watch(
         [vite, () => [...previews.values()].some((p) => p.source.sample)],
-        ([catalog, hasSample]) => {
-            if (catalog && entries.value !== catalog.entries)
-                complete(catalog.entries, catalog.name, catalog.skipped, undefined, 'vite');
-            else if (! project.value && hasSample) weekend();
-        },
-        { immediate: true },
-    );
-}
+    ([catalog, hasSample]) => {
+        if (catalog && entries.value !== catalog.entries)
+            complete(catalog.entries, catalog.name, catalog.skipped, undefined, 'vite');
+        else if (! project.value && hasSample) weekend();
+    },
+    { immediate: true },
+);
 const running = computed(() =>
     Array.from(previews.values()).filter((p) => p.source.vite && p.source.vite === vite.value?.id),
 );
@@ -218,19 +214,6 @@ async function scan() {
         new Map(all.filter((f) => f.size <= 2_000_000 && canPreview(path(f))).map((f) => [path(f), f])),
     );
     chooser.value!.value = '';
-}
-function demo() {
-    const sources = import.meta.glob('../../../example/*.{vue,css}', {
-        query: '?raw',
-        import: 'default',
-        eager: true,
-    }) as Record<string, string>;
-    const data = Object.entries(sources).map(([path, text]) =>
-        catalogFile('example/' + path.split('/').at(- 1), text),
-    );
-    const page = data.find((e) => e.name === 'Discover.vue');
-    if (page) page.type = 'page';
-    complete(data, 'Penbend · build snapshot', 0, undefined, 'snapshot');
 }
 function weekend() {
     complete(weekendEntries, 'Weekend · Vue 3', 0, weekendSources, 'sample');
@@ -346,12 +329,6 @@ function use(token: Token, value: string) {
           {{ $t('tryExample') }}
         </ToolButton>
         <ToolButton
-          :disabled="!!progress"
-          @click="demo"
-        >
-          {{ $t('browsePenbend') }}
-        </ToolButton>
-        <ToolButton
           v-if="project && !progress"
           class="ml-auto"
           @click="complete([], '', 0)"
@@ -381,7 +358,7 @@ function use(token: Token, value: string) {
             vite?.css || 'Component styles'
           }}</span>
           <ToolButton
-            v-if="mode === 'vite' && playground"
+            v-if="mode === 'vite'"
             @click="emit('create')"
           >
             <Plus />{{ vite?.interrupted ? 'Recover file updates' : 'New Vue files' }}
@@ -456,11 +433,11 @@ function use(token: Token, value: string) {
           {{
             vite?.writable
               ? 'Review changes to Vue templates, props, Tailwind classes, inline styles and colors before applying them.'
-              : 'Read-only connection. Drafts stay in Playground.'
+              : 'Read-only connection. Drafts stay in this design.'
           }}
         </p>
         <p
-          v-if="! (mode === 'vite') && (category !== 'tokens' && playground && mode !== 'snapshot')"
+          v-if="! (mode === 'vite') && (category !== 'tokens')"
           class="muted mb-2"
         >
           {{ $t('onlyRunProjectsYouTrustPreviewsExecuteVue') }}
@@ -469,18 +446,6 @@ function use(token: Token, value: string) {
               ? 'The file keeps the commit, paths and prop overrides.'
               : 'Paths and prop overrides are saved in this browser.'
           }}
-        </p>
-        <p
-          v-if="! (mode === 'vite') && ! (category !== 'tokens' && playground && mode !== 'snapshot') && (mode === 'snapshot')"
-          class="muted mb-2"
-        >
-          {{ $t('editThisSampleInDiscover') }}
-        </p>
-        <p
-          v-if="! (mode === 'vite') && ! (category !== 'tokens' && playground && mode !== 'snapshot') && ! (mode === 'snapshot') && (!playground)"
-          class="muted mb-2"
-        >
-          {{ $t('openPlaygroundToRunPreviews') }}
         </p>
         <p
           v-if="canPlace"
@@ -524,7 +489,6 @@ function use(token: Token, value: string) {
                 <GripVertical />{{ placement || 'Drag' }}
               </ToolButton>
               <ToolButton
-                v-if="playground && mode !== 'snapshot'"
                 variant="primary"
                 :disabled="restoring.has(keyFor(reference(f)))"
                 @click="run(f)"
@@ -555,8 +519,8 @@ function use(token: Token, value: string) {
                 </div>
               </div>
               <ToolButton
-                v-if="playground && color && /^[a-zA-Z0-9_-]+$/.test(t.name.slice(2))"
-                :tooltip="$t('copyColorToPlayground')"
+                v-if="color && /^[a-zA-Z0-9_-]+$/.test(t.name.slice(2))"
+                :tooltip="$t('copyColorToCanvas')"
                 @click="use(t, color)"
               >
                 <Plus />{{ $t('useColor') }}

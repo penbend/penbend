@@ -94,14 +94,12 @@ import { bindMetric, type MetricKey, updateMetric } from './metrics';
 import {
     add,
     children,
-    defaultCardPhoto,
     empty,
     forExport,
     type Instance,
     isReact,
     names,
     node,
-    photoUrl,
     placePreview,
     removeTree,
     setSource,
@@ -580,9 +578,8 @@ function setProjectColor(project: string, name: string, value?: string) {
     });
 }
 function drop(e: DragEvent) {
-    const linked = previews.get(e.dataTransfer?.getData('application/x-playground-vue') || '');
+    const linked = previews.get(e.dataTransfer?.getData('application/x-penbend-component') || '');
     if (linked) return insertVue(linked.source, linked.isPage, e);
-    if (e.dataTransfer?.getData('text/plain') === 'PlaceCard') addCentered('card', e);
 }
 const child = computed(() => childViews.get(selected.value)?.find((c) => c.id === childId.value));
 watch(child, (visible) => {
@@ -968,7 +965,6 @@ async function refreshConsumers(updated: Preview, all = false) {
         }
     }
 }
-const thumbnailFailed = ref(false);
 const inlineSlot = shallowRef<{ layer: string; key: string; value: string }>();
 const activeText = shallowRef<() => void>();
 function startTextEdit(el: Element, source: Instance, target: TextTarget, label: string) {
@@ -1411,7 +1407,6 @@ const projectActions = computed(() => {
         <template v-if="tab === 'Design'">
           <CanvasList
             v-if="!focus"
-            :managed="!!managedFile"
             :can-clear="canClear"
             :index="canvases"
             :current="activeCanvas"
@@ -1473,23 +1468,6 @@ const projectActions = computed(() => {
             <h4>{{ $t('components') }}</h4>
             <ToolButton
               variant="item"
-              draggable="true"
-              @dragstart="$event.dataTransfer?.setData('text/plain', 'PlaceCard')"
-              @click="addCentered('card')"
-            >
-              <img
-                v-if="!thumbnailFailed"
-                class="thumb"
-                :src="photoUrl(defaultCardPhoto)"
-                alt=""
-                @error="thumbnailFailed = true"
-              ><Diamond
-                v-if="! (!thumbnailFailed)"
-                class="pink"
-              />{{ $t('placeCard') }}<Plus class="ml-auto" />
-            </ToolButton>
-            <ToolButton
-              variant="item"
               @click="library = true"
             >
               <Diamond class="pink" />{{ $t('insertFromVueProject') }}
@@ -1515,7 +1493,7 @@ const projectActions = computed(() => {
               :tooltip="preview.source.path"
               draggable="true"
               @dragstart="
-                $event.dataTransfer?.setData('application/x-playground-vue', key)
+                $event.dataTransfer?.setData('application/x-penbend-component', key)
               "
               @click="insertVue(preview.source, preview.isPage)"
             >
@@ -2508,12 +2486,6 @@ const projectActions = computed(() => {
             <component :is="icons[kind]" />{{ names[kind]
             }}<kbd class="ml-auto">{{ shortcuts[kind] }}</kbd>
           </ToolButton>
-          <ToolButton
-            variant="item"
-            @click="addCentered('card')"
-          >
-            <Diamond class="pink" />{{ $t('placeCard') }}<Plus class="ml-auto" />
-          </ToolButton>
         </section>
         <section>
           <h4>{{ $t('shortcuts') }}</h4>
@@ -2590,7 +2562,6 @@ const projectActions = computed(() => {
       :repository="sourceProject?.repository"
       :github-access="githubAccess"
       :branch="sourceProject?.branch"
-      playground
       :layers="layers"
       :placement="placement"
       :busy="busy"

@@ -51,7 +51,7 @@ async function request<T>(url: string, body?: object, signal?: AbortSignal): Pro
         },
         body: body ? JSON.stringify(body) : undefined,
     });
-    if (response.status === 419) throw Error('Session expired. Reload Playground and reconnect.');
+    if (response.status === 419) throw Error('Session expired. Reload the editor and reconnect.');
     const result = await response.json();
     if (response.status === 409 && typeof result.disk === 'string')
         throw new StaleFile(result.error, result.disk);

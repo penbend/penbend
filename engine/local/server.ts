@@ -35,13 +35,13 @@ async function body(req: IncomingMessage) {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function command(input: object, config?: string) {
-    const script = config ? '../vite-command.ts' : '../command.ts';
+export function command(input: object, config: string) {
+    const script = '../vite-command.ts';
     const entry = import.meta.url.endsWith('.js') ? script.replace(/\.ts$/, '.js') : script;
     const file = fileURLToPath(new URL(entry, import.meta.url));
     return new Promise<Record<string, unknown>>((resolve, reject) => {
         const { PATH, HOME, TMPDIR, USERPROFILE, SystemRoot } = process.env;
-        const child = execFile(process.execPath, config ? [file, config] : [file], {
+        const child = execFile(process.execPath, [file, config], {
             timeout: 60000, maxBuffer: 64 * 1024 * 1024, env: { PATH, HOME, TMPDIR, USERPROFILE, SystemRoot },
         }, (err, stdout) => {
             try {
@@ -88,7 +88,7 @@ export async function launch({ dir, dist, projects, folders, port, cloud }: Opti
                 res.writeHead(200, { 'Content-Type': type });
                 return res.end(contents);
             }
-            if (! /^\/(?:local\/|vite-|project$|apply$)/.test(pathname)) return reply(404);
+            if (! /^\/(?:local\/|vite-)/.test(pathname)) return reply(404);
             if (req.headers['x-csrf-token'] !== token) return reply(403);
             const get = req.method === 'GET';
             if (! get && (req.method !== 'POST' || req.headers.origin !== url ||
@@ -104,18 +104,15 @@ export async function launch({ dir, dist, projects, folders, port, cloud }: Opti
             if (pathname === '/local/open') return reply(200, await library.open(data.path));
             if (! get && pathname === '/local/save')
                 return reply(200, await library.save(data.path, data.document, data.revision));
-            const example = pathname === '/project' && get || pathname === '/apply' && ! get;
             const action = pathname === '/vite-project' && get ? 'index' : pathname.slice(6);
-            if (! example && (! pathname.startsWith('/vite-') || (get ? action !== 'index' : ! allowed.has(action))))
+            if ((! pathname.startsWith('/vite-') || (get ? action !== 'index' : ! allowed.has(action))))
                 return reply(404);
             const id = get ? searchParams.get('id') : data.id;
             const project = id ? projects.find(p => p.id === id) : projects[0];
-            if (! example && ! project) return reply(404, { error: 'Reconnect the project from Local files.' });
-            if (! example && writes.has(action) && ! project?.writable)
+            if (! project) return reply(404, { error: 'Reconnect the project from Local files.' });
+            if (writes.has(action) && ! project?.writable)
                 return reply(403, { error: 'Restart with --write for this trusted source.' });
-            const result = example
-                ? await command({ ...data, action: get ? 'inspect' : 'apply' })
-                : await command({ ...data, action }, project!.config);
+            const result = await command({ ...data, action }, project.config);
             reply(result.conflict ? 409 : result.error ? 422 : 200, result);
         } catch (e) {
             const code = (e as NodeJS.ErrnoException).code;

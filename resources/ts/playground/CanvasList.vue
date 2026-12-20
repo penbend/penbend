@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ellipsis, File, Layers, Plus, Trash2, X } from '@lucide/vue';
+import { Ellipsis, Layers, Plus, Trash2, X } from '@lucide/vue';
 import { nextTick, onMounted, ref } from 'vue';
 
 import { DialogSurface, InputControl, ToolButton } from '../design-system';
@@ -7,14 +7,12 @@ import { DialogSurface, InputControl, ToolButton } from '../design-system';
 import type { CanvasAction, CanvasIndex } from './canvasFiles';
 
 const props = defineProps<{
-    managed?: boolean
     index: CanvasIndex
     current?: CanvasIndex['items'][number]
     canClear?: boolean
     disabled: boolean
     manage: (action: CanvasAction | { type: 'clear' }) => void
 }>();
-defineEmits<{ fitDiscover: [] }>();
 const list = ref<HTMLElement>();
 onMounted(() => {
     const current = list.value?.querySelector<HTMLElement>('[aria-current=page]');
@@ -71,20 +69,6 @@ function submit() {
       <Plus />
     </ToolButton>
   </div>
-  <a
-    v-if="current && !managed"
-    class="item page-link"
-    href="#discover"
-  ><File />{{ $t('discover2') }}</a>
-  <ToolButton
-    v-if="! (current && !managed) && (!current)"
-    variant="item"
-    class="chosen"
-    aria-current="page"
-    @click="$emit('fitDiscover')"
-  >
-    <File />{{ $t('discover2') }}
-  </ToolButton>
   <div
     ref="list"
     class="canvases"

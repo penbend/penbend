@@ -18,7 +18,7 @@ export const indexKey = browserKey('canvases.v1');
 const originalKey = browserKey('playground.v1');
 export const initialIndex = (): CanvasIndex => ({
     active: 'playground',
-    items: [{ id: 'playground', name: 'Playground' }],
+    items: [{ id: 'playground', name: 'Canvas 1' }],
 });
 export function historyKey(id: string) {
     if (id === 'playground') return originalKey;

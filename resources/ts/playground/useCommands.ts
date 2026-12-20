@@ -449,13 +449,6 @@ export function useCommands(c: Canvas, hooks: Hooks) {
                             e.type === 'page',
                         );
             for (const p of previews.values()) file(p.source, p.isPage);
-            list.push({
-                label: 'PlaceCard',
-                detail: 'Sample',
-                icon: Diamond,
-                group: 'Components',
-                run: () => c.addCentered('card'),
-            });
             const token = (label: string, color: string, project = false) =>
                 list.push({
                     label,

@@ -27,7 +27,7 @@ test('legacy Playground content is retained byte for byte and new canvases have 
     const { store, raw } = fixture();
     const initial = readIndex(store);
     assert.equal(initial.active, 'playground');
-    assert.equal(initial.items[0].name, 'Playground');
+    assert.equal(initial.items[0].name, 'Canvas 1');
     const next = changeIndex(store, { type: 'new', name: '  New ideas  ' });
     assert.equal(next.items[1].name, 'New ideas');
     assert.equal(readIndex(store).active, next.active);
@@ -56,7 +56,7 @@ test('clearing resets tokens and layers together, keeps IDs unique and can be un
 });
 test('bad names, failed saves, damaged data and stale writes cannot replace a canvas', () => {
     const { store, raw } = fixture();
-    for (const name of ['  ', 'PLAYGROUND', 'x'.repeat(61)])
+    for (const name of ['  ', 'CANVAS 1', 'x'.repeat(61)])
         assert.throws(() => changeIndex(store, { type: 'new', name }));
     assert.throws(() => changeIndex(store, { type: 'open', id: 'fake' }));
     const other = changeIndex(store, { type: 'new', name: 'Test' });

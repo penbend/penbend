@@ -10,9 +10,9 @@ execFileSync(process.execPath, [
     'node_modules/typescript/bin/tsc',
     '--outDir', stage, '--target', 'es2023', '--module', 'esnext', '--moduleResolution', 'bundler',
     '--rewriteRelativeImportExtensions', '--skipLibCheck', '--strict', '--types', 'node,vite/client',
-    'engine/local/cli.ts', 'engine/mcp/local.ts', 'engine/command.ts', 'engine/vite-command.ts',
+    'engine/local/cli.ts', 'engine/mcp/local.ts', 'engine/vite-command.ts',
 ], { stdio: 'inherit' });
-const demos = execFileSync('git', ['ls-files', '-z', 'example', 'samples']).toString().split('\0').filter(Boolean);
+const demos = execFileSync('git', ['ls-files', '-z', 'samples']).toString().split('\0').filter(Boolean);
 for (const path of [...demos, 'resources/ts/preview/boot.js', 'resources/ts/preview/react.js', 'LICENSE', 'THIRD_PARTY.md', 'README.md'])
     cpSync(path, join(stage, path));
 cpSync('dist', join(stage, 'dist'), { recursive: true });

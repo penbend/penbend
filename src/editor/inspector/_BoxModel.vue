@@ -53,7 +53,7 @@ function visible(value: string): boolean {
         <span
           v-for="(side, index) in sides"
           :key="side"
-          :class="side"
+          :class="'edge-' + side"
           :title="$t(band) + ' ' + side + ' · ' + box[band][index] + 'px'"
         >{{ pixels(box[band][index]) }}</span>
       </div>
@@ -136,20 +136,20 @@ summary span {
     left: 5px;
     font-size: 10px;
 }
-.top, .bottom {
+.edge-top, .edge-bottom {
     left: 50%;
     transform: translateX(-50%);
 }
-.bottom {
+.edge-bottom {
     bottom: 0;
 }
-.left, .right {
+.edge-left, .edge-right {
     top: 50%;
     transform: translateY(-50%);
     width: 26px;
     font-size: 10px;
 }
-.right {
+.edge-right {
     right: 0;
 }
 .dimensions {

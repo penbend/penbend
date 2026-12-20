@@ -43,27 +43,31 @@ const emit = defineEmits<{ insert: [kind: Kind] }>();
     </ToolButton>
   </section>
   <section>
-    <h4>{{ $t('shortcuts') }}</h4>
-    <div
-      v-for="(key, name) in {
-        Pan: 'Space',
-        Select: 'V',
-        'Select multiple': 'Shift + click',
-        'Measure gaps': 'Option / Alt',
-        'Ignore snapping': '⌘ / Ctrl',
-        Commands: shortcut('⌘K'),
-        Group: shortcut('⌘G'),
-        'Frame selection': shortcut('⇧F'),
-        'Wrap in flex': shortcut('⇧A'),
-        'Rename layer': 'F2',
-        Duplicate: '⌘ D',
-        'Next / previous sibling': shortcut('Tab / ⇧Tab'),
-        'Fit all': '1',
-      }"
-      :key="key"
-      class="row justify-between muted"
-    >
-      {{ name }}<kbd>{{ key }}</kbd>
-    </div>
+    <details>
+      <summary class="cursor-pointer font-medium">
+        {{ $t('shortcuts') }}
+      </summary>
+      <div
+        v-for="(key, name) in {
+          Pan: 'Space',
+          Select: 'V',
+          'Select multiple': 'Shift + click',
+          'Measure gaps': 'Option / Alt',
+          'Ignore snapping': '⌘ / Ctrl',
+          Commands: shortcut('⌘K'),
+          Group: shortcut('⌘G'),
+          'Frame selection': shortcut('⇧F'),
+          'Wrap in flex': shortcut('⇧A'),
+          'Rename layer': 'F2',
+          Duplicate: '⌘ D',
+          'Next / previous sibling': shortcut('Tab / ⇧Tab'),
+          'Fit all': '1',
+        }"
+        :key="key"
+        class="row justify-between muted"
+      >
+        {{ name }}<kbd>{{ key }}</kbd>
+      </div>
+    </details>
   </section>
 </template>

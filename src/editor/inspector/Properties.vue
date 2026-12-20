@@ -55,6 +55,7 @@ import TypeControls from './TypeControls.vue';
 import type { MetricKey } from '../../core/metrics';
 
 const p = defineProps<{
+    inspect?: boolean;
     page: Page;
     layer: Layer;
     rendered?: { w: number; h: number; localPosition?: { x: number; y: number } } | null;
@@ -214,7 +215,7 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
       ($event.target as Element).matches('input') && ($event.target as HTMLInputElement).blur()
     "
   >
-    <section>
+    <section v-if="!inspect">
       <div class="row">
         <InputControl
           variant="bare"
@@ -302,6 +303,7 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
     />
     <PropEditor
       v-if="layer.source"
+      :inspect="inspect"
       :source="layer.source"
       :owner="layer.id"
       :responsive="!!(layer.linked || layer.viewportEditing)"
@@ -358,7 +360,7 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
         @create="(name, value) => emit('createToken', 'fill', name, value)"
       />
     </section>
-    <section>
+    <section v-if="!inspect">
       <div class="row">
         <h4 class="grow">
           {{ $t('layout') }}
@@ -656,7 +658,7 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
         </template>
       </template>
     </section>
-    <section>
+    <section v-if="!inspect">
       <h4>{{ $t('appearance') }}</h4>
       <EdgeFields
         v-if="layer.kind !== 'circle' && !text && !layer.source"

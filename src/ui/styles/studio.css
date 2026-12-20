@@ -271,17 +271,6 @@
 .studio .left .project-entry button:hover {
     background: none;
 }
-.studio .right .context-actions {
-    gap: 1px;
-    margin: -3px -6px;
-}
-.studio .right .context-actions button {
-    flex-shrink: 0;
-    gap: 3px;
-}
-.studio .right .context-actions button:first-child {
-    flex-shrink: 1;
-}
 .studio .right .structure-toggle {
     justify-content: flex-start;
     padding: 0;

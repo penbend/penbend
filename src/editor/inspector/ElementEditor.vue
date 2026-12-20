@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown, ChevronRight } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { typeKeys } from '../../core/appearance';
 import { type ElementStyle } from '../../core/elementStyle';
@@ -9,12 +9,22 @@ import { type Utility, utilityForCascade } from '../../core/utilities';
 import { ColorField, SegmentedControl, SelectControl, ToolButton } from '../../ui';
 import InlineMetrics from './InlineMetrics.vue';
 import LayoutEditor from './LayoutEditor.vue';
+import {
+    loadPreference,
+    planStyles,
+    type Preference,
+    savePreference,
+    type StyleChanges,
+} from './styleEdits';
 import TypeControls from './TypeControls.vue';
 import UtilityEditor from './UtilityEditor.vue';
 
 import type { PropValue } from '../../core/model';
 
 const props = defineProps<{
+    inspect?: boolean;
+    project?: string;
+    spacing?: number;
     values: Record<string, PropValue>;
     styleValues: ElementStyle;
     links: ElementStyle;
@@ -23,21 +33,43 @@ const props = defineProps<{
     utilities?: Utility[];
     overriddenClasses?: string[];
     stylesheetProperties?: string[];
+    importantProperties?: string[];
     container?: boolean;
     textLayer?: boolean;
 }>();
 const emit = defineEmits<{
     scope: [name: string];
     edit: [key: string, value?: string];
-    preview: [key: string, value?: string];
     previewMetrics: [changes?: Record<string, string | undefined>];
     layout: [changes: Record<string, string | undefined>];
 }>();
-// The compiler also offers candidate classes on plain elements in Tailwind
-// projects. Prefer the editing mode the source actually uses.
-const hasUtilities = props.utilities?.some((field) => field.current);
-const mode = ref(hasUtilities || props.scope ? 'Tailwind' : 'Inline CSS');
-const tailwind = computed(() => !! props.utilities?.length && mode.value === 'Tailwind');
+const mode = ref('Tailwind');
+const tailwind = computed(
+    () => props.inspect && !! props.utilities?.length && mode.value === 'Tailwind',
+);
+const preference = ref<Preference>('inline');
+const pending = ref<{ property: string; edits: StyleChanges; canOverride?: boolean }>();
+watch(
+    () => props.project,
+    (project) => {
+        preference.value = loadPreference(project);
+    },
+    { immediate: true },
+);
+
+watch([() => props.inspect, () => props.scope, () => JSON.stringify(props.values)], () => {
+    pending.value = undefined;
+});
+
+function choosePreference(event: Event): void {
+    preference.value =
+        (event.target as HTMLSelectElement).value === 'tailwind' ? 'tailwind' : 'inline';
+
+    if (props.project) {
+        savePreference(props.project, preference.value);
+    }
+}
+
 const expanded = ref(! props.textLayer);
 
 const breakpoints = computed(() => [
@@ -48,6 +80,67 @@ const breakpoints = computed(() => [
 const currentScope = computed(() =>
     props.scope && breakpoints.value.includes(props.scope) ? props.scope : '',
 );
+const visualValues = computed(() => {
+    const values = { ...props.values };
+
+    if (! props.inspect) {
+        for (const field of props.utilities ?? []) {
+            if (
+                (field.breakpoint ?? '') === currentScope.value &&
+                field.key in values &&
+                ! (field.property in values)
+            ) {
+                values[field.property] =
+                    props.styleValues[field.property as keyof ElementStyle] ?? '';
+            }
+        }
+    }
+
+    return values;
+});
+
+function applyStyles(edits?: StyleChanges, preview = false): void {
+    if (! edits) {
+        emit('previewMetrics');
+
+        return;
+    }
+
+    const plan = props.inspect
+        ? { changes: edits }
+        : planStyles(
+              {
+                  ...props,
+                  scope: currentScope.value,
+                  preference: preference.value,
+              },
+              edits,
+          );
+
+    if (preview) {
+        emit('previewMetrics', plan.changes);
+
+        return;
+    }
+
+    if (plan.conflict) {
+        pending.value = { property: plan.conflict, edits, canOverride: plan.canOverride };
+        emit('previewMetrics');
+
+        return;
+    }
+
+    pending.value = undefined;
+    emit('layout', plan.changes!);
+}
+
+function useInline(): void {
+    if (pending.value) {
+        emit('layout', pending.value.edits);
+        pending.value = undefined;
+    }
+}
+
 const blocked = computed(() => {
     const classes = props.overriddenClasses ?? [];
 
@@ -118,8 +211,22 @@ function display(key: keyof ElementStyle): string {
 }
 </script>
 <template>
+  <label
+    v-if="inspect && project && utilities?.length"
+    class="row breakpoint"
+  >
+    <span class="muted">{{ $t('newStyles') }}</span>
+    <SelectControl
+      class="grow"
+      :value="preference"
+      @change="choosePreference"
+    >
+      <option value="inline">{{ $t('styleInline') }}</option>
+      <option value="tailwind">{{ $t('styleTailwind') }}</option>
+    </SelectControl>
+  </label>
   <SegmentedControl
-    v-if="utilities?.length"
+    v-if="inspect && utilities?.length"
   >
     <ToolButton
       v-for="tab in ['Tailwind', 'Inline CSS']"
@@ -132,7 +239,7 @@ function display(key: keyof ElementStyle): string {
     </ToolButton>
   </SegmentedControl>
   <label
-    v-if="tailwind && breakpoints.length"
+    v-if="(tailwind || (!inspect && currentScope)) && breakpoints.length"
     class="row breakpoint"
     :title="
       currentScope
@@ -175,6 +282,22 @@ function display(key: keyof ElementStyle): string {
       {{ $t('useInlineCSS') }}
     </ToolButton>
   </div>
+  <div
+    v-if="pending"
+    class="cascade-note pending"
+    role="status"
+  >
+    {{ $t(pending.canOverride ? 'styleConflict' : 'styleProtected', { property: pending.property }) }}
+    <ToolButton
+      v-if="pending.canOverride"
+      @click="useInline"
+    >
+      {{ $t('useInlineCSS') }}
+    </ToolButton>
+    <ToolButton @click="pending = undefined">
+      {{ $t('cancelChange') }}
+    </ToolButton>
+  </div>
   <LayoutEditor
     v-if="tailwind && !currentScope"
     :fields="tailwind ? utilities : undefined"
@@ -204,7 +327,7 @@ function display(key: keyof ElementStyle): string {
     @edit="(key, value) => emit('edit', key, value)"
   />
   <div
-    v-if="! (tailwind)"
+    v-if="!tailwind"
     class="element-fields"
     @keydown.enter="finishInput"
   >
@@ -223,26 +346,26 @@ function display(key: keyof ElementStyle): string {
         <LayoutEditor
           v-if="layout"
           :style-values="styleValues"
-          :values="values"
-          @preview="emit('previewMetrics', $event)"
-          @change="emit('layout', $event)"
+          :values="visualValues"
+          @preview="applyStyles($event, true)"
+          @change="applyStyles($event)"
         />
         <InlineMetrics
-          :values="values"
+          :values="visualValues"
           :style-values="styleValues"
           :container="!!layout"
-          @preview="emit('previewMetrics', $event)"
-          @edit="emit('layout', $event)"
+          @preview="applyStyles($event, true)"
+          @edit="applyStyles($event)"
         />
       </template>
     </div>
     <TypeControls
       :class="{ 'after-layout': !textLayer }"
       :values="typeValues"
-      :overrides="values"
-      @edit="(key, value) => emit('edit', key, value)"
-      @preview="(key, value) => emit('preview', key, value)"
-      @reset="(keys) => emit('layout', Object.fromEntries(keys.map((k) => [k, undefined])))"
+      :overrides="visualValues"
+      @edit="(key, value) => applyStyles({ [key]: value })"
+      @preview="(key, value) => applyStyles(value === undefined ? undefined : { [key]: value }, true)"
+      @reset="(keys) => applyStyles(Object.fromEntries(keys.map((k) => [k, undefined])))"
     />
     <h4>{{ $t('colors') }}</h4>
     <div
@@ -257,24 +380,33 @@ function display(key: keyof ElementStyle): string {
         :value="display(key)"
         :resolved="styleValues[key]"
         :tokens="tokens"
-        :reset="key in values"
-        @edit="emit('edit', key, $event)"
-        @preview="emit('preview', key, $event)"
-        @reset="emit('edit', key)"
+        :reset="key in visualValues"
+        @edit="applyStyles({ [key]: $event })"
+        @preview="applyStyles($event === undefined ? undefined : { [key]: $event }, true)"
+        @reset="applyStyles({ [key]: undefined })"
       />
     </div>
     <span
-      v-if="scope"
+      v-if="inspect && scope"
       class="muted"
     >{{ $t('inlineCSSAppliesAtAllWidths') }}</span>
   </div>
 </template>
 <style scoped>
 .cascade-note {
+    background: var(--chrome);
     display: grid;
     gap: 5px;
     color: var(--subtle-ui);
     font-size: 11px;
+}
+.pending {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 8px;
+    background: var(--surface);
+    border-radius: 6px;
 }
 .cascade-note button {
     justify-self: start;

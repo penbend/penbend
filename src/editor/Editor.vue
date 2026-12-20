@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import {
+    ArrowLeftRight,
     ArrowUpRight,
     ChevronLeft,
     Code2,
     Columns2,
     Component as ComponentIcon,
     Diamond,
+    Ellipsis,
     FilePlus2,
     GripVertical,
     Layers,
@@ -19,6 +21,7 @@ import {
     Workflow,
 } from '@lucide/vue';
 import { computed, defineAsyncComponent, inject, nextTick, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { browserKey } from '../core/browserStorage.ts';
 import { canvasSnapshot } from '../core/canvasFiles';
@@ -28,7 +31,7 @@ import { bindMetric, type MetricKey, updateMetric } from '../core/metrics';
 import { children, empty, forExport, node, viewports } from '../core/model';
 import { capabilities } from '../frameworks/adapter.ts';
 import { createdComponents, type Step } from '../frameworks/vue/structure';
-import { CommandMenu, SegmentedControl, shortcut, ToolButton } from '../ui';
+import { CommandMenu, type DropdownItem, DropdownMenu, SegmentedControl, ToolButton } from '../ui';
 import CanvasControls from './_CanvasControls.vue';
 import CanvasOverview from './_CanvasOverview.vue';
 import InspectorHeader from './_InspectorHeader.vue';
@@ -556,6 +559,81 @@ const trail = computed(() =>
         };
     }),
 );
+
+const { t } = useI18n();
+const inspecting = ref(false);
+const rootSwap = ref<InstanceType<typeof SwapPicker>>();
+const nestedSwap = ref<InstanceType<typeof SwapPicker>>();
+const componentActions = computed(() => {
+    const items: DropdownItem[] = [];
+    const source = layer.value?.source;
+    const swap = child.value ? nestedSwap.value : rootSwap.value;
+
+    if (swap?.available.length) {
+        items.push({ label: t('swapComponent'), icon: ArrowLeftRight, action: swap.show });
+    }
+
+    if (child.value?.componentPath && ! draftComponent.value && ! focus.value && ! extracted.value) {
+        items.push({
+            label: 'Open ' + child.value.componentPath.split('/').at(-1),
+            icon: ArrowUpRight,
+            disabled: opening.value,
+            action: () => openComponent(),
+        });
+    }
+
+    if (child.value && currentAnchor.value && ! focus.value) {
+        items.push({
+            label: t('newComponentHere'),
+            icon: FilePlus2,
+            disabled: indexing.value || busy.value,
+            action: () => newFiles(true),
+        });
+    }
+
+    if (extractInfo.value) {
+        items.push({
+            label: t('createComponent'),
+            icon: ComponentIcon,
+            disabled: busy.value,
+            action: () => (modal.value = 'extract'),
+        });
+    }
+
+    if (variantFields.value.length) {
+        items.push({
+            label: t('exploreVariants'),
+            icon: ComponentIcon,
+            disabled: busy.value,
+            action: () => (modal.value = 'variants'),
+        });
+    }
+
+    if (
+        source?.vite &&
+        capabilities(source.path)?.impact &&
+        localCatalog.value?.id === source.vite &&
+        previewFor(source)?.isPage === false
+    ) {
+        items.push({
+            label: t('checkImpact'),
+            icon: Workflow,
+            disabled: busy.value,
+            action: () => (modal.value = 'impact'),
+        });
+    }
+
+    if (source && ! layer.value?.parent && ! child.value && previews.has(keyFor(source))) {
+        items.push({
+            label: t('compareDrafts'),
+            icon: Columns2,
+            disabled: busy.value,
+            action: () => (modal.value = 'compare'),
+        });
+    }
+
+    return items;
+});
 
 const editScope = computed(() => {
     if (focus.value) {
@@ -1196,7 +1274,38 @@ const {
         @collapse="showInspector"
       />
       <section
-        v-if="editScope"
+        v-if="editScope && layer?.source && !multiple"
+        class="inspector-switch"
+      >
+        <div class="row">
+          <SegmentedControl class="grow">
+            <ToolButton
+              :aria-label="$t('designProperties')"
+              :active="!inspecting"
+
+              @click="inspecting = false"
+            >
+              {{ $t('designView') }}
+            </ToolButton>
+            <ToolButton
+              :active="inspecting"
+
+              @click="inspecting = true"
+            >
+              {{ $t('inspectView') }}
+            </ToolButton>
+          </SegmentedControl>
+          <DropdownMenu
+            v-if="componentActions.length"
+            :items="componentActions"
+            :label="$t('componentActions')"
+          >
+            <Ellipsis />
+          </DropdownMenu>
+        </div>
+      </section>
+      <section
+        v-if="editScope && inspecting && layer?.source && !multiple"
         class="edit-scope"
         :class="{ shared: editScope.shared }"
       >
@@ -1218,48 +1327,24 @@ const {
             }}<template v-if="child"> {{ $t('dot') }} {{ child.line }}</template></code>
           </div>
         </details>
-        <ToolButton
-          v-if="extractInfo"
-          variant="item"
-          :aria-label="$t('createComponent')"
-          :disabled="busy"
-          @click="modal = 'extract'"
-        >
-          <ComponentIcon />{{ $t('createComponent') }}
-          <span class="ml-auto muted">{{ shortcut('⌘⌥K') }}</span>
-        </ToolButton>
-        <ToolButton
-          v-if="variantFields.length"
-          variant="item"
-          :aria-label="$t('exploreVariants')"
-          :disabled="busy"
-          @click="modal = 'variants'"
-        >
-          <ComponentIcon />{{ $t('exploreVariants') }}<span
-            v-if="availablePresets?.length"
-            class="ml-auto muted"
-          >{{ availablePresets.length }}</span>
-        </ToolButton>
       </section>
-      <section
+      <SwapPicker
         v-if="
-          !multiple &&
-            layer?.source?.vite &&
-            capabilities(layer.source.path)?.impact &&
-            localCatalog?.id === layer.source.vite &&
-            previewFor(layer.source)?.isPage === false
+          !multiple && layer?.source && !layer.parent && !child &&
+            !focus &&
+            previewFor(layer.source)?.isPage === false &&
+            !layer.source.structure &&
+            !Object.keys(layer.source.nested ?? {}).length
         "
-      >
-        <ToolButton
-          variant="item"
-          :disabled="busy"
-          @click="modal = 'impact'"
-        >
-          <Workflow />{{ $t('checkImpact') }}
-        </ToolButton>
-      </section>
+        ref="rootSwap"
+        :layer="layer"
+        :source="layer.source"
+        @swap="
+          (source) => patch({ source, name: source.path.split('/').at(-1)!.slice(0, -4) })
+        "
+      />
       <section
-        v-if="!multiple && layer?.source && !layer.parent && (layer.linked || !child)"
+        v-if="!multiple && layer?.source && !layer.parent && (layer.linked || (!child && horizontalOverflow.has(layer.id)))"
         class="view-panel"
       >
         <template v-if="layer.linked">
@@ -1287,28 +1372,6 @@ const {
             </ToolButton>
           </SegmentedControl>
         </template>
-        <SwapPicker
-          v-if="
-            !child &&
-              !focus &&
-              previewFor(layer.source)?.isPage === false &&
-              !layer.source.structure &&
-              !Object.keys(layer.source.nested ?? {}).length
-          "
-          :layer="layer"
-          :source="layer.source"
-          @swap="
-            (source) => patch({ source, name: source.path.split('/').at(-1)!.slice(0, -4) })
-          "
-        />
-        <ToolButton
-          v-if="!child && previews.has(keyFor(layer.source))"
-          variant="item"
-          :disabled="busy"
-          @click="modal = 'compare'"
-        >
-          <Columns2 />{{ $t('compareDrafts') }}
-        </ToolButton>
         <p
           v-if="horizontalOverflow.has(layer.id)"
           class="clip-warning"
@@ -1356,61 +1419,34 @@ const {
         @remove="remove"
       />
       <template v-if="!multiple && layer?.source && child">
-        <section>
-          <div class="row context-actions">
-            <ToolButton
-              class="min-w-0"
-              :tooltip="'Back to ' + layer.name"
-              @click="pick(layer.id)"
-            >
-              <ChevronLeft /><span class="truncate">{{ layer.name }}</span>
-            </ToolButton>
-            <span class="grow" />
-            <SwapPicker
-              v-if="
-                site?.componentPath &&
-                  site.componentEnd &&
-                  !focus &&
-                  !busy &&
-                  !draftComponent &&
-                  !extracted
-              "
-              :key="child.id"
-              :site="site"
-              :layer="layer"
-              :source="layer.source"
-              :colors="
-                layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined
-              "
-              @swap="structureChanged"
-            />
-            <ToolButton
-              v-if="child.componentPath && (!focus || (focus.saved && !draftComponent)) && !extracted"
-              :disabled="opening"
-              :tooltip="$t('editInPlace')"
-              @click="editDefinition"
-            >
-              <Diamond />{{ $t('editInPlace') }}
-            </ToolButton>
-            <ToolButton
-              v-if="child.componentPath && !draftComponent && !focus && !extracted"
-              variant="icon"
-              :disabled="opening"
-              :tooltip="'Open ' + child.componentPath?.split('/').at(-1)"
-              @click="openComponent"
-            >
-              <ArrowUpRight />
-            </ToolButton>
-            <ToolButton
-              v-if="currentAnchor && !focus"
-              variant="icon"
-              :disabled="indexing || busy"
-              :tooltip="$t('newComponentHere')"
-              @click="newFiles(true)"
-            >
-              <FilePlus2 />
-            </ToolButton>
-          </div>
+        <SwapPicker
+          v-if="
+            site?.componentPath &&
+              site.componentEnd &&
+              !focus &&
+              !busy &&
+              !draftComponent &&
+              !extracted
+          "
+          ref="nestedSwap"
+          :key="child.id"
+          :site="site"
+          :layer="layer"
+          :source="layer.source"
+          :colors="
+            layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined
+          "
+          @swap="structureChanged"
+        />
+        <section v-if="extracted || draftComponent || (child.componentPath && (!focus || focus.saved))">
+          <ToolButton
+            v-if="child.componentPath && (!focus || (focus.saved && !draftComponent)) && !extracted"
+            variant="item"
+            :disabled="opening"
+            @click="editDefinition"
+          >
+            <Diamond />{{ $t('editComponent') }}
+          </ToolButton>
           <p
             v-if="extracted"
             class="muted"
@@ -1426,6 +1462,7 @@ const {
         </section>
         <PropEditor
           :key="layer.id + child.id"
+          :inspect="inspecting"
           :source="inspectorLayer?.source ?? layer.source"
           :scope="activeScope"
           :child="child"
@@ -1457,6 +1494,7 @@ const {
       </section>
       <Properties
         v-if="!multiple && layer && !(layer.source && child) && !focus?.saved"
+        :inspect="inspecting && !!layer?.source"
         :breakpoint="breakpoint"
         :root-locked="!!focus && !layer.parent"
         :layer="inspectorLayer ?? layer"

@@ -244,7 +244,8 @@ for (const framework of ['vue', 'react']) {
         await radius.fill('16');
         await radius.blur();
         await button('Reset border-radius').waitFor();
-        await button('Check impact').click();
+        await button('Component actions').click();
+        await page.getByRole('menuitem', {name:'Check impact'}).click();
         const impact = page.locator('.impact');
         for (const width of [390, 1440]) {
             await impact.getByRole('button', { name: String(width), exact: true }).click();
@@ -325,16 +326,17 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     const inspector = page.locator('.instance');
     const label = name => inspector.getByLabel(name, {exact:true});
     const selected = name => label(name).evaluate(el => el.selectedOptions[0].textContent.trim());
-    assert.equal(await button('Inline CSS').getAttribute('aria-pressed'), 'true');
+    assert.equal(await button('Inline CSS').count(), 0);
+    assert.equal(await inspector.locator('.box-model').count(), 0);
     assert.equal(await label('Gap').inputValue(), '3');
     assert.equal(await label('Padding left').inputValue(), '12');
     await label('Gap').fill('17');
     await label('Gap').press('Enter');
-    await page.locator('.box-model .metrics').getByText('17px').waitFor();
+    await page.frameLocator('iframe').first().locator('nav[style*="17px"]').waitFor();
     assert.equal(await nav.evaluate(el => getComputedStyle(el).gap), '17px');
     await button('Reset gap').click();
+    await button('Inspect').click();
     await page.locator('.box-model .metrics').getByText('3px').waitFor();
-    await button('Tailwind').click();
     assert.equal(await selected('Tailwind Gap'), '3px');
     assert.equal(await selected('Tailwind Padding'), '0px 12px');
     assert.equal(await selected('Tailwind Wrap'), 'No wrap');
@@ -384,6 +386,25 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     assert.equal(await selected('Tailwind Gap'), 'gap-6!');
     await page.keyboard.press('Control+z');
     await inspector.getByText(/overrides gap-6/).waitFor();
+    await button('Design properties').click();
+    await button('Layout and spacing').click();
+    await label('Padding left').fill('8');
+    await label('Padding left').press('Enter');
+    await nav.locator('div.p-4.pl-2').waitFor();
+    assert.deepEqual(await nav.locator('div').evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.paddingLeft, style.paddingRight, el.style.paddingLeft];
+    }), ['8px', '16px', '']);
+    await button('Reset padding-left').click();
+    await nav.locator('div.p-4:not(.pl-2)').waitFor();
+    await label('Gap').fill('13');
+    await label('Gap').press('Enter');
+    await button('Use Inline CSS').waitFor();
+    assert.equal(await nav.locator('div').evaluate(el => getComputedStyle(el).gap), '8px');
+    await button('Use Inline CSS').click();
+    await nav.locator('div[style*="13px"]').waitFor();
+    await button('Reset gap').click();
+    await button('Inspect').click();
     await label('Tailwind Padding').selectOption('p-2');
     await nav.locator('.p-2').waitFor();
     assert.equal(await nav.locator('div').evaluate(el => getComputedStyle(el).padding), '8px');

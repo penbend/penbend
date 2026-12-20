@@ -244,19 +244,14 @@ function replace(): void {
     dialog.value?.close();
     emit('swap', source, props.site?.id ?? '');
 }
+
+function show(): void {
+    dialog.value?.showModal();
+}
+
+defineExpose({ available, show });
 </script>
 <template>
-  <ToolButton
-    v-if="available.length"
-    :class="{ item: !site }"
-    :tooltip="$t('swapComponent')"
-    :aria-label="$t('swapComponent')"
-    @click="dialog?.showModal()"
-  >
-    <ArrowLeftRight /><template v-if="!site">
-      {{ $t('swapComponent') }}
-    </template>
-  </ToolButton>
   <DialogSurface
     ref="dialog"
     surface="chrome"

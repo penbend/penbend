@@ -24,6 +24,7 @@ import ElementEditor from './ElementEditor.vue';
 import type { Instance, PropValue } from '../../core/model';
 
 const props = defineProps<{
+    inspect?: boolean;
     owner?: string;
     filledSlots?: string[];
     source: Instance;
@@ -183,10 +184,6 @@ function update(name: string, value?: PropValue): void {
     emit('update', editInstance(props.source, props.child?.id, { [name]: value }));
 }
 
-function preview(key: string, value?: string): void {
-    emit('preview', value === undefined ? undefined : withChanges({ [key]: value }));
-}
-
 function updateMany(changes: Record<string, PropValue | undefined>): void {
     emit('update', withChanges(changes));
 }
@@ -240,229 +237,228 @@ function edit(field: Field, event: Event): void {
       </ToolButton>
     </div>
     <BoxModel
-      v-if="box"
+      v-if="inspect && box"
       :box="box"
       :component="!styleTarget?.element"
     />
-    <span
-      v-if="child?.slot"
-      class="muted truncate"
-      :title="source.path"
-    >{{ $t('slot') }} {{ child.slot }}</span>
-    <template v-if="child?.repeated">
-      <div
-        v-if="itemLabel"
-        class="row"
-      >
-        <label class="prop grow min-w-0">
-          <span>{{ $t('itemLabel') }}</span>
-          <InputControl
-            type="text"
-            maxlength="2000"
-            :value="itemLabel.value"
-            @change="changeItemLabel"
-          />
-        </label>
-        <ToolButton
-          variant="icon"
-          :tooltip="$t('resetText')"
-          :disabled="!source.itemLabels?.[child.id]"
-          @click="changeItemLabel()"
+    <template v-if="!inspect">
+      <span
+        v-if="child?.slot"
+        class="muted truncate"
+        :title="source.path"
+      >{{ $t('slot') }} {{ child.slot }}</span>
+      <template v-if="child?.repeated">
+        <div
+          v-if="itemLabel"
+          class="row"
         >
-          <RotateCcw />
-        </ToolButton>
-      </div>
-      <p class="muted">
-        {{ itemLabel ? $t('repeatLabelScope') : $t('repeatScope') }}
-      </p>
-    </template>
-    <template v-if="outlets">
-      <h4>{{ $t('slots') }}</h4>
+          <label class="prop grow min-w-0">
+            <span>{{ $t('itemLabel') }}</span>
+            <InputControl
+              type="text"
+              maxlength="2000"
+              :value="itemLabel.value"
+              @change="changeItemLabel"
+            />
+          </label>
+          <ToolButton
+            variant="icon"
+            :tooltip="$t('resetText')"
+            :disabled="!source.itemLabels?.[child.id]"
+            @click="changeItemLabel()"
+          >
+            <RotateCcw />
+          </ToolButton>
+        </div>
+        <p class="muted">
+          {{ itemLabel ? $t('repeatLabelScope') : $t('repeatScope') }}
+        </p>
+      </template>
+      <template v-if="outlets">
+        <h4>{{ $t('slots') }}</h4>
+        <div
+          v-for="(initial, name) in outlets"
+          :key="name"
+          v-memo="[owner, initial, source.slots?.[name], filledSlots?.includes(name)]"
+          class="row"
+          :data-outlet="name"
+          :data-owner="owner"
+          :title="$t('dropALayerIntoThisSlot')"
+        >
+          <label class="prop grow min-w-0">
+            <span
+              class="truncate"
+              :title="name"
+            >{{
+              name === 'default' ? 'Default' : name
+            }}</span>
+            <InputControl
+              type="text"
+              maxlength="2000"
+              :aria-label="(name === 'default' ? 'Default' : name) + ' slot'"
+              :value="source.slots?.[name] ?? initial"
+              :placeholder="$t('addText')"
+              @change="setSlot(name, initial, $event.target as HTMLInputElement)"
+              @keydown.esc.stop="cancelSlot($event, source.slots?.[name] ?? initial)"
+            />
+          </label>
+          <ToolButton
+            variant="icon"
+            :tooltip="'Reset ' + name + ' slot'"
+            :disabled="!filledSlots?.includes(name) && source.slots?.[name] === undefined"
+            @click="
+              filledSlots?.includes(name) ? emit('resetSlot', name) : setSlot(name, initial)
+            "
+          >
+            <RotateCcw />
+          </ToolButton>
+        </div>
+        <h4 v-if="definitions?.length">
+          {{ $t('props') }}
+        </h4>
+      </template>
       <div
-        v-for="(initial, name) in outlets"
+        v-for="(label, name) in namedLabels"
         :key="name"
-        v-memo="[owner, initial, source.slots?.[name], filledSlots?.includes(name)]"
+        v-memo="[child?.id, label.value, values['$slot-' + name]]"
         class="row"
-        :data-outlet="name"
-        :data-owner="owner"
-        :title="$t('dropALayerIntoThisSlot')"
       >
-        <label class="prop grow min-w-0">
-          <span
-            class="truncate"
-            :title="name"
-          >{{
-            name === 'default' ? 'Default' : name
-          }}</span>
+        <label class="prop grow min-w-0">{{ name }} {{ $t('slot2') }}
           <InputControl
-            type="text"
             maxlength="2000"
-            :aria-label="(name === 'default' ? 'Default' : name) + ' slot'"
-            :value="source.slots?.[name] ?? initial"
-            :placeholder="$t('addText')"
-            @change="setSlot(name, initial, $event.target as HTMLInputElement)"
-            @keydown.esc.stop="cancelSlot($event, source.slots?.[name] ?? initial)"
+            :value="values['$slot-' + name] ?? label.value"
+            @change="changeLiteral($event, '$slot-' + name, label.value)"
           />
         </label>
         <ToolButton
           variant="icon"
+          class="self-end"
           :tooltip="'Reset ' + name + ' slot'"
-          :disabled="!filledSlots?.includes(name) && source.slots?.[name] === undefined"
-          @click="
-            filledSlots?.includes(name) ? emit('resetSlot', name) : setSlot(name, initial)
-          "
+          :disabled="!('$slot-' + name in values)"
+          @click="update('$slot-' + name)"
         >
           <RotateCcw />
         </ToolButton>
       </div>
-      <h4 v-if="definitions?.length">
-        {{ $t('props') }}
+      <!-- Re-measuring the iframe must not rewrite uncommitted input values. -->
+      <div
+        v-if="literal && !stale"
+        v-memo="[literal, values.$text]"
+        class="row"
+      >
+        <label class="prop grow min-w-0">{{ child?.element ? 'Text' : 'Slot text' }}
+          <InputControl
+            type="text"
+            maxlength="2000"
+            :value="values.$text ?? literal"
+            @change="changeLiteral($event)"
+          />
+        </label>
+        <ToolButton
+          variant="icon"
+          class="self-end"
+          :tooltip="$t('resetText')"
+          :disabled="!('$text' in values)"
+          @click="update('$text')"
+        >
+          <RotateCcw />
+        </ToolButton>
+      </div>
+      <p v-if="restoring.has(key) && !previews.has(key)">
+        {{ $t('restoringPreview') }}
+      </p>
+      <ToolButton
+        v-if="!previews.has(key) && !restoring.has(key)"
+        variant="primary"
+        @click="emit('browse')"
+      >
+        {{ $t('reconnectPreview') }}
+      </ToolButton>
+      <div
+        v-for="f in child && stale ? [] : definitions"
+        :key="f.key"
+        v-memo="[key, f.key, f.kind, f.required, f.initial, values[f.key]]"
+        class="row"
+      >
+        <label class="prop grow min-w-0">
+          <span class="truncate">{{ f.key }}{{ f.required ? ' *' : '' }}</span>
+          <InputControl
+            v-if="f.kind === 'boolean'"
+            variant="bare"
+            class="justify-self-start"
+            type="checkbox"
+            :checked="!!(values[f.key] ?? f.initial)"
+            @change="edit(f, $event)"
+          />
+          <SelectControl
+            v-if="! (f.kind === 'boolean') && (f.options)"
+            :value="values[f.key] ?? f.initial ?? ''"
+            @change="edit(f, $event)"
+          >
+            <option
+              v-if="f.initial === undefined"
+              value=""
+              disabled
+            >{{ $t('default') }}</option>
+            <option
+              v-for="option in f.options"
+              :key="option"
+              :value="option"
+            >
+              {{ option }}
+            </option>
+          </SelectControl>
+          <InputControl
+            v-if="! (f.kind === 'boolean') && ! (f.options)"
+            :type="f.kind === 'number' ? 'number' : 'text'"
+            :value="values[f.key] ?? f.initial ?? ''"
+            @change="edit(f, $event)"
+          />
+        </label>
+        <ToolButton
+          variant="icon"
+          class="self-end"
+          :tooltip="'Reset ' + f.key"
+          :disabled="!(f.key in values)"
+          @click="update(f.key)"
+        >
+          <RotateCcw />
+        </ToolButton>
+      </div>
+      <h4 v-if="!child && styleTarget?.element && !stale">
+        {{ $t('rootStyles') }}
       </h4>
     </template>
-    <div
-      v-for="(label, name) in namedLabels"
-      :key="name"
-      v-memo="[child?.id, label.value, values['$slot-' + name]]"
-      class="row"
-    >
-      <label class="prop grow min-w-0">{{ name }} {{ $t('slot2') }}
-        <InputControl
-          maxlength="2000"
-          :value="values['$slot-' + name] ?? label.value"
-          @change="changeLiteral($event, '$slot-' + name, label.value)"
-        />
-      </label>
-      <ToolButton
-        variant="icon"
-        class="self-end"
-        :tooltip="'Reset ' + name + ' slot'"
-        :disabled="!('$slot-' + name in values)"
-        @click="update('$slot-' + name)"
-      >
-        <RotateCcw />
-      </ToolButton>
-    </div>
-    <!-- Re-measuring the iframe must not rewrite uncommitted input values. -->
-    <div
-      v-if="literal && !stale"
-      v-memo="[literal, values.$text]"
-      class="row"
-    >
-      <label class="prop grow min-w-0">{{ child?.element ? 'Text' : 'Slot text' }}
-        <InputControl
-          type="text"
-          maxlength="2000"
-          :value="values.$text ?? literal"
-          @change="changeLiteral($event)"
-        />
-      </label>
-      <ToolButton
-        variant="icon"
-        class="self-end"
-        :tooltip="$t('resetText')"
-        :disabled="!('$text' in values)"
-        @click="update('$text')"
-      >
-        <RotateCcw />
-      </ToolButton>
-    </div>
-    <p v-if="restoring.has(key) && !previews.has(key)">
-      {{ $t('restoringPreview') }}
-    </p>
-    <ToolButton
-      v-if="!previews.has(key) && !restoring.has(key)"
-      variant="primary"
-      @click="emit('browse')"
-    >
-      {{ $t('reconnectPreview') }}
-    </ToolButton>
-    <p
-      v-if="previews.has(key) && !outlets && !styleTarget?.element && !definitions?.length"
-      class="muted"
-    >
-      {{ $t('noEditablePropsDetected') }}
-    </p>
-    <div
-      v-for="f in child && stale ? [] : definitions"
-      :key="f.key"
-      v-memo="[key, f.key, f.kind, f.required, f.initial, values[f.key]]"
-      class="row"
-    >
-      <label class="prop grow min-w-0">
-        <span class="truncate">{{ f.key }}{{ f.required ? ' *' : '' }}</span>
-        <InputControl
-          v-if="f.kind === 'boolean'"
-          variant="bare"
-          class="justify-self-start"
-          type="checkbox"
-          :checked="!!(values[f.key] ?? f.initial)"
-          @change="edit(f, $event)"
-        />
-        <SelectControl
-          v-if="! (f.kind === 'boolean') && (f.options)"
-          :value="values[f.key] ?? f.initial ?? ''"
-          @change="edit(f, $event)"
-        >
-          <option
-            v-if="f.initial === undefined"
-            value=""
-            disabled
-          >{{ $t('default') }}</option>
-          <option
-            v-for="option in f.options"
-            :key="option"
-            :value="option"
-          >
-            {{ option }}
-          </option>
-        </SelectControl>
-        <InputControl
-          v-if="! (f.kind === 'boolean') && ! (f.options)"
-          :type="f.kind === 'number' ? 'number' : 'text'"
-          :value="values[f.key] ?? f.initial ?? ''"
-          @change="edit(f, $event)"
-        />
-      </label>
-      <ToolButton
-        variant="icon"
-        class="self-end"
-        :tooltip="'Reset ' + f.key"
-        :disabled="!(f.key in values)"
-        @click="update(f.key)"
-      >
-        <RotateCcw />
-      </ToolButton>
-    </div>
-    <h4 v-if="!child && styleTarget?.element && !stale">
-      {{ $t('rootStyles') }}
-    </h4>
     <ElementEditor
       v-if="styleTarget?.element && !stale && previews.has(key)"
       :key="styleTarget.id"
+      :inspect="inspect"
+      :project="source.vite"
+      :spacing="styleTarget.element.spacing"
       :values="source.nested?.[templateId(styleTarget.id)] ?? {}"
       :text-layer="!!styleTarget.texts.length || !!styleTarget.element.label"
       :scope="styleScope"
       :utilities="styleTarget.element.utilities"
       :overridden-classes="box?.overriddenClasses"
+      :important-properties="box?.importantProperties"
       :stylesheet-properties="box?.stylesheetProperties"
       :container="entry?.elements.some((s) => s.id === styleTarget?.id && (s.tree?.close !== undefined || s.element?.forwarded))"
       :style-values="styleTarget.element.style"
       :links="styleTarget.element.links"
       :tokens="{ ...previews.get(key)?.colors, ...overrides }"
       @scope="changeScope"
-      @preview="preview"
       @preview-metrics="previewMetrics"
       @edit="(name, value) => updateMany({ [name]: value })"
       @layout="updateMany"
     />
     <p
-      v-if="child?.locked.length"
+      v-if="inspect && child?.locked.length"
       class="muted"
     >
       {{ $t('controlledByCode') }} {{ child.locked.join(', ') }}
     </p>
     <ToolButton
-      v-if="!child && source.structure"
+      v-if="inspect && !child && source.structure"
       @click="resetTemplate"
     >
       {{ $t('resetTemplateChanges') }}
@@ -474,7 +470,7 @@ function edit(field: Field, event: Event): void {
       {{ $t('sourceChangedPreviousNestedEditsArePaused') }}
     </p>
     <ToolButton
-      v-if="!child && Object.keys(source.nested ?? {}).length"
+      v-if="inspect && !child && Object.keys(source.nested ?? {}).length"
       @click="emit('update', { ...source, nested: {} })"
     >
       {{ $t('resetNestedEdits') }}

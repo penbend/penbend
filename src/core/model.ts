@@ -1,5 +1,4 @@
 import type { Structure } from '../frameworks/vue/structure.ts';
-export const isReact = (path: string) => /\.[jt]sx$/.test(path);
 export type Kind = 'frame' | 'rect' | 'circle' | 'text' | 'image' | 'card' | 'vue'
 export type PropValue = string | number | boolean
 export type Instance = {

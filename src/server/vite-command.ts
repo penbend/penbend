@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isReact } from '../core/model.ts';
+import { capabilities } from '../frameworks/adapter.ts';
 import { renderShared } from '../frameworks/shared/vite.ts';
 import {
     applyPreview,
@@ -148,7 +148,7 @@ try {
         if ('stylesheet' in result && result.stylesheet) {
             const { path, patch } = result.stylesheet;
             respond({ ...result, stylesheet: { path, patch }, writable: canWrite() });
-        } else respond({ ...result, writable: ! isReact(target) && canWrite() });
+        } else respond({ ...result, writable: (typeof target !== 'string' || capabilities(target)?.sourceEdits !== false) && canWrite() });
     }
 } catch (error) {
     respond({

@@ -10,7 +10,6 @@ import {
     descendants,
     forExport,
     frameTag,
-    isReact,
     type Layer,
     limits,
     node,
@@ -21,6 +20,7 @@ import {
     textTags,
     validSlotName,
 } from '../../core/model.ts';
+import { isReact } from '../adapter.ts';
 
 export const variables = (d: Page) => ({
     ...Object.fromEntries(Object.entries(d.tokens).map(([name, value]) => ['--' + name, value])),

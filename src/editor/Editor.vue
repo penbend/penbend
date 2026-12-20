@@ -56,7 +56,6 @@ import {
     empty,
     forExport,
     type Instance,
-    isReact,
     names,
     node,
     placePreview,
@@ -68,6 +67,7 @@ import {
     viewports,
 } from '../core/model';
 import { activeBreakpoint } from '../core/utilities';
+import { capabilities, isReact } from '../frameworks/adapter.ts';
 import { type NestedValues, patchEntry, targets } from '../frameworks/vue/nested';
 import { createdComponents, drawnComponents, expandedHeight } from '../frameworks/vue/structure';
 import { CommandMenu, ControlGroup, type DropdownItem, InputControl, SegmentedControl, shortcut, Toolbar, ToolButton } from '../ui';
@@ -2230,7 +2230,7 @@ const projectActions = computed(() => {
         v-if="
           !multiple &&
             layer?.source?.vite &&
-            !isReact(layer.source.path) &&
+            capabilities(layer.source.path)?.impact &&
             localCatalog?.id === layer.source.vite &&
             previewFor(layer.source)?.isPage === false
         "

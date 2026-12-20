@@ -1,4 +1,5 @@
 export default {
+    placeTheFileBesideExamplePlaceCardVueAnd: 'Copy src/editor/canvas/LegacyCard.vue beside your export as PlaceCard.vue. Copy public/photos and install @lucide/vue.',
     'placeCardProps': 'PlaceCard props',
     localLoading: 'Opening Penbend…',
     localCloud: 'Sign in to Cloud',

@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { parse } from '@vue/compiler-dom';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 
-import { add, isReact, type Page } from '../core/model.ts';
+import { add, type Page } from '../core/model.ts';
 import { tokenLiteral } from '../core/theme.ts';
+import { isReact } from '../frameworks/adapter.ts';
 import { reactComponent } from '../frameworks/react/inspect.ts';
 import { indexProject, previewFile, viteProject } from '../frameworks/shared/vite.ts';
 import { declaredProps } from '../frameworks/vue/props.ts';

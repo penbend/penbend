@@ -4,7 +4,8 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { creationName } from '../../core/creation';
-import { forExport, isReact, type Layer, type Page } from '../../core/model';
+import { forExport, type Layer, type Page } from '../../core/model';
+import { isReact } from '../../frameworks/adapter.ts';
 import { exportPath, exportVue, isolate } from '../../frameworks/vue/export';
 import { patchEntry } from '../../frameworks/vue/nested';
 import { templateDiff } from '../../frameworks/vue/structure';

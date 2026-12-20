@@ -1,5 +1,17 @@
 <script setup lang="ts">
-import { File, Hand, Maximize, Minus, Monitor, MousePointer2, Plus, Smartphone, Tablet, Workflow, X } from '@lucide/vue';
+import {
+    File,
+    Hand,
+    Maximize,
+    Minus,
+    Monitor,
+    MousePointer2,
+    Plus,
+    Smartphone,
+    Tablet,
+    Workflow,
+    X,
+} from '@lucide/vue';
 import { computed, onMounted, onUnmounted, ref, shallowReactive } from 'vue';
 
 import { isReact } from '../../frameworks/adapter';
@@ -10,88 +22,139 @@ import { useImpactCamera } from './useImpactCamera';
 import { comparePage, localCatalog } from './vite';
 
 import type { Instance, Layer, PropValue } from '../../core/model';
-const props = defineProps<{ source: Instance; contexts: Layer[]; colors?: Record<string, string> }>();
+
+const props = defineProps<{
+    source: Instance;
+    contexts: Layer[];
+    colors?: Record<string, string>;
+}>();
 defineEmits<{ close: [] }>();
 const pages =
-    localCatalog.value?.entries.filter((e) => e.type === 'page' && e.path !== props.source.path && isReact(e.path) === isReact(props.source.path)) ?? [];
+    localCatalog.value?.entries.filter(
+        (entry) =>
+            entry.type === 'page' &&
+            entry.path !== props.source.path &&
+            isReact(entry.path) === isReact(props.source.path),
+    ) ?? [];
 const sizes = [
     { icon: Smartphone, width: 390 },
     { icon: Tablet, width: 768 },
     { icon: Monitor, width: 1440 },
 ];
 const camera = useImpactCamera();
-const width = ref(768),
-    index = ref(0),
-    fields = ref<Field[]>([]);
+const width = ref(768);
+const index = ref(0);
+const fields = ref<Field[]>([]);
 const contextIds = ref<Record<number, string>>({});
 const choices = computed(() =>
     props.contexts.filter(
-        (n) => n.source?.vite === props.source.vite && n.source?.path === pages[index.value]?.path,
+        (layer) =>
+            layer.source?.vite === props.source.vite &&
+            layer.source?.path === pages[index.value]?.path,
     ),
 );
-function changeContext(e: Event) {
-    const i = index.value;
-    const id = (e.target as HTMLSelectElement).value;
-    contextIds.value[i] = id;
-    values.value[i] = { ...choices.value.find((n) => n.id === id)?.source?.values };
+
+function changeContext(event: Event): void {
+    const currentIndex = index.value;
+    const id = (event.target as HTMLSelectElement).value;
+    contextIds.value[currentIndex] = id;
+    values.value[currentIndex] = {
+        ...choices.value.find((layer) => layer.id === id)?.source?.values,
+    };
     fields.value = [];
-    delete results[i];
-    void check(i);
+    delete results[currentIndex];
+    void check(currentIndex);
 }
+
 const empty = {};
 const values = ref<Record<number, Record<string, PropValue>>>({});
 const version = previews.get(keyFor(props.source))?.version;
 const reviewed = previewFor(props.source)?.version;
-type Result = Awaited<ReturnType<typeof comparePage>>
+
+type Result = Awaited<ReturnType<typeof comparePage>>;
+
 const results = shallowReactive<Record<number, Result | { error: string }>>({});
 const current = computed(() => results[index.value]);
-const busy = ref(- 1);
+const busy = ref(-1);
 const remaining = computed(() => pages.length - Object.keys(results).length);
 let closed = false;
-async function check(start?: number) {
-    if (busy.value !== - 1 || ! version) return;
+
+async function check(start?: number): Promise<void> {
+    if (busy.value !== -1 || ! version) {
+        return;
+    }
+
     const batch =
         start === undefined
             ? pages
-                  .map((_, i) => i)
-                  .filter((i) => ! results[i])
+                  .map((_, index) => index)
+                  .filter((index) => ! results[index])
                   .slice(0, 4)
             : [start];
-    for (const i of batch) {
-        if (closed) return;
-        busy.value = i;
+
+    for (const currentIndex of batch) {
+        if (closed) {
+            return;
+        }
+
+        busy.value = currentIndex;
+
         try {
-            results[i] = await comparePage(
+            results[currentIndex] = await comparePage(
                 props.source,
                 version,
                 reviewed,
-                pages[i],
-                props.contexts.find((n) => n.id === contextIds.value[i])?.source,
+                pages[currentIndex],
+                props.contexts.find((layer) => layer.id === contextIds.value[currentIndex])?.source,
             );
-        } catch (e) {
-            results[i] = { error: String(e) };
+        } catch (currentError) {
+            results[currentIndex] = { error: String(currentError) };
         }
     }
-    busy.value = - 1;
+
+    busy.value = -1;
 }
-function select(i: number) {
-    if (i === index.value) return;
+
+function select(currentIndex: number): void {
+    if (currentIndex === index.value) {
+        return;
+    }
+
     fields.value = [];
-    index.value = i;
-    if (! results[i] && busy.value === - 1) void check(i);
+    index.value = currentIndex;
+
+    if (! results[currentIndex] && busy.value === -1) {
+        void check(currentIndex);
+    }
 }
-function status(i: number) {
-    const result = results[i];
-    if (busy.value === i) return 'Checking…';
-    if (! result) return 'Unchecked';
-    if ('error' in result) return 'Failed';
-    return { none: 'No import found', direct: 'Direct', indirect: 'Indirect', dynamic: 'Lazy import' }[
-        result.relation
-    ];
+
+function status(index: number): string {
+    const result = results[index];
+
+    if (busy.value === index) {
+        return 'Checking…';
+    }
+
+    if (! result) {
+        return 'Unchecked';
+    }
+
+    if ('error' in result) {
+        return 'Failed';
+    }
+
+    return {
+        none: 'No import found',
+        direct: 'Direct',
+        indirect: 'Indirect',
+        dynamic: 'Lazy import',
+    }[result.relation];
 }
-function toggle(key: string, checked: boolean) {
+
+function toggle(key: string, checked: boolean): void {
     values.value[index.value] = { ...values.value[index.value], [key]: checked };
 }
+
 onMounted(() => {
     void check();
 });

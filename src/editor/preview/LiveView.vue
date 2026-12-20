@@ -24,18 +24,19 @@ import {
 import { buildVariant, sharedDocument } from './vite';
 
 import type { Instance, Layer } from '../../core/model';
+
 const props = defineProps<{
-    candidate?: import('./session').Preview
-    layerId: string
-    slotColor?: string
-    hugWidth?: boolean
-    fillWidth?: boolean
-    fillHeight?: boolean
-    slotLayers?: { id: string; name: string; before: boolean; w: number; h: number }[]
-    hoverChild?: string
-    source: Instance
-    definitions?: Layer[]
-    colors?: Record<string, string>
+    candidate?: import('./session').Preview;
+    layerId: string;
+    slotColor?: string;
+    hugWidth?: boolean;
+    fillWidth?: boolean;
+    fillHeight?: boolean;
+    slotLayers?: { id: string; name: string; before: boolean; w: number; h: number }[];
+    hoverChild?: string;
+    source: Instance;
+    definitions?: Layer[];
+    colors?: Record<string, string>;
 }>();
 const key = computed(() => keyFor(props.source));
 const emit = defineEmits<{ ready: []; error: [message: string] }>();
@@ -44,43 +45,64 @@ const composed = ref('');
 const dependencies = computed(
     () =>
         props.definitions?.filter(
-            (d) =>
-                d.source?.vite === props.source.vite &&
-                preview.value?.dependencies?.includes(d.source!.path.split('/').slice(1).join('/')),
+            (layer) =>
+                layer.source?.vite === props.source.vite &&
+                preview.value?.dependencies?.includes(
+                    layer.source!.path.split('/').slice(1).join('/'),
+                ),
         ) ?? [],
 );
 const doc = computed(() => composed.value || preview.value?.document);
 const frame = ref<HTMLIFrameElement>();
 const slotHits = ref<TextHit[]>([]);
-const error = ref(''),
-    ready = ref(false);
-const failure = computed(() => error.value || (doc.value ? undefined : restoreFailures.get(key.value)));
+const error = ref('');
+const ready = ref(false);
+const failure = computed(
+    () => error.value || (doc.value ? undefined : restoreFailures.get(key.value)),
+);
 const loading = computed(() => {
-    if (failure.value || ready.value) return false;
-    return !! doc.value || restoring.has(key.value) || (!! props.source.structure && previews.has(key.value));
+    if (failure.value || ready.value) {
+        return false;
+    }
+
+    return (
+        !! doc.value ||
+        restoring.has(key.value) ||
+        (!! props.source.structure && previews.has(key.value))
+    );
 });
 // Use saved text only to estimate geometry. No component code runs in the editor.
 const label = computed(() => props.source.values.label);
 const skeletonWidth = computed(() => {
     const text = props.source.slots?.default;
+
     return props.hugWidth && text ? `calc(${text.length}ch + 24px)` : '100%';
 });
 watch(error, (value) => {
-    if (value) emit('error', value);
+    if (value) {
+        emit('error', value);
+    }
 });
 let timer = 0;
-function send() {
-    if (! ready.value) return;
+
+function send(): void {
+    if (! ready.value) {
+        return;
+    }
+
     let overrides;
+
     try {
         overrides = previewEdits(
             preview.value?.entry,
             JSON.parse(JSON.stringify(props.source.nested ?? {})),
         );
-    } catch (e) {
-        error.value = String(e);
+    } catch (currentError) {
+        error.value = String(currentError);
+
         return;
     }
+
     frame.value?.contentWindow?.postMessage(
         {
             action: 'props',
@@ -88,8 +110,9 @@ function send() {
                 ...new Set(
                     preview.value?.entry?.elements.flatMap(
                         (site) =>
-                            site.element?.classes?.fields.flatMap((f) => (f.media ? [f.media] : [])) ??
-                            [],
+                            site.element?.classes?.fields.flatMap((utility) =>
+                                utility.media ? [utility.media] : [],
+                            ) ?? [],
                     ),
                 ),
             ],
@@ -100,83 +123,140 @@ function send() {
             measureComponent: preview.value?.isPage === false,
             measureSlots: !! preview.value?.entry?.slots,
             slots: { ...props.source.slots },
-            slotLayers: props.slotLayers?.map((n) => ({ ...n })),
+            slotLayers: props.slotLayers?.map((slotLayer) => ({ ...slotLayer })),
             colors: { ...props.colors },
             ...overrides,
         },
         '*',
     );
 }
-function receive(e: MessageEvent) {
+
+function receive(event: MessageEvent): void {
     if (
         ! frame.value ||
-        e.source !== frame.value.contentWindow ||
-        e.origin !== 'null' ||
-        e.data?.preview !== true
-    )
-        return;
-    clearTimeout(timer);
-    if (typeof e.data.error === 'string') {
-        error.value = e.data.error.slice(0, 250);
+        event.source !== frame.value.contentWindow ||
+        event.origin !== 'null' ||
+        event.data?.preview !== true
+    ) {
         return;
     }
+
+    clearTimeout(timer);
+
+    if (typeof event.data.error === 'string') {
+        error.value = event.data.error.slice(0, 250);
+
+        return;
+    }
+
     const entry = preview.value?.entry;
-    if (Array.isArray(e.data.sites)) {
-        const height = e.data.componentHeight;
-        if (preview.value?.isPage === false && Number.isInteger(height) && height > 0 && height <= 9999)
+
+    if (Array.isArray(event.data.sites)) {
+        const height = event.data.componentHeight;
+
+        if (
+            preview.value?.isPage === false &&
+            Number.isInteger(height) &&
+            height > 0 &&
+            height <= 9999
+        ) {
             componentHeights.set(props.layerId, height);
-        else componentHeights.delete(props.layerId);
-        if (! entry) return;
-        if (e.data.overflow === true) horizontalOverflow.add(props.layerId);
-        else horizontalOverflow.delete(props.layerId);
-        if (props.slotLayers?.length && Array.isArray(e.data.slotBoxes)) {
+        } else {
+            componentHeights.delete(props.layerId);
+        }
+
+        if (! entry) {
+            return;
+        }
+
+        if (event.data.overflow === true) {
+            horizontalOverflow.add(props.layerId);
+        } else {
+            horizontalOverflow.delete(props.layerId);
+        }
+
+        if (props.slotLayers?.length && Array.isArray(event.data.slotBoxes)) {
             const boxes: Record<string, SlotBox> = {};
-            for (const b of e.data.slotBoxes.slice(0, props.slotLayers.length)) {
+
+            for (const slotBox of event.data.slotBoxes.slice(0, props.slotLayers.length)) {
                 if (
-                    ! b ||
-                    ! props.slotLayers.some((item) => item.id === b.id) ||
-                    ! [b.x, b.y, b.w, b.h].every(Number.isFinite)
-                )
+                    ! slotBox ||
+                    ! props.slotLayers.some((item) => item.id === slotBox.id) ||
+                    ! [slotBox.x, slotBox.y, slotBox.w, slotBox.h].every(Number.isFinite)
+                ) {
                     continue;
-                const color = typeof b.color === 'string' && b.color.length <= 120 ? b.color : undefined;
-                boxes[b.id] = { x: b.x, y: b.y, w: b.w, h: b.h, color };
+                }
+
+                const color =
+                    typeof slotBox.color === 'string' && slotBox.color.length <= 120
+                        ? slotBox.color
+                        : undefined;
+                boxes[slotBox.id] = {
+                    x: slotBox.x,
+                    y: slotBox.y,
+                    w: slotBox.w,
+                    h: slotBox.h,
+                    color,
+                };
             }
-            if (JSON.stringify(boxes) !== JSON.stringify(slotPositions.get(props.layerId)))
+
+            if (JSON.stringify(boxes) !== JSON.stringify(slotPositions.get(props.layerId))) {
                 slotPositions.set(props.layerId, boxes);
-        } else slotPositions.delete(props.layerId);
-        const width = e.data.inlineWidth;
-        if (entry.slots && Number.isInteger(width) && width > 0 && width <= 9999)
+            }
+        } else {
+            slotPositions.delete(props.layerId);
+        }
+
+        const width = event.data.inlineWidth;
+
+        if (entry.slots && Number.isInteger(width) && width > 0 && width <= 9999) {
             inlineWidths.set(props.layerId, width);
-        else inlineWidths.delete(props.layerId);
+        } else {
+            inlineWidths.delete(props.layerId);
+        }
+
         slotHits.value = entry.slots
-            ? readTextHits({}, e.data.slotHits).filter(
+            ? readTextHits({}, event.data.slotHits).filter(
                   (hit) =>
                       Object.hasOwn(entry.slots!, hit.key) &&
                       hit.value === (props.source.slots?.[hit.key] ?? entry.slots![hit.key]),
               )
             : [];
-        childViews.set(props.layerId, readChildren(entry, e.data.sites, e.data.media));
+        childViews.set(props.layerId, readChildren(entry, event.data.sites, event.data.media));
+
         return;
     }
-    if (! Array.isArray(e.data.fields)) return;
-    fields.set(key.value, readFields(e.data.fields));
+
+    if (! Array.isArray(event.data.fields)) {
+        return;
+    }
+
+    fields.set(key.value, readFields(event.data.fields));
     ready.value = true;
     emit('ready');
     send();
 }
+
 watch(
     [() => previews.get(key.value), () => JSON.stringify(props.source.structure)],
     async ([base], _, onCleanup) => {
         const structure = props.source.structure;
-        if (! base || ! structure || preview.value) return;
+
+        if (! base || ! structure || preview.value) {
+            return;
+        }
+
         let stale = false;
         onCleanup(() => {
             stale = true;
         });
+
         try {
             await buildVariant(base, structure);
-        } catch (e) {
-            if (! stale) error.value = String(e);
+        } catch (currentError) {
+            if (! stale) {
+                error.value = String(currentError);
+            }
         }
     },
     { immediate: true },
@@ -185,17 +265,25 @@ watch(
     [preview, () => JSON.stringify(dependencies.value)],
     ([base], _, cleanup) => {
         composed.value = '';
-        if (! base || ! dependencies.value.length) return;
+
+        if (! base || ! dependencies.value.length) {
+            return;
+        }
+
         let stale = false;
         cleanup(() => {
             stale = true;
         });
         void sharedDocument(base, props.source, dependencies.value)
-            .then((doc) => {
-                if (! stale) composed.value = doc;
+            .then((document) => {
+                if (! stale) {
+                    composed.value = document;
+                }
             })
-            .catch((e) => {
-                if (! stale) error.value = String(e);
+            .catch((currentError) => {
+                if (! stale) {
+                    error.value = String(currentError);
+                }
             });
     },
     { immediate: true },
@@ -222,8 +310,10 @@ watch(
         ready.value = false;
         error.value = '';
         clearTimeout(timer);
-        if (doc.value)
+
+        if (doc.value) {
             timer = window.setTimeout(() => (error.value = 'The preview did not start.'), 8000);
+        }
     },
     { immediate: true },
 );

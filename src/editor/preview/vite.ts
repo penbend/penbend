@@ -6,28 +6,33 @@ import { createdComponents, type Structure } from '../../frameworks/vue/structur
 import { sandboxDocument } from './document';
 import { activate, type Preview, previewFor, rememberVariant, restorePaused } from './session';
 
-import type { Instance } from '../../core/model';
+import type { ComponentInputs, Creation } from '../../core/creation.ts';
+import type { Instance, Layer, PropValue } from '../../core/model';
 import type { Entry } from '../../frameworks/shared/scan';
 
-export type Catalog = {
-    stack?: string[]
+export interface Catalog {
+    stack?: string[];
     interrupted?: {
-        id: string
-        files: { path: string; before: string | null; state: 'original' | 'updated' | 'conflict' }[]
-    }
+        id: string;
+        files: {
+            path: string;
+            before: string | null;
+            state: 'original' | 'updated' | 'conflict';
+        }[];
+    };
     pending?: {
-        fingerprint: string
-        files: { path: string; state: 'created' | 'ready' | 'conflict' | 'missing' }[]
-    }
-    folders: string[]
-    writable: boolean
-    id: string
-    name: string
-    config?: string
-    setup?: string
-    css?: string
-    entries: Entry[]
-    skipped: number
+        fingerprint: string;
+        files: { path: string; state: 'created' | 'ready' | 'conflict' | 'missing' }[];
+    };
+    folders: string[];
+    writable: boolean;
+    id: string;
+    name: string;
+    config?: string;
+    setup?: string;
+    css?: string;
+    entries: Entry[];
+    skipped: number;
 }
 
 export class StaleFile extends Error {
@@ -37,6 +42,7 @@ export class StaleFile extends Error {
         this.disk = disk;
     }
 }
+
 async function request<T>(url: string, body?: object, signal?: AbortSignal): Promise<T> {
     const response = await fetch(url, {
         signal,
@@ -47,50 +53,79 @@ async function request<T>(url: string, body?: object, signal?: AbortSignal): Pro
                 ? { 'X-Design-File': location.pathname.slice(7) }
                 : {}),
             'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')!.content,
+            'X-CSRF-TOKEN':
+                document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')!.content,
         },
         body: body ? JSON.stringify(body) : undefined,
     });
-    if (response.status === 419) throw Error('Session expired. Reload the editor and reconnect.');
+
+    if (response.status === 419) {
+        throw new Error('Session expired. Reload the editor and reconnect.');
+    }
+
     const result = await response.json();
-    if (response.status === 409 && typeof result.disk === 'string')
+
+    if (response.status === 409 && typeof result.disk === 'string') {
         throw new StaleFile(result.error, result.disk);
-    if (! response.ok) throw Error(result.error || result.message || 'Vite could not load this project.');
+    }
+
+    if (! response.ok) {
+        throw new Error(result.error || result.message || 'Vite could not load this project.');
+    }
+
     return result;
 }
+
 export const localCatalog = shallowRef<Catalog>();
 // Opening a managed canvas starts the library and preview restore together.
 // Share only an in-flight read so the next refresh still checks the filesystem.
 const loading = new Map<string, Promise<Catalog>>();
 export const selectedRoot = shallowRef('');
-export function selectRoot(id: string) {
+
+export function selectRoot(id: string): void {
     selectedRoot.value = id;
 }
-export function loadCatalog(id = selectedRoot.value) {
+
+export function loadCatalog(id = selectedRoot.value): Promise<Catalog> {
     const key = selectedRoot.value ? id : '';
+
     if (! loading.has(key)) {
         const url = '/vite-project' + (key ? '?id=' + encodeURIComponent(key) : '');
-        loading.set(key, request<Catalog>(url).finally(() => loading.delete(key)));
+        loading.set(
+            key,
+            request<Catalog>(url).finally(() => loading.delete(key)),
+        );
     }
+
     return loading.get(key)!;
 }
 
 type ViteResult = Pick<
     Preview,
     'entry' | 'colors' | 'version' | 'theme' | 'dependencies' | 'diagnostics'
-> & { js: string; css: string; exportName?: string }
-const projectPath = (source: Instance) => source.path.split('/').slice(1).join('/');
+> & { js: string; css: string; exportName?: string };
 
-function previewDocument({ js, css }: Pick<ViteResult, 'js' | 'css'>) {
+function projectPath(source: Instance): string {
+    return source.path.split('/').slice(1).join('/');
+}
+
+function previewDocument({ js, css }: Pick<ViteResult, 'js' | 'css'>): string {
     return sandboxDocument(
         'window.addEventListener("error",event=>parent.postMessage({preview:true,error:event.message},"*"));',
-        'document.head.appendChild(document.createElement("style")).textContent=' + JSON.stringify(css),
+        'document.head.appendChild(document.createElement("style")).textContent=' +
+            JSON.stringify(css),
         js,
     );
 }
 
-function makePreview(source: Instance, isPage: boolean, result: ViteResult, writable: boolean): Preview {
+function makePreview(
+    source: Instance,
+    isPage: boolean,
+    result: ViteResult,
+    writable: boolean,
+): Preview {
     const { colors, entry, version, theme } = result;
+
     return {
         dependencies: result.dependencies,
         diagnostics: result.diagnostics,
@@ -105,22 +140,45 @@ function makePreview(source: Instance, isPage: boolean, result: ViteResult, writ
     };
 }
 
-export type OpeningLibrary = {
-    catalog: Catalog
-    previews: Record<string, ViteResult & { writable: boolean }>
+export interface OpeningLibrary {
+    catalog: Catalog;
+    previews: Record<string, ViteResult & { writable: boolean }>;
 }
 
 // The server verified this catalog and these base builds in one filesystem pass.
 // Activate them before the first canvas render. LiveView applies each instance's edits.
-export function openLibrary({ catalog, previews }: OpeningLibrary) {
+export function openLibrary({ catalog, previews }: OpeningLibrary): void {
     localCatalog.value = catalog;
-    if (restorePaused.value) return;
+
+    if (restorePaused.value) {
+        return;
+    }
+
     for (const [path, result] of Object.entries(previews)) {
         const file = catalog.entries.find((entry) => entry.path === path);
-        if (! file || file.type === 'css') continue;
+
+        if (! file || file.type === 'css') {
+            continue;
+        }
+
         const source = { path, vite: catalog.id, stylesheet: catalog.css, values: {} };
         activate(makePreview(source, file.type === 'page', result, result.writable));
     }
+}
+
+export interface PageComparison {
+    lines: number[] | undefined;
+    overrides:
+        | {
+              nested: { [x: string]: Record<string, PropValue> };
+              classes: Record<string, string>;
+              texts: Record<string, string>;
+          }
+        | undefined;
+    relation: 'direct' | 'indirect' | 'dynamic' | 'none';
+    measurable: boolean | undefined;
+    before: string | undefined;
+    after: string | undefined;
 }
 
 export async function comparePage(
@@ -129,17 +187,23 @@ export async function comparePage(
     reviewed: string | undefined,
     page: Entry,
     context?: Instance,
-) {
+): Promise<PageComparison> {
     const active = context && previewFor(context);
-    if (context && ! active?.version) throw Error('Reconnect the page draft before comparing.');
+
+    if (context && ! active?.version) {
+        throw new Error('Reconnect the page draft before comparing.');
+    }
 
     const result = await request<{
-        relation: 'direct' | 'indirect' | 'dynamic' | 'none'
-        measurable?: boolean
-        before?: ViteResult
-        after?: ViteResult
+        relation: 'direct' | 'indirect' | 'dynamic' | 'none';
+        measurable?: boolean;
+        before?: ViteResult;
+        after?: ViteResult;
     }>('/vite-impact', {
-        consumerStructure: context?.structure && { ...context.structure, reviewed: active?.version },
+        consumerStructure: context?.structure && {
+            ...context.structure,
+            reviewed: active?.version,
+        },
         id: source.vite,
         path: projectPath(source),
         consumer: page.path.split('/').slice(1).join('/'),
@@ -147,51 +211,76 @@ export async function comparePage(
         edits: source.nested ?? {},
         structure: source.structure && { ...source.structure, reviewed },
     });
+
     if (
         active &&
         result.before &&
         [result.before, result.after].some((output) => output && output.version !== active.version)
-    )
-        throw Error('The saved page changed. Refresh previews and review the page draft.');
-    if (context?.nested && active?.entry) patchEntry(active.entry, context.nested);
+    ) {
+        throw new Error('The saved page changed. Refresh previews and review the page draft.');
+    }
+
+    if (context?.nested && active?.entry) {
+        patchEntry(active.entry, context.nested);
+    }
+
     const overrides = active
         ? previewEdits(active.entry, JSON.parse(JSON.stringify(context?.nested ?? {})))
         : undefined;
     const lines = result.before?.entry?.sites
-        .filter((s) => s.componentPath === projectPath(source))
-        .map((s) => s.line);
-    const doc = (data?: ViteResult) => data && makePreview(source, true, data, false).document;
+        .filter((site) => site.componentPath === projectPath(source))
+        .map((site) => site.line);
+
+    function currentDocument(data?: ViteResult): string | undefined {
+        return data && makePreview(source, true, data, false).document;
+    }
+
     return {
         lines,
         overrides,
         relation: result.relation,
         measurable: result.measurable,
-        before: doc(result.before),
-        after: doc(result.after),
+        before: currentDocument(result.before),
+        after: currentDocument(result.after),
     };
 }
 
-export type Proposal = {
-    version: string
-    edits: NestedValues
-    structure?: Structure
-    fingerprint?: string
+export interface Proposal {
+    version: string;
+    edits: NestedValues;
+    structure?: Structure;
+    fingerprint?: string;
 }
-export async function reviewVite(preview: Preview, proposal: Proposal, expected: string) {
+
+export async function reviewVite(
+    preview: Preview,
+    proposal: Proposal,
+    expected: string,
+): Promise<{ doc: string; fingerprint: string }> {
     const source = preview.source;
     const result = await request<ViteResult & { fingerprint: string }>('/vite-review', {
         ...proposal,
         id: source.vite,
         path: projectPath(source),
     });
-    if (result.entry?.source !== expected || ! result.fingerprint)
-        throw Error('The compiled source differs from the diff. Refresh previews and review again.');
+
+    if (result.entry?.source !== expected || ! result.fingerprint) {
+        throw new Error(
+            'The compiled source differs from the diff. Refresh previews and review again.',
+        );
+    }
+
     return {
         doc: makePreview(source, preview.isPage, result, false).document,
         fingerprint: result.fingerprint,
     };
 }
-export async function renderVite(source: Instance, isPage: boolean, apply?: Proposal): Promise<Preview> {
+
+export async function renderVite(
+    source: Instance,
+    isPage: boolean,
+    apply?: Proposal,
+): Promise<Preview> {
     const result = await request<ViteResult & { writable: boolean }>(
         apply ? '/vite-apply' : '/vite-preview',
         {
@@ -200,10 +289,14 @@ export async function renderVite(source: Instance, isPage: boolean, apply?: Prop
             path: projectPath(source),
         },
     );
+
     return makePreview(source, isPage, result, result.writable);
 }
 
-export async function applyColors(active: Preview[], edits: Record<string, string>) {
+export async function applyColors(
+    active: Preview[],
+    edits: Record<string, string>,
+): Promise<Preview[]> {
     const { source, theme } = active[0];
     const { previews, writable } = await request<{ previews: ViteResult[]; writable: boolean }>(
         '/vite-theme',
@@ -212,29 +305,48 @@ export async function applyColors(active: Preview[], edits: Record<string, strin
             path: theme!.path,
             version: theme!.version,
             edits,
-            entries: active.map((p) => ({ path: projectPath(p.source), version: p.version })),
+            entries: active.map((preview) => ({
+                path: projectPath(preview.source),
+                version: preview.version,
+            })),
         },
     );
-    return previews.map((result, i) => makePreview(active[i].source, active[i].isPage, result, writable));
+
+    return previews.map((result, index) =>
+        makePreview(active[index].source, active[index].isPage, result, writable),
+    );
 }
 
 // Linked views can reconnect simultaneously after reload. Share the in-flight compile.
 const builds = new WeakMap<Preview, Map<string, Promise<Preview>>>();
-export function buildVariant(base: Preview, structure: Structure) {
+
+export function buildVariant(base: Preview, structure: Structure): Promise<Preview> {
     const key = JSON.stringify(structure);
     let pending = builds.get(base);
-    if (! pending) builds.set(base, (pending = new Map()));
+
+    if (! pending) {
+        builds.set(base, (pending = new Map()));
+    }
+
     const existing = pending.get(key);
-    if (existing) return existing;
+
+    if (existing) {
+        return existing;
+    }
+
     const job = compileVariant(base, structure).finally(() => pending.delete(key));
     pending.set(key, job);
+
     return job;
 }
-async function compileVariant(base: Preview, structure: Structure) {
-    if (base.version !== structure.version)
-        throw Error(
+
+async function compileVariant(base: Preview, structure: Structure): Promise<Preview> {
+    if (base.version !== structure.version) {
+        throw new Error(
             'The original file changed. Reset this template draft or reconnect its original source.',
         );
+    }
+
     const result = await request<ViteResult & { writable: boolean }>('/vite-preview', {
         id: base.source.vite,
         path: projectPath(base.source),
@@ -242,52 +354,72 @@ async function compileVariant(base: Preview, structure: Structure) {
     });
     const preview = makePreview(base.source, base.isPage, result, result.writable);
     rememberVariant(base, structure, preview);
+
     return preview;
+}
+
+export interface CreationPlan {
+    baseline: string | undefined;
+    fingerprint: string;
+    patch: string;
+    writable: boolean;
+    files: {
+        entry: Entry;
+        path: string;
+        code: string;
+        patch: string | undefined;
+        preview: Preview;
+    }[];
 }
 
 export async function planCreation(
     catalog: Catalog,
-    design: import('../../core/creation').Creation,
+    design: Creation,
     fingerprint?: string,
-) {
+): Promise<CreationPlan> {
     const result = await request<{
-        baseline?: Pick<ViteResult, 'js' | 'css'>
+        baseline?: Pick<ViteResult, 'js' | 'css'>;
         files: {
-            entry: Entry
-            path: string
-            code: string
-            patch?: string
-            isPage: boolean
-            preview: ViteResult
-        }[]
-        fingerprint: string
-        writable: boolean
-        patch: string
+            entry: Entry;
+            path: string;
+            code: string;
+            patch?: string;
+            isPage: boolean;
+            preview: ViteResult;
+        }[];
+        fingerprint: string;
+        writable: boolean;
+        patch: string;
     }>(fingerprint ? '/vite-create' : '/vite-plan', { id: catalog.id, design, fingerprint });
+
     return {
         baseline: result.baseline && previewDocument(result.baseline),
         fingerprint: result.fingerprint,
         patch: result.patch,
         writable: result.writable,
-        files: result.files.map((f) => {
+        files: result.files.map((file) => {
             const source = {
-                path: catalog.name + '/' + f.path,
+                path: catalog.name + '/' + file.path,
                 vite: catalog.id,
                 stylesheet: catalog.css,
                 values: {},
             };
+
             return {
-                entry: f.entry,
-                path: f.path,
-                code: f.code,
-                patch: f.patch,
-                preview: makePreview(source, f.isPage, f.preview, result.writable),
+                entry: file.entry,
+                path: file.path,
+                code: file.code,
+                patch: file.patch,
+                preview: makePreview(source, file.isPage, file.preview, result.writable),
             };
         }),
     };
 }
 
-export function recoverFiles(project: Catalog, operation: 'finish' | 'release') {
+export function recoverFiles(
+    project: Catalog,
+    operation: 'finish' | 'release',
+): Promise<{ finished: boolean }> {
     return request<{ finished: boolean }>('/vite-recover', {
         id: project.id,
         fingerprint: project.pending?.fingerprint,
@@ -295,56 +427,100 @@ export function recoverFiles(project: Catalog, operation: 'finish' | 'release') 
     });
 }
 
-export type ChangeInput = { base: Preview; expected: string; proposal: Proposal }
+export interface ChangeInput {
+    base: Preview;
+    expected: string;
+    proposal: Proposal;
+}
+
+export interface CombinedDrafts {
+    patch: string;
+    writable: boolean;
+    fingerprint: string;
+    stylesheet: { path: string; patch: string } | undefined;
+    files: {
+        preview: Preview;
+        path: string;
+        patch: string;
+        created: boolean;
+        related: string[];
+        doc: string;
+    }[];
+}
+
 export async function combineDrafts(
     drafts: ChangeInput[],
     fingerprint?: string,
     theme?: { path: string; version: string; edits: Record<string, string> },
     signal?: AbortSignal,
-) {
+): Promise<CombinedDrafts> {
     const id = drafts[0]?.base.source.vite;
-    if (! id || drafts.some((d) => d.base.source.vite !== id))
-        throw Error('Choose files in the same project.');
-    const files = drafts.map(({ base, proposal }) => ({ path: projectPath(base.source), ...proposal }));
+
+    if (! id || drafts.some((change) => change.base.source.vite !== id)) {
+        throw new Error('Choose files in the same project.');
+    }
+
+    const files = drafts.map(({ base, proposal }) => ({
+        path: projectPath(base.source),
+        ...proposal,
+    }));
     const result = await request<{
         files: {
-            path: string
-            related: string[]
-            patch: string
-            preview: ViteResult
-            created: boolean
-        }[]
-        patch: string
-        writable: boolean
-        fingerprint: string
-        stylesheet?: { path: string; patch: string }
+            path: string;
+            related: string[];
+            patch: string;
+            preview: ViteResult;
+            created: boolean;
+        }[];
+        patch: string;
+        writable: boolean;
+        fingerprint: string;
+        stylesheet?: { path: string; patch: string };
     }>(fingerprint ? '/vite-batch' : '/vite-changes', { id, files, fingerprint, theme }, signal);
-    if (theme && result.stylesheet?.path !== theme.path) throw Error('Missing reviewed stylesheet.');
-    if (result.files.length < drafts.length) throw Error('Missing reviewed file.');
+
+    if (theme && result.stylesheet?.path !== theme.path) {
+        throw new Error('Missing reviewed stylesheet.');
+    }
+
+    if (result.files.length < drafts.length) {
+        throw new Error('Missing reviewed file.');
+    }
+
     const additions = new Map(
         drafts.flatMap(({ base, proposal }) =>
             createdComponents(proposal.structure).map(({ path }) => [path, base.source] as const),
         ),
     );
+
     return {
         patch: result.patch,
         writable: result.writable,
         fingerprint: result.fingerprint,
         stylesheet: result.stylesheet,
-        files: result.files.map((file, i) => {
+        files: result.files.map((file, index) => {
             let preview: Preview;
-            if (i < drafts.length) {
-                const { base, expected } = drafts[i];
+
+            if (index < drafts.length) {
+                const { base, expected } = drafts[index];
+
                 if (
                     file.created ||
-                    file.path !== files[i].path ||
+                    file.path !== files[index].path ||
                     file.preview.entry?.source !== expected
-                )
-                    throw Error('The combined preview differs from the draft. Refresh and retry.');
+                ) {
+                    throw new Error(
+                        'The combined preview differs from the draft. Refresh and retry.',
+                    );
+                }
+
                 preview = makePreview(base.source, base.isPage, file.preview, result.writable);
             } else {
                 const owner = additions.get(file.path);
-                if (! file.created || ! owner) throw Error('Unexpected component in the review.');
+
+                if (! file.created || ! owner) {
+                    throw new Error('Unexpected component in the review.');
+                }
+
                 additions.delete(file.path);
                 preview = makePreview(
                     {
@@ -358,6 +534,7 @@ export async function combineDrafts(
                     result.writable,
                 );
             }
+
             return {
                 preview,
                 path: file.path,
@@ -370,14 +547,17 @@ export async function combineDrafts(
     };
 }
 
-export function loadInputs(catalog: Catalog, path: string) {
-    return request<import('../../core/creation').ComponentInputs>('/vite-inputs', {
+export function loadInputs(catalog: Catalog, path: string): Promise<ComponentInputs> {
+    return request<ComponentInputs>('/vite-inputs', {
         id: catalog.id,
         path,
     });
 }
 
-export function restoreChanges(catalog: Catalog, operation: 'restore' | 'release') {
+export function restoreChanges(
+    catalog: Catalog,
+    operation: 'restore' | 'release',
+): Promise<{ restored: boolean }> {
     return request<{ restored: boolean }>('/vite-restore', {
         id: catalog.id,
         record: catalog.interrupted?.id,
@@ -385,23 +565,28 @@ export function restoreChanges(catalog: Catalog, operation: 'restore' | 'release
     });
 }
 
-export function loadTargets(catalog: Catalog, path: string) {
+export interface InsertionTargets {
+    version: string;
+    layers: { id: string; name: string; line: number; inside: boolean; sibling: boolean }[];
+}
+
+export function loadTargets(catalog: Catalog, path: string): Promise<InsertionTargets> {
     return request<{
-        version: string
-        layers: { id: string; name: string; line: number; inside: boolean; sibling: boolean }[]
+        version: string;
+        layers: { id: string; name: string; line: number; inside: boolean; sibling: boolean }[];
     }>('/vite-targets', { id: catalog.id, path });
 }
 
 export async function sharedDocument(
     base: Preview,
     source: Instance,
-    definitions: import('../../core/model').Layer[],
-) {
-    const shared = definitions.map((d) => ({
-        path: projectPath(d.source!),
-        version: d.definitionVersion,
-        edits: d.source!.nested ?? {},
-        structure: d.source!.structure,
+    definitions: Layer[],
+): Promise<string> {
+    const shared = definitions.map((layer) => ({
+        path: projectPath(layer.source!),
+        version: layer.definitionVersion,
+        edits: layer.source!.nested ?? {},
+        structure: layer.source!.structure,
     }));
     const result = await request<ViteResult>('/vite-preview', {
         id: source.vite,
@@ -409,7 +594,10 @@ export async function sharedDocument(
         structure: source.structure,
         shared,
     });
-    if (result.version !== base.version)
-        throw Error('The saved page changed. Refresh previews before editing.');
+
+    if (result.version !== base.version) {
+        throw new Error('The saved page changed. Refresh previews before editing.');
+    }
+
     return previewDocument(result);
 }

@@ -2,38 +2,57 @@
 import { RotateCcw } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
-import { type DesignToken, expandHex, normalizedToken, projectTheme, tokenLiteral } from '../../core/theme';
+import {
+    type DesignToken,
+    expandHex,
+    normalizedToken,
+    projectTheme,
+    tokenLiteral,
+} from '../../core/theme';
 import { InputControl, ToolButton } from '../../ui';
 import { keyFor, previewFor, previews } from './session';
 
 import type { Page } from '../../core/model';
+
 const props = defineProps<{ page: Page; filter?: string }>();
 const emit = defineEmits<{
-    review: [project: string]
-    color: [project: string, name: string, value?: string]
+    review: [project: string];
+    color: [project: string, name: string, value?: string];
 }>();
-function editHex(project: string, name: string, previous: string, event: Event) {
+
+function editHex(project: string, name: string, previous: string, event: Event): void {
     const input = event.target as HTMLInputElement;
     const value = input.value.trim().replace(/^#/, '');
+
     if (! /^([a-f0-9]{3}|[a-f0-9]{6})$/i.test(value)) {
         input.value = previous;
+
         return;
     }
+
     input.value = expandHex('#' + value).toLowerCase();
-    if (input.value !== previous) emit('color', project, name, input.value);
+
+    if (input.value !== previous) {
+        emit('color', project, name, input.value);
+    }
 }
+
 const showDefaults = ref(false);
 const open = ref('');
 const categories = ['Typography', 'Spacing', 'Radii', 'Shadows'];
-function update(event: Event, project: string, key: string, token: DesignToken) {
+
+function update(event: Event, project: string, key: string, token: DesignToken): void {
     const input = event.target as HTMLInputElement;
     const value = input.value.trim();
+
     if (! tokenLiteral(key, value)) {
         input.setCustomValidity('Use a simple value like the existing token.');
         input.reportValidity();
         input.value = props.page.viteTokens?.[project]?.[key] ?? token.value;
+
         return;
     }
+
     emit(
         'color',
         project,
@@ -41,27 +60,36 @@ function update(event: Event, project: string, key: string, token: DesignToken) 
         normalizedToken(value) === normalizedToken(token.value) ? undefined : value,
     );
 }
+
 const themes = computed(() => {
     const groups = new Map<
         string,
         {
-            design: Record<string, DesignToken>
-            editable: Set<string>
-            usage: Record<string, string[]>
-            name: string
-            values: Record<string, string>
-            reason: string
-            dirty: boolean
+            design: Record<string, DesignToken>;
+            editable: Set<string>;
+            usage: Record<string, string[]>;
+            name: string;
+            values: Record<string, string>;
+            reason: string;
+            dirty: boolean;
         }
     >();
-    for (const n of props.page.nodes) {
-        if (! n.source?.vite) continue;
-        const { vite, path } = n.source;
-        const defaults = previews.get(keyFor(n.source))?.colors;
+
+    for (const layer of props.page.nodes) {
+        if (! layer.source?.vite) {
+            continue;
+        }
+
+        const { vite, path } = layer.source;
+        const defaults = previews.get(keyFor(layer.source))?.colors;
         const overrides = props.page.viteTokens?.[vite];
-        if (! defaults && ! overrides) continue;
+
+        if (! defaults && ! overrides) {
+            continue;
+        }
+
         if (! groups.has(vite)) {
-            const active = [...previews.values()].filter((p) => p.source.vite === vite);
+            const active = [...previews.values()].filter((preview) => preview.source.vite === vite);
             groups.set(vite, {
                 name: path.split('/')[0],
                 values: {},
@@ -72,46 +100,66 @@ const themes = computed(() => {
                 dirty: !! Object.keys(overrides ?? {}).length,
             });
         }
+
         const group = groups.get(vite)!;
-        const theme = previewFor(n.source)?.theme;
+        const theme = previewFor(layer.source)?.theme;
         Object.assign(group.design, theme?.design);
-        for (const key of Object.keys(theme?.tokens ?? {})) group.editable.add(key);
-        for (const [key, locations] of Object.entries(theme?.usage ?? {}))
+
+        for (const key of Object.keys(theme?.tokens ?? {})) {
+            group.editable.add(key);
+        }
+
+        for (const [key, locations] of Object.entries(theme?.usage ?? {})) {
             group.usage[key] = [...new Set([...(group.usage[key] ?? []), ...locations])];
+        }
+
         Object.assign(
             group.values,
             defaults,
-            Object.fromEntries(Object.entries(overrides ?? {}).filter(([, v]) => v.startsWith('#'))),
+            Object.fromEntries(
+                Object.entries(overrides ?? {}).filter(([, value]) => value.startsWith('#')),
+            ),
         );
     }
+
     const term = props.filter?.trim().toLowerCase();
-    if (! term && ! showDefaults.value)
+
+    if (! term && ! showDefaults.value) {
         for (const [project, group] of groups) {
             group.design = Object.fromEntries(
                 Object.entries(group.design).filter(
-                    ([k]) =>
-                        group.editable.has(k) ||
-                        group.usage[k]?.length ||
-                        props.page.viteTokens?.[project]?.[k],
+                    ([key]) =>
+                        group.editable.has(key) ||
+                        group.usage[key]?.length ||
+                        props.page.viteTokens?.[project]?.[key],
                 ),
             );
         }
-    if (term)
+    }
+
+    if (term) {
         for (const group of groups.values()) {
             group.design = Object.fromEntries(
-                Object.entries(group.design).filter(([k, t]) =>
-                    (k + ' ' + t.value + ' ' + t.kind).toLowerCase().includes(term),
+                Object.entries(group.design).filter(([key, token]) =>
+                    (key + ' ' + token.value + ' ' + token.kind).toLowerCase().includes(term),
                 ),
             );
             group.values = Object.fromEntries(
-                Object.entries(group.values).filter(([k, v]) =>
-                    (k + ' ' + v).toLowerCase().includes(term),
+                Object.entries(group.values).filter(([key, value]) =>
+                    (key + ' ' + value).toLowerCase().includes(term),
                 ),
             );
         }
-    if (props.filter)
-        for (const [id, group] of groups)
-            if (! Object.keys(group.design).length && ! Object.keys(group.values).length) groups.delete(id);
+    }
+
+    if (props.filter) {
+        for (const [id, group] of groups) {
+            if (! Object.keys(group.design).length && ! Object.keys(group.values).length) {
+                groups.delete(id);
+            }
+        }
+    }
+
     return groups;
 });
 </script>

@@ -6,33 +6,44 @@ import { type destinations, type Step, tags } from '../../frameworks/vue/structu
 import { InputControl, SelectControl, ToolButton } from '../../ui';
 
 import type { Site } from '../../frameworks/vue/nested';
+
 const expanded = ref(false);
 const props = defineProps<{
-    site: Site
-    options: NonNullable<ReturnType<typeof destinations>>
-    busy: boolean
-    failure: string
+    site: Site;
+    options: NonNullable<ReturnType<typeof destinations>>;
+    busy: boolean;
+    failure: string;
 }>();
 const emit = defineEmits<{ run: [step: Step] }>();
 const id = computed(() => props.site.id);
-function run(step: Step) {
+
+function run(step: Step): void {
     emit('run', step);
 }
+
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘D' : 'Ctrl+D';
 const adding = ref(false);
 const tag = ref<(typeof tags)[number]>('p');
 const text = ref('');
-function label(node: Site) {
+
+function label(node: Site): string {
     return node.name + ' · line ' + node.line;
 }
-function reparent(e: Event) {
-    const select = e.target as HTMLSelectElement;
+
+function reparent(event: Event): void {
+    const select = event.target as HTMLSelectElement;
     const parent = select.value;
     select.value = props.options.parent?.id ?? '';
-    if (parent) run({ kind: 'nest', id: id.value, parent });
+
+    if (parent) {
+        run({ kind: 'nest', id: id.value, parent });
+    }
 }
-function insert() {
-    if (text.value.trim()) run({ kind: 'insert', id: id.value, tag: tag.value, text: text.value });
+
+function insert(): void {
+    if (text.value.trim()) {
+        run({ kind: 'insert', id: id.value, tag: tag.value, text: text.value });
+    }
 }
 </script>
 <template>

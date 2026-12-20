@@ -14,29 +14,49 @@ import {
 import { computed, ref, shallowRef, watch } from 'vue';
 
 import { browserKey } from '../../core/browserStorage.ts';
-import { type ComponentInputs, type Creation, creationKey, creationName, projectFolders, reactExtension } from '../../core/creation';
-import { type CreationOption, readOptions, saveOption, unusedNames } from '../../core/creationDrafts';
+import {
+    type ComponentInputs,
+    type Creation,
+    creationKey,
+    projectFolders,
+    reactExtension,
+} from '../../core/creation';
+import {
+    type CreationOption,
+    readOptions,
+    saveOption,
+    unusedNames,
+} from '../../core/creationDrafts';
 import { copy, type Layer, type Page } from '../../core/model';
 import { isReact } from '../../frameworks/adapter.ts';
 import { isolate } from '../../frameworks/vue/export';
-import { DialogSurface, InputControl, SegmentedControl, SelectControl, TextareaControl, ToolButton } from '../../ui';
+import {
+    DialogSurface,
+    InputControl,
+    SegmentedControl,
+    SelectControl,
+    TextareaControl,
+    ToolButton,
+} from '../../ui';
 import { insertionFields, usePageInsertion } from '../interactions/usePageInsertion';
 import ImpactFrame from '../preview/ImpactFrame.vue';
 import { type Catalog, loadInputs, planCreation, recoverFiles } from '../preview/vite';
+import { newCreationForm, restoreCreationForm } from './creationForm';
 
-type Plan = Awaited<ReturnType<typeof planCreation>>
+type Plan = Awaited<ReturnType<typeof planCreation>>;
+
 const props = defineProps<{
-    react?: boolean
-    catalog: Catalog
-    page: Page
-    selected?: Layer
-    canvasId: string
-    anchor?: Creation['insert']
+    react?: boolean;
+    catalog: Catalog;
+    page: Page;
+    selected?: Layer;
+    canvasId: string;
+    anchor?: Creation['insert'];
 }>();
 const emit = defineEmits<{
-    close: []
-    recovered: [finished: boolean]
-    created: [plan: Plan, design: Creation]
+    close: [];
+    recovered: [finished: boolean];
+    created: [plan: Plan, design: Creation];
 }>();
 const project = props.catalog;
 const pending = project.pending;
@@ -46,61 +66,75 @@ const labels = {
     missing: 'Missing',
     conflict: 'Changed outside Penbend',
 };
-const canFinish = pending?.files.every((f) => f.state === 'ready' || f.state === 'created');
-async function recover(operation: 'finish' | 'release') {
-    if (busy.value || ! pending) return;
+const canFinish = pending?.files.every(
+    (file) => file.state === 'ready' || file.state === 'created',
+);
+
+async function recover(operation: 'finish' | 'release'): Promise<void> {
+    if (busy.value || ! pending) {
+        return;
+    }
+
     busy.value = true;
     failure.value = '';
+
     try {
         const result = await recoverFiles(project, operation);
-        if (result.finished)
+
+        if (result.finished) {
             try {
                 localStorage.removeItem(storageKey);
-            } catch { /* Browser storage is optional. */ }
+            } catch {
+                /* Browser storage is optional. */
+            }
+        }
+
         emit('recovered', result.finished);
-    } catch (e) {
-        failure.value = String(e);
+    } catch (error) {
+        failure.value = String(error);
     } finally {
         busy.value = false;
     }
 }
+
 const pages = projectFolders(project.folders, 'page');
 const components = projectFolders(project.folders, 'component');
 const paths = project.entries.map((entry) => entry.path.slice(project.name.length + 1));
-const reactProject = props.anchor ? isReact(props.anchor.path)
-    : props.react || (! paths.some(p => p.endsWith('.vue')) && (paths.some(isReact) || !! project.stack?.includes('React')));
+const reactProject = props.anchor
+    ? isReact(props.anchor.path)
+    : props.react ||
+      (! paths.some((path) => path.endsWith('.vue')) &&
+          (paths.some(isReact) || !! project.stack?.includes('React')));
 const initialExtension = reactProject
-    ? props.anchor?.path.slice(- 4) ?? reactExtension(paths)
+    ? (props.anchor?.path.slice(-4) ?? reactExtension(paths))
     : '.vue';
 const available = project.entries.filter(
-    (e) => e.type === 'component' && (reactProject ? isReact(e.path) : e.path.endsWith('.vue') && /(^|\/)components\//i.test(e.path)),
+    (entry) =>
+        entry.type === 'component' &&
+        (reactProject
+            ? isReact(entry.path)
+            : entry.path.endsWith('.vue') && /(^|\/)components\//i.test(entry.path)),
 );
-const frames = props.page.nodes.filter((n) => n.kind === 'frame');
+const frames = props.page.nodes.filter((layer) => layer.kind === 'frame');
 const chosen = props.selected?.kind === 'frame' ? props.selected : undefined;
 const baseKey = browserKey('creation.') + project.id + (reactProject ? '.react' : '');
 const storageKey =
     baseKey +
     (props.canvasId === 'playground' ? '' : '.' + props.canvasId) +
     (props.anchor ? '.insertion' : '');
-const fresh = () => ({
-    ...insertionFields(),
-    extension: initialExtension,
-    mode: ! pages.length || chosen ? 'Component' : ! components.length ? 'Page' : 'Both',
-    pageFolder: pages[0] ?? '',
-    componentFolder: components[0] ?? '',
-    page: creationName('Studio Guide', pages[0], paths, initialExtension),
-    component: creationName(chosen?.name || 'Welcome Card', components[0], paths, initialExtension),
-    frame: chosen?.id ?? '',
-    include: '',
-    heading: 'A day at the studio',
-    title: 'Open studio',
-    description: 'Meet the makers and explore their work in progress.',
-    accent: '#195349',
+const defaults = { pages, components, paths, initialExtension, chosen };
+const form = ref(newCreationForm(defaults));
+const extension = computed(() => {
+    if (reactProject) {
+        if (form.value.extension === '.jsx') {
+            return '.jsx';
+        }
+
+        return '.tsx';
+    }
+
+    return '.vue';
 });
-const form = ref(fresh());
-const extension = computed(() => reactProject
-    ? form.value.extension === '.jsx' ? '.jsx' : '.tsx'
-    : '.vue');
 const confirming = ref(false);
 const sourceView = ref(false);
 const {
@@ -117,178 +151,223 @@ const inputs = shallowRef<ComponentInputs>();
 const inputError = ref('');
 const values = ref<Record<string, string | boolean | number>>({});
 const slots = ref<Record<string, string>>({});
-function toggleProp(name: string, type: string, on: boolean) {
-    if (! on) delete values.value[name];
-    else values.value[name] = type === 'string' ? '' : type === 'number' ? 0 : false;
+
+function toggleProp(name: string, type: string, on: boolean): void {
+    if (! on) {
+        delete values.value[name];
+    } else {
+        const fallback = type === 'number' ? 0 : false;
+        values.value[name] = type === 'string' ? '' : fallback;
+    }
 }
-function setSlot(name: string, value: string) {
-    if (value) slots.value[name] = value;
-    else delete slots.value[name];
+
+function setSlot(name: string, value: string): void {
+    if (value) {
+        slots.value[name] = value;
+    } else {
+        delete slots.value[name];
+    }
 }
-function clearInputs() {
+
+function clearInputs(): void {
     values.value = {};
     slots.value = {};
 }
+
 const restored = ref(false);
 const snapshot = shallowRef<Page>();
 const optionsKey = baseKey + '.options';
 const options = shallowRef<CreationOption[]>([]);
-const label = ref(''),
-    selectedOption = ref('');
-const option = computed(() => options.value.find((o) => o.name === selectedOption.value));
+const label = ref('');
+const selectedOption = ref('');
+const option = computed(() => options.value.find((option) => option.name === selectedOption.value));
 const comparing = shallowRef<{ plan: Plan; name: string; design: Creation }>();
 const savedPage = ref(false);
 const comparison = computed(() => {
     const preview = file.value?.preview;
-    if (! preview) return;
+
+    if (! preview) {
+        return;
+    }
+
     if (savedPage.value && preview.isPage && plan.value?.baseline) {
         return [
             { label: 'Saved page', doc: plan.value.baseline },
             {
-                label: 'With ' + reviewed.value?.component?.split('/').at(- 1)?.slice(0, - 4),
+                label: 'With ' + reviewed.value?.component?.split('/').at(-1)?.slice(0, -4),
                 doc: preview.document,
             },
         ];
     }
-    const other = comparing.value?.plan.files.find((f) => f.preview.isPage === preview.isPage);
-    if (comparing.value && other)
+
+    const other = comparing.value?.plan.files.find(
+        (file) => file.preview.isPage === preview.isPage,
+    );
+
+    if (comparing.value && other) {
         return [
             { label: currentName.value, doc: preview.document },
             { label: comparing.value.name, doc: other.preview.document },
         ];
-        return undefined;
+    }
+
+    return undefined;
 });
-function compareSavedPage() {
+
+function compareSavedPage(): void {
     confirming.value = false;
     ready.value = {};
     savedPage.value = true;
 }
+
 const sameKind = computed(() =>
     options.value.filter(
-        (o) =>
-            o.design.insert?.path === reviewed.value?.insert?.path &&
-            !! o.design.page === !! reviewed.value?.page &&
-            !! o.design.component === !! reviewed.value?.component,
+        (option) =>
+            option.design.insert?.path === reviewed.value?.insert?.path &&
+            !! option.design.page === !! reviewed.value?.page &&
+            !! option.design.component === !! reviewed.value?.component,
     ),
 );
 const currentName = computed(
     () =>
-        options.value.find((o) => JSON.stringify(o.design) === JSON.stringify(reviewed.value))?.name ||
-        'Current draft',
+        options.value.find(
+            (option) => JSON.stringify(option.design) === JSON.stringify(reviewed.value),
+        )?.name || 'Current draft',
 );
 const snapshotId = 'saved-frame';
 const showingSnapshot = computed(() => form.value.frame === snapshotId && !! snapshot.value);
 const warning = ref('');
+
 try {
     options.value = readOptions(localStorage.getItem(optionsKey));
-} catch { /* Browser storage is optional. */ }
-function persist(next: CreationOption[]) {
+} catch {
+    /* Browser storage is optional. */
+}
+
+function persist(next: CreationOption[]): boolean {
     try {
         const latest = readOptions(localStorage.getItem(optionsKey));
-        if (JSON.stringify(latest) !== JSON.stringify(options.value))
-            throw Error('Saved versions changed in another window. Reopen New files.');
+
+        if (JSON.stringify(latest) !== JSON.stringify(options.value)) {
+            throw new Error('Saved versions changed in another window. Reopen New files.');
+        }
+
         localStorage.setItem(optionsKey, JSON.stringify(next));
         options.value = next;
         failure.value = '';
+
         return true;
-    } catch (e) {
-        failure.value = 'Could not save versions. ' + String(e);
+    } catch (error) {
+        failure.value = 'Could not save versions. ' + String(error);
+
         return false;
     }
 }
-function save() {
-    if (! reviewed.value) return;
+
+function save(): void {
+    if (! reviewed.value) {
+        return;
+    }
+
     try {
         if (persist(saveOption(options.value, label.value, reviewed.value))) {
             label.value = '';
             selectedOption.value = '';
         }
-    } catch (e) {
-        failure.value = String(e);
+    } catch (error) {
+        failure.value = String(error);
     }
 }
-function forget() {
+
+function forget(): void {
     if (
         option.value &&
         window.confirm('Delete the saved version “' + option.value.name + '” from this browser?') &&
-        persist(options.value.filter((o) => o !== option.value))
-    )
+        persist(options.value.filter((currentOption) => currentOption !== option.value))
+    ) {
         selectedOption.value = '';
+    }
 }
-function load(d: Creation) {
-    const spec = unusedNames(d, paths);
+
+function load(creation: Creation): void {
+    const spec = unusedNames(creation, paths);
     warning.value =
-        spec.page !== d.page || spec.component !== d.component
+        spec.page !== creation.page || spec.component !== creation.component
             ? 'Some names were taken. Suggested new filenames are shown below.'
             : '';
-    const { page, component, heading, title, description, include, accent } = spec;
-    const parts = (path: string) => ({
-        folder: path.slice(0, path.lastIndexOf('/')),
-        name: path.split('/').at(- 1)!.slice(0, - 4),
-    });
     values.value = copy(spec.values ?? {});
     slots.value = copy(spec.slots ?? {});
     snapshot.value = spec.frame;
-    form.value = {
-        ...fresh(),
-        ...insertionFields(spec.insert),
-        extension: (page ?? component)?.slice(- 4) ?? initialExtension,
-        heading,
-        title,
-        description,
-        accent,
-        include: include || '',
-        mode: page ? (component ? 'Both' : 'Page') : 'Component',
-        frame: spec.frame ? snapshotId : '',
-        ...(page ? { pageFolder: parts(page).folder, page: parts(page).name } : {}),
-        ...(component
-            ? { componentFolder: parts(component).folder, component: parts(component).name }
-            : {}),
-    };
+    form.value = restoreCreationForm(spec, defaults, snapshotId);
     restored.value = false;
     selectedOption.value = '';
 }
-async function compare() {
-    if (busy.value || ! option.value) return;
+
+async function compare(): Promise<void> {
+    if (busy.value || ! option.value) {
+        return;
+    }
+
     confirming.value = false;
     busy.value = true;
     failure.value = '';
+
     try {
-        const { name, design: d } = option.value;
-        const design = unusedNames(d, paths);
-        if (design.insert && draftProblem(design.insert.path))
-            throw Error(draftProblem(design.insert.path));
+        const { name, design: creation } = option.value;
+        const design = unusedNames(creation, paths);
+
+        if (design.insert && draftProblem(design.insert.path)) {
+            throw new Error(draftProblem(design.insert.path));
+        }
+
         const plan = await planCreation(project, design);
         ready.value = {};
         comparing.value = { plan, name, design };
-    } catch (e) {
-        failure.value = String(e);
+    } catch (error) {
+        failure.value = String(error);
     } finally {
         busy.value = false;
     }
 }
-function useAlternative() {
+
+function useAlternative(): void {
     const other = comparing.value;
-    if (! other) return;
-    if (! options.value.some((o) => JSON.stringify(o.design) === JSON.stringify(reviewed.value))) {
-        failure.value = 'Save the current draft before switching versions.';
+
+    if (! other) {
         return;
     }
+
+    if (
+        ! options.value.some(
+            (option) => JSON.stringify(option.design) === JSON.stringify(reviewed.value),
+        )
+    ) {
+        failure.value = 'Save the current draft before switching versions.';
+
+        return;
+    }
+
     load(other.design);
     reviewed.value = other.design;
     plan.value = other.plan;
     ready.value = {};
     comparing.value = undefined;
 }
+
 try {
     const raw = localStorage.getItem(storageKey);
+
     if (raw) {
         const saved = { ...insertionFields(), extension: initialExtension, ...JSON.parse(raw) };
+
         if (
-            Object.keys(form.value).every((k) => typeof saved[k] === 'string') &&
+            Object.keys(form.value).every((key) => typeof saved[key] === 'string') &&
             ['Both', 'Page', 'Component'].includes(saved.mode)
         ) {
-            if (saved.frame === snapshotId && saved.snapshot?.nodes?.[0]) snapshot.value = saved.snapshot;
+            if (saved.frame === snapshotId && saved.snapshot?.nodes?.[0]) {
+                snapshot.value = saved.snapshot;
+            }
+
             values.value = saved.values ?? {};
             slots.value = saved.slots ?? {};
             delete saved.slots;
@@ -298,15 +377,22 @@ try {
             restored.value = true;
         }
     }
-} catch { /* Browser storage is optional. */ }
+} catch {
+    /* Browser storage is optional. */
+}
+
 if (props.anchor) {
     const same =
         props.anchor.path === form.value.intoPage &&
         props.anchor.id === form.value.intoLayer &&
         props.anchor.version === form.value.intoVersion;
     form.value.mode = 'Component';
-    if (! same) Object.assign(form.value, insertionFields(props.anchor));
+
+    if (! same) {
+        Object.assign(form.value, insertionFields(props.anchor));
+    }
 }
+
 const hasPage = computed(() => form.value.mode !== 'Component');
 const hasComponent = computed(() => form.value.mode !== 'Page');
 watch(
@@ -314,20 +400,32 @@ watch(
     async (path, _, cleanup) => {
         inputs.value = undefined;
         inputError.value = '';
-        if (! path) return;
+
+        if (! path) {
+            return;
+        }
+
         let stale = false;
         cleanup(() => (stale = true));
+
         try {
             const result = await loadInputs(project, path);
-            if (! stale) inputs.value = result;
-        } catch (e) {
-            if (! stale) inputError.value = String(e);
+
+            if (! stale) {
+                inputs.value = result;
+            }
+        } catch (error) {
+            if (! stale) {
+                inputError.value = String(error);
+            }
         }
     },
     { immediate: true },
 );
 const frame = computed(() =>
-    hasComponent.value && form.value.frame ? frames.find((n) => n.id === form.value.frame) : undefined,
+    hasComponent.value && form.value.frame
+        ? frames.find((layer) => layer.id === form.value.frame)
+        : undefined,
 );
 const design = computed<Creation>(() => {
     const {
@@ -346,63 +444,102 @@ const design = computed<Creation>(() => {
         hasComponent.value && showingSnapshot.value
             ? copy(snapshot.value!)
             : selected &&
-              copy({ serial: selected.serial, nodes: selected.nodes, tokens: selected.tokens, metrics: selected.metrics });
+              copy({
+                  serial: selected.serial,
+                  nodes: selected.nodes,
+                  tokens: selected.tokens,
+                  metrics: selected.metrics,
+              });
+
     if (canvas) {
-        for (const layer of canvas.nodes) if (layer.source) delete layer.source.stylesheet;
+        for (const layer of canvas.nodes) {
+            if (layer.source) {
+                delete layer.source.stylesheet;
+            }
+        }
     }
+
     return {
         heading,
         title,
         description,
         accent,
         page: hasPage.value ? pageFolder + '/' + page.trim() + extension.value : undefined,
-        component: hasComponent.value ? componentFolder + '/' + component.trim() + extension.value : undefined,
+        component: hasComponent.value
+            ? componentFolder + '/' + component.trim() + extension.value
+            : undefined,
         include: hasPage.value && include ? include : undefined,
-        values: hasPage.value && include && Object.keys(values.value).length ? values.value : undefined,
-        slots: hasPage.value && include && Object.keys(slots.value).length ? slots.value : undefined,
+        values:
+            hasPage.value && include && Object.keys(values.value).length ? values.value : undefined,
+        slots:
+            hasPage.value && include && Object.keys(slots.value).length ? slots.value : undefined,
         frame: canvas,
         insert: insertion.value,
     };
 });
 const problem = computed(() => {
-    const f = form.value;
-    if (insertionProblem.value) return insertionProblem.value;
+    const formValues = form.value;
+
+    if (insertionProblem.value) {
+        return insertionProblem.value;
+    }
+
     if (
-        (hasPage.value && ! pages.includes(f.pageFolder)) ||
-        (hasComponent.value && ! components.includes(f.componentFolder))
-    )
+        (hasPage.value && ! pages.includes(formValues.pageFolder)) ||
+        (hasComponent.value && ! components.includes(formValues.componentFolder))
+    ) {
         return 'Choose an existing project folder for each file.';
-    if (hasPage.value && f.include) {
-        if (inputError.value) return inputError.value;
-        if (! inputs.value) return 'Reading component inputs…';
-        const missing = inputs.value.required.find((k) => ! (k in values.value));
-        if (missing)
+    }
+
+    if (hasPage.value && formValues.include) {
+        if (inputError.value) {
+            return inputError.value;
+        }
+
+        if (! inputs.value) {
+            return 'Reading component inputs…';
+        }
+
+        const missing = inputs.value.required.find((key) => ! (key in values.value));
+
+        if (missing) {
             return Object.hasOwn(inputs.value.props, missing)
                 ? 'Set the required ' + missing + ' prop.'
                 : 'Required prop ' +
                       missing +
                       ' needs an unsupported value. Choose a different component.';
+        }
     }
-    if (hasComponent.value && f.frame && ! showingSnapshot.value && ! frame.value)
+
+    if (hasComponent.value && formValues.frame && ! showingSnapshot.value && ! frame.value) {
         return 'The original frame is missing. Choose another frame.';
-    for (const name of [hasPage.value && f.page, hasComponent.value && f.component]) {
-        if (name !== false && ! /^[A-Z][a-zA-Z0-9]*$/.test(name.trim()))
+    }
+
+    for (const name of [
+        hasPage.value && formValues.page,
+        hasComponent.value && formValues.component,
+    ]) {
+        if (name !== false && ! /^[A-Z][a-zA-Z0-9]*$/.test(name.trim())) {
             return 'Use a name like StudioGuide, without the ' + extension.value + ' extension.';
+        }
     }
+
     for (const path of [design.value.page, design.value.component]) {
-        if (path && paths.some((p) => creationKey(path) === creationKey(p)))
+        if (path && paths.some((currentPath) => creationKey(path) === creationKey(currentPath))) {
             return path + ' already exists. Choose another name.';
+        }
     }
+
     return '';
 });
-const busy = ref(false),
-    failure = ref(''),
-    saved = ref(true);
-const plan = shallowRef<Plan>(),
-    reviewed = shallowRef<Creation>();
-const active = ref(0),
-    width = ref(768),
-    ready = ref<Record<number, boolean>>({});
+const busy = ref(false);
+const failure = ref('');
+const saved = ref(true);
+const plan = shallowRef<Plan>();
+const reviewed = shallowRef<Creation>();
+const active = ref(0);
+const width = ref(768);
+const ready = ref<Record<number, boolean>>({});
 const empty = {};
 const file = computed(() => plan.value?.files[active.value]);
 const count = computed(() => plan.value?.files.length ?? 0);
@@ -411,22 +548,28 @@ const widths = [
     { width: 768, icon: Tablet },
     { width: 1440, icon: Monitor },
 ];
-const allReady = computed(() => plan.value?.files.every((_, i) => ready.value[i]));
-function close() {
-    if (! busy.value) emit('close');
+const allReady = computed(() => plan.value?.files.every((_, index) => ready.value[index]));
+
+function close(): void {
+    if (! busy.value) {
+        emit('close');
+    }
 }
-function reset() {
+
+function reset(): void {
     clearInputs();
     snapshot.value = undefined;
     warning.value = '';
-    form.value = fresh();
+    form.value = newCreationForm(defaults);
     restored.value = false;
     failure.value = '';
 }
+
 watch(
     [form, values, slots],
     () => {
         failure.value = '';
+
         try {
             localStorage.setItem(
                 storageKey,
@@ -454,10 +597,15 @@ watch([active, plan], () => {
 watch(width, () => {
     ready.value = {};
 });
-async function review() {
-    if (problem.value || busy.value) return;
+
+async function review(): Promise<void> {
+    if (problem.value || busy.value) {
+        return;
+    }
+
     busy.value = true;
     failure.value = '';
+
     try {
         const spec = copy(design.value);
         const result = await planCreation(project, spec);
@@ -466,59 +614,88 @@ async function review() {
         active.value = result.files.length - 1;
         ready.value = {};
         plan.value = result;
-    } catch (e) {
-        failure.value = String(e);
+    } catch (error) {
+        failure.value = String(error);
     } finally {
         busy.value = false;
     }
 }
-function showSource() {
+
+function showSource(): void {
     savedPage.value = false;
     comparing.value = undefined;
     failure.value = '';
 }
-function back() {
-    if (busy.value) return;
+
+function back(): void {
+    if (busy.value) {
+        return;
+    }
+
     comparing.value = undefined;
     plan.value = undefined;
     failure.value = '';
 }
-async function create() {
-    if (comparison.value) return;
-    if (busy.value || ! plan.value?.writable || ! reviewed.value || ! allReady.value) return;
+
+async function create(): Promise<void> {
+    if (comparison.value) {
+        return;
+    }
+
+    if (busy.value || ! plan.value?.writable || ! reviewed.value || ! allReady.value) {
+        return;
+    }
+
     if (reviewed.value.insert) {
         const reason = draftProblem(reviewed.value.insert.path);
+
         if (reason) {
             failure.value = reason;
+
             return;
         }
+
         if (! confirming.value) {
             confirming.value = true;
+
             return;
         }
+
         confirming.value = false;
     }
+
     busy.value = true;
     failure.value = '';
+
     try {
         const result = await planCreation(project, reviewed.value, plan.value.fingerprint);
+
         try {
             localStorage.removeItem(storageKey);
-        } catch { /* Browser storage is optional. */ }
+        } catch {
+            /* Browser storage is optional. */
+        }
+
         emit('created', result, reviewed.value);
-    } catch (e) {
-        failure.value = String(e);
+    } catch (error) {
+        failure.value = String(error);
     } finally {
         busy.value = false;
     }
 }
-function download(patch = false) {
-    if (! file.value) return;
+
+function download(patch = false): void {
+    if (! file.value) {
+        return;
+    }
+
     const link = document.createElement('a');
     link.href = URL.createObjectURL(
-        new Blob([patch ? plan.value!.patch : file.value.code], { type: 'text/plain;charset=utf-8' }),
+        new Blob([patch ? plan.value!.patch : file.value.code], {
+            type: 'text/plain;charset=utf-8',
+        }),
     );
-    link.download = patch ? 'penbend.patch' : file.value.path.split('/').at(- 1)!;
+    link.download = patch ? 'penbend.patch' : file.value.path.split('/').at(-1)!;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }

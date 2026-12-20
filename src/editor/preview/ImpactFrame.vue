@@ -7,41 +7,55 @@ import type { PropValue } from '../../core/model';
 import type { previewEdits } from '../../core/utilities';
 import type { ReviewFrame } from '../review/reviewFrame';
 import type { ImpactCamera } from './useImpactCamera';
+
 const props = defineProps<{
-    camera?: ImpactCamera
-    label: string
-    doc: string
-    standalone?: boolean
-    instance?: ReviewFrame
-    componentPreview?: boolean
-    width: number
-    measurable?: boolean
-    overrides?: ReturnType<typeof previewEdits>
-    colors?: Record<string, string>
-    slots?: Record<string, string>
-    values?: Record<string, PropValue>
+    camera?: ImpactCamera;
+    label: string;
+    doc: string;
+    standalone?: boolean;
+    instance?: ReviewFrame;
+    componentPreview?: boolean;
+    width: number;
+    measurable?: boolean;
+    overrides?: ReturnType<typeof previewEdits>;
+    colors?: Record<string, string>;
+    slots?: Record<string, string>;
+    values?: Record<string, PropValue>;
 }>();
 const emit = defineEmits<{
-    fields: [Field[]]
-    ready: [boolean]
-    resize: [width: number, height: number, pageWidth: number, pageHeight: number]
+    fields: [Field[]];
+    ready: [boolean];
+    resize: [width: number, height: number, pageWidth: number, pageHeight: number];
 }>();
-const frame = ref<HTMLIFrameElement>(),
-    pane = ref<HTMLElement>(),
-    paper = ref<HTMLElement>();
-const available = ref(0),
-    count = ref<number>(),
-    overflow = ref(false),
-    error = ref('');
+const frame = ref<HTMLIFrameElement>();
+const pane = ref<HTMLElement>();
+const paper = ref<HTMLElement>();
+const available = ref(0);
+const count = ref<number>();
+const overflow = ref(false);
+const error = ref('');
 const scale = computed(() => Math.min(1, available.value / props.width));
 const measured = ref<number>();
-const height = computed(() => props.componentPreview
-    ? measured.value ?? props.instance?.height ?? 240
-    : props.width === 390 ? 844 : props.width === 768 ? 1024 : 960);
+const height = computed(() => {
+    if (props.componentPreview) {
+        return measured.value ?? props.instance?.height ?? 240;
+    }
+
+    if (props.width === 390) {
+        return 844;
+    }
+
+    if (props.width === 768) {
+        return 1024;
+    }
+
+    return 960;
+});
 const natural = computed(() => props.componentPreview && (props.instance?.autoHeight ?? true));
 let timer: number;
 let observer: ResizeObserver;
-function send() {
+
+function send(): void {
     count.value = undefined;
     window.clearTimeout(timer);
     timer = window.setTimeout(() => (error.value = 'Preview did not respond.'), 12000);
@@ -60,42 +74,57 @@ function send() {
         '*',
     );
 }
-function receive(e: MessageEvent) {
+
+function receive(event: MessageEvent): void {
     if (
         ! frame.value ||
-        e.source !== frame.value.contentWindow ||
-        e.origin !== 'null' ||
-        ! e.data?.preview
-    )
-        return;
-    if (e.data.error) {
-        window.clearTimeout(timer);
-        error.value = String(e.data.error).slice(0, 200);
+        event.source !== frame.value.contentWindow ||
+        event.origin !== 'null' ||
+        ! event.data?.preview
+    ) {
         return;
     }
-    if (Array.isArray(e.data.fields)) {
+
+    if (event.data.error) {
+        window.clearTimeout(timer);
+        error.value = String(event.data.error).slice(0, 200);
+
+        return;
+    }
+
+    if (Array.isArray(event.data.fields)) {
         emit(
             'fields',
-            readFields(e.data.fields).filter((f) => f.kind === 'boolean'),
+            readFields(event.data.fields).filter((field) => field.kind === 'boolean'),
         );
         send();
     }
-    if (Number.isSafeInteger(e.data.impact)) {
+
+    if (Number.isSafeInteger(event.data.impact)) {
         window.clearTimeout(timer);
-        const h = e.data.componentHeight;
-        if (natural.value && Number.isInteger(h) && h > 0 && h <= 9999) measured.value = h;
-        count.value = e.data.impact;
-        overflow.value = !! e.data.overflow;
+        const height = event.data.componentHeight;
+
+        if (natural.value && Number.isInteger(height) && height > 0 && height <= 9999) {
+            measured.value = height;
+        }
+
+        count.value = event.data.impact;
+        overflow.value = !! event.data.overflow;
     }
 }
+
 watch([count, error], () => emit('ready', count.value !== undefined && ! error.value));
 watch(() => props.values, send, { deep: true });
 onMounted(() => {
     window.addEventListener('message', receive);
-    observer = new ResizeObserver(([e]) => {
-        const rect = e.contentRect;
-        if (props.camera) emit('resize', rect.width, rect.height, props.width, height.value);
-        else available.value = rect.width;
+    observer = new ResizeObserver(([entry]) => {
+        const rect = entry.contentRect;
+
+        if (props.camera) {
+            emit('resize', rect.width, rect.height, props.width, height.value);
+        } else {
+            available.value = rect.width;
+        }
     });
     observer.observe(props.camera ? paper.value! : pane.value!);
     timer = window.setTimeout(() => (error.value = 'Preview did not load.'), 12000);

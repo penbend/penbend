@@ -2,79 +2,100 @@ import { ref, shallowReactive } from 'vue';
 
 import { browserKey } from '../../core/browserStorage.ts';
 import { readTextHits, type TextHit } from '../../core/directText.ts';
-import { computedColor, type ElementStyle, styleKeys, tokenLinks } from '../../core/elementStyle.ts';
+import {
+    computedColor,
+    type ElementStyle,
+    styleKeys,
+    tokenLinks,
+} from '../../core/elementStyle.ts';
 import { type EntrySource, targets } from '../../frameworks/vue/nested.ts';
 
 import type { Box, Instance, PropValue } from '../../core/model';
 import type { Theme } from '../../core/theme.ts';
 import type { Utility } from '../../core/utilities.ts';
 
-export type Field = {
-    key: string
-    kind: 'string' | 'boolean' | 'number'
-    options?: string[]
-    initial?: PropValue
-    required: boolean
+export interface Field {
+    key: string;
+    kind: 'string' | 'boolean' | 'number';
+    options?: string[];
+    initial?: PropValue;
+    required: boolean;
 }
-export const keyFor = (source: Instance) =>
-    (source.vite
-        ? 'vite:' + source.vite + ':'
-        : source.github
-          ? 'github:' +
-            (source.github.repositoryId ? source.github.repositoryId + ':' : '') +
-            source.github.repo +
-            ':' +
-            source.github.sha +
-            ':'
-          : source.sample
-            ? 'sample:'
-            : 'folder:') + source.path;
-export type Preview = {
-    dependencies?: string[]
-    diagnostics?: { aliases: string[]; plugins: string[]; tailwind: boolean }
-    theme?: Theme
-    writable?: boolean
-    version?: string
-    entry?: EntrySource
-    document: string
-    source: Instance
-    isPage: boolean
-    colors?: Record<string, string>
+
+export function keyFor(source: Instance): string {
+    if (source.vite) {
+        return 'vite:' + source.vite + ':' + source.path;
+    }
+
+    if (source.github) {
+        const { repositoryId, repo, sha } = source.github;
+        const prefix = repositoryId ? repositoryId + ':' : '';
+
+        return 'github:' + prefix + repo + ':' + sha + ':' + source.path;
+    }
+
+    return (source.sample ? 'sample:' : 'folder:') + source.path;
 }
+
+export interface Preview {
+    dependencies?: string[];
+    diagnostics?: { aliases: string[]; plugins: string[]; tailwind: boolean };
+    theme?: Theme;
+    writable?: boolean;
+    version?: string;
+    entry?: EntrySource;
+    document: string;
+    source: Instance;
+    isPage: boolean;
+    colors?: Record<string, string>;
+}
+
 // A slot with child layers replaces the Vue fallback.
-export function slotInitial(entry: EntrySource | undefined, name: string, filled: boolean) {
+export function slotInitial(
+    entry: EntrySource | undefined,
+    name: string,
+    filled: boolean,
+): string | undefined {
     const initial = entry?.slots?.[name];
-    if (initial === undefined) return;
+
+    if (initial === undefined) {
+        return;
+    }
+
     return filled ? '' : initial;
 }
+
 export type ChildView = Box & {
-    slotLabel?: string
-    parentId?: string
-    level: number
-    slot?: string
-    texts: TextHit[]
+    slotLabel?: string;
+    parentId?: string;
+    level: number;
+    slot?: string;
+    texts: TextHit[];
     element?: {
-        spacing?: number
-        utilities?: Utility[]
-        style: ElementStyle
-        links: ElementStyle
-        depth: number
-        label: string
-    }
-    componentPath?: string
-    importName?: string
-    id: string
-    name: string
-    line: number
-    fields: Field[]
-    locked: string[]
-}
-export type SlotBox = Box & { color?: string }
+        spacing?: number;
+        utilities?: Utility[];
+        style: ElementStyle;
+        links: ElementStyle;
+        depth: number;
+        label: string;
+    };
+    componentPath?: string;
+    importName?: string;
+    id: string;
+    name: string;
+    line: number;
+    fields: Field[];
+    locked: string[];
+};
+
+export type SlotBox = Box & { color?: string };
+
 export const slotPositions = shallowReactive(new Map<string, Record<string, SlotBox>>());
 export const componentHeights = shallowReactive(new Map<string, number>());
 export const inlineWidths = shallowReactive(new Map<string, number>());
 export const horizontalOverflow = shallowReactive(new Set<string>());
 export const childViews = shallowReactive(new Map<string, ChildView[]>());
+
 export function readChildren(
     entry: EntrySource,
     items: unknown[],
@@ -84,26 +105,41 @@ export function readChildren(
     const hits = new Map<
         string,
         Box & {
-            spacing?: number
-            fields?: unknown
-            style?: Record<string, unknown>
-            label?: unknown
-            texts?: unknown
+            spacing?: number;
+            fields?: unknown;
+            style?: Record<string, unknown>;
+            label?: unknown;
+            texts?: unknown;
         }
     >();
-    for (const item of items)
-        if (item && typeof item === 'object' && 'id' in item && typeof item.id === 'string')
+
+    for (const item of items) {
+        if (item && typeof item === 'object' && 'id' in item && typeof item.id === 'string') {
             hits.set(item.id, item as Box & { id: string });
+        }
+    }
+
     const visibleParent = new Map<string, ChildView | undefined>();
+
     for (const site of targets(entry)) {
         const parent = site.selectionParent ? visibleParent.get(site.selectionParent) : undefined;
         visibleParent.set(site.id, parent);
         const hit = hits.get(site.id);
-        if (! hit || (site.element?.forwarded && ! hit.style)) continue;
-        const { x, y, w, h } = hit;
-        if (! [x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) continue;
-        const locked = site.attrs.filter((a) => a.locked).map((a) => a.key);
-        const fields = readFields(hit.fields).filter((f) => ! locked.includes(f.key));
+
+        if (! hit || (site.element?.forwarded && ! hit.style)) {
+            continue;
+        }
+
+        const { x, y, w: width, h: height } = hit;
+
+        if (! [x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) {
+            continue;
+        }
+
+        const locked = site.attrs
+            .filter((attribute) => attribute.locked)
+            .map((attribute) => attribute.key);
+        const fields = readFields(hit.fields).filter((field) => ! locked.includes(field.key));
         const view: ChildView = {
             ...(site.slotText && typeof hit.label === 'string'
                 ? { slotLabel: hit.label.slice(0, 44) }
@@ -113,8 +149,8 @@ export function readChildren(
             texts: readTextHits(site, hit.texts),
             x,
             y,
-            w,
-            h,
+            w: width,
+            h: height,
             id: site.id,
             name: site.name,
             line: site.line,
@@ -124,17 +160,24 @@ export function readChildren(
             importName: site.importName,
             slot: site.slot,
         };
+
         if (site.element) {
             const style: ElementStyle = {};
+
             for (const key of styleKeys) {
                 const value = hit.style?.[key];
+
                 if (
                     typeof value === 'string' &&
                     value.length <= (key === 'grid-template-columns' ? 256 : 80)
-                )
+                ) {
                     style[key] =
-                        key === 'color' || key === 'background-color' ? computedColor(value) : value;
+                        key === 'color' || key === 'background-color'
+                            ? computedColor(value)
+                            : value;
+                }
             }
+
             view.element = {
                 spacing:
                     hit.spacing && Number.isFinite(hit.spacing) && hit.spacing > 0
@@ -142,6 +185,7 @@ export function readChildren(
                         : undefined,
                 utilities: site.element.classes?.fields.map((field) => {
                     const matches = field.media && media?.[field.media];
+
                     return typeof matches === 'boolean' ? { ...field, matches } : field;
                 }),
                 style,
@@ -150,11 +194,14 @@ export function readChildren(
                 label: typeof hit.label === 'string' ? hit.label.slice(0, 44) : '',
             };
         }
+
         visibleParent.set(site.id, view);
         result.push(view);
     }
+
     return result;
 }
+
 export const previews = shallowReactive(new Map<string, Preview>());
 export const fields = shallowReactive(new Map<string, Field[]>());
 // Clear is an explicit disconnect. Only remember that choice, never the compiled code.
@@ -162,99 +209,137 @@ const pauseKey = browserKey('previews.paused');
 export const restorePaused = ref(false);
 export const restoring = shallowReactive(new Set<string>());
 export const restoreFailures = shallowReactive(new Map<string, string>());
+
 try {
     restorePaused.value = sessionStorage.getItem(pauseKey) === '1';
 } catch {
     // Storage is optional in private browsing.
 }
-function pauseRestore(paused: boolean) {
+
+function pauseRestore(paused: boolean): void {
     restorePaused.value = paused;
+
     try {
-        if (paused) sessionStorage.setItem(pauseKey, '1');
-        else sessionStorage.removeItem(pauseKey);
+        if (paused) {
+            sessionStorage.setItem(pauseKey, '1');
+        } else {
+            sessionStorage.removeItem(pauseKey);
+        }
     } catch {
         // Keep the in-memory choice until reload.
     }
 }
-export function activate(preview: Preview) {
+
+export function activate(preview: Preview): void {
     const key = keyFor(preview.source);
-    if (previews.get(key)?.document !== preview.document) fields.delete(key);
+
+    if (previews.get(key)?.document !== preview.document) {
+        fields.delete(key);
+    }
+
     previews.set(key, preview);
     restoreFailures.delete(key);
-    if (restorePaused.value) pauseRestore(false);
+
+    if (restorePaused.value) {
+        pauseRestore(false);
+    }
 }
-export function disconnect() {
+
+export function disconnect(): void {
     pauseRestore(true);
     previews.clear();
     fields.clear();
 }
+
 export function readFields(value: unknown): Field[] {
-    if (! Array.isArray(value)) return [];
+    if (! Array.isArray(value)) {
+        return [];
+    }
+
     const result: Field[] = [];
-    for (const f of value.slice(0, 100)) {
+
+    for (const field of value.slice(0, 100)) {
         if (
-            typeof f?.key !== 'string' ||
-            ! /^[a-zA-Z][\w-]{0,80}$/.test(f.key) ||
-            f.key in Object.prototype ||
-            /^(?:on[A-Z]|key$|ref$|innerHTML$|textContent$)/.test(f.key) ||
-            ! ['string', 'number', 'boolean'].includes(f.kind)
-        )
+            typeof field?.key !== 'string' ||
+            ! /^[a-zA-Z][\w-]{0,80}$/.test(field.key) ||
+            field.key in Object.prototype ||
+            /^(?:on[A-Z]|key$|ref$|innerHTML$|textContent$)/.test(field.key) ||
+            ! ['string', 'number', 'boolean'].includes(field.kind)
+        ) {
             continue;
-        const initial = typeof f.initial === f.kind ? f.initial : undefined;
+        }
+
+        const initial = typeof field.initial === field.kind ? field.initial : undefined;
         const options =
-            f.kind === 'string' &&
-            Array.isArray(f.options) &&
-            f.options.length > 0 &&
-            f.options.length <= 40 &&
-            f.options.every((s: unknown) => typeof s === 'string' && s.length <= 60)
-                ? f.options
+            field.kind === 'string' &&
+            Array.isArray(field.options) &&
+            field.options.length > 0 &&
+            field.options.length <= 40 &&
+            field.options.every(
+                (option: unknown) => typeof option === 'string' && option.length <= 60,
+            )
+                ? field.options
                 : undefined;
         result.push({
-            key: f.key,
-            kind: f.kind,
+            key: field.key,
+            kind: field.kind,
             initial,
-            required: !! f.required,
+            required: !! field.required,
             ...(options ? { options } : {}),
         });
     }
+
     return result;
 }
+
 export async function connect(
     source: Instance,
     isPage: boolean,
     read: (path: string) => Promise<string>,
     active: () => boolean,
-) {
+): Promise<void> {
     const [{ bundlePreview }, { browserDocument }] = await Promise.all([
-            import('./compile.ts'),
-            import('./browser.ts'),
-        ]);
+        import('./compile.ts'),
+        import('./browser.ts'),
+    ]);
     const bundle = await bundlePreview(source.path, read, true);
+
     if (active()) {
         const document = await browserDocument(bundle);
-        if (active()) activate({ document, source, isPage, entry: bundle.entry });
+
+        if (active()) {
+            activate({ document, source, isPage, entry: bundle.entry });
+        }
     }
 }
 
 // A project entry can have many independent canvas variants. Compiled templates
 // are transient and are invalidated with their original preview on refresh.
 const variants = new WeakMap<Preview, Map<string, Preview>>();
-function variantsFor(base: Preview) {
+
+function variantsFor(base: Preview): Map<string, Preview> {
     let map = variants.get(base);
+
     if (! map) {
         map = shallowReactive(new Map<string, Preview>());
         variants.set(base, map);
     }
+
     return map;
 }
-export function previewFor(source: Instance) {
+
+export function previewFor(source: Instance): Preview | undefined {
     const base = previews.get(keyFor(source));
-    return base && source.structure ? variantsFor(base).get(JSON.stringify(source.structure)) : base;
+
+    return base && source.structure
+        ? variantsFor(base).get(JSON.stringify(source.structure))
+        : base;
 }
+
 export function rememberVariant(
     base: Preview,
     structure: NonNullable<Instance['structure']>,
     variant: Preview,
-) {
+): void {
     variantsFor(base).set(JSON.stringify(structure), variant);
 }

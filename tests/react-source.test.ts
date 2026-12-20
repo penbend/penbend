@@ -210,3 +210,24 @@ test('React resolves local FC annotations, PropsWithChildren, memo and forwardRe
         0,
     );
 });
+
+test('React preview reads one draft before early returns and keeps directives and concise arrows valid', () => {
+    const source = `export default function Page({ hidden }) {
+        "use memo"
+        const __penbendDraft = 'label'
+        if (hidden) return null
+        return <article><span>{__penbendDraft}</span></article>
+    }`;
+    const { entry, code } = instrumentReact(source);
+    jsx(code);
+    assert.equal(entry.source, source);
+    assert.equal(code.match(/window\.useCanvasDraft\(\)/g)?.length, 1);
+    assert.ok(code.indexOf('"use memo"') < code.indexOf('window.useCanvasDraft()'));
+    assert.ok(code.indexOf('window.useCanvasDraft()') < code.indexOf('if (hidden)'));
+
+    for (const body of ['<div />', '((<main><div /></main>))', 'visible && <section />']) {
+        const arrow = instrumentReact('export const Card = () => ' + body);
+        jsx(arrow.code);
+        assert.equal(arrow.code.match(/window\.useCanvasDraft\(\)/g)?.length, 1);
+    }
+});

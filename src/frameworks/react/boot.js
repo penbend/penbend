@@ -7,6 +7,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
         const root = createRoot(container, { onUncaughtError: fail })
         const context = { path }
         const Site = React.createContext(null)
+        const Draft = React.createContext(null)
         const components = new Map()
         let current
         let configured
@@ -56,9 +57,10 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
                 return h(Site.Provider, { value: null }, element)
             })
 
-        window.$canvasNode = (id, node, name) => {
-            const edits = current.nested?.[id] ?? {}
-            const text = current.texts?.[id]
+        window.useCanvasDraft = () => React.useContext(Draft)
+        window.$canvasNode = (id, node, name, draft) => {
+            const edits = draft.nested?.[id] ?? {}
+            const text = draft.texts?.[id]
             const props = {}
             if (typeof text === 'string') props.children = text
             if (name) {
@@ -73,7 +75,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
                 else pageLabels.delete(id)
                 return h(Site.Provider, { key: node.key ?? undefined, value: id }, child)
             }
-            if (current.classes?.[id] !== undefined) props.className = current.classes[id]
+            if (draft.classes?.[id] !== undefined) props.className = draft.classes[id]
             if (Object.keys(edits).length) {
                 props.style = { ...node.props.style }
                 for (const [key, value] of Object.entries(edits)) {
@@ -102,10 +104,10 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
                 },
             })
         }
-        function render() {
-            const props = { ...current.values }
-            const text = current.slots?.default
-            const layers = (current.slotLayers ?? []).filter((item) => item.name === 'default')
+        function render(draft) {
+            const props = { ...draft.values }
+            const text = draft.slots?.default
+            const layers = (draft.slotLayers ?? []).filter((item) => item.name === 'default')
             if (layers.length) {
                 props.children = [
                     ...layers.filter((item) => item.before).map(placeholder),
@@ -115,9 +117,10 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
             } else if (text !== undefined) props.children = text
             return h(Component, props)
         }
-        function Preview() {
+        function Preview({ draft }) {
             React.useLayoutEffect(committed)
-            return context.wrap ? context.wrap(render) : render()
+            const view = () => render(draft)
+            return h(Draft.Provider, { value: draft }, context.wrap ? context.wrap(view) : view())
         }
 
         return {
@@ -139,7 +142,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
             },
             update(data) {
                 current = data
-                const mount = () => root.render(h(Preview))
+                const mount = () => root.render(h(Preview, { draft: data }))
                 if (!setup) return mount()
                 configured ??= Promise.resolve().then(() => setup(React, context))
                 configured.then(mount).catch(fail)

@@ -182,6 +182,38 @@ function label(
     }
 }
 
+// React Compiler may cache the entire return expression. Read the draft once
+// at the top of the entry component and pass it to every editable JSX site.
+// Keeping each element's type intact matters for libraries that inspect children.
+function subscribeToDraft(fn: Node, name: string, edits: Marker[]): void {
+    if (
+        fn.type !== 'FunctionDeclaration' &&
+        fn.type !== 'FunctionExpression' &&
+        fn.type !== 'ArrowFunctionExpression'
+    ) {
+        return;
+    }
+
+    const read = 'const ' + name + ' = window.useCanvasDraft();';
+    const body = fn.body;
+
+    if (body.type === 'BlockStatement') {
+        const directive = body.directives.at(-1);
+        const at = directive ? directive.end! : body.start! + 1;
+        edits.unshift({ at, text: directive ? ';' + read : read });
+
+        return;
+    }
+
+    // A concise arrow can include parentheses outside the expression range.
+    const start = body.extra?.parenStart;
+    edits.unshift({
+        at: typeof start === 'number' ? start : body.start!,
+        text: '{' + read + 'return (',
+    });
+    edits.push({ at: fn.end!, text: ');}' });
+}
+
 function scan(
     source: string,
     utilities?: Utilities,
@@ -196,6 +228,16 @@ function scan(
 
     if (! component || /\$canvas(?:Node|Root)\b|data-canvas-prop\b/.test(source)) {
         return { entry, edits, imports };
+    }
+
+    let draft = '__penbendDraft';
+
+    if (source.includes(draft)) {
+        const names = new Set(source.match(/__penbendDraft\d*/g));
+
+        for (let index = 1; names.has(draft); index++) {
+            draft = '__penbendDraft' + index;
+        }
     }
 
     if (component.children) {
@@ -453,7 +495,9 @@ function scan(
                         (child ? '{' : '') + 'window.$canvasNode(' + JSON.stringify(site.id) + ', ',
                 });
                 suffix =
-                    (site.element ? '' : ', ' + JSON.stringify(site.name)) +
+                    (site.element ? ', null' : ', ' + JSON.stringify(site.name)) +
+                    ', ' +
+                    draft +
                     ')' +
                     (child ? '}' : '');
             } else if (root && site.element) {
@@ -533,6 +577,10 @@ function scan(
 
     if (component.render) {
         visit(component.render, 0, undefined, 0);
+    }
+
+    if (! direct && edits.length && component.fn) {
+        subscribeToDraft(component.fn, draft, edits);
     }
 
     if (identities && identities.length !== entry.sites.length + entry.elements.length) {

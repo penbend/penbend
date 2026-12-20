@@ -66,7 +66,13 @@ test('connect a React project, edit an instance, save and reopen the preview', a
     }
 });
 
-test('React canvas edits reach the JSX page only after review and confirmation', async t => {
+test('React canvas edits reach the JSX page only after review and confirmation', t =>
+    editNestedTitle(t, { compiler: false }));
+
+test('React Compiler keeps the canvas, undo, redo, review and patch in sync without writes', t =>
+    editNestedTitle(t, { compiler: true }));
+
+async function editNestedTitle(t, { compiler }) {
     const { launch } = await import('../../src/server/server.ts');
     const { connections } = await import('../../src/server/connections.ts');
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-jsx-editor-'));
@@ -78,7 +84,30 @@ test('React canvas edits reach the JSX page only after review and confirmation',
     await fs.symlink(resolve('node_modules'), join(project, 'node_modules'), 'dir');
     const file = join(project, 'src/pages/Overview.jsx');
     const original = await fs.readFile(file, 'utf8');
-    const folders = await connections(dir, [{ dir: project, writable: true }], dir, dir);
+    const config = join(project, 'vite.config.ts');
+    if (compiler) {
+        await fs.writeFile(config, `
+            import babel from '@rolldown/plugin-babel';
+            import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+            export default {
+                plugins: [
+                    react(),
+                    babel({ presets: [reactCompilerPreset()] }),
+                    {
+                        name: 'verify-compiled-page',
+                        enforce: 'post',
+                        transform(code, id) {
+                            if (id.endsWith('/Overview.jsx') && !code.includes('react/compiler-runtime')) {
+                                throw new Error('Expected the React Compiler to process Overview');
+                            }
+                        },
+                    },
+                ],
+            };
+        `);
+    }
+    const originalConfig = await fs.readFile(config, 'utf8');
+    const folders = await connections(dir, [{ dir: project, writable: !compiler }], dir, dir);
     const server = await launch({ dir, dist: 'dist', port: 0, projects: folders.projects, folders });
     t.after(() => server.close());
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -96,6 +125,7 @@ test('React canvas edits reach the JSX page only after review and confirmation',
         const card = page.frameLocator('iframe').first().locator('article').first();
         const text = card.getByText('Type in motion');
         await text.waitFor();
+        const originalCard = await card.elementHandle();
         const box = await text.boundingBox();
         await page.keyboard.down('Control');
         await page.mouse.click(box.x + 8, box.y + 5);
@@ -108,10 +138,24 @@ test('React canvas edits reach the JSX page only after review and confirmation',
         await card.getByText('Type in motion').waitFor();
         await page.keyboard.press('Control+Shift+z');
         await card.getByText('Design workshop').waitFor();
+        assert.ok(await originalCard.evaluate(el => el.isConnected));
+        await page.frameLocator('iframe').first().getByText('Colour studies').waitFor();
         await shot('react-page');
         await button('React').click();
-        await button('Apply 1 file').waitFor();
+        const review = page.locator('.project-changes');
+        await review.frameLocator('iframe').first().getByText('Design workshop').waitFor();
         await shot('react-review');
+        await button('Show patch').click();
+        const patch = await review.locator('pre').innerText();
+        assert.match(patch, /^-.*title="Type in motion"/m);
+        assert.match(patch, /^\+.*title="Design workshop"/m);
+        assert.equal(await fs.readFile(file, 'utf8'), original);
+        assert.equal(await fs.readFile(config, 'utf8'), originalConfig);
+        if (compiler) {
+            assert.equal(await button('Apply 1 file').count(), 0);
+            return;
+        }
+        await button('Show preview').click();
         await button('Apply 1 file').click();
         assert.equal(await fs.readFile(file, 'utf8'), original);
         await button('Confirm update').click();
@@ -123,7 +167,7 @@ test('React canvas edits reach the JSX page only after review and confirmation',
         await shot('react-apply-failure');
         throw e;
     }
-});
+}
 
 test('browser-only React folder import renders TSX children in a sandbox without running Vite', async t => {
     const { launch } = await import('../../src/server/server.ts');

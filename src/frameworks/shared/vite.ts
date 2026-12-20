@@ -15,6 +15,7 @@ import { instrumentEntry, markPropText } from '../vue/instrument.ts';
 import { type EntrySource, type NestedValues, patchEntry, targets } from '../vue/nested.ts';
 import { vuePreview } from '../vue/preview.ts';
 import { declaredProps } from '../vue/props.ts';
+import { publicImages } from '../vue/publicAssets.ts';
 import { createdComponents } from '../vue/structure.ts';
 import { restructure } from '../vue/transform.ts';
 import { frameFiles } from './creation.ts';
@@ -776,6 +777,7 @@ export async function buildPreview(
                     return previewEntry;
                 },
             },
+            publicImages(root, loaded.config.publicDir),
             ...(loaded.config.plugins || []),
         ],
         build: {

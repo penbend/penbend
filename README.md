@@ -65,7 +65,9 @@ Only open trusted designs and projects. Vite configuration and plugins execute o
 
 Run `npm run check` for lint, rule tests, type checking, build and Node tests. Run `npm run test:browser` with `PLAYWRIGHT_CORE` set to the absolute path of a compatible Playwright Core installation. Set `CHROMIUM_PATH` when needed. The test-only Laravel Vite plugin checks compatibility with connected projects.
 
-The UI and shared controls live in `src`. The host contract is in `src/editor/host.ts`. The CLI, local server and disk adapter live in `src/server`. The engine runs separately from the browser. The MCP tools live in `src/mcp`.
+See [Architecture](docs/architecture.md) for the source layout and embedding contract, [Contributing](CONTRIBUTING.md) for development checks and [Security](SECURITY.md) for responsible disclosure.
+
+To try the bundled React project, run `npm start -- --project examples/react/studio` after building. Open **Components** and insert Notice or the Overview page. To work on Penbend itself, use `npm start -- --project . --css src/ui/styles/editor.css`. The editor preview uses a small native canvas so it can render inside itself.
 
 Use `npm run pack:local` for a private development tarball. No registry publication is required.
 

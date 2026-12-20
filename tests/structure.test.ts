@@ -36,7 +36,7 @@ test('structure operations retain identities, code and safe literal text', () =>
     const draft = restructure(source, steps).entry;
     const code = draft.source;
     assert.deepEqual(
-        targets(draft).map((s) => s.id),
+        targets(draft).map((site) => site.id),
         [
             root.id,
             'n2',
@@ -45,7 +45,7 @@ test('structure operations retain identities, code and safe literal text', () =>
             footer.id,
             first.id,
             conditional.id,
-            original.elements.at(- 1)!.id,
+            original.elements.at(-1)!.id,
         ],
     );
     assert.match(
@@ -79,18 +79,19 @@ test('rejects root deletion, conditional moves, cycles, raw tags and invalid tar
         { kind: 'remove', id: 'stale' },
         { kind: 'replace', id: second.id, code: 'raw' },
         { kind: 'down', id: footer.id },
-    ])
+    ]) {
         assert.throws(() => restructure(source, [step as Step]));
+    }
 });
 
-test('a structural Vite draft builds without writing, applies once, and rebases another variant by identity', async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'canvas-tree-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
-    await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
-    const project = await viteProject(dir);
-    const path = 'src/Example.vue',
-        file = join(dir, path);
+test('a structural Vite draft builds without writing, applies once, and rebases another variant by identity', async (context) => {
+    const directory = await mkdtemp(join(tmpdir(), 'canvas-tree-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    await cp(resolve('examples/vue/atlas'), directory, { recursive: true });
+    await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir');
+    const project = await viteProject(directory);
+    const path = 'src/Example.vue';
+    const file = join(directory, path);
     await writeFile(file, source);
     const base = await buildPreview(project, path);
     const structure = { version: base.version!, steps };
@@ -98,23 +99,26 @@ test('a structural Vite draft builds without writing, applies once, and rebases 
     assert.equal(draft.entry!.source, restructure(source, steps).entry.source);
     assert.match(draft.js, /Hi <Vue> & {{ title }}/);
     assert.equal(await readFile(file, 'utf8'), source);
-    const page = empty(),
-        a = add(page, 'vue', 0, 0),
-        b = add(page, 'vue', 0, 400);
+    const page = empty();
+    const layer = add(page, 'vue', 0, 0);
+    const currentLayer = add(page, 'vue', 0, 400);
     const shared = { path: 'demo/' + path, vite: project.id, values: {} };
-    a.source = { ...shared, structure, nested: { n3: { 'font-size': '24px' } } };
-    b.source = { ...shared, nested: { [first.id]: { color: '#123456' } } };
+    layer.source = { ...shared, structure, nested: { n3: { 'font-size': '24px' } } };
+    currentLayer.source = { ...shared, nested: { [first.id]: { color: '#123456' } } };
     await assert.rejects(
         applyPreview(project, path, base.version!, {}, () => false, structure),
         /read.only/i,
     );
     const after = await applyPreview(project, path, base.version!, {}, () => true, structure);
     assert.equal(await readFile(file, 'utf8'), draft.entry!.source);
-    rebaseDrafts(page, a.id, {}, draft.entry!, after.entry!);
-    assert.equal(a.source.structure, undefined);
-    assert.match(patchEntry(after.entry!, a.source.nested!).code, /<h3 style="font-size: 24px;">Hi/);
+    rebaseDrafts(page, layer.id, {}, draft.entry!, after.entry!);
+    assert.equal(layer.source.structure, undefined);
     assert.match(
-        patchEntry(after.entry!, b.source.nested!).code,
+        patchEntry(after.entry!, layer.source.nested!).code,
+        /<h3 style="font-size: 24px;">Hi/,
+    );
+    assert.match(
+        patchEntry(after.entry!, currentLayer.source.nested!).code,
         /<p style="color: #123456;">{{ title }}/,
     );
     await assert.rejects(
@@ -126,46 +130,46 @@ test('a structural Vite draft builds without writing, applies once, and rebases 
 test('swapping identical tags moves pending styles and focus even when template text is unchanged', () => {
     const same = '<template><main><p>Hello</p><p>Hello</p></main></template>';
     const base = instrumentEntry(same).entry;
-    const [, a, b] = targets(base);
-    const structure = { version: 'v1', steps: [{ kind: 'down' as const, id: a.id }] };
+    const [, site, currentSite] = targets(base);
+    const structure = { version: 'v1', steps: [{ kind: 'down' as const, id: site.id }] };
     const draft = restructure(same, structure.steps).entry;
     const style = { color: '#123456' };
-    const result = resolveDraft(base, draft, structure, { [a.id]: style }, a.id);
-    assert.equal(result.focus, b.id);
+    const result = resolveDraft(base, draft, structure, { [site.id]: style }, site.id);
+    assert.equal(result.focus, currentSite.id);
     assert.equal(result.structure, undefined);
-    assert.deepEqual(result.nested, { [b.id]: style });
+    assert.deepEqual(result.nested, { [currentSite.id]: style });
 });
 
 test('applying a template guards independent variants and edits on removed sites', () => {
-    const page = empty(),
-        a = add(page, 'vue', 0, 0),
-        b = add(page, 'vue', 0, 400);
+    const page = empty();
+    const layer = add(page, 'vue', 0, 0);
+    const currentLayer = add(page, 'vue', 0, 400);
     const shared = { path: 'demo/Example.vue', vite: 'vite', values: {} };
     const draft = restructure(source, steps).entry;
-    a.source = { ...shared, structure: { version: 'v1', steps } };
-    b.source = { ...shared, nested: { [end.id]: { color: '#123456' } } };
-    assert.match(templateConflict(page, a, draft), /removed/);
-    b.source = { ...shared, structure: { version: 'v1', steps: steps.slice(0, 1) } };
-    assert.match(templateConflict(page, a, draft), /different template/);
-    b.source = { ...shared, nested: { [first.id]: { color: '#123456' } } };
-    assert.equal(templateConflict(page, a, draft), '');
+    layer.source = { ...shared, structure: { version: 'v1', steps } };
+    currentLayer.source = { ...shared, nested: { [end.id]: { color: '#123456' } } };
+    assert.match(templateConflict(page, layer, draft), /removed/);
+    currentLayer.source = { ...shared, structure: { version: 'v1', steps: steps.slice(0, 1) } };
+    assert.match(templateConflict(page, layer, draft), /different template/);
+    currentLayer.source = { ...shared, nested: { [first.id]: { color: '#123456' } } };
+    assert.equal(templateConflict(page, layer, draft), '');
 });
 
 test('style writes rebase only template drafts that share the current baseline', () => {
-    const page = empty(),
-        a = add(page, 'vue', 0, 0),
-        b = add(page, 'vue', 0, 400),
-        c = add(page, 'vue', 0, 800);
+    const page = empty();
+    const layer = add(page, 'vue', 0, 0);
+    const currentLayer = add(page, 'vue', 0, 400);
+    const c = add(page, 'vue', 0, 800);
     const shared = { path: 'demo/Example.vue', vite: 'vite', values: {} };
     const edits = { [first.id]: { color: '#123456' } };
     const after = instrumentEntry(patchEntry(original, edits).code).entry;
-    a.source = { ...shared, nested: edits };
-    b.source = { ...shared, structure: { version: 'v1', steps } };
+    layer.source = { ...shared, nested: edits };
+    currentLayer.source = { ...shared, structure: { version: 'v1', steps } };
     c.source = { ...shared, structure: { version: 'stale', steps } };
-    rebaseDrafts(page, a.id, edits, original, after, 'v2', 'v1');
+    rebaseDrafts(page, layer.id, edits, original, after, 'v2', 'v1');
     assert.equal(c.source.structure!.version, 'stale');
-    assert.equal(b.source.structure!.version, 'v2');
-    const draft = restructure(after.source, b.source.structure!.steps);
+    assert.equal(currentLayer.source.structure!.version, 'v2');
+    const draft = restructure(after.source, currentLayer.source.structure!.steps);
     assert.match(draft.entry.source, /<footer><p style="color: #123456;">{{ title }}/);
 });
 
@@ -180,13 +184,13 @@ test('inserting children cannot orphan pending plain text edits in this or anoth
     const draft = restructure(template, structure.steps).entry;
     const nested = { [id]: { $text: 'Pending' } };
     assert.throws(() => resolveDraft(base, draft, structure, nested, id), /text edit/i);
-    const page = empty(),
-        a = add(page, 'vue', 0, 0),
-        b = add(page, 'vue', 0, 400);
+    const page = empty();
+    const layer = add(page, 'vue', 0, 0);
+    const currentLayer = add(page, 'vue', 0, 400);
     const shared = { path: 'demo/Example.vue', vite: 'vite', values: {} };
-    a.source = { ...shared, structure };
-    b.source = { ...shared, nested };
-    assert.match(templateConflict(page, a, draft), /text edit/i);
+    layer.source = { ...shared, structure };
+    currentLayer.source = { ...shared, nested };
+    assert.match(templateConflict(page, layer, draft), /text edit/i);
 });
 
 test('flex wrappers use the project styling mode and leave plain wrappers unchanged', () => {

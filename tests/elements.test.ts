@@ -11,7 +11,12 @@ import { renderToString } from 'vue/server-renderer';
 import { add, empty } from '../src/core/model.ts';
 import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
 import { bundlePreview } from '../src/editor/preview/compile.ts';
-import { applyPreview, buildPreview, reviewPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import {
+    applyPreview,
+    buildPreview,
+    reviewPreview,
+    viteProject,
+} from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
 import { patchEntry } from '../src/frameworks/vue/nested.ts';
 
@@ -33,7 +38,7 @@ const title = 'Details'
 test('static elements and component instances share an ordered patch without rewriting classes or expressions', () => {
     const { entry } = instrumentEntry(source);
     assert.deepEqual(
-        entry.elements.map((s) => s.name),
+        entry.elements.map((site) => site.name),
         ['article', 'h2'],
     );
     const [card, heading] = entry.elements;
@@ -48,7 +53,7 @@ test('static elements and component instances share an ordered patch without rew
         [tile.id]: { label: 'New' },
     });
     assert.deepEqual(
-        patch.changes.map((c) => c.line),
+        patch.changes.map((change) => change.line),
         [card.line, heading.line, tile.line],
     );
     assert.equal(
@@ -61,6 +66,7 @@ test('static elements and component instances share an ordered patch without rew
             .replace('color: red', 'color: #ddeeff; font-size: 28px;')
             .replace('label="Old"', 'label="New"'),
     );
+
     for (const [name, value] of [
         ['position', 'fixed'],
         ['color', 'red; display:none'],
@@ -78,19 +84,30 @@ test('Vue runtime merges visual edits with existing declarations and reset resto
     const file = '<template><main style="color: red; margin: 0"><h1>Preview</h1></main></template>';
     const bundle = await bundlePreview('demo/Card.vue', async () => file, true);
     const [main, title] = bundle.entry!.elements;
-    async function render(override: boolean) {
+
+    async function render(override: boolean): Promise<string> {
         const app = createSSRApp(Function('Vue', 'return ' + bundle.factory)(Vue));
         app.config.globalProperties.$canvasRef = () => () => {};
-        app.config.globalProperties.$canvasProps = (id: string) =>
-            ! override
-                ? {}
-                : id === main.id
-                  ? { color: '#112233' }
-                  : id === title.id
-                    ? { 'font-size': '32px' }
-                    : {};
+
+        app.config.globalProperties.$canvasProps = (id: string) => {
+            if (! override) {
+                return {};
+            }
+
+            if (id === main.id) {
+                return { color: '#112233' };
+            }
+
+            if (id === title.id) {
+                return { 'font-size': '32px' };
+            }
+
+            return {};
+        };
+
         return renderToString(app);
     }
+
     const html = await render(true);
     assert.match(html, /color:#112233/);
     assert.match(html, /margin:0/);
@@ -99,15 +116,19 @@ test('Vue runtime merges visual edits with existing declarations and reset resto
 });
 
 test('only native branches of a polymorphic control can be styled', () => {
-    for (const expression of ['widget', 'link ? \'a\' : Button', 'link ? \'button\' : \'custom-element\'']) {
+    for (const expression of [
+        'widget',
+        'link ? \'a\' : Button',
+        'link ? \'button\' : \'custom-element\'',
+    ]) {
         const { entry } = instrumentEntry(`<template><component :is="${expression}" /></template>`);
         assert.equal(entry.elements.length, 0);
     }
 });
 
-test('editing the Penbend button preserves the dynamic tag, classes and slot', async (t) => {
+test('editing the Penbend button preserves the dynamic tag, classes and slot', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-button-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const path = 'src/components/Button.vue';
@@ -126,9 +147,9 @@ test('editing the Penbend button preserves the dynamic tag, classes and slot', a
     assert.equal(await readFile(file, 'utf8'), patch.code);
 });
 
-test('reviewing a component style changes only the chosen property, preserving other drafts and the page', async (t) => {
+test('reviewing a component style changes only the chosen property, preserving other drafts and the page', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-element-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
@@ -143,8 +164,8 @@ test('reviewing a component style changes only the chosen property, preserving o
     const before = await buildPreview(project, path);
     const [card, title] = before.entry!.elements;
     const edits = { [title.id]: { 'font-size': '38px' } };
-    const page = empty(),
-        layer = add(page, 'vue', 0, 0);
+    const page = empty();
+    const layer = add(page, 'vue', 0, 0);
     layer.source = {
         path: 'atlas/' + path,
         vite: project.id,
@@ -178,7 +199,10 @@ test('reviewing a component style changes only the chosen property, preserving o
         [nextTitle.id]: { color: '#eeeeee' },
     });
     const board = await buildPreview(project, pagePath);
-    assert.equal(board.entry!.sites.find((site) => site.name === 'SessionCard')?.componentPath, path);
+    assert.equal(
+        board.entry!.sites.find((site) => site.name === 'SessionCard')?.componentPath,
+        path,
+    );
     assert.match(board.js, /38px/);
 });
 
@@ -215,7 +239,7 @@ test('style writes reject empty, conflicting and unsupported values', () => {
         '<template><div/><div v-pre><strong>Raw</strong></div><span style="font-size: 20px; font: 14px serif"/><p style="color: red !important" /></template>',
     );
     assert.deepEqual(
-        entry.elements.map((s) => s.name),
+        entry.elements.map((site) => site.name),
         ['div'],
     );
     assert.throws(() => patchEntry(entry, { [entry.elements[0].id]: {} }), /style/i);
@@ -237,16 +261,34 @@ test('scoped component roots accept styles without rewriting their slot or bound
     const [view] = readChildren(base.entry!, [{ ...hit, style: { display: 'grid' } }]);
     assert.equal(view.element?.style.display, 'grid');
     const fields = field.element.classes!.fields;
-    for (const key of ['tw-p', 'tw-gap', 'tw-rounded', 'tw-bg', 'tw-color', 'tw-size', 'tw-weight'])
-        assert.ok(fields.some((item) => item.key === key), key);
+
+    for (const key of [
+        'tw-p',
+        'tw-gap',
+        'tw-rounded',
+        'tw-bg',
+        'tw-color',
+        'tw-size',
+        'tw-weight',
+    ]) {
+        assert.ok(
+            fields.some((item) => item.key === key),
+            key,
+        );
+    }
+
     const review = await reviewPreview(project, path, base.version!, {
         [field.id]: { 'tw-p': 'p-1', 'border-radius': '8px' },
     });
     assert.ok(review.entry);
-    assert.equal(review.entry.source.replace(' class="p-1"', '').replace(' style="border-radius: 8px;"', ''), original);
+    assert.equal(
+        review.entry.source.replace(' class="p-1"', '').replace(' style="border-radius: 8px;"', ''),
+        original,
+    );
     assert.match(review.entry.source, /class="p-1"/);
     assert.match(review.entry.source, /style="border-radius: 8px;"/);
     assert.equal(await readFile(path, 'utf8'), original);
+
     for (const binding of ['ref="existing"', ':style="computedStyle"', 'v-bind="attrs"']) {
         const complex = original.replace('<Field\n', '<Field ' + binding + '\n');
         assert.equal(instrumentEntry(complex).entry.elements.length, 0);

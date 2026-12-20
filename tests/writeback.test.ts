@@ -10,9 +10,9 @@ import { applyPreview, buildPreview, viteProject } from '../src/frameworks/share
 
 import type { NestedValues } from '../src/frameworks/vue/nested.ts';
 
-test('reviewed writes rebuild an isolated project and keep other props and variants in draft', async (t) => {
+test('reviewed writes rebuild an isolated project and keep other props and variants in draft', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-write-'));
-    t.after(() => rm(root, { force: true, recursive: true }));
+    context.after(() => rm(root, { force: true, recursive: true }));
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
@@ -30,16 +30,17 @@ test('reviewed writes rebuild an isolated project and keep other props and varia
         [second.id]: { minutes: 0, afternoon: false, host: '' },
     };
     const page = empty();
-    const a = add(page, 'vue', 0, 0),
-        b = add(page, 'vue', 200, 0),
-        c = add(page, 'vue', 400, 0);
+    const layer = add(page, 'vue', 0, 0);
+    const currentLayer = add(page, 'vue', 200, 0);
+    const c = add(page, 'vue', 400, 0);
     const source = { path: 'atlas/' + path, vite: project.id, values: { heading: 'Draft' } };
-    a.source = {
+    layer.source = {
         ...source,
         nested: { ...edits, [second.id]: { ...edits[second.id], title: 'Keep me' } },
     };
-    b.source = { ...source, nested: { [first.id]: { title: 'Another' } } };
-    c.source = { ...b.source, vite: 'different' };
+    currentLayer.source = { ...source, nested: { [first.id]: { title: 'Another' } } };
+    c.source = { ...currentLayer.source, vite: 'different' };
+
     for (const invalid of [
         { onClick: 'x' },
         { fake: 'x' },
@@ -59,6 +60,7 @@ test('reviewed writes rebuild an isolated project and keep other props and varia
             /prop|value/i,
         );
     }
+
     await assert.rejects(
         applyPreview(project, path, version, edits, () => false),
         /read.only/i,
@@ -69,6 +71,7 @@ test('reviewed writes rebuild an isolated project and keep other props and varia
         applyPreview(project, path, version, edits, () => {
             const approved = allowed;
             allowed = false;
+
             return approved;
         }),
         /read.only/i,
@@ -84,11 +87,11 @@ test('reviewed writes rebuild an isolated project and keep other props and varia
     assert.equal(result.entry!.source, expected);
     assert.notEqual(result.version, version);
     const [one, two] = result.entry!.sites;
-    rebaseDrafts(page, a.id, edits, preview.entry!, result.entry!);
-    assert.deepEqual(a.source.nested, { [two.id]: { title: 'Keep me' } });
-    assert.deepEqual(b.source.nested, { [one.id]: { title: 'Another' } });
+    rebaseDrafts(page, layer.id, edits, preview.entry!, result.entry!);
+    assert.deepEqual(layer.source.nested, { [two.id]: { title: 'Keep me' } });
+    assert.deepEqual(currentLayer.source.nested, { [one.id]: { title: 'Another' } });
     assert.deepEqual(c.source.nested, { [first.id]: { title: 'Another' } });
-    assert.equal(a.source.values.heading, 'Draft');
+    assert.equal(layer.source.values.heading, 'Draft');
     await assert.rejects(
         applyPreview(project, path, version, edits, () => true),
         /changed/,

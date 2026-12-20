@@ -7,22 +7,29 @@ import { encode } from '../../core/encode.ts';
 import { declaredProps } from './props.ts';
 import { slotOutlets } from './slotOutlets.ts';
 
-function literal(value: string) {
+function literal(value: string): string {
     return JSON.stringify(value).replaceAll('<', '\\u003c');
 }
-function text(value: string) {
+
+function text(value: string): string {
     return encode(value).replaceAll('{', '&#123;').replaceAll('}', '&#125;');
 }
-export function vueInputs(source: string) {
+
+export function vueInputs(source: string): {
+    props: Record<string, 'string' | 'number' | 'boolean'>;
+    required: string[];
+    slots: string[];
+} {
     const required: string[] = [];
     const props = declaredProps(source, required);
     const parsed = parse(source, { parseMode: 'sfc' });
-    const template = parsed.children.find((n) => n.type === 1 && n.tag === 'template');
+    const template = parsed.children.find((child) => child.type === 1 && child.tag === 'template');
     const slots = template?.type === 1 ? Object.keys(slotOutlets(template.children)) : [];
+
     return { props, required, slots };
 }
 
-export function vueNote(spec: Creation) {
+export function vueNote(spec: Creation): string {
     return `<script setup lang="ts">
 withDefaults(defineProps<{
     title?: string
@@ -70,10 +77,11 @@ withDefaults(defineProps<{
 `;
 }
 
-export function vuePage(spec: Creation) {
-    const paths = [spec.component, spec.include].filter((p): p is string => !! p);
-    const aliases = paths.map((path, i) => {
+export function vuePage(spec: Creation): string {
+    const paths = [spec.component, spec.include].filter((path): path is string => !! path);
+    const aliases = paths.map((path, index) => {
         const name = basename(path, '.vue');
+
         return /^[A-Z][a-zA-Z0-9]*$/.test(name) &&
             ! [
                 'Vue',
@@ -86,31 +94,40 @@ export function vuePage(spec: Creation) {
                 'Slot',
                 'Template',
             ].includes(name) &&
-            paths.filter((p) => basename(p) === basename(path)).length === 1
+            paths.filter((currentPath) => basename(currentPath) === basename(path)).length === 1
             ? name
-            : 'ProjectItem' + (i + 1);
+            : 'ProjectItem' + (index + 1);
     });
     const imports = paths
-        .map((p, i) => 'import ' + aliases[i] + ' from ' + literal(importPath(spec.page!, p)))
+        .map(
+            (path, index) =>
+                'import ' + aliases[index] + ' from ' + literal(importPath(spec.page!, path)),
+        )
         .join('\n');
     const items = aliases
-        .map((name, i) => {
-            const use = paths[i] === spec.include;
+        .map((name, index) => {
+            const use = paths[index] === spec.include;
             const bindings = use
                 ? Object.entries(spec.values ?? {})
-                      .map(([key, v]) => ' :' + key + '="' + encode(JSON.stringify(v)) + '"')
+                      .map(
+                          ([key, value]) => ' :' + key + '="' + encode(JSON.stringify(value)) + '"',
+                      )
                       .join('')
                 : '';
             const slots = use ? Object.entries(spec.slots ?? {}) : [];
             const tag = '            <' + name + bindings;
-            if (! slots.length) return tag + ' />';
+
+            if (! slots.length) {
+                return tag + ' />';
+            }
+
             return (
                 tag +
                 '>\n' +
                 slots
                     .map(
-                        ([key, v]) =>
-                            '                <template #' + key + '>' + text(v) + '</template>',
+                        ([key, value]) =>
+                            '                <template #' + key + '>' + text(value) + '</template>',
                     )
                     .join('\n') +
                 '\n            </' +
@@ -119,6 +136,7 @@ export function vuePage(spec: Creation) {
             );
         })
         .join('\n');
+
     return `${imports ? '<script setup lang="ts">\n' + imports + '\n</script>\n\n' : ''}<template>
     <main class="sheet">
         <h1>${text(spec.heading)}</h1>

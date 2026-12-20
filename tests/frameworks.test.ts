@@ -8,11 +8,13 @@ import { vuePreview } from '../src/frameworks/vue/preview.ts';
 test('component capabilities reflect the available preview and editing adapters', () => {
     assert.equal(capabilities('Field.vue'), vuePreview.capabilities);
     assert.equal(vuePreview.capabilities.sourceEdits, true);
+
     for (const path of ['Field.tsx', 'Field.jsx']) {
         assert.equal(capabilities(path), reactPreview.capabilities);
         assert.equal(capabilities(path)?.sourceEdits, true);
         assert.equal(capabilities(path)?.slots, true);
         assert.equal(capabilities(path)?.impact, true);
     }
+
     assert.equal(capabilities('data.ts'), undefined);
 });

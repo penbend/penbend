@@ -8,6 +8,7 @@ import { buildPreview, indexProject, viteProject } from '../src/frameworks/share
 
 test('indexes Vue and CSS metadata without loading Vite config or crossing links', async () => {
     const root = await mkdtemp(join(tmpdir(), 'editor-vite-'));
+
     try {
         await writeFile(join(root, 'vite.config.ts'), 'throw Error("must not execute")');
         await mkdir(join(root, 'pages'));
@@ -22,6 +23,7 @@ test('indexes Vue and CSS metadata without loading Vite config or crossing links
         assert.equal(catalog.entries[0].type, 'page');
         assert.deepEqual(catalog.entries[0].uses, ['HeroCard']);
         assert.equal(catalog.entries[1].tokens[0].name, '--pine');
+
         for (const path of [
             '../other.vue',
             'linked.vue',
@@ -32,6 +34,7 @@ test('indexes Vue and CSS metadata without loading Vite config or crossing links
         ]) {
             await assert.rejects(buildPreview(project, path), /Invalid|outside|linked/);
         }
+
         await assert.rejects(viteProject(root, '../other.css'));
     } finally {
         await rm(root, { recursive: true, force: true });
@@ -67,15 +70,20 @@ test('Vite colors apply only to that project and travel with Vue exports', async
     const { styleFor, exportVue } = await import('../src/frameworks/vue/export.ts');
     const { keyFor } = await import('../src/editor/preview/session.ts');
     const page = empty();
-    const a = add(page, 'vue', 0, 0),
-        b = add(page, 'vue', 380, 0);
-    a.source = { vite: 'alpha', stylesheet: 'src/style.css', path: 'atlas/src/Card.vue', values: {} };
-    b.source = { vite: 'beta', path: 'atlas/src/Card.vue', values: {} };
-    assert.notEqual(keyFor(a.source), keyFor(b.source));
-    assert.notEqual(keyFor(a.source), keyFor({ path: a.source.path, values: {} }));
+    const layer = add(page, 'vue', 0, 0);
+    const currentLayer = add(page, 'vue', 380, 0);
+    layer.source = {
+        vite: 'alpha',
+        stylesheet: 'src/style.css',
+        path: 'atlas/src/Card.vue',
+        values: {},
+    };
+    currentLayer.source = { vite: 'beta', path: 'atlas/src/Card.vue', values: {} };
+    assert.notEqual(keyFor(layer.source), keyFor(currentLayer.source));
+    assert.notEqual(keyFor(layer.source), keyFor({ path: layer.source.path, values: {} }));
     page.viteTokens = { alpha: { '--color-lagoon': '#187562' } };
-    assert.equal(styleFor(page, a)['--color-lagoon'], '#187562');
-    assert.equal(styleFor(page, b)['--color-lagoon'], undefined);
+    assert.equal(styleFor(page, layer)['--color-lagoon'], '#187562');
+    assert.equal(styleFor(page, currentLayer)['--color-lagoon'], undefined);
     const source = exportVue(page);
     assert.match(source, /import ".\/src\/style.css"/);
     assert.equal(source.match(/--color-lagoon/g)?.length, 1);
@@ -83,6 +91,7 @@ test('Vite colors apply only to that project and travel with Vue exports', async
 
 test('Laravel Vite projects build the selected component independently from the application entry', async () => {
     const root = await mkdtemp(join(tmpdir(), 'editor-laravel-'));
+
     try {
         await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
         await mkdir(join(root, 'resources/js'), { recursive: true });
@@ -112,32 +121,55 @@ test('Laravel Vite projects build the selected component independently from the 
     }
 });
 
-test('custom page paths respect project boundaries and exclude only exact files or subtrees', async (t) => {
+test('custom page paths respect project boundaries and exclude only exact files or subtrees', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'editor-catalog-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await writeFile(join(root, 'vite.config.ts'), 'throw Error("indexing must not run Vite")');
-    await writeFile(join(root, 'package.json'), JSON.stringify({
-        penbend: {
-            pages: ['Auth.vue', 'theme.css', 'samples/views/Test.vue', 'alias.vue', '../Outside.vue'],
-            exclude: ['samples', 'Hide.vue'],
-        },
-    }));
-    for (const dir of ['samples/views', 'samples-new/views', 'pages'])
-        await mkdir(join(root, dir), { recursive: true });
-    for (const path of ['Auth.vue', 'Hide.vue', 'samples/views/Test.vue', 'samples-new/views/Keep.vue', 'pages/Home.vue'])
+    await writeFile(
+        join(root, 'package.json'),
+        JSON.stringify({
+            penbend: {
+                pages: [
+                    'Auth.vue',
+                    'theme.css',
+                    'samples/views/Test.vue',
+                    'alias.vue',
+                    '../Outside.vue',
+                ],
+                exclude: ['samples', 'Hide.vue'],
+            },
+        }),
+    );
+
+    for (const directory of ['samples/views', 'samples-new/views', 'pages']) {
+        await mkdir(join(root, directory), { recursive: true });
+    }
+
+    for (const path of [
+        'Auth.vue',
+        'Hide.vue',
+        'samples/views/Test.vue',
+        'samples-new/views/Keep.vue',
+        'pages/Home.vue',
+    ]) {
         await writeFile(join(root, path), '<template><main /></template>');
+    }
+
     await writeFile(join(root, 'theme.css'), ':root { --ink: black }');
     await symlink(join(root, 'Auth.vue'), join(root, 'alias.vue'));
     const catalog = await indexProject(await viteProject(root));
     assert.deepEqual(Object.fromEntries(catalog.entries.map((entry) => [entry.name, entry.type])), {
-        'Auth.vue': 'page', 'Keep.vue': 'page', 'Home.vue': 'page', 'theme.css': 'css',
+        'Auth.vue': 'page',
+        'Keep.vue': 'page',
+        'Home.vue': 'page',
+        'theme.css': 'css',
     });
     assert.ok(! catalog.folders.includes('samples/views'));
 });
 
-test('Penbend discovers the JavaScript setup and prefers TypeScript when both are present', async (t) => {
+test('Penbend discovers the JavaScript setup and prefers TypeScript when both are present', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'penbend-setup-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await writeFile(join(root, 'vite.config.ts'), '');
     await writeFile(join(root, 'Start.vue'), '<template><main /></template>');
     const penbend = { pages: ['Start.vue'] };
@@ -146,7 +178,10 @@ test('Penbend discovers the JavaScript setup and prefers TypeScript when both ar
     const existing = await indexProject(await viteProject(root));
     assert.equal(existing.setup, 'penbend.preview.js');
     assert.equal(existing.entries[0].type, 'page');
-    await writeFile(join(root, 'package.json'), JSON.stringify({ penbend: { exclude: ['Start.vue'] } }));
+    await writeFile(
+        join(root, 'package.json'),
+        JSON.stringify({ penbend: { exclude: ['Start.vue'] } }),
+    );
     await writeFile(join(root, 'penbend.preview.ts'), '');
     const updated = await indexProject(await viteProject(root));
     assert.equal(updated.setup, 'penbend.preview.ts');

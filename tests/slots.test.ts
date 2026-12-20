@@ -22,22 +22,23 @@ import Card from './Card.vue'
 </template>`;
 test('simple named and default slots map to the supplying page and preserve other source ids', () => {
     const { entry } = instrumentEntry(scope);
-    const heading = entry.elements.find((e) => e.name === 'h2')!;
+    const heading = entry.elements.find((site) => site.name === 'h2')!;
     assert.equal(heading.slot, 'heading');
     assert.equal(heading.tree, undefined);
-    assert.equal(entry.elements.find((e) => e.name === 'p')?.slot, 'default');
+    assert.equal(entry.elements.find((site) => site.name === 'p')?.slot, 'default');
     assert.equal(entry.sites[1].slot, 'default');
     assert.match(entry.sites[2].id, /^c1_/);
-    assert.match(entry.elements.at(- 1)!.id, /^e1_/);
+    assert.match(entry.elements.at(-1)!.id, /^e1_/);
     assert.equal(
         patchEntry(entry, { [heading.id]: { $text: 'Talks & Q&A' } }).code,
         scope.replace('Closing session', 'Talks &amp; Q&amp;A'),
     );
     const copy = restructure(scope, [{ kind: 'duplicate', id: entry.sites[0].id }]);
-    assert.equal(copy.entry.elements.filter((n) => n.slot === 'heading').length, 2);
+    assert.equal(copy.entry.elements.filter((site) => site.slot === 'heading').length, 2);
 });
 test('scoped, repeated, and dynamic slots stay outside editable targets', () => {
-    const { entry } = instrumentEntry(`<script setup>import Track from './Track.vue'</script><template>
+    const { entry } =
+        instrumentEntry(`<script setup>import Track from './Track.vue'</script><template>
  <Track><template #header="{user}"><h2>{{user}}</h2></template>
  <template #[dynamic]><p>Unknown</p></template>
  <template #body><div v-for="i in list"><strong>Repeat</strong></div></template></Track>
@@ -53,14 +54,19 @@ test('plain default slot text stays separate from component props and bindings',
     const [plain, bound] = entry.sites;
     assert.equal(plain.slotText?.value, 'Send & save');
     assert.match(code, /\$canvasSlot\(/);
-    const patch = patchEntry(entry, { [plain.id]: { variant: 'outline', $text: 'New <label> {{x}}' } });
+    const patch = patchEntry(entry, {
+        [plain.id]: { variant: 'outline', $text: 'New <label> {{x}}' },
+    });
     assert.equal(
         patch.code,
         source
             .replace('primary', 'outline')
             .replace('Send &amp; save', 'New &lt;label&gt; &#123;&#123;x&#125;&#125;'),
     );
-    assert.throws(() => patchEntry(entry, { [bound.id]: { $text: 'Never' } }), /Unsupported text edit/);
+    assert.throws(
+        () => patchEntry(entry, { [bound.id]: { $text: 'Never' } }),
+        /Unsupported text edit/,
+    );
     assert.throws(() => patchEntry(entry, { [plain.id]: { $text: ' ' } }), /Unsupported text edit/);
 });
 

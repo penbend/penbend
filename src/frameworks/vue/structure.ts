@@ -1,35 +1,44 @@
 import { type EntrySource, type NestedValues, type Site, targets } from './nested.ts';
 
-import type { Page } from '../../core/model.ts';
+import type { Page, PropValue } from '../../core/model.ts';
 
 export const tags = ['p', 'span', 'h2', 'h3', 'div', 'section'] as const;
+
 export type Step = { id: string } & (
     | { kind: 'defaults'; changes: Record<string, string | number | boolean> }
     | { kind: 'extract'; path: string; edits: NestedValues }
     | { kind: 'swap'; path: string }
     | {
-          kind: 'component'
-          path: string
-          frame?: Page
-          slotKey?: string
-          beforeLabel?: boolean
-          placement: 'inside' | 'before' | 'after'
+          kind: 'component';
+          path: string;
+          frame?: Page;
+          slotKey?: string;
+          beforeLabel?: boolean;
+          placement: 'inside' | 'before' | 'after';
       }
     | { kind: 'insert'; tag: (typeof tags)[number]; text: string }
     | { kind: 'nest'; parent: string }
     | { kind: 'wrap'; layout?: 'flex' }
     | { kind: 'duplicate' | 'remove' | 'up' | 'down' }
-)
-export type Structure = { version: string; steps: Step[]; reviewed?: string }
+);
 
-export function createdComponents(structure?: Structure) {
+export interface Structure {
+    version: string;
+    steps: Step[];
+    reviewed?: string;
+}
+
+export function createdComponents(structure?: Structure): { path: string }[] {
     return (
-        structure?.steps.flatMap((s) =>
-            s.kind === 'extract' || (s.kind === 'component' && s.frame) ? [{ path: s.path }] : [],
+        structure?.steps.flatMap((step) =>
+            step.kind === 'extract' || (step.kind === 'component' && step.frame)
+                ? [{ path: step.path }]
+                : [],
         ) ?? []
     );
 }
-export function drawnComponents(structure?: Structure) {
+
+export function drawnComponents(structure?: Structure): { path: string; frame: Page }[] {
     return (
         structure?.steps.flatMap((step) =>
             step.kind === 'component' && step.frame ? [{ path: step.path, frame: step.frame }] : [],
@@ -39,24 +48,50 @@ export function drawnComponents(structure?: Structure) {
 
 // A duplicate and its descendants get deterministic IDs on every draft rebuild.
 // Only copy overrides at the time of duplication so subsequent edits stay independent.
-export function duplicateId(root: string, offset: number) {
+export function duplicateId(root: string, offset: number): string {
     return offset === 0 ? root : root + '_' + offset;
 }
-export function duplicateEdits(entry: EntrySource, id: string, index: number, values: NestedValues) {
+
+export function duplicateEdits(
+    entry: EntrySource,
+    id: string,
+    index: number,
+    values: NestedValues,
+): { [x: string]: Record<string, PropValue> } {
     const sites = targets(entry);
-    const start = sites.findIndex((s) => s.id === id);
+    const start = sites.findIndex((site) => site.id === id);
     const end = sites[start]?.tree?.end;
-    if (end === undefined) throw Error('Select a template layer to duplicate.');
-    const result = { ...values };
-    for (let i = start; i < sites.length && sites[i].start < end; i ++) {
-        const edits = values[sites[i].id];
-        if (edits) result[duplicateId('n' + index, i - start)] = { ...edits };
+
+    if (end === undefined) {
+        throw new Error('Select a template layer to duplicate.');
     }
+
+    const result = { ...values };
+
+    for (
+        let currentIndex = start;
+        currentIndex < sites.length && sites[currentIndex].start < end;
+        currentIndex++
+    ) {
+        const edits = values[sites[currentIndex].id];
+
+        if (edits) {
+            result[duplicateId('n' + index, currentIndex - start)] = { ...edits };
+        }
+    }
+
     return result;
 }
-export function expandedHeight(height: number, rows: { y: number; h: number }[]) {
+
+export function expandedHeight(
+    height: number,
+    rows: { y: number; h: number }[],
+): number | undefined {
     const bottom = rows.reduce((max, row) => Math.max(max, row.y + row.h), 0);
-    if (bottom > height + 1 && bottom <= 9999) return Math.ceil(bottom);
+
+    if (bottom > height + 1 && bottom <= 9999) {
+        return Math.ceil(bottom);
+    }
 }
 
 // Two identical template nodes can still have different overrides on the canvas.
@@ -67,90 +102,145 @@ export function resolveDraft(
     structure: Structure,
     values: NestedValues,
     focus: string,
-) {
+): { nested: NestedValues; focus: string; structure: Structure | undefined } {
     const reset = draft.source === base.source;
     const original = targets(base);
     const nested: NestedValues = {};
     let selected = focus;
-    for (const [i, site] of targets(draft).entries()) {
-        const id = reset ? original[i].id : site.id;
-        if (site.id === focus) selected = id;
+
+    for (const [index, site] of targets(draft).entries()) {
+        const id = reset ? original[index].id : site.id;
+
+        if (site.id === focus) {
+            selected = id;
+        }
+
         if (
             values[site.id]?.$text !== undefined &&
             ! site.slotText &&
             site.element?.text?.kind !== 'literal'
-        )
-            throw Error('Apply or reset the text edit before adding children to this layer.');
-        if (values[site.id]) nested[id] = values[site.id];
+        ) {
+            throw new Error('Apply or reset the text edit before adding children to this layer.');
+        }
+
+        if (values[site.id]) {
+            nested[id] = values[site.id];
+        }
     }
+
     return { nested, focus: selected, structure: reset ? undefined : structure };
 }
 
-export function destinations(entry: EntrySource, site: Site) {
+export interface Destinations {
+    parent: Site | undefined;
+    containers: Site[];
+    up: Site | undefined;
+    down: Site | undefined;
+}
+
+export function destinations(entry: EntrySource, site: Site): Destinations | undefined {
     const all = targets(entry);
     const tree = site.tree;
-    if (! tree) return;
-    const siblings = all.filter((s) => s.tree?.parent === tree.parent);
+
+    if (! tree) {
+        return;
+    }
+
+    const siblings = all.filter((site) => site.tree?.parent === tree.parent);
     const containers = all.filter(
-        (s) => s.tree?.close !== undefined && (s.start < site.start || s.start >= tree.end),
+        (currentSite) =>
+            currentSite.tree?.close !== undefined &&
+            (currentSite.start < site.start || currentSite.start >= tree.end),
     );
+
     return {
-        parent: containers.find((s) => s.start === tree.parent),
+        parent: containers.find((site) => site.start === tree.parent),
         containers,
-        up: siblings.find((s) => s.tree!.index === tree.index - 1),
-        down: siblings.find((s) => s.tree!.index === tree.index + 1),
+        up: siblings.find((site) => site.tree!.index === tree.index - 1),
+        down: siblings.find((site) => site.tree!.index === tree.index + 1),
     };
 }
 
 // Group dependent edits and show the actual changed range, including removed nodes.
-export function templateDiff(before: string, after: string) {
-    if (before === after) return [];
-    const a = before.split('\n'),
-        b = after.split('\n');
-    let first = 0,
-        lastA = a.length,
-        lastB = b.length;
-    while (first < lastA && first < lastB && a[first] === b[first]) first ++;
-    while (lastA > first && lastB > first && a[lastA - 1] === b[lastB - 1]) {
-        lastA --;
-        lastB --;
+export function templateDiff(
+    before: string,
+    after: string,
+): { id: string; line: number; before: string; after: string }[] {
+    if (before === after) {
+        return [];
     }
+
+    const originalLines = before.split('\n');
+    const updatedLines = after.split('\n');
+    let first = 0;
+    let lastA = originalLines.length;
+    let lastB = updatedLines.length;
+
+    while (first < lastA && first < lastB && originalLines[first] === updatedLines[first]) {
+        first++;
+    }
+
+    while (lastA > first && lastB > first && originalLines[lastA - 1] === updatedLines[lastB - 1]) {
+        lastA--;
+        lastB--;
+    }
+
     // Keep an inserted import block separate when unchanged lines follow it.
     // Use original line numbers for both hunks.
     let end = first;
-    if (b[end]?.trim() === '<script setup>') end ++;
-    if (b[end]?.startsWith('import ')) {
-        while (end < lastB && b[end].startsWith('import ') && b[end] !== a[first]) end ++;
-        if (b[end]?.trim() === '</script>' && b[first]?.trim() === '<script setup>') end ++;
-        if (end < lastB && first < lastA && b[end] === a[first]) {
+
+    if (updatedLines[end]?.trim() === '<script setup>') {
+        end++;
+    }
+
+    if (updatedLines[end]?.startsWith('import ')) {
+        while (
+            end < lastB &&
+            updatedLines[end].startsWith('import ') &&
+            updatedLines[end] !== originalLines[first]
+        ) {
+            end++;
+        }
+
+        if (
+            updatedLines[end]?.trim() === '</script>' &&
+            updatedLines[first]?.trim() === '<script setup>'
+        ) {
+            end++;
+        }
+
+        if (end < lastB && first < lastA && updatedLines[end] === originalLines[first]) {
             const added = {
                 id: 'imports',
                 line: first + 1,
                 before: '',
-                after: b.slice(first, end).join('\n'),
+                after: updatedLines.slice(first, end).join('\n'),
             };
             let start = first;
-            while (start < lastA && end < lastB && a[start] === b[end]) {
-                start ++;
-                end ++;
+
+            while (start < lastA && end < lastB && originalLines[start] === updatedLines[end]) {
+                start++;
+                end++;
             }
+
             return [
                 added,
                 {
                     id: 'template',
                     line: start + 1,
-                    before: a.slice(start, lastA).join('\n'),
-                    after: b.slice(end, lastB).join('\n'),
+                    before: originalLines.slice(start, lastA).join('\n'),
+                    after: updatedLines.slice(end, lastB).join('\n'),
                 },
             ];
         }
     }
+
     return [
         {
             id: 'template',
             line: first + 1,
-            before: a.slice(first, lastA).join('\n'),
-            after: b.slice(first, lastB).join('\n'),
+            before: originalLines.slice(first, lastA).join('\n'),
+            after: updatedLines.slice(first, lastB).join('\n'),
         },
     ];
 }

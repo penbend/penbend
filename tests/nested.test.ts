@@ -50,14 +50,19 @@ test('dynamic bindings are preserved and repeated components are excluded', () =
     assert.match(draft.code, /:price="price"/);
 });
 test('a change to the second TripPass renders independently on the Weekend page', async () => {
-    const load = (path: string) => readFile('examples/vue/' + path, 'utf8');
+    function load(path: string): Promise<string> {
+        return readFile('examples/vue/' + path, 'utf8');
+    }
+
     const path = 'weekend/pages/Itinerary.vue';
     const bundle = await bundlePreview(path, load, true);
     const [first, second] = bundle.entry!.sites;
     const app = createSSRApp(Function('Vue', 'return ' + bundle.factory)(Vue));
     const props = app.config.globalProperties;
     props.$canvasRef = () => () => {};
-    props.$canvasProps = (id: string) => (id === second.id ? { destination: 'Braga', price: 135 } : {});
+
+    props.$canvasProps = (id: string) =>
+        id === second.id ? { destination: 'Braga', price: 135 } : {};
     const html = await renderToString(app);
     assert.ok(first);
     assert.match(html, /Lisbon/);
@@ -69,15 +74,19 @@ test('a change to the second TripPass renders independently on the Weekend page'
 test('two variations export separate local files, leaving the original import intact', async () => {
     const { exportVue, exportPath } = await import('../src/frameworks/vue/export.ts');
     const { add, empty, cloneTree } = await import('../src/core/model.ts');
-    const page = empty(),
-        first = add(page, 'vue', 0, 0);
+    const page = empty();
+    const first = add(page, 'vue', 0, 0);
     first.source = { path: 'atlas/src/pages/Board.vue', values: {} };
     const second = cloneTree(page, first.id);
     const third = cloneTree(page, first.id);
     second.source!.nested = { one: { title: 'A' } };
     third.source!.nested = { one: { title: 'B' } };
     const code = exportVue(page);
-    for (const n of [first, second, third]) assert.ok(code.includes(exportPath(n).slice(5)));
+
+    for (const layer of [first, second, third]) {
+        assert.ok(code.includes(exportPath(layer).slice(5)));
+    }
+
     assert.notEqual(exportPath(second), exportPath(third));
     assert.match(code, /\.\/src\/pages\/Board.vue/);
     assert.match(code, /BoardDraft2.vue/);
@@ -107,7 +116,7 @@ test('ordinary TypeScript generics still preview and bindings stay locked in the
     ]);
     assert.deepEqual(result.locked, ['heading']);
     assert.deepEqual(
-        result.fields.map((f) => f.key),
+        result.fields.map((field) => field.key),
         ['label'],
     );
     assert.deepEqual(readChildren(entry, [{ id, x: Infinity, y: 0, w: 20, h: 30 }]), []);

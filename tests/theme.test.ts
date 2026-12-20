@@ -5,7 +5,12 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 import { patchTheme, readTheme } from '../src/frameworks/shared/theme.ts';
-import { applyTheme, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import {
+    applyTheme,
+    buildPreview,
+    type CompiledPreview,
+    viteProject,
+} from '../src/frameworks/shared/vite.ts';
 
 test('only unique direct global hex literals can be applied and only the value changes', () => {
     const source = [
@@ -26,6 +31,7 @@ test('only unique direct global hex literals can be applied and only the value c
         patchTheme(source, edits),
         source.replace('#AbC', '#1100ee').replace('#112233', '#ff00aa'),
     );
+
     for (const key of [
         '--gray',
         '--link',
@@ -38,15 +44,24 @@ test('only unique direct global hex literals can be applied and only the value c
     ]) {
         assert.throws(() => patchTheme(source, { [key]: '#eeeeee' }));
     }
-    for (const value of ['#fff; color:red', '#abcdef\n', '#fff', '#12345678', 'var(--ink)', '#aabbcc']) {
+
+    for (const value of [
+        '#fff; color:red',
+        '#abcdef\n',
+        '#fff',
+        '#12345678',
+        'var(--ink)',
+        '#aabbcc',
+    ]) {
         assert.throws(() => patchTheme(source, { '--ink': value }));
     }
+
     assert.throws(() => patchTheme(source, {}));
 });
 
-test('applies selected Tailwind tokens once, rebuilding both page and component before writing', async (t) => {
+test('applies selected Tailwind tokens once, rebuilding both page and component before writing', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-theme-'));
-    t.after(() => rm(root, { force: true, recursive: true }));
+    context.after(() => rm(root, { force: true, recursive: true }));
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
@@ -59,12 +74,19 @@ test('applies selected Tailwind tokens once, rebuilding both page and component 
     const paths = ['src/pages/Board.vue', 'src/components/SessionCard.vue'];
     const first = await buildPreview(project, paths[0]);
     const second = await buildPreview(project, paths[1]);
-    const entries = [first, second].map((p, i) => ({ path: paths[i], version: p.version! }));
+    const entries = [first, second].map((currentPath, index) => ({
+        path: paths[index],
+        version: currentPath.version!,
+    }));
     const { version, path, tokens } = first.theme!;
     assert.equal(path, 'src/style.css');
     assert.equal(tokens['--color-lagoon'].value, '#174e4d');
     const edits = { '--color-lagoon': '#443377' };
-    const apply = (allowed = true) => applyTheme(project, path, version, edits, entries, () => allowed);
+
+    function apply(allowed = true): Promise<CompiledPreview[]> {
+        return applyTheme(project, path, version, edits, entries, () => allowed);
+    }
+
     await assert.rejects(apply(false), /read.only/i);
     await assert.rejects(
         applyTheme(project, 'other.css', version, edits, entries, () => true),
@@ -85,28 +107,31 @@ test('applies selected Tailwind tokens once, rebuilding both page and component 
     assert.equal(await readFile(file, 'utf8'), original);
     const previews = await apply();
     assert.equal(previews.length, 2);
-    for (const [i, p] of previews.entries()) {
-        assert.equal(p.version, entries[i].version);
-        assert.notEqual(p.theme!.version, version);
-        assert.equal(p.colors['--color-lagoon'], '#443377');
-        assert.equal(p.theme!.tokens['--color-lagoon'].value, '#443377');
+
+    for (const [currentIndex, preview] of previews.entries()) {
+        assert.equal(preview.version, entries[currentIndex].version);
+        assert.notEqual(preview.theme!.version, version);
+        assert.equal(preview.colors['--color-lagoon'], '#443377');
+        assert.equal(preview.theme!.tokens['--color-lagoon'].value, '#443377');
     }
+
     const expected = original.replace('#174e4d', '#443377');
     assert.equal(await readFile(file, 'utf8'), expected);
     await assert.rejects(apply(), /changed/);
     assert.equal(await readFile(file, 'utf8'), expected);
 });
 
-test('plain CSS updates a base color without replacing aliases or touching conditional definitions', async (t) => {
+test('plain CSS updates a base color without replacing aliases or touching conditional definitions', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-css-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     await writeFile(
         join(root, 'vite.config.ts'),
         'import vue from \'@vitejs/plugin-vue\'; export default {plugins:[vue()]}',
     );
     await writeFile(join(root, 'Card.vue'), '<template><h1>Hello</h1></template>');
-    const source = ':root { --ink : #ABC; --text:var(--ink); --surface:#fff }\n.dark { --surface:#333 }';
+    const source =
+        ':root { --ink : #ABC; --text:var(--ink); --surface:#fff }\n.dark { --surface:#333 }';
     const file = join(root, 'tokens.css');
     await writeFile(file, source);
     const project = await viteProject(root, 'tokens.css');
@@ -115,7 +140,14 @@ test('plain CSS updates a base color without replacing aliases or touching condi
     assert.deepEqual(Object.keys(theme.tokens), ['--ink']);
     const entries = [{ path: 'Card.vue', version: preview.version! }];
     await assert.rejects(
-        applyTheme(project, theme.path, theme.version, { '--text': '#222222' }, entries, () => true),
+        applyTheme(
+            project,
+            theme.path,
+            theme.version,
+            { '--text': '#222222' },
+            entries,
+            () => true,
+        ),
         /Unsupported/,
     );
     const [fresh] = await applyTheme(

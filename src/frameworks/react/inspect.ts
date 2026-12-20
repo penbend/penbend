@@ -3,25 +3,51 @@ import { parse } from '@babel/parser';
 import { editableProp } from './patch.ts';
 
 import type { Site } from '../vue/nested.ts';
-import type { Declaration, Node, TSType, TSTypeElement } from '@babel/types';
+import type { Declaration, Node, Statement, TSType, TSTypeElement } from '@babel/types';
 
-type Field = {
+interface Field {
     key: string;
     kind: 'string' | 'boolean' | 'number';
     initial?: string | number | boolean;
     required: boolean;
-};
+}
 
-export function primitive(node?: Node | null) {
-    if (node?.type === 'StringLiteral' || node?.type === 'NumericLiteral' || node?.type === 'BooleanLiteral')
+export function primitive(node?: Node | null): string | number | boolean | undefined {
+    if (
+        node?.type === 'StringLiteral' ||
+        node?.type === 'NumericLiteral' ||
+        node?.type === 'BooleanLiteral'
+    ) {
         return node.value;
-    if (node?.type === 'UnaryExpression' && node.operator === '-' && node.argument.type === 'NumericLiteral')
-        return - node.argument.value;
+    }
+
+    if (
+        node?.type === 'UnaryExpression' &&
+        node.operator === '-' &&
+        node.argument.type === 'NumericLiteral'
+    ) {
+        return -node.argument.value;
+    }
 }
 
 // Read only module declarations. Never evaluate project code when listing files.
-export function inspectReact(source: string, exportName?: string) {
-    const { body } = parse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] }).program;
+export interface ReactInspection {
+    name: string;
+    fields: Field[];
+    children: boolean;
+    body: Statement[];
+    fn: Node | undefined;
+    render: Node | undefined;
+    owner: string | undefined;
+    bindings: Map<string, string>;
+    prop: (node: Node) => string | undefined;
+}
+
+export function inspectReact(source: string, exportName?: string): ReactInspection | undefined {
+    const { body } = parse(source, {
+        sourceType: 'module',
+        plugins: ['jsx', 'typescript'],
+    }).program;
     const typesByValue = new Map<Node, TSType>();
     const reactNamespaces = new Set(['React']);
     const reactImports = new Map<string, string>();
@@ -29,44 +55,86 @@ export function inspectReact(source: string, exportName?: string) {
     const types = new Map<string, TSTypeElement[]>();
     const named = new Map<string, string>();
     let primary: Node | undefined;
-    function remember(d: Declaration, exported: boolean) {
-        if (d.type === 'TSInterfaceDeclaration') types.set(d.id.name, d.body.body);
-        if (d.type === 'TSTypeAliasDeclaration' && d.typeAnnotation.type === 'TSTypeLiteral')
-            types.set(d.id.name, d.typeAnnotation.members);
-        if (d.type === 'VariableDeclaration') {
-            for (const item of d.declarations) {
-                if (item.id.type !== 'Identifier' || ! item.init) continue;
+
+    function remember(declaration: Declaration, exported: boolean): void {
+        if (declaration.type === 'TSInterfaceDeclaration') {
+            types.set(declaration.id.name, declaration.body.body);
+        }
+
+        if (
+            declaration.type === 'TSTypeAliasDeclaration' &&
+            declaration.typeAnnotation.type === 'TSTypeLiteral'
+        ) {
+            types.set(declaration.id.name, declaration.typeAnnotation.members);
+        }
+
+        if (declaration.type === 'VariableDeclaration') {
+            for (const item of declaration.declarations) {
+                if (item.id.type !== 'Identifier' || ! item.init) {
+                    continue;
+                }
+
                 locals.set(item.id.name, item.init);
-                if (item.id.typeAnnotation?.type === 'TSTypeAnnotation')
+
+                if (item.id.typeAnnotation?.type === 'TSTypeAnnotation') {
                     typesByValue.set(item.init, item.id.typeAnnotation.typeAnnotation);
-                if (exported && /^[A-Z]/.test(item.id.name)) named.set(item.id.name, item.id.name);
+                }
+
+                if (exported && /^[A-Z]/.test(item.id.name)) {
+                    named.set(item.id.name, item.id.name);
+                }
             }
         }
-        if ((d.type === 'FunctionDeclaration' || d.type === 'ClassDeclaration') && d.id) {
-            locals.set(d.id.name, d);
-            if (exported && /^[A-Z]/.test(d.id.name)) named.set(d.id.name, d.id.name);
+
+        if (
+            (declaration.type === 'FunctionDeclaration' ||
+                declaration.type === 'ClassDeclaration') &&
+            declaration.id
+        ) {
+            locals.set(declaration.id.name, declaration);
+
+            if (exported && /^[A-Z]/.test(declaration.id.name)) {
+                named.set(declaration.id.name, declaration.id.name);
+            }
         }
     }
+
     for (const node of body) {
         if (node.type === 'ImportDeclaration' && node.source.value === 'react') {
             for (const spec of node.specifiers) {
-                if (spec.type !== 'ImportSpecifier') reactNamespaces.add(spec.local.name);
-                else if (spec.imported.type === 'Identifier')
+                if (spec.type !== 'ImportSpecifier') {
+                    reactNamespaces.add(spec.local.name);
+                } else if (spec.imported.type === 'Identifier') {
                     reactImports.set(spec.local.name, spec.imported.name);
+                }
             }
         }
-        if (node.type === 'ExportDefaultDeclaration') primary = node.declaration;
-        else if (node.type === 'ExportNamedDeclaration' && ! node.source && node.exportKind !== 'type') {
-            if (node.declaration) remember(node.declaration, true);
+
+        if (node.type === 'ExportDefaultDeclaration') {
+            primary = node.declaration;
+        } else if (
+            node.type === 'ExportNamedDeclaration' &&
+            ! node.source &&
+            node.exportKind !== 'type'
+        ) {
+            if (node.declaration) {
+                remember(node.declaration, true);
+            }
+
             for (const spec of node.specifiers) {
                 if (
                     spec.type !== 'ExportSpecifier' ||
                     spec.exportKind === 'type' ||
                     spec.exported.type !== 'Identifier'
-                )
+                ) {
                     continue;
-                if (spec.exported.name === 'default') primary = spec.local;
-                else if (/^[A-Z]/.test(spec.exported.name)) named.set(spec.exported.name, spec.local.name);
+                }
+
+                if (spec.exported.name === 'default') {
+                    primary = spec.local;
+                } else if (/^[A-Z]/.test(spec.exported.name)) {
+                    named.set(spec.exported.name, spec.local.name);
+                }
             }
         } else if (
             node.type === 'FunctionDeclaration' ||
@@ -74,141 +142,253 @@ export function inspectReact(source: string, exportName?: string) {
             node.type === 'ClassDeclaration' ||
             node.type === 'TSInterfaceDeclaration' ||
             node.type === 'TSTypeAliasDeclaration'
-        )
+        ) {
             remember(node, false);
+        }
     }
-    if (! exportName && ! primary && named.size !== 1) return;
+
+    if (! exportName && ! primary && named.size !== 1) {
+        return;
+    }
+
     const name = exportName ?? (primary ? 'default' : [...named.keys()][0]);
-    if (name === 'default' ? ! primary : ! named.has(name)) return;
+
+    if (name === 'default' ? ! primary : ! named.has(name)) {
+        return;
+    }
+
     const props = new Map<string, Field>();
-    let fn: Node | undefined = name === 'default' ? primary : locals.get(named.get(name)!);
+    let currentNode: Node | undefined = name === 'default' ? primary : locals.get(named.get(name)!);
     // Follow only known React wrappers and local references. An arbitrary HOC
     // can replace or transform the component's props.
     const visited = new Set<Node>();
-    while (fn && ! visited.has(fn)) {
-        visited.add(fn);
-        const annotation = typesByValue.get(fn);
-        if (annotation) describe(annotation);
-        if (fn.type === 'Identifier') {
-            fn = locals.get(fn.name);
+
+    while (currentNode && ! visited.has(currentNode)) {
+        visited.add(currentNode);
+        const annotation = typesByValue.get(currentNode);
+
+        if (annotation) {
+            describe(annotation);
+        }
+
+        if (currentNode.type === 'Identifier') {
+            currentNode = locals.get(currentNode.name);
             continue;
         }
-        if (fn.type !== 'CallExpression') break;
-        const callee: Node = fn.callee;
-        const wrapper =
-            callee.type === 'Identifier'
-                ? reactImports.get(callee.name)
-                : callee.type === 'MemberExpression' &&
-                    ! callee.computed &&
-                    callee.object.type === 'Identifier' &&
-                    reactNamespaces.has(callee.object.name) &&
-                    callee.property.type === 'Identifier'
-                  ? callee.property.name
-                  : undefined;
-        if (wrapper !== 'memo' && wrapper !== 'forwardRef') break;
-        if (fn.typeParameters?.type === 'TSTypeParameterInstantiation') {
-            const type = fn.typeParameters.params[wrapper === 'forwardRef' ? 1 : 0];
-            if (type) describe(type);
+
+        if (currentNode.type !== 'CallExpression') {
+            break;
         }
-        fn = fn.arguments[0];
+
+        const callee: Node = currentNode.callee;
+        let wrapper;
+
+        if (callee.type === 'Identifier') {
+            wrapper = reactImports.get(callee.name);
+        } else if (
+            callee.type === 'MemberExpression' &&
+            ! callee.computed &&
+            callee.object.type === 'Identifier' &&
+            reactNamespaces.has(callee.object.name) &&
+            callee.property.type === 'Identifier'
+        ) {
+            wrapper = callee.property.name;
+        } else {
+            wrapper = undefined;
+        }
+
+        if (wrapper !== 'memo' && wrapper !== 'forwardRef') {
+            break;
+        }
+
+        if (currentNode.typeParameters?.type === 'TSTypeParameterInstantiation') {
+            const type = currentNode.typeParameters.params[wrapper === 'forwardRef' ? 1 : 0];
+
+            if (type) {
+                describe(type);
+            }
+        }
+
+        currentNode = currentNode.arguments[0];
     }
+
     const bindings = new Map<string, string>();
-    let owner: string | undefined, render: Node | undefined;
-    function describe(type: TSType) {
+    let owner: string | undefined;
+    let render: Node | undefined;
+
+    function describe(type: TSType): void {
         if (type.type === 'TSTypeReference') {
             const id = type.typeName;
-            const key =
-                id.type === 'Identifier'
-                    ? reactImports.get(id.name)
-                    : id.left.type === 'Identifier' && reactNamespaces.has(id.left.name)
-                      ? id.right.name
-                      : undefined;
+            let key;
+
+            if (id.type === 'Identifier') {
+                key = reactImports.get(id.name);
+            } else if (id.left.type === 'Identifier' && reactNamespaces.has(id.left.name)) {
+                key = id.right.name;
+            } else {
+                key = undefined;
+            }
+
             const inner = type.typeParameters?.params[0];
-            if (inner && (key === 'PropsWithChildren' || key === 'FC' || key === 'FunctionComponent')) {
+
+            if (
+                inner &&
+                (key === 'PropsWithChildren' || key === 'FC' || key === 'FunctionComponent')
+            ) {
                 describe(inner);
+
                 return;
             }
         }
+
         if (type.type === 'TSIntersectionType') {
             type.types.forEach(describe);
+
             return;
         }
-        const members =
-            type.type === 'TSTypeLiteral'
-                ? type.members
-                : type.type === 'TSTypeReference' && type.typeName.type === 'Identifier'
-                  ? types.get(type.typeName.name)
-                  : [];
-        for (const m of members ?? []) {
-            if (m.type !== 'TSPropertySignature' || m.computed || m.key.type !== 'Identifier') continue;
-            const key = m.key.name;
-            const annotation = m.typeAnnotation?.typeAnnotation.type;
-            const kind =
-                annotation === 'TSStringKeyword'
-                    ? 'string'
-                    : annotation === 'TSNumberKeyword'
-                      ? 'number'
-                      : annotation === 'TSBooleanKeyword'
-                        ? 'boolean'
-                        : undefined;
-            if (kind) props.set(key, { key, kind, required: ! m.optional });
+
+        let members: TSTypeElement[] | undefined;
+
+        if (type.type === 'TSTypeLiteral') {
+            members = type.members;
+        } else if (type.type === 'TSTypeReference' && type.typeName.type === 'Identifier') {
+            members = types.get(type.typeName.name);
+        } else {
+            members = [];
+        }
+
+        for (const member of members ?? []) {
+            if (
+                member.type !== 'TSPropertySignature' ||
+                member.computed ||
+                member.key.type !== 'Identifier'
+            ) {
+                continue;
+            }
+
+            const key = member.key.name;
+            const annotation = member.typeAnnotation?.typeAnnotation.type;
+            let kind: Field['kind'] | undefined;
+
+            if (annotation === 'TSStringKeyword') {
+                kind = 'string';
+            } else if (annotation === 'TSNumberKeyword') {
+                kind = 'number';
+            } else if (annotation === 'TSBooleanKeyword') {
+                kind = 'boolean';
+            } else {
+                kind = undefined;
+            }
+
+            if (kind) {
+                props.set(key, { key, kind, required: ! member.optional });
+            }
         }
     }
+
     if (
-        fn?.type === 'ArrowFunctionExpression' ||
-        fn?.type === 'FunctionDeclaration' ||
-        fn?.type === 'FunctionExpression'
+        currentNode?.type === 'ArrowFunctionExpression' ||
+        currentNode?.type === 'FunctionDeclaration' ||
+        currentNode?.type === 'FunctionExpression'
     ) {
-        const param = fn.params[0];
+        const param = currentNode.params[0];
+
         if (param?.type === 'Identifier' || param?.type === 'ObjectPattern') {
-            if (param.typeAnnotation?.type === 'TSTypeAnnotation')
+            if (param.typeAnnotation?.type === 'TSTypeAnnotation') {
                 describe(param.typeAnnotation.typeAnnotation);
-            if (param.type === 'Identifier') owner = param.name;
-            else
-                for (const p of param.properties) {
-                    if (p.type !== 'ObjectProperty' || p.computed || p.key.type !== 'Identifier') continue;
-                    const key = p.key.name;
-                    const local = p.value.type === 'AssignmentPattern' ? p.value.left : p.value;
-                    if (local.type === 'Identifier') bindings.set(local.name, key);
-                    if (p.value.type !== 'AssignmentPattern') continue;
-                    const initial = primitive(p.value.right);
-                    if (initial === undefined) continue;
-                    const kind =
-                        typeof initial === 'string'
-                            ? 'string'
-                            : typeof initial === 'number'
-                              ? 'number'
-                              : 'boolean';
+            }
+
+            if (param.type === 'Identifier') {
+                owner = param.name;
+            } else {
+                for (const currentProperty of param.properties) {
+                    if (
+                        currentProperty.type !== 'ObjectProperty' ||
+                        currentProperty.computed ||
+                        currentProperty.key.type !== 'Identifier'
+                    ) {
+                        continue;
+                    }
+
+                    const key = currentProperty.key.name;
+                    const local =
+                        currentProperty.value.type === 'AssignmentPattern'
+                            ? currentProperty.value.left
+                            : currentProperty.value;
+
+                    if (local.type === 'Identifier') {
+                        bindings.set(local.name, key);
+                    }
+
+                    if (currentProperty.value.type !== 'AssignmentPattern') {
+                        continue;
+                    }
+
+                    const initial = primitive(currentProperty.value.right);
+
+                    if (initial === undefined) {
+                        continue;
+                    }
+
+                    let kind: Field['kind'] | undefined;
+
+                    if (typeof initial === 'string') {
+                        kind = 'string';
+                    } else if (typeof initial === 'number') {
+                        kind = 'number';
+                    } else {
+                        kind = 'boolean';
+                    }
+
                     props.set(key, { key, kind, initial, required: false });
                 }
+            }
         }
-        if (fn.body.type !== 'BlockStatement') render = fn.body;
-        else {
-            const last = fn.body.body.at(- 1);
-            if (last?.type === 'ReturnStatement') render = last.argument ?? undefined;
+
+        if (currentNode.body.type !== 'BlockStatement') {
+            render = currentNode.body;
+        } else {
+            const last = currentNode.body.body.at(-1);
+
+            if (last?.type === 'ReturnStatement') {
+                render = last.argument ?? undefined;
+            }
         }
     }
-    function prop(node: Node) {
-        if (node.type === 'Identifier') return bindings.get(node.name);
+
+    function prop(node: Node): string | undefined {
+        if (node.type === 'Identifier') {
+            return bindings.get(node.name);
+        }
+
         if (
             node.type === 'MemberExpression' &&
             ! node.computed &&
             node.object.type === 'Identifier' &&
             node.object.name === owner &&
             node.property.type === 'Identifier'
-        )
+        ) {
             return node.property.name;
+        }
     }
+
     function outlet(node?: Node): boolean {
-        if (node?.type === 'JSXExpressionContainer') return prop(node.expression) === 'children';
-        return (node?.type === 'JSXElement' || node?.type === 'JSXFragment') && node.children.some(outlet);
+        if (node?.type === 'JSXExpressionContainer') {
+            return prop(node.expression) === 'children';
+        }
+
+        return (
+            (node?.type === 'JSXElement' || node?.type === 'JSXFragment') &&
+            node.children.some(outlet)
+        );
     }
+
     return {
         name,
-        fields: [...props.values()].filter((f) => editableProp(f.key)),
+        fields: [...props.values()].filter((field) => editableProp(field.key)),
         children: outlet(render),
         body,
-        fn,
+        fn: currentNode,
         render,
         owner,
         bindings,
@@ -216,21 +396,40 @@ export function inspectReact(source: string, exportName?: string) {
     };
 }
 
-export function reactComponent(source: string, exportName?: string) {
+export function reactComponent(
+    source: string,
+    exportName?: string,
+): { name: string; fields: Field[]; children: boolean } | undefined {
     const result = inspectReact(source, exportName);
-    if (! result) return;
+
+    if (! result) {
+        return;
+    }
+
     const { name, fields, children } = result;
+
     return { name, fields, children };
 }
 
 // Plain JSX has no type metadata. Infer only primitive literals which the
 // child explicitly destructures, and never reuse a sibling's inferred type.
-export function usageFields(child: NonNullable<ReturnType<typeof inspectReact>>, site: Site, path: string) {
-    if (! path.endsWith('.jsx')) return child.fields;
+export function usageFields(
+    child: NonNullable<ReturnType<typeof inspectReact>>,
+    site: Site,
+    path: string,
+): Field[] {
+    if (! path.endsWith('.jsx')) {
+        return child.fields;
+    }
+
     const keys = new Set(child.bindings.values());
     const fields = [...child.fields];
+
     for (const [key, kind] of Object.entries(site.jsx?.literals ?? {})) {
-        if (keys.has(key) && ! fields.some((f) => f.key === key)) fields.push({ key, kind, required: false });
+        if (keys.has(key) && ! fields.some((field) => field.key === key)) {
+            fields.push({ key, kind, required: false });
+        }
     }
+
     return fields;
 }

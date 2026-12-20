@@ -5,9 +5,13 @@ export const reactPreview: PreviewAdapter = {
     capabilities: react,
     // The JSX transform must match the runtime bundled for the sandbox.
     mode: 'production',
-    entry({ component, style, setup, path, boot, source }) {
+    entry({ component, style, setup, path, boot, source }): string {
         const exported = reactComponent(source);
-        if (! exported) throw Error('Use a default export or a single named React component.');
+
+        if (! exported) {
+            throw new Error('Use a default export or a single named React component.');
+        }
+
         return [
             'import * as React from "react"',
             'import {createRoot} from "react-dom/client"',
@@ -15,8 +19,13 @@ export const reactPreview: PreviewAdapter = {
             'import {' + exported.name + ' as Component} from ' + JSON.stringify(component),
             setup ? 'import configurePreview from ' + JSON.stringify(setup) : '',
             boot,
-            'window.mountReact(Component,React,createRoot,' + JSON.stringify(exported.fields) +
-                ',' + (setup ? 'configurePreview' : 'undefined') + ',' + JSON.stringify(path) + ')',
+            'window.mountReact(Component,React,createRoot,' +
+                JSON.stringify(exported.fields) +
+                ',' +
+                (setup ? 'configurePreview' : 'undefined') +
+                ',' +
+                JSON.stringify(path) +
+                ')',
         ].join('\n');
     },
 };

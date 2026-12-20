@@ -16,28 +16,38 @@ import { applyChanges } from '../src/server/changeRecovery.ts';
 import { reviewChanges } from '../src/server/changeSet.ts';
 import { buildImpact } from '../src/server/impact.ts';
 
+import type { Project } from '../src/frameworks/shared/project.ts';
+
 const page = 'src/pages/Overview.jsx';
 const notice = 'src/Notice.tsx';
 const button = 'src/components/Button.tsx';
-async function fixture(t: TestContext, source?: string) {
-    const dir = await mkdtemp(join(tmpdir(), 'penbend-jsx-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    const root = join(dir, 'studio');
+
+async function fixture(
+    context: TestContext,
+    source?: string,
+): Promise<{ project: Project; storage: string; read: (path: string) => Promise<string> }> {
+    const directory = await mkdtemp(join(tmpdir(), 'penbend-jsx-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    const root = join(directory, 'studio');
     await cp('examples/react/studio', root, {
         recursive: true,
         filter: (path) => ! /\/(node_modules|dist)$/.test(path),
     });
     await symlink(resolve('node_modules'), join(root, 'node_modules'));
-    if (source) await writeFile(join(root, page), source);
+
+    if (source) {
+        await writeFile(join(root, page), source);
+    }
+
     return {
         project: await viteProject(root),
-        storage: dir,
+        storage: directory,
         read: (path: string) => readFile(join(root, path), 'utf8'),
     };
 }
 
-test('React reviews child props and CSS, applies only the reviewed version, and compares shared defaults', async (t) => {
-    const { project, read } = await fixture(t);
+test('React reviews child props and CSS, applies only the reviewed version, and compares shared defaults', async (context) => {
+    const { project, read } = await fixture(context);
     const preview = await buildPreview(project, page);
     const component = await buildPreview(project, notice);
     const version = preview.version!;
@@ -95,12 +105,17 @@ test('React reviews child props and CSS, applies only the reviewed version, and 
     assert.match(await read(theme.path), /--accent: #bbbbbb/);
 });
 
-test('React inserts, wraps, reorders, swaps and removes component imports without losing directives', async (t) => {
-    const { project } = await fixture(t, '\'use client\';\nexport default () => <main><p>Hello</p></main>');
+test('React inserts, wraps, reorders, swaps and removes component imports without losing directives', async (context) => {
+    const { project } = await fixture(
+        context,
+        '\'use client\';\nexport default () => <main><p>Hello</p></main>',
+    );
     const preview = await buildPreview(project, page);
     const version = preview.version!;
     const [main, paragraph] = preview.entry!.elements;
-    const steps = [{ kind: 'component' as const, id: main.id, path: button, placement: 'inside' as const }];
+    const steps = [
+        { kind: 'component' as const, id: main.id, path: button, placement: 'inside' as const },
+    ];
     const insertion = await buildPreview(project, page, { draft: { version, steps } });
     assert.deepEqual(insertion.entry!.sites[0].emptySlots, ['default']);
     const nested = await buildPreview(project, page, {
@@ -108,7 +123,13 @@ test('React inserts, wraps, reorders, swaps and removes component imports withou
             version,
             steps: [
                 ...steps,
-                { kind: 'component', id: 'n0', path: notice, placement: 'inside', slotKey: '$empty-default' },
+                {
+                    kind: 'component',
+                    id: 'n0',
+                    path: notice,
+                    placement: 'inside',
+                    slotKey: '$empty-default',
+                },
                 { kind: 'up', id: 'n0' },
                 { kind: 'wrap', id: paragraph.id, layout: 'flex' },
             ],
@@ -130,9 +151,9 @@ test('React inserts, wraps, reorders, swaps and removes component imports withou
     assert.equal(reset.entry!.source, preview.entry!.source);
 });
 
-test('React extraction reviews both files, rolls back a failed write and publishes the verified pair', async (t) => {
+test('React extraction reviews both files, rolls back a failed write and publishes the verified pair', async (context) => {
     const { project, storage, read } = await fixture(
-        t,
+        context,
         'export default () => <main><section><h2>Today</h2><p>Meet up</p></section></main>',
     );
     const initial = await buildPreview(project, page);
@@ -140,7 +161,12 @@ test('React extraction reviews both files, rolls back a failed write and publish
     const path = 'src/components/Agenda.jsx';
     const version = initial.version!;
     const steps = [
-        { kind: 'extract' as const, id: section.id, edits: { [heading.id]: { $text: 'Saturday' } }, path },
+        {
+            kind: 'extract' as const,
+            id: section.id,
+            edits: { [heading.id]: { $text: 'Saturday' } },
+            path,
+        },
     ];
     const proposals = [{ path: page, version, edits: {}, structure: { version, steps } }];
     const plan = await reviewChanges(project, proposals);
@@ -156,7 +182,7 @@ test('React extraction reviews both files, rolls back a failed write and publish
             () => true,
             storage,
             async () => {
-                throw Error('Interrupted');
+                throw new Error('Interrupted');
             },
         ),
         /Interrupted/,
@@ -164,15 +190,19 @@ test('React extraction reviews both files, rolls back a failed write and publish
     await assert.rejects(read(path), /ENOENT/);
     assert.equal(await read(page), initial.entry!.source);
     await applyChanges(project, proposals, plan.fingerprint, () => true, storage);
-    for (const file of plan.files) assert.equal(await read(file.path), file.preview.entry!.source);
+
+    for (const file of plan.files) {
+        assert.equal(await read(file.path), file.preview.entry!.source);
+    }
+
     const saved = await buildPreview(project, page);
     assert.equal(saved.entry!.sites[0].componentPath, path);
     assert.equal(saved.entry!.sites[0].props?.title, 'string');
 });
 
-test('React reviews real Tailwind className edits and maps their CSS token usage', async (t) => {
+test('React reviews real Tailwind className edits and maps their CSS token usage', async (context) => {
     const { project } = await fixture(
-        t,
+        context,
         'export default () => <main className="p-4 md:p-8 bg-paper"><h1>Studio</h1></main>',
     );
     await writeFile(
@@ -189,7 +219,9 @@ test('React reviews real Tailwind className edits and maps their CSS token usage
     );
     const before = await buildPreview(project, page);
     const [main] = before.entry!.elements;
-    assert.ok(before.theme?.usage?.['--color-paper']?.some((line) => line.includes('Overview.jsx:1')));
+    assert.ok(
+        before.theme?.usage?.['--color-paper']?.some((line) => line.includes('Overview.jsx:1')),
+    );
     const after = await reviewPreview(project, page, before.version!, {
         [main.id]: { 'tw-p': 'p-6', 'tw-bg': 'bg-ink' },
     });
@@ -203,9 +235,9 @@ test('React reviews real Tailwind className edits and maps their CSS token usage
     );
 });
 
-test('untyped JSX child props derive types from this usage without unlocking other bindings', async (t) => {
+test('untyped JSX child props derive types from this usage without unlocking other bindings', async (context) => {
     const { project } = await fixture(
-        t,
+        context,
         `
         import Badge from '../components/Badge';
         export default () => <main><Badge label="Closed" active /><Badge label={getTitle()} /></main>;

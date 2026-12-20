@@ -23,9 +23,9 @@ const source = `<script setup lang="ts">const dark=false</script>
     </article>
 </template>`;
 
-test('static utility choices are compiled by Tailwind and preserve variants, whitespace and draft overrides', async (t) => {
+test('static utility choices are compiled by Tailwind and preserve variants, whitespace and draft overrides', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-tw-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
@@ -38,18 +38,22 @@ test('static utility choices are compiled by Tailwind and preserve variants, whi
     const entry = before.entry!;
     const [card, heading, ambiguous, dynamic, inline] = entry.elements;
     const fields = card.element!.classes!.fields;
-    assert.ok(fields.find((f) => f.key === 'tw-p')?.choices.includes('p-12'));
-    assert.ok(fields.find((f) => f.key === 'tw-bg')?.choices.includes('bg-moss'));
-    assert.ok(fields.find((f) => f.key === 'tw-color')?.choices.includes('text-peach'));
+    assert.ok(fields.find((utility) => utility.key === 'tw-p')?.choices.includes('p-12'));
+    assert.ok(fields.find((utility) => utility.key === 'tw-bg')?.choices.includes('bg-moss'));
+    assert.ok(fields.find((utility) => utility.key === 'tw-color')?.choices.includes('text-peach'));
     assert.ok(
-        heading.element!.classes!.fields.find((f) => f.key === 'tw-size')?.choices.includes('text-4xl'),
+        heading
+            .element!.classes!.fields.find((utility) => utility.key === 'tw-size')
+            ?.choices.includes('text-4xl'),
     );
     assert.ok(! ambiguous.element!.classes?.fields.length);
     assert.ok(! dynamic.element!.classes?.fields.length);
     assert.ok(inline.element!.classes?.fields[0].shadowed);
     const aside = entry.elements[5].element!.classes!;
-    assert.ok(aside.fields.find((f) => f.key === 'tw-bg')?.choices.includes('bg-rose-700'));
-    assert.ok(aside.fields.find((f) => f.key === 'tw-p')?.choices.includes('p-8'));
+    assert.ok(
+        aside.fields.find((utility) => utility.key === 'tw-bg')?.choices.includes('bg-rose-700'),
+    );
+    assert.ok(aside.fields.find((utility) => utility.key === 'tw-p')?.choices.includes('p-8'));
     assert.ok(! entry.elements[6].element?.classes?.fields.length);
     assert.match(before.css, /\.p-12\s*\{/);
     assert.match(before.css, /\.text-4xl\s*\{/);
@@ -72,9 +76,17 @@ test('static utility choices are compiled by Tailwind and preserve variants, whi
     assert.equal(live.classes[heading.id], 'font-display text-4xl font-bold tracking-tight');
     assert.deepEqual(live.nested[heading.id], { 'padding-top': '10px' });
     assert.deepEqual(previewEdits(entry, {}).classes, {});
-    for (const invalid of ['p-9" @click="alert(1)', 'text-lg', 'md:p-4', 'p-6 bg-moss', 'p-[url(x)]']) {
+
+    for (const invalid of [
+        'p-9" @click="alert(1)',
+        'text-lg',
+        'md:p-4',
+        'p-6 bg-moss',
+        'p-[url(x)]',
+    ]) {
         assert.throws(() => patchEntry(entry, { [card.id]: { 'tw-p': invalid } }), /utility/i);
     }
+
     await assert.rejects(
         applyPreview(
             project,
@@ -89,8 +101,8 @@ test('static utility choices are compiled by Tailwind and preserve variants, whi
     const result = await applyPreview(project, path, before.version!, selected, () => true);
     assert.equal(await readFile(file, 'utf8'), expected);
     assert.equal(await readFile(cssFile, 'utf8'), sheet);
-    const page = empty(),
-        layer = add(page, 'vue', 0, 0);
+    const page = empty();
+    const layer = add(page, 'vue', 0, 0);
     layer.source = { path: 'demo/' + path, vite: project.id, values: {}, nested: all };
     rebaseDrafts(page, layer.id, selected, entry, result.entry!);
     assert.equal(patchEntry(result.entry!, layer.source.nested!).code, draft.code);
@@ -107,7 +119,9 @@ test('static utility choices are compiled by Tailwind and preserve variants, whi
         build: { write: false, minify: false },
     });
     assert.ok(! Array.isArray(normal) && 'output' in normal);
-    const css = normal.output.find((asset) => asset.type === 'asset' && asset.fileName.endsWith('.css'));
+    const css = normal.output.find(
+        (asset) => asset.type === 'asset' && asset.fileName.endsWith('.css'),
+    );
     assert.ok(css?.type === 'asset');
     assert.match(String(css.source), /\.p-12\s*\{/);
     await writeFile(cssFile, ':root { --ink:#000 }');

@@ -28,7 +28,7 @@ test('a duplicate preserves formatting and copies draft values once, with indepe
     const raw = source.slice(group.start, group.tree!.end);
     assert.equal(draft.source, source.replace(raw, raw + '\r\n        ' + raw));
     assert.deepEqual(
-        targets(draft).map((s) => s.id),
+        targets(draft).map((site) => site.id),
         [root.id, group.id, text.id, card.id, 'n0', 'n0_1', 'n0_2', footer.id],
     );
     const values: NestedValues = {
@@ -50,7 +50,7 @@ test('a duplicate preserves formatting and copies draft values once, with indepe
     const next = structure.duplicateEdits(draft, 'n0_2', 1, edits);
     assert.deepEqual(next.n1, { title: 'New' });
     assert.deepEqual(
-        targets(again).map((s) => s.id),
+        targets(again).map((site) => site.id),
         [root.id, 'n0', 'n0_1', 'n0_2', 'n1', footer.id],
     );
     assert.match(
@@ -74,11 +74,16 @@ test('duplicating an inline element then removing the original preserves the sur
         { [id]: { $text: 'Original' }, n0: { $text: 'Copy' } },
         'n0',
     );
-    assert.deepEqual(result, { structure: undefined, focus: id, nested: { [id]: { $text: 'Copy' } } });
+    assert.deepEqual(result, {
+        structure: undefined,
+        focus: id,
+        nested: { [id]: { $text: 'Copy' } },
+    });
 });
 test('duplicate protects roots, controlled branches, explicit identity attributes and template refs', () => {
     assert.throws(() => restructure(source, [{ kind: 'duplicate', id: root.id }]), /root/);
-    for (const attr of [
+
+    for (const attribute of [
         'id="fixed"',
         ':id="identity"',
         'ref="name"',
@@ -86,10 +91,12 @@ test('duplicate protects roots, controlled branches, explicit identity attribute
         'v-bind="attrs"',
         'v-bind:[key]="value"',
     ]) {
-        const html = '<template><main><section><p ' + attr + '>One</p></section></main></template>';
+        const html =
+            '<template><main><section><p ' + attribute + '>One</p></section></main></template>';
         const id = instrumentEntry(html).entry.elements[1].id;
         assert.throws(() => restructure(html, [{ kind: 'duplicate', id }]), /cannot duplicate/i);
     }
+
     const html = '<template><main><p v-if="ok">Yes</p><p v-else>No</p></main></template>';
     const id = instrumentEntry(html).entry.elements[1].id;
     assert.throws(() => restructure(html, [{ kind: 'duplicate', id }]), /controlled/);
@@ -107,17 +114,17 @@ test('fit height includes content pushed below the viewport without shrinking th
     assert.equal(structure.expandedHeight(480, [{ y: 0, h: 89 }]), undefined);
 });
 
-test('Atlas duplicates the reviewed SessionCard usage without touching the imported file', async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'vue-duplicate-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    await cp(resolve('examples/vue/atlas'), dir, { recursive: true });
-    await symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
-    const project = await viteProject(dir);
+test('Atlas duplicates the reviewed SessionCard usage without touching the imported file', async (context) => {
+    const directory = await mkdtemp(join(tmpdir(), 'vue-duplicate-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    await cp(resolve('examples/vue/atlas'), directory, { recursive: true });
+    await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir');
+    const project = await viteProject(directory);
     const path = 'src/pages/Board.vue';
-    const page = join(dir, path),
-        component = join(dir, 'src/components/SessionCard.vue');
-    const before = await readFile(page, 'utf8'),
-        shared = await readFile(component, 'utf8');
+    const page = join(directory, path);
+    const component = join(directory, 'src/components/SessionCard.vue');
+    const before = await readFile(page, 'utf8');
+    const shared = await readFile(component, 'utf8');
     const preview = await buildPreview(project, path);
     const index = preview.entry!.sites.findIndex((site) => site.name === 'SessionCard');
     assert.ok(index >= 0);

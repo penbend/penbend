@@ -2,22 +2,34 @@ import { type Creation, importPath } from '../../core/creation.ts';
 import { attributes, componentImport, componentName, declaration, literal } from './export.ts';
 import { reactComponent } from './inspect.ts';
 
-export function reactInputs(source: string, exportName?: string) {
+export interface ReactInputs {
+    exportName: string;
+    props: { [k: string]: 'string' | 'number' | 'boolean' };
+    required: string[];
+    slots: string[];
+}
+
+export function reactInputs(source: string, exportName?: string): ReactInputs {
     const component = reactComponent(source, exportName);
-    if (! component) throw Error('Choose a React component with a default or single named export.');
+
+    if (! component) {
+        throw new Error('Choose a React component with a default or single named export.');
+    }
+
     return {
         exportName: component.name,
-        props: Object.fromEntries(component.fields.map((f) => [f.key, f.kind])),
-        required: component.fields.filter((f) => f.required).map((f) => f.key),
+        props: Object.fromEntries(component.fields.map((field) => [field.key, field.kind])),
+        required: component.fields.filter((field) => field.required).map((field) => field.key),
         slots: component.children ? ['default'] : [],
     };
 }
 
-export function reactNote(spec: Creation) {
+export function reactNote(spec: Creation): string {
     const defaults = new Map([
         ['title', spec.title],
         ['description', spec.description],
     ]);
+
     return `import * as React from "react";
 
 ${declaration(spec.component!, defaults)}
@@ -39,24 +51,40 @@ ${declaration(spec.component!, defaults)}
 `;
 }
 
-export function reactPage(spec: Creation, exportName?: string) {
+export function reactPage(spec: Creation, exportName?: string): string {
     const path = spec.page!;
     const imports = ['import * as React from "react";'];
     const taken = new Set(['React', componentName(path)]);
     const items: string[] = [];
+
     for (const dep of [spec.component, spec.include]) {
-        if (! dep) continue;
+        if (! dep) {
+            continue;
+        }
+
         const existing = dep === spec.include;
         const base = componentName(dep);
         let tag = base;
-        for (let i = 2; taken.has(tag); i ++) tag = base + i;
+
+        for (let index = 2; taken.has(tag); index++) {
+            tag = base + index;
+        }
+
         taken.add(tag);
-        imports.push(componentImport(importPath(path, dep), tag, existing ? exportName : undefined));
+        imports.push(
+            componentImport(importPath(path, dep), tag, existing ? exportName : undefined),
+        );
         const start = '                <' + tag + (existing ? attributes(spec.values) : '');
         const children = existing ? spec.slots?.default : undefined;
-        items.push(start + (children === undefined ? ' />' : '>{' + literal(children) + '}</' + tag + '>'));
+        items.push(
+            start + (children === undefined ? ' />' : '>{' + literal(children) + '}</' + tag + '>'),
+        );
     }
-    if (! items.length) items.push('                <p>{' + literal(spec.description) + '}</p>');
+
+    if (! items.length) {
+        items.push('                <p>{' + literal(spec.description) + '}</p>');
+    }
+
     return `${imports.join('\n')}
 
 ${declaration(path, new Map())}

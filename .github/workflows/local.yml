@@ -31,4 +31,19 @@ jobs:
           npm run pack:local
           npm install --prefix "$RUNNER_TEMP/installed" --no-audit --no-fund "$PWD/penbend-0.0.0-local.tgz"
           "$RUNNER_TEMP/installed/node_modules/.bin/penbend" --help
+          cd "$RUNNER_TEMP/installed"
+          echo '<script type="module" src="/entry.ts"></script>' > index.html
+          cat > entry.ts <<'EOF'
+          import { Editor } from 'penbend/editor'
+          import { Button } from 'penbend/ui'
+          import { createDocument } from 'penbend/core'
+          import 'penbend/ui/styles/editor.css'
+          console.log(Editor, Button, createDocument())
+          EOF
+          cat > vite.config.mjs <<'EOF'
+          import vue from '@vitejs/plugin-vue'
+          import tailwind from '@tailwindcss/vite'
+          export default { plugins: [vue(), tailwind()] }
+          EOF
+          node_modules/.bin/vite build
       - run: git diff --exit-code

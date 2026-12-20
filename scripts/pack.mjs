@@ -22,7 +22,7 @@ for (const framework of ['vue', 'react']) {
 cpSync('dist', join(stage, 'dist'), { recursive: true });
 const { name, license, engines, dependencies, devDependencies, exports } = JSON.parse(readFileSync('package.json', 'utf8'));
 for (const key of ['@babel/parser', '@tailwindcss/oxide', '@tailwindcss/vite', '@vitejs/plugin-vue', '@vue/compiler-dom',
-    '@vue/compiler-sfc', 'postcss', 'sucrase', 'tailwindcss', 'vite']) dependencies[key] = devDependencies[key];
+    '@vue/compiler-sfc', 'postcss', 'sucrase', 'tailwindcss', 'typescript', 'vite']) dependencies[key] = devDependencies[key];
 const bin = { penbend: 'runtime/cli/index.js', 'penbend-mcp': 'runtime/mcp/local.js' };
 for (const path of Object.values(bin)) chmodSync(join(stage, path), 0o755);
 exports['./core'] = { types: exports['./core'], default: './runtime/core/index.js' };

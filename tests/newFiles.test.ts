@@ -5,10 +5,16 @@ import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 import { add, empty } from '../src/core/model.ts';
-import { buildPreview, indexProject, SourceConflict, viteProject } from '../src/frameworks/shared/vite.ts';
+import {
+    buildPreview,
+    indexProject,
+    SourceConflict,
+    viteProject,
+} from '../src/frameworks/shared/vite.ts';
 import { createFiles, reviewFiles } from '../src/server/newFiles.ts';
 
 import type { Creation } from '../src/core/creation.ts';
+import type { Project } from '../src/frameworks/shared/project.ts';
 
 const draft: Creation = {
     page: 'src/pages/NightStudio.vue',
@@ -19,16 +25,22 @@ const draft: Creation = {
     accent: '#19534c',
     include: 'src/components/SessionCard.vue',
 };
-async function fixture(t: TestContext) {
+
+async function fixture(context: TestContext): Promise<Project> {
     const root = await mkdtemp(join(tmpdir(), 'vue-create-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+
     return viteProject(root);
 }
-const files = async (root: string) => (await readdir(join(root, 'src'), { recursive: true })).sort();
-test('review builds two new files together in memory, then creates them without touching prior files', async (t) => {
-    const project = await fixture(t);
+
+async function files(root: string): Promise<string[]> {
+    return (await readdir(join(root, 'src'), { recursive: true })).sort();
+}
+
+test('review builds two new files together in memory, then creates them without touching prior files', async (context) => {
+    const project = await fixture(context);
     const initial = await files(project.root);
     const initialCount = (await indexProject(project)).entries.length;
     const shared = join(project.root, draft.include!);
@@ -36,7 +48,7 @@ test('review builds two new files together in memory, then creates them without 
     const review = await reviewFiles(project, draft);
     assert.deepEqual(await files(project.root), initial);
     assert.equal(review.files.length, 2);
-    const page = review.files.find((f) => f.path === draft.page)!;
+    const page = review.files.find((file) => file.path === draft.page)!;
     assert.match(page.code, /\.\.\/components\/EventNote.vue/);
     assert.deepEqual(page.preview.dependencies, [
         'src/components/EventNote.vue',
@@ -54,12 +66,14 @@ test('review builds two new files together in memory, then creates them without 
     );
     assert.deepEqual(await files(project.root), initial);
     await createFiles(project, draft, review.fingerprint, () => true);
+
     for (const file of review.files) {
         assert.equal(await readFile(join(project.root, file.path), 'utf8'), file.code);
         const actual = await buildPreview(project, file.path);
         assert.equal(actual.version, file.preview.version);
         assert.deepEqual(actual.dependencies, file.preview.dependencies);
     }
+
     assert.equal(await readFile(shared, 'utf8'), original);
     assert.equal((await indexProject(project)).entries.length, initialCount + 2);
     await assert.rejects(
@@ -67,9 +81,10 @@ test('review builds two new files together in memory, then creates them without 
         SourceConflict,
     );
 });
-test('untrusted destinations, case collisions, symlinks, invalid imports and code injection fail closed', async (t) => {
-    const project = await fixture(t);
+test('untrusted destinations, case collisions, symlinks, invalid imports and code injection fail closed', async (context) => {
+    const project = await fixture(context);
     await symlink(join(project.root, 'src/pages'), join(project.root, 'src/Views'));
+
     for (const page of [
         '../pages/Outside.vue',
         '/src/pages/One.vue',
@@ -82,18 +97,20 @@ test('untrusted destinations, case collisions, symlinks, invalid imports and cod
     ]) {
         await assert.rejects(reviewFiles(project, { ...draft, page }), page);
     }
+
     await assert.rejects(reviewFiles(project, { ...draft, include: '../Other.vue' }));
     await assert.rejects(reviewFiles(project, { ...draft, accent: '#111; script' }));
     const malicious = '</script><script>alert(1)</script>{{ evil() }}';
-    const res = await reviewFiles(project, { ...draft, title: malicious, heading: malicious });
-    for (const f of res.files) {
-        assert.ok(! f.code.includes('</script><script>'));
-        assert.ok(! f.code.includes('_ctx.evil('));
-        assert.doesNotMatch(f.preview.js, /_ctx\.evil\(/);
+    const response = await reviewFiles(project, { ...draft, title: malicious, heading: malicious });
+
+    for (const file of response.files) {
+        assert.ok(! file.code.includes('</script><script>'));
+        assert.ok(! file.code.includes('_ctx.evil('));
+        assert.doesNotMatch(file.preview.js, /_ctx\.evil\(/);
     }
 });
-test('a canvas frame produces a component with named text props, scoped styles and project imports', async (t) => {
-    const project = await fixture(t);
+test('a canvas frame produces a component with named text props, scoped styles and project imports', async (context) => {
+    const project = await fixture(context);
     const frame = empty();
     const root = add(frame, 'frame', 100, 140);
     root.fill = 'transparent';
@@ -108,7 +125,7 @@ test('a canvas frame produces a component with named text props, scoped styles a
     };
     const spec = { ...draft, frame, include: undefined };
     const review = await reviewFiles(project, spec);
-    const output = review.files.find((f) => f.path === draft.component)!;
+    const output = review.files.find((file) => file.path === draft.component)!;
     assert.match(output.code, /displayTitle\?: string/);
     assert.match(output.code, /\.\/SessionCard.vue/);
     assert.match(output.code, /New York/);
@@ -125,8 +142,8 @@ test('a canvas frame produces a component with named text props, scoped styles a
     card.source.values = { onClick: 'x' };
     await assert.rejects(reviewFiles(project, spec));
 });
-test('a late conflict rolls back only files created by this request and leaves other work untouched', async (t) => {
-    const project = await fixture(t);
+test('a late conflict rolls back only files created by this request and leaves other work untouched', async (context) => {
+    const project = await fixture(context);
     const initial = await files(project.root);
     const { fingerprint } = await reviewFiles(project, draft);
     const target = join(project.root, draft.page!);
@@ -145,8 +162,8 @@ test('a late conflict rolls back only files created by this request and leaves o
     assert.equal(await readFile(target, 'utf8'), 'Team edit');
     assert.deepEqual(await files(project.root), [...initial, 'pages/NightStudio.vue'].sort());
 });
-test('interruption rolls back both publications, preserving an external edit to a published file', async (t) => {
-    const project = await fixture(t);
+test('interruption rolls back both publications, preserving an external edit to a published file', async (context) => {
+    const project = await fixture(context);
     const initial = await files(project.root);
     const { fingerprint } = await reviewFiles(project, draft);
     await assert.rejects(
@@ -156,7 +173,9 @@ test('interruption rolls back both publications, preserving an external edit to 
             fingerprint,
             () => true,
             async (path) => {
-                if (path === draft.page) throw Error('interrupted');
+                if (path === draft.page) {
+                    throw new Error('interrupted');
+                }
             },
         ),
         /interrupted/,
@@ -170,7 +189,7 @@ test('interruption rolls back both publications, preserving an external edit to 
             () => true,
             async (path) => {
                 await writeFile(join(project.root, path), 'Changed after publication');
-                throw Error('interrupted');
+                throw new Error('interrupted');
             },
         ),
         /EventNote.vue/,
@@ -180,8 +199,8 @@ test('interruption rolls back both publications, preserving an external edit to 
         'Changed after publication',
     );
 });
-test('a project can use a standalone page or a standalone component with fresh filenames', async (t) => {
-    const project = await fixture(t);
+test('a project can use a standalone page or a standalone component with fresh filenames', async (context) => {
+    const project = await fixture(context);
     const { creationName, projectFolders } = await import('../src/core/creation.ts');
     const index = await indexProject(project);
     assert.deepEqual(projectFolders(index.folders, 'page'), ['src/pages']);
@@ -189,6 +208,7 @@ test('a project can use a standalone page or a standalone component with fresh f
         creationName('session card', 'src/components', ['src/components/SessionCard.vue']),
         'SessionCard2',
     );
+
     for (const spec of [
         { ...draft, page: undefined, include: undefined },
         { ...draft, component: undefined },
@@ -199,8 +219,8 @@ test('a project can use a standalone page or a standalone component with fresh f
     }
 });
 
-test('the newly created page builds as the application entry without editor plugins', async (t) => {
-    const project = await fixture(t);
+test('the newly created page builds as the application entry without editor plugins', async (context) => {
+    const project = await fixture(context);
     const { fingerprint } = await reviewFiles(project, draft);
     await createFiles(project, draft, fingerprint, () => true);
     const main = join(project.root, 'src/main.ts');
@@ -215,13 +235,15 @@ test('the newly created page builds as the application entry without editor plug
         { cwd: project.root, stdio: 'pipe' },
     );
     const dist = join(project.root, 'dist/assets');
-    const js = (await readdir(dist)).find((f) => f.endsWith('.js'))!;
+    const js = (await readdir(dist)).find((name) => name.endsWith('.js'))!;
     const code = await readFile(join(dist, js), 'utf8');
-    for (const text of ['After hours', 'Late arrivals', 'Type in motion'])
+
+    for (const text of ['After hours', 'Late arrivals', 'Type in motion']) {
         assert.ok(code.includes(text), text);
+    }
 });
-test('building a page can supply declared primitive props and a named text slot', async (t) => {
-    const project = await fixture(t);
+test('building a page can supply declared primitive props and a named text slot', async (context) => {
+    const project = await fixture(context);
     const include = 'src/components/Track.vue';
     const spec = {
         ...draft,
@@ -230,7 +252,7 @@ test('building a page can supply declared primitive props and a named text slot'
         slots: { heading: 'Lectures & {{ demos }}' },
     };
     const result = await reviewFiles(project, spec);
-    const page = result.files.find((f) => f.isPage)!;
+    const page = result.files.find((file) => file.isPage)!;
     assert.match(page.code, /:showSession="true"/);
     assert.match(page.code, /<template #heading>Lectures &amp; &#123;/);
     await assert.rejects(reviewFiles(project, { ...draft, include }), /showSession/);
@@ -244,8 +266,8 @@ test('building a page can supply declared primitive props and a named text slot'
         /onClick/,
     );
 });
-test('a shared dependency changing after review blocks creation of the whole set', async (t) => {
-    const project = await fixture(t);
+test('a shared dependency changing after review blocks creation of the whole set', async (context) => {
+    const project = await fixture(context);
     const initial = await files(project.root);
     const { fingerprint } = await reviewFiles(project, draft);
     const path = join(project.root, draft.include!);
@@ -258,8 +280,8 @@ test('a shared dependency changing after review blocks creation of the whole set
     assert.deepEqual(await files(project.root), initial);
     assert.equal(await readFile(path, 'utf8'), edit);
 });
-test('a late edit to an existing component cancels publication and preserves the edit', async (t) => {
-    const project = await fixture(t);
+test('a late edit to an existing component cancels publication and preserves the edit', async (context) => {
+    const project = await fixture(context);
     const initial = await files(project.root);
     const { fingerprint } = await reviewFiles(project, draft);
     const path = join(project.root, draft.include!);
@@ -277,8 +299,8 @@ test('a late edit to an existing component cancels publication and preserves the
     assert.deepEqual(await files(project.root), initial);
     assert.equal(await readFile(path, 'utf8'), edit);
 });
-test('new page cannot import a project component which would import the new page back', async (t) => {
-    const project = await fixture(t);
+test('new page cannot import a project component which would import the new page back', async (context) => {
+    const project = await fixture(context);
     await writeFile(
         join(project.root, 'src/components/Loop.vue'),
         `<script setup>
@@ -292,8 +314,8 @@ import NightStudio from '../pages/NightStudio.vue'
     );
 });
 
-test('frame review compiles semantic grid, wrapping and responsive size limits and rejects unsafe values', async (t) => {
-    const project = await fixture(t);
+test('frame review compiles semantic grid, wrapping and responsive size limits and rejects unsafe values', async (context) => {
+    const project = await fixture(context);
     const frame = empty();
     const root = add(frame, 'frame', 0, 0);
     root.tag = 'main';
@@ -315,7 +337,8 @@ test('frame review compiles semantic grid, wrapping and responsive size limits a
     add(frame, 'text', 0, 0, group.id);
     const spec = { ...draft, frame, include: undefined };
     const review = await reviewFiles(project, spec);
-    const { code } = review.files.find((f) => f.path === draft.component)!;
+    const { code } = review.files.find((file) => file.path === draft.component)!;
+
     for (const fragment of [
         '<main class=',
         '<header class=',
@@ -336,14 +359,15 @@ test('frame review compiles semantic grid, wrapping and responsive size limits a
     ]) {
         assert.ok(code.includes(fragment), fragment);
     }
+
     for (const bad of [
         { tag: 'script' },
         { columns: 1.5 },
-        { rows: - 1 },
+        { rows: -1 },
         { columnSpan: 0 },
         { wrap: 'true' },
         { minWidth: '100%; color:red' },
-        { responsive: { mobile: { rowGap: - 4 } } },
+        { responsive: { mobile: { rowGap: -4 } } },
     ]) {
         const invalid = structuredClone(spec);
         Object.assign(invalid.frame.nodes[0], bad);
@@ -351,10 +375,11 @@ test('frame review compiles semantic grid, wrapping and responsive size limits a
     }
 });
 
-test('a drawn frame exports safe per-instance default and named slots in a new Vue component', async (t) => {
-    const project = await fixture(t);
+test('a drawn frame exports safe per-instance default and named slots in a new Vue component', async (context) => {
+    const project = await fixture(context);
     const file = join(project.root, 'src/components/Action.vue');
-    const original = '<template><button><slot name="mark" /><slot>Continue</slot></button></template>';
+    const original =
+        '<template><button><slot name="mark" /><slot>Continue</slot></button></template>';
     await writeFile(file, original);
     const frame = empty();
     const root = add(frame, 'frame', 0, 0);
@@ -367,7 +392,7 @@ test('a drawn frame exports safe per-instance default and named slots in a new V
     };
     const spec = { ...draft, include: undefined, frame };
     const review = await reviewFiles(project, spec);
-    const output = review.files.find((f) => f.path === draft.component)!;
+    const output = review.files.find((file) => file.path === draft.component)!;
     assert.ok(
         output.code.includes(
             '<template #default>Save &lt;now&gt; &amp; &#123;&#123;literal&#125;&#125;</template>',
@@ -380,7 +405,7 @@ test('a drawn frame exports safe per-instance default and named slots in a new V
     icon.beforeText = true;
     const dot = add(frame, 'circle', 0, 0, icon.id);
     const result = await reviewFiles(project, spec);
-    const code = result.files.find((f) => f.path === draft.component)!.code;
+    const code = result.files.find((file) => file.path === draft.component)!.code;
     const mark = code.slice(code.indexOf('<template #mark>'));
     assert.ok(mark.indexOf(dot.id) > 0 && mark.indexOf(dot.id) < mark.indexOf('★'));
     icon.slotName = 'unlisted';

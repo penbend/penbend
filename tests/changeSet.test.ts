@@ -8,9 +8,9 @@ import { test } from 'node:test';
 import { buildPreview, SourceConflict, viteProject } from '../src/frameworks/shared/vite.ts';
 import { patchFile, reviewChanges } from '../src/server/changeSet.ts';
 
-test('combine a shared component and its page, reject stale or ambiguous sources and export an applicable patch', async (t) => {
+test('combine a shared component and its page, reject stale or ambiguous sources and export an applicable patch', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'vue-changes-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
@@ -22,7 +22,9 @@ test('combine a shared component and its page, reject stale or ambiguous sources
         path,
         version: page.version!,
         edits: {
-            [page.entry!.sites.find((s) => s.name === 'SessionCard')!.id]: { title: 'Field notes' },
+            [page.entry!.sites.find((site) => site.name === 'SessionCard')!.id]: {
+                title: 'Field notes',
+            },
         },
     };
     const second = {
@@ -48,8 +50,10 @@ test('combine a shared component and its page, reject stale or ambiguous sources
     assert.doesNotMatch(solo.patch, /diff --git a\/src\/components/);
     execFileSync('git', ['apply', '--check', '-'], { cwd: root, input: result.patch });
     execFileSync('git', ['apply', '-'], { cwd: root, input: result.patch });
-    for (const f of result.files)
-        assert.equal(await readFile(join(root, f.path), 'utf8'), f.preview.entry?.source);
+
+    for (const file of result.files) {
+        assert.equal(await readFile(join(root, file.path), 'utf8'), file.preview.entry?.source);
+    }
 });
 test('unified patch preserves CRLF and missing final newline', () => {
     const file = patchFile('src/Page.vue', 'a\r\nb', 'a\r\nc\r\n');
@@ -57,13 +61,13 @@ test('unified patch preserves CRLF and missing final newline', () => {
     assert.throws(() => patchFile('../file.vue', 'a', 'b'));
 });
 
-test('drawn components stay virtual until a reviewed page and its dependencies are applied together', async (t) => {
+test('drawn components stay virtual until a reviewed page and its dependencies are applied together', async (context) => {
     const { empty, add } = await import('../src/core/model.ts');
     const { applyChanges } = await import('../src/server/changeRecovery.ts');
     const { applyPreview } = await import('../src/frameworks/shared/vite.ts');
     const { existsSync } = await import('node:fs');
     const root = await mkdtemp(join(tmpdir(), 'canvas-drop-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
@@ -74,7 +78,7 @@ test('drawn components stay virtual until a reviewed page and its dependencies a
     const title = add(frame, 'text', 8, 8, card.id);
     title.name = 'Event title';
     title.text = 'Poster club';
-    const id = page.entry!.sites.find((s) => s.name === 'SessionCard')!.id;
+    const id = page.entry!.sites.find((site) => site.name === 'SessionCard')!.id;
     const paths = ['src/components/PrintNight.vue', 'src/components/PrintNight2.vue'];
     const structure = {
         version: page.version!,
@@ -115,20 +119,30 @@ test('drawn components stay virtual until a reviewed page and its dependencies a
         [id]: { title: 'Studio visit' },
     };
     const proposals = [
-        { path, version: page.version!, edits, structure: { ...structure, reviewed: draft.version } },
+        {
+            path,
+            version: page.version!,
+            edits,
+            structure: { ...structure, reviewed: draft.version },
+        },
     ];
     const plan = await reviewChanges(project, proposals);
     assert.deepEqual(
-        plan.files.map((f) => f.path),
+        plan.files.map((file) => file.path),
         [path, ...paths],
     );
     assert.match(plan.files[0].preview.entry!.source, /Film night/);
     assert.match(plan.patch, /Studio visit/);
     assert.equal(plan.patch.match(/new file mode/g)?.length, 2);
-    const untouched = async () => {
-        for (const p of paths) assert.equal(existsSync(join(root, p)), false);
+
+    async function untouched(): Promise<void> {
+        for (const currentPath of paths) {
+            assert.equal(existsSync(join(root, currentPath)), false);
+        }
+
         assert.equal(await readFile(join(root, path), 'utf8'), page.entry!.source);
-    };
+    }
+
     await untouched();
     const storage = root;
     await assert.rejects(applyPreview(project, path, page.version!, edits, () => true, structure));
@@ -144,31 +158,43 @@ test('drawn components stay virtual until a reviewed page and its dependencies a
             () => true,
             storage,
             async (file) => {
-                if (file === paths[1]) throw Error('interrupted');
+                if (file === paths[1]) {
+                    throw new Error('interrupted');
+                }
             },
         ),
         /interrupted/,
     );
     await untouched();
     await applyChanges(project, proposals, plan.fingerprint, () => true, storage);
-    for (const f of plan.files)
-        assert.equal(await readFile(join(root, f.path), 'utf8'), f.preview.entry!.source);
+
+    for (const currentFile of plan.files) {
+        assert.equal(
+            await readFile(join(root, currentFile.path), 'utf8'),
+            currentFile.preview.entry!.source,
+        );
+    }
+
     await assert.rejects(buildPreview(project, path, { draft: structure }), SourceConflict);
 });
 
-test('one review publishes scoped Vue and CSS changes together and rolls both back on failure', async (t) => {
+test('one review publishes scoped Vue and CSS changes together and rolls both back on failure', async (context) => {
     const { applyChanges } = await import('../src/server/changeRecovery.ts');
     const root = await mkdtemp(join(tmpdir(), 'vue-css-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const path = 'src/pages/Board.vue';
     const before = await buildPreview(project, path);
     const token = '--color-lagoon';
-    const theme = { path: project.css!, version: before.theme!.version, edits: { [token]: '#327498' } };
-    const css = join(root, theme.path),
-        original = await readFile(css, 'utf8');
+    const theme = {
+        path: project.css!,
+        version: before.theme!.version,
+        edits: { [token]: '#327498' },
+    };
+    const css = join(root, theme.path);
+    const original = await readFile(css, 'utf8');
     const files = [
         {
             path,
@@ -180,7 +206,9 @@ test('one review publishes scoped Vue and CSS changes together and rolls both ba
     assert.match(review.patch, /style\.css/);
     assert.equal(review.files[0].preview.colors[token], '#327498');
     await assert.rejects(reviewChanges(project, files, { ...theme, path: 'other.css' }));
-    await assert.rejects(reviewChanges(project, files, { ...theme, edits: { [token]: 'var(--x)' } }));
+    await assert.rejects(
+        reviewChanges(project, files, { ...theme, edits: { [token]: 'var(--x)' } }),
+    );
     await assert.rejects(
         applyChanges(
             project,
@@ -188,8 +216,10 @@ test('one review publishes scoped Vue and CSS changes together and rolls both ba
             review.fingerprint,
             () => true,
             root,
-            async (p) => {
-                if (p === theme.path) throw Error('interrupted');
+            async (currentPath) => {
+                if (currentPath === theme.path) {
+                    throw new Error('interrupted');
+                }
             },
             theme,
         ),

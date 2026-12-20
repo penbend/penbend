@@ -23,39 +23,62 @@ import {
     reviewFiles,
 } from './newFiles.ts';
 
-function respond(data: unknown) {
+interface ProjectLocation {
+    root: string;
+    css?: string;
+    write?: boolean;
+    id?: string;
+    name?: string;
+}
+
+function respond(data: unknown): void {
     // Config files and plugins can log to stdout before the response.
     process.stdout.write('\nCANVAS_RESULT ' + JSON.stringify(data) + '\n');
 }
+
 try {
     const input = JSON.parse(readFileSync(0, 'utf8'));
     const path = resolve(process.argv[2]);
     const storage = dirname(path);
-    if (path.startsWith(resolve(storage, 'vite-local-')) && ! existsSync(path))
-        throw Error('This local connection has been removed.');
-    const location = () =>
-        existsSync(path)
+
+    if (path.startsWith(resolve(storage, 'vite-local-')) && ! existsSync(path)) {
+        throw new Error('This local connection has been removed.');
+    }
+
+    function location(): ProjectLocation {
+        return existsSync(path)
             ? JSON.parse(readFileSync(path, 'utf8'))
             : {
-                  root: process.argv[3] || fileURLToPath(new URL('../../examples/vue/atlas', import.meta.url)),
+                  root:
+                      process.argv[3] ||
+                      fileURLToPath(new URL('../../examples/vue/atlas', import.meta.url)),
                   write: true,
               };
+    }
+
     const selected = location();
     const project = await viteProject(selected.root, selected.css);
-    if (selected.id && selected.root !== project.root) throw Error('The project path changed. Reconnect the folder.');
+
+    if (selected.id && selected.root !== project.root) {
+        throw new Error('The project path changed. Reconnect the folder.');
+    }
+
     if (selected.id && selected.name) {
         project.id = selected.id;
         project.name = selected.name;
     }
-    const canWrite = () => {
+
+    function canWrite(): boolean {
         const current = location();
+
         return (
             selected.write === true &&
             current.write === true &&
             current.root === project.root &&
             current.css === selected.css
         );
-    };
+    }
+
     if (input.action === 'index') {
         respond({
             ...(await indexProject(project)),
@@ -64,18 +87,38 @@ try {
             writable: canWrite(),
         });
     } else {
-        if (input.id !== project.id)
+        if (input.id !== project.id) {
             throw new SourceConflict('The connected project changed. Open Local Vite again.');
+        }
+
         process.chdir(project.root);
-        const { action, path: target, consumer, version, edits, structure, entries, fingerprint } = input;
+        const {
+            action,
+            path: target,
+            consumer,
+            version,
+            edits,
+            structure,
+            entries,
+            fingerprint,
+        } = input;
         let result;
+
         if (
             ['create', 'apply', 'theme', 'batch'].includes(action) &&
             (await pendingChanges(project, storage))
-        )
-            throw new SourceConflict('An update was interrupted. Open Local Vite to recover it first.');
-        if (action === 'batch' && (await pendingCreation(project, storage)))
-            throw new SourceConflict('A creation was interrupted. Open New files to recover first.');
+        ) {
+            throw new SourceConflict(
+                'An update was interrupted. Open Local Vite to recover it first.',
+            );
+        }
+
+        if (action === 'batch' && (await pendingCreation(project, storage))) {
+            throw new SourceConflict(
+                'A creation was interrupted. Open New files to recover first.',
+            );
+        }
+
         switch (action) {
             case 'batch':
                 result = await applyChanges(
@@ -89,7 +132,13 @@ try {
                 );
                 break;
             case 'restore':
-                result = await resolveChanges(project, storage, input.record, input.operation, canWrite);
+                result = await resolveChanges(
+                    project,
+                    storage,
+                    input.record,
+                    input.operation,
+                    canWrite,
+                );
                 break;
             case 'targets':
                 result = await insertionTargets(project, target);
@@ -101,7 +150,13 @@ try {
                 result = await reviewChanges(project, input.files, input.theme);
                 break;
             case 'recover':
-                result = await recoverCreation(project, storage, fingerprint, input.operation, canWrite);
+                result = await recoverCreation(
+                    project,
+                    storage,
+                    fingerprint,
+                    input.operation,
+                    canWrite,
+                );
                 break;
             case 'plan':
                 result = await reviewFiles(project, input.design);
@@ -142,12 +197,15 @@ try {
                 result = await renderShared(project, target, structure, input.shared);
                 break;
             default:
-                throw Error('Unknown preview action.');
+                throw new Error('Unknown preview action.');
         }
+
         if ('stylesheet' in result && result.stylesheet) {
             const { path, patch } = result.stylesheet;
             respond({ ...result, stylesheet: { path, patch }, writable: canWrite() });
-        } else respond({ ...result, writable: canWrite() });
+        } else {
+            respond({ ...result, writable: canWrite() });
+        }
     }
 } catch (error) {
     respond({

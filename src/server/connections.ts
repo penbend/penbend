@@ -7,141 +7,305 @@ import { fileURLToPath } from 'node:url';
 
 import { viteProject } from '../frameworks/shared/vite.ts';
 
-export type Input = { dir: string; css?: string; writable: boolean }
-type Saved = { id: string; name: string; root: string; css?: string; identity: string }
-export type Connected = { id: string; name: string; writable: boolean; config: string; root?: string; css?: string; example?: boolean; aliases?: string[]; stack?: string }
-async function stackOf(root: string) {
+export interface Input {
+    dir: string;
+    css?: string;
+    writable: boolean;
+}
+
+interface Saved {
+    id: string;
+    name: string;
+    root: string;
+    css?: string;
+    identity: string;
+}
+
+export interface Connected {
+    id: string;
+    name: string;
+    writable: boolean;
+    config: string;
+    root?: string;
+    css?: string;
+    example?: boolean;
+    aliases?: string[];
+    stack?: string;
+}
+
+async function stackOf(root: string): Promise<string | undefined> {
     try {
         const path = join(root, 'package.json');
-        if (await realpath(path) !== path || (await stat(path)).size > 500000) return;
+
+        if ((await realpath(path)) !== path || (await stat(path)).size > 500000) {
+            return;
+        }
+
         const pkg = JSON.parse(await readFile(path, 'utf8'));
         const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-        return [deps.react && 'React', deps.vue && 'Vue', deps.tailwindcss && 'Tailwind CSS'].filter(Boolean).join(' · ');
-    } catch { return; }
+
+        return [deps.react && 'React', deps.vue && 'Vue', deps.tailwindcss && 'Tailwind CSS']
+            .filter(Boolean)
+            .join(' · ');
+    } catch {
+        return;
+    }
 }
+
 const atlas = fileURLToPath(new URL('../../examples/vue/atlas', import.meta.url));
 const editor = fileURLToPath(new URL('../..', import.meta.url));
 
 // The bundled example used to be connected by its absolute path and was
 // deliberately excluded from the user's registry of relinkable projects.
-export function exampleAliases(root: string) {
+export function exampleAliases(root: string): string[] {
     const paths = [join(root, 'samples/atlas')];
-    if (basename(root) === 'editor') paths.push(join(root, '../penbend/samples/atlas'));
-    return paths.map(path => createHash('sha256').update(path).digest('hex').slice(0, 24));
+
+    if (basename(root) === 'editor') {
+        paths.push(join(root, '../penbend/samples/atlas'));
+    }
+
+    return paths.map((path) => createHash('sha256').update(path).digest('hex').slice(0, 24));
 }
 
-async function identity(root: string) {
+async function identity(root: string): Promise<string> {
     const { dev, ino } = await stat(root, { bigint: true });
+
     return dev + ':' + ino;
 }
 
 // Only the CLI grants writes. Remember directory identities outside the portable
 // document, and require a new trust decision if a path has been replaced.
-export async function connections(library: string, inputs: Input[], cwd = process.cwd(), home = homedir()) {
+export interface Connections {
+    projects: Connected[];
+    missing: () => { id: string; name: string; root: string }[];
+    update: (data: { path?: string; replace?: string; forget?: string }) => Promise<void>;
+    cleanup: () => void;
+}
+
+export async function connections(
+    library: string,
+    inputs: Input[],
+    cwd = process.cwd(),
+    home = homedir(),
+): Promise<Connections> {
     const base = join(home, '.penbend');
-    const key = createHash('sha256').update(await realpath(library)).digest('hex');
+    const key = createHash('sha256')
+        .update(await realpath(library))
+        .digest('hex');
     const registry = join(base, 'libraries', key + '.json');
     await mkdir(join(base, 'libraries'), { recursive: true, mode: 0o700 });
     let saved: Saved[] = [];
+
     try {
         saved = JSON.parse(await readFile(registry, 'utf8'));
-        if (! Array.isArray(saved) || saved.some(s => ! /^[0-9a-f]{24}$/.test(s.id) || ! isAbsolute(s.root)))
-            throw Error('Invalid connection settings.');
-    } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+
+        if (
+            ! Array.isArray(saved) ||
+            saved.some((saved) => ! /^[0-9a-f]{24}$/.test(saved.id) || ! isAbsolute(saved.root))
+        ) {
+            throw new Error('Invalid connection settings.');
+        }
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            throw error;
+        }
     }
+
     const projects: Connected[] = [];
     const configs = new Set<string>();
-    function cleanup() {
+
+    function cleanup(): void {
         for (const file of configs) {
-            try { unlinkSync(file); } catch { /* Already removed. */ }
+            try {
+                unlinkSync(file);
+            } catch {
+                /* Already removed. */
+            }
         }
+
         configs.clear();
         process.off('exit', cleanup);
     }
+
     process.once('exit', cleanup);
-    async function persist(next: Saved[]) {
+
+    async function persist(next: Saved[]): Promise<void> {
         const temp = registry + '.' + randomUUID();
         await writeFile(temp, JSON.stringify(next), { flag: 'wx', mode: 0o600 });
         await rename(temp, registry);
         saved = next;
     }
-    async function connect(input: Input, replace?: string, example = false) {
+
+    async function connect(input: Input, replace?: string, example = false): Promise<void> {
         const root = await realpath(input.dir);
-        const previous = saved.find(s => replace ? s.id === replace : s.root === root);
+        const previous = saved.find((saved) =>
+            replace ? saved.id === replace : saved.root === root,
+        );
         const style = input.css ?? previous?.css;
         const project = await viteProject(root, style);
         const id = previous?.id ?? project.id;
-        if (! previous && saved.some(s => s.id === id)) throw Error('This location previously belonged to another folder. Relink it first.');
+
+        if (! previous && saved.some((saved) => saved.id === id)) {
+            throw new Error(
+                'This location previously belonged to another folder. Relink it first.',
+            );
+        }
+
         const name = previous?.name ?? project.name;
-        const active = projects.find(p => p.root === root || p.id === id);
-        if (active || (replace && (! previous || saved.some(s => s.id !== replace && s.root === root))))
-            throw Error('This folder is already connected or the original connection is unavailable.');
+        const active = projects.find((connected) => connected.root === root || connected.id === id);
+
+        if (
+            active ||
+            (replace &&
+                (! previous || saved.some((saved) => saved.id !== replace && saved.root === root)))
+        ) {
+            throw new Error(
+                'This folder is already connected or the original connection is unavailable.',
+            );
+        }
+
         const storage = join(base, 'connections', id);
         await mkdir(storage, { recursive: true, mode: 0o700 });
         const config = join(storage, 'vite-local-' + randomUUID() + '.json');
         const record = { root, id, name, css: project.css, write: input.writable };
         await writeFile(config, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
         configs.add(config);
+
         if (! example) {
             const item = { id, name, root, css: style, identity: await identity(root) };
-            if (JSON.stringify(item) !== JSON.stringify(previous))
-                await persist([...saved.filter(s => s.id !== id), item]);
-        }
-        projects.push({ id, name, config, root, css: project.css, writable: input.writable, example,
-            aliases: example ? exampleAliases(editor).filter(alias => ! saved.some(s => s.id === alias)) : undefined,
-            stack: await stackOf(root) });
-    }
-    // Explicit project lists stay isolated from the other remembered folders.
-    for (const input of inputs) await connect(input, undefined, ! input.writable && await realpath(input.dir) === atlas);
-    if (! inputs.length) {
-        const dir = await realpath(cwd);
-        if (dir !== await realpath(editor)) {
-            const detected = await viteProject(dir).catch(() => undefined);
-            if (detected && ! saved.some(s => s.root === dir)) {
-                const current = await identity(dir);
-                const moved = saved.find(s => s.identity === current);
-                if (! moved) await connect({ dir, writable: false });
+
+            if (JSON.stringify(item) !== JSON.stringify(previous)) {
+                await persist([...saved.filter((saved) => saved.id !== id), item]);
             }
         }
-        for (const item of saved) {
-            if (projects.some(p => p.id === item.id)) continue;
-            try {
-                if (await realpath(item.root) === item.root && await identity(item.root) === item.identity)
-                    await connect({ dir: item.root, writable: false });
-            } catch { /* Keep unavailable checkouts visible for explicit relinking. */ }
+
+        projects.push({
+            id,
+            name,
+            config,
+            root,
+            css: project.css,
+            writable: input.writable,
+            example,
+            aliases: example
+                ? exampleAliases(editor).filter(
+                      (alias) => ! saved.some((saved) => saved.id === alias),
+                  )
+                : undefined,
+            stack: await stackOf(root),
+        });
+    }
+
+    // Explicit project lists stay isolated from the other remembered folders.
+    for (const input of inputs) {
+        await connect(input, undefined, ! input.writable && (await realpath(input.dir)) === atlas);
+    }
+
+    if (! inputs.length) {
+        const directory = await realpath(cwd);
+
+        if (directory !== (await realpath(editor))) {
+            const detected = await viteProject(directory).catch(() => undefined);
+
+            if (detected && ! saved.some((saved) => saved.root === directory)) {
+                const current = await identity(directory);
+                const moved = saved.find((saved) => saved.identity === current);
+
+                if (! moved) {
+                    await connect({ dir: directory, writable: false });
+                }
+            }
         }
-        projects.sort((a, b) => Number(b.root === dir) - Number(a.root === dir));
-        if (! projects.some(p => p.root === atlas)) await connect({ dir: atlas, writable: false }, undefined, true);
+
+        for (const item of saved) {
+            if (projects.some((connected) => connected.id === item.id)) {
+                continue;
+            }
+
+            try {
+                if (
+                    (await realpath(item.root)) === item.root &&
+                    (await identity(item.root)) === item.identity
+                ) {
+                    await connect({ dir: item.root, writable: false });
+                }
+            } catch {
+                /* Keep unavailable checkouts visible for explicit relinking. */
+            }
+        }
+
+        projects.sort(
+            (first, second) => Number(second.root === directory) - Number(first.root === directory),
+        );
+
+        if (! projects.some((connected) => connected.root === atlas)) {
+            await connect({ dir: atlas, writable: false }, undefined, true);
+        }
     }
-    function missing() {
-        return inputs.length ? [] : saved.filter(s => ! projects.some(p => p.id === s.id))
-            .map(({ id, name, root }) => ({ id, name, root }));
+
+    function missing(): { id: string; name: string; root: string }[] {
+        return inputs.length
+            ? []
+            : saved
+                  .filter((saved) => ! projects.some((connected) => connected.id === saved.id))
+                  .map(({ id, name, root }) => ({ id, name, root }));
     }
+
     let busy = false;
-    async function update(data: { path?: string; replace?: string; forget?: string }) {
-        if (busy) throw Error('Another connection is being updated.');
+
+    async function update(data: {
+        path?: string;
+        replace?: string;
+        forget?: string;
+    }): Promise<void> {
+        if (busy) {
+            throw new Error('Another connection is being updated.');
+        }
+
         busy = true;
+
         try {
             if (data.forget) {
-                const index = projects.findIndex(p => p.id === data.forget && ! p.example);
-                if (index < 0 && ! missing().some(s => s.id === data.forget)) throw Error('Unknown folder.');
-                await persist(saved.filter(s => s.id !== data.forget));
+                const index = projects.findIndex(
+                    (connected) => connected.id === data.forget && ! connected.example,
+                );
+
+                if (index < 0 && ! missing().some((source) => source.id === data.forget)) {
+                    throw new Error('Unknown folder.');
+                }
+
+                await persist(saved.filter((saved) => saved.id !== data.forget));
+
                 if (index >= 0) {
                     const [removed] = projects.splice(index, 1);
                     unlinkSync(removed.config);
                     configs.delete(removed.config);
                 }
+
                 return;
             }
-            if (data.replace && ! missing().some(s => s.id === data.replace)) throw Error('Unknown folder.');
-            if (! data.path || typeof data.path !== 'string') throw Error('Enter a folder path.');
-            const dir = data.path.startsWith('~/') ? join(home, data.path.slice(2)) : data.path;
-            if (! isAbsolute(dir)) throw Error('Use an absolute path or a path starting with ~/.');
-            await connect({ dir, writable: false }, data.replace);
+
+            if (data.replace && ! missing().some((source) => source.id === data.replace)) {
+                throw new Error('Unknown folder.');
+            }
+
+            if (! data.path || typeof data.path !== 'string') {
+                throw new Error('Enter a folder path.');
+            }
+
+            const currentDirectory = data.path.startsWith('~/')
+                ? join(home, data.path.slice(2))
+                : data.path;
+
+            if (! isAbsolute(currentDirectory)) {
+                throw new Error('Use an absolute path or a path starting with ~/.');
+            }
+
+            await connect({ dir: currentDirectory, writable: false }, data.replace);
         } finally {
             busy = false;
         }
     }
+
     return { projects, missing, update, cleanup };
 }

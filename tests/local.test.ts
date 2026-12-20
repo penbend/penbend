@@ -6,45 +6,67 @@ import test from 'node:test';
 
 import { createLibrary, decode } from '../src/server/library.ts';
 
-const design = { format: 'penbend', version: 1, active: 'playground', canvases: [
-    { id: 'playground', name: 'Canvas 1', page: { nodes: [], tokens: {}, serial: 0 } },
-] };
+const design = {
+    format: 'penbend',
+    version: 1,
+    active: 'playground',
+    canvases: [{ id: 'playground', name: 'Canvas 1', page: { nodes: [], tokens: {}, serial: 0 } }],
+};
 
 test('portable files, concurrent saves and path safety', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'penbend-doc-'));
-    const library = createLibrary(dir);
+    const directory = await mkdtemp(join(tmpdir(), 'penbend-doc-'));
+    const library = createLibrary(directory);
     const saved = await library.save('Index.penbend', design, null);
     assert.deepEqual((await library.open(saved.path)).document, design);
     await assert.rejects(library.save(saved.path, design, null));
     const updated = { ...design, canvases: [{ ...design.canvases[0], name: 'Home' }] };
-    const results = await Promise.allSettled(['Home', 'Conflict'].map(name =>
-        library.save(saved.path, { ...design, canvases: [{ ...design.canvases[0], name }] }, saved.revision)));
-    assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
-    await writeFile(join(dir, saved.path), 'external edit');
+    const results = await Promise.allSettled(
+        ['Home', 'Conflict'].map((name) =>
+            library.save(
+                saved.path,
+                { ...design, canvases: [{ ...design.canvases[0], name }] },
+                saved.revision,
+            ),
+        ),
+    );
+    assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+    await writeFile(join(directory, saved.path), 'external edit');
     await assert.rejects(library.save(saved.path, updated, saved.revision));
-    assert.equal(await readFile(join(dir, saved.path), 'utf8'), 'external edit');
-    await symlink(tmpdir(), join(dir, 'link'));
-    for (const name of ['../oops.penbend', 'link/oops.penbend', 'source.vue', '/tmp/oops.penbend']) {
+    assert.equal(await readFile(join(directory, saved.path), 'utf8'), 'external edit');
+    await symlink(tmpdir(), join(directory, 'link'));
+
+    for (const name of [
+        '../oops.penbend',
+        'link/oops.penbend',
+        'source.vue',
+        '/tmp/oops.penbend',
+    ]) {
         await assert.rejects(library.save(name, design, null));
     }
+
     assert.throws(() => decode({ ...design, version: 2 }));
     assert.throws(() => decode({ ...design, canvases: [] }));
     assert.throws(() => decode({ ...design, canvases: [...design.canvases, ...design.canvases] }));
 });
 
-test('local HTTP host requires matching origin and a per-launch token', async t => {
+test('local HTTP host requires matching origin and a per-launch token', async (context) => {
     const { launch } = await import('../src/server/server.ts');
-    const dir = await mkdtemp(join(tmpdir(), 'penbend-http-'));
-    await writeFile(join(dir, 'index.html'), 'token=__TOKEN__');
-    const host = await launch({ dir, dist: dir, projects: [], port: 0 });
-    t.after(() => host.close());
+    const directory = await mkdtemp(join(tmpdir(), 'penbend-http-'));
+    await writeFile(join(directory, 'index.html'), 'token=__TOKEN__');
+    const host = await launch({ dir: directory, dist: directory, projects: [], port: 0 });
+    context.after(() => host.close());
     const html = await (await fetch(host.url)).text();
     const token = html.split('=')[1];
     assert.match(token, /^[a-f0-9]{64}$/);
-    const post = (body: object, secret = token, origin = host.url) => fetch(host.url + '/local/save', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': secret, origin },
-        body: JSON.stringify(body),
-    });
+
+    function post(body: object, secret = token, origin = host.url): Promise<Response> {
+        return fetch(host.url + '/local/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': secret, origin },
+            body: JSON.stringify(body),
+        });
+    }
+
     const data = { path: 'Example.penbend', document: design, revision: null };
     assert.equal((await post(data, 'invalid')).status, 403);
     assert.equal((await post(data, token, 'https://other.invalid')).status, 403);
@@ -54,44 +76,77 @@ test('local HTTP host requires matching origin and a per-launch token', async t 
     assert.equal((await fetch(host.url + '/vite-project')).status, 403);
 });
 
-test('two source roots and a reviewed Vue edit stay independent', async t => {
+test('two source roots and a reviewed Vue edit stay independent', async (context) => {
     const { cp, rm } = await import('node:fs/promises');
     const { resolve } = await import('node:path');
     const { launch } = await import('../src/server/server.ts');
     const { viteProject } = await import('../src/frameworks/shared/vite.ts');
-    const dir = await mkdtemp(join(tmpdir(), 'penbend-projects-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    await writeFile(join(dir, 'index.html'), '__TOKEN__');
+    const directory = await mkdtemp(join(tmpdir(), 'penbend-projects-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    await writeFile(join(directory, 'index.html'), '__TOKEN__');
     const projects = [];
+
     for (const name of ['studio', 'reference']) {
-        const path = join(dir, name);
+        const path = join(directory, name);
         await cp('examples/vue/atlas', path, { recursive: true });
         await symlink(resolve('node_modules'), join(path, 'node_modules'), 'dir');
         await cp('tests/fixtures/Board.vue', join(path, 'src/pages/Board.vue'));
         const { id, root, css } = await viteProject(path);
-        const config = join(dir, name + '.json');
+        const config = join(directory, name + '.json');
         const writable = name === 'studio';
         await writeFile(config, JSON.stringify({ root, css, write: writable }));
         projects.push({ id, name, config, writable });
     }
-    const server = await launch({ dir, dist: dir, projects, port: 0 });
-    t.after(() => server.close());
+
+    const server = await launch({ dir: directory, dist: directory, projects, port: 0 });
+    context.after(() => server.close());
     const token = await (await fetch(server.url)).text();
-    const headers = { origin: server.url, 'X-CSRF-TOKEN': token, 'Content-Type': 'application/json' };
-    const request = async (action: string, data?: object) => {
-        const response = await fetch(server.url + '/vite-' + action, {
-            method: data ? 'POST' : 'GET', headers, body: JSON.stringify(data),
-        });
-        return { status: response.status, data: await response.json() };
+    const headers = {
+        origin: server.url,
+        'X-CSRF-TOKEN': token,
+        'Content-Type': 'application/json',
     };
-    for (const root of projects)
+
+    async function request(
+        action: string,
+        data?: object,
+    ): Promise<{
+        status: number;
+        data: {
+            name: string;
+            error?: string;
+            version: string;
+            entry: { sites: { id: string }[] };
+            fingerprint: string;
+        };
+    }> {
+        const response = await fetch(server.url + '/vite-' + action, {
+            method: data ? 'POST' : 'GET',
+            headers,
+            body: JSON.stringify(data),
+        });
+
+        return { status: response.status, data: await response.json() };
+    }
+
+    for (const root of projects) {
         assert.equal((await request('project?id=' + root.id)).data.name, root.name);
+    }
+
     const target = { path: 'src/pages/Board.vue', id: projects[0].id };
-    const read = (root: string) => readFile(join(dir, root, target.path), 'utf8');
+
+    function read(root: string): Promise<string> {
+        return readFile(join(directory, root, target.path), 'utf8');
+    }
+
     const original = await read('studio');
     const preview = await request('preview', target);
     assert.equal(preview.status, 200, preview.data.error);
-    const draft = { ...target, version: preview.data.version, edits: { [preview.data.entry.sites[0].id]: { title: 'Reviewed change' } } };
+    const draft = {
+        ...target,
+        version: preview.data.version,
+        edits: { [preview.data.entry.sites[0].id]: { title: 'Reviewed change' } },
+    };
     const review = await request('review', draft);
     assert.equal(review.status, 200, review.data.error);
     assert.ok(review.data.fingerprint);
@@ -106,13 +161,13 @@ test('two source roots and a reviewed Vue edit stay independent', async t => {
 
 test('file-scoped MCP requires explicit draft access and rejects stale versions', async () => {
     const { session } = await import('../src/mcp/local.ts');
-    const dir = await mkdtemp(join(tmpdir(), 'penbend-mcp-'));
-    const library = createLibrary(dir);
+    const directory = await mkdtemp(join(tmpdir(), 'penbend-mcp-'));
+    const library = createLibrary(directory);
     await library.save('Draft.penbend', design, null);
-    const file = join(dir, 'Draft.penbend');
+    const file = join(directory, 'Draft.penbend');
     const readonly = session(file, false);
     const writer = session(file, true);
-    assert.ok(! readonly.tools.some(t => t.name === 'add_layer'));
+    assert.ok(! readonly.tools.some((tool) => tool.name === 'add_layer'));
     const { version } = await writer.call('get_basic_info', {});
     const args = { version, canvas: 'playground', kind: 'frame' };
     await assert.rejects(readonly.call('add_layer', args));

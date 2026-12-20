@@ -5,15 +5,36 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import { buildPreview, SourceConflict, viteProject } from '../src/frameworks/shared/vite.ts';
+import {
+    buildPreview,
+    type CompiledPreview,
+    SourceConflict,
+    viteProject,
+} from '../src/frameworks/shared/vite.ts';
 import { pendingChanges, resolveChanges } from '../src/server/changeRecovery.ts';
-import { createFiles, reviewFiles } from '../src/server/newFiles.ts';
+import { createFiles, type ReviewedFiles, reviewFiles } from '../src/server/newFiles.ts';
 
 import type { Creation } from '../src/core/creation.ts';
+import type { Project } from '../src/frameworks/shared/project.ts';
 
-async function fixture(t: TestContext) {
+interface Fixture {
+    storage: string;
+    project: Project;
+    design: Creation;
+    before: string;
+    created: string;
+    target: string;
+    insert: { path: string; version: string; id: string; placement: 'inside' };
+    page: CompiledPreview;
+    publish: (
+        fingerprint: string,
+        hook?: (path: string) => Promise<void>,
+    ) => Promise<ReviewedFiles>;
+}
+
+async function fixture(context: TestContext): Promise<Fixture> {
     const storage = await mkdtemp(join(tmpdir(), 'vue-insert-new-'));
-    t.after(() => rm(storage, { recursive: true, force: true }));
+    context.after(() => rm(storage, { recursive: true, force: true }));
     const root = join(storage, 'atlas');
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
@@ -23,7 +44,7 @@ async function fixture(t: TestContext) {
     const insert = {
         path,
         version: page.version!,
-        id: page.entry!.elements.find((e) => e.name === 'section')!.id,
+        id: page.entry!.elements.find((site) => site.name === 'section')!.id,
         placement: 'inside' as const,
     };
     const component = 'src/components/GuestNote.vue';
@@ -35,15 +56,23 @@ async function fixture(t: TestContext) {
         description: 'Register by noon',
         accent: '#994422',
     };
-    const target = join(root, path),
-        created = join(root, component);
+    const target = join(root, path);
+    const created = join(root, component);
     const before = await readFile(target, 'utf8');
-    const publish = (fingerprint: string, hook?: (path: string) => Promise<void>) =>
-        createFiles(project, design, fingerprint, () => true, hook, storage);
+
+    function publish(
+        fingerprint: string,
+        hook?: (path: string) => Promise<void>,
+    ): Promise<ReviewedFiles> {
+        return createFiles(project, design, fingerprint, () => true, hook, storage);
+    }
+
     return { storage, project, design, before, created, target, insert, page, publish };
 }
-test('a new component can be previewed, patched and inserted into an existing page', async (t) => {
-    const { storage, project, design, before, created, target, insert, publish } = await fixture(t);
+
+test('a new component can be previewed, patched and inserted into an existing page', async (context) => {
+    const { storage, project, design, before, created, target, insert, publish } =
+        await fixture(context);
     const plan = await reviewFiles(project, design);
     assert.ok(plan.baseline);
     assert.doesNotMatch(plan.baseline.js, /Open call/);
@@ -56,10 +85,11 @@ test('a new component can be previewed, patched and inserted into an existing pa
     assert.match(page.preview.js, /Open call/);
     assert.match(page.patch!, /\+ +<GuestNote/);
     assert.equal(
-        page.patch!.split('\n').filter((l) => l.startsWith('-') && ! l.startsWith('---')).length,
+        page.patch!.split('\n').filter((line) => line.startsWith('-') && ! line.startsWith('---'))
+            .length,
         0,
     );
-    assert.equal(page.patch!.split('\n').filter((l) => l.startsWith('@@')).length, 2);
+    assert.equal(page.patch!.split('\n').filter((line) => line.startsWith('@@')).length, 2);
     execFileSync('git', ['apply', '--check', '-'], { cwd: project.root, input: plan.patch });
     execFileSync('git', ['apply', '-'], { cwd: project.root, input: plan.patch });
     assert.equal(await readFile(target, 'utf8'), page.code);
@@ -77,23 +107,33 @@ test('a new component can be previewed, patched and inserted into an existing pa
     assert.equal(await readFile(created, 'utf8'), plan.files[0].code);
     assert.equal(await pendingChanges(project, storage), undefined);
     const actual = await buildPreview(project, insert.path);
-    assert.equal(actual.entry?.sites.at(- 1)?.componentPath, design.component);
+    assert.equal(actual.entry?.sites.at(-1)?.componentPath, design.component);
 });
-test('before and after positions target one layer and stale edits block the whole operation', async (t) => {
-    const { project, page, design, insert, before, created, target } = await fixture(t);
-    const id = page.entry!.sites.find((s) => s.name === 'SessionCard')!.id;
+test('before and after positions target one layer and stale edits block the whole operation', async (context) => {
+    const { project, page, design, insert, before, created, target } = await fixture(context);
+    const id = page.entry!.sites.find((site) => site.name === 'SessionCard')!.id;
+
     for (const placement of ['before', 'after'] as const) {
-        const result = await reviewFiles(project, { ...design, insert: { ...insert, id, placement } });
+        const result = await reviewFiles(project, {
+            ...design,
+            insert: { ...insert, id, placement },
+        });
         const code = result.files[1].code;
-        assert.equal(code.indexOf('<GuestNote') < code.indexOf('<SessionCard'), placement === 'before');
+        assert.equal(
+            code.indexOf('<GuestNote') < code.indexOf('<SessionCard'),
+            placement === 'before',
+        );
     }
+
     for (const change of [
         { page: 'src/pages/New.vue' },
         { component: undefined },
         { insert: { ...insert, path: 'src/components/SessionCard.vue' } },
         { insert: { ...insert, id: 'missing' } },
-    ])
+    ]) {
         await assert.rejects(reviewFiles(project, { ...design, ...change }));
+    }
+
     const review = await reviewFiles(project, design);
     await writeFile(target, before + '\n<!-- Team change -->');
     await assert.rejects(
@@ -102,8 +142,8 @@ test('before and after positions target one layer and stale edits block the whol
     );
     await assert.rejects(readFile(created));
 });
-test('a concurrent page edit after creation rolls back only the new component', async (t) => {
-    const { project, design, created, target, publish, before } = await fixture(t);
+test('a concurrent page edit after creation rolls back only the new component', async (context) => {
+    const { project, design, created, target, publish, before } = await fixture(context);
     const plan = await reviewFiles(project, design);
     await assert.rejects(
         publish(plan.fingerprint, async () => writeFile(target, before + '\n<!-- Edited -->')),
@@ -112,22 +152,27 @@ test('a concurrent page edit after creation rolls back only the new component', 
     await assert.rejects(readFile(created));
     assert.equal(await readFile(target, 'utf8'), before + '\n<!-- Edited -->');
 });
-for (const position of [1, 2])
-    test('mixed recovery rolls back a crash after file ' + position, async (t) => {
-        const { project, storage, design, created, target, before } = await fixture(t);
+
+for (const position of [1, 2]) {
+    test('mixed recovery rolls back a crash after file ' + position, async (context) => {
+        const { project, storage, design, created, target, before } = await fixture(context);
         const plan = await reviewFiles(project, design);
         const job = `import {createFiles} from './src/server/newFiles.ts'
  let i=0
  await createFiles(${JSON.stringify(project)},${JSON.stringify(design)},'${plan.fingerprint}',()=>true,async()=>{if(++i===${position})process.exit(79)},${JSON.stringify(storage)})`;
         assert.throws(
-            () => execFileSync(process.execPath, ['--input-type=module', '-e', job], { stdio: 'pipe' }),
-            (e: unknown) => e instanceof Error && 'status' in e && e.status === 79,
+            () =>
+                execFileSync(process.execPath, ['--input-type=module', '-e', job], {
+                    stdio: 'pipe',
+                }),
+            (error: unknown) => error instanceof Error && 'status' in error && error.status === 79,
         );
         const record = await pendingChanges(project, storage);
         assert.deepEqual(
-            record?.files.map((f) => f.state),
+            record?.files.map((file) => file.state),
             ['updated', position === 1 ? 'original' : 'updated'],
         );
+
         if (position === 2) {
             const copy = created + '.hold';
             await rename(created, copy);
@@ -139,30 +184,35 @@ for (const position of [1, 2])
             assert.equal(await readFile(created, 'utf8'), plan.files[0].code);
             await rename(copy, created);
         }
+
         await resolveChanges(project, storage, record!.id, 'restore', () => true);
         assert.equal(await readFile(target, 'utf8'), before);
         await assert.rejects(readFile(created));
         assert.equal(await pendingChanges(project, storage), undefined);
         assert.ok(
-            ! (await readdir(project.root, { recursive: true })).some((n) => /\.penbend-/.test(n)),
+            ! (await readdir(project.root, { recursive: true })).some((name) =>
+                /\.penbend-/.test(name),
+            ),
         );
     });
-test('a late edit to the published page keeps the component it imports', async (t) => {
-    const { project, design, created, target, publish, insert, storage } = await fixture(t);
+}
+
+test('a late edit to the published page keeps the component it imports', async (context) => {
+    const { project, design, created, target, publish, insert, storage } = await fixture(context);
     const plan = await reviewFiles(project, design);
     const external = plan.files[1].code + '\n<!-- Team change -->';
     await assert.rejects(
         publish(plan.fingerprint, async (path) => {
             if (path === insert.path) {
                 await writeFile(target, external);
-                throw Error('interrupted');
+                throw new Error('interrupted');
             }
         }),
         SourceConflict,
     );
     const record = await pendingChanges(project, storage);
     assert.deepEqual(
-        record?.files.map((f) => f.state),
+        record?.files.map((file) => file.state),
         ['updated', 'conflict'],
     );
     await assert.rejects(
@@ -173,31 +223,36 @@ test('a late edit to the published page keeps the component it imports', async (
     assert.equal(await readFile(target, 'utf8'), external);
     assert.equal(await readFile(created, 'utf8'), plan.files[0].code);
 });
-test('editing the new component stops the page write and release removes only the temporary link', async (t) => {
-    const { project, design, created, target, before, publish, storage } = await fixture(t);
+test('editing the new component stops the page write and release removes only the temporary link', async (context) => {
+    const { project, design, created, target, before, publish, storage } = await fixture(context);
     const plan = await reviewFiles(project, design);
     const external = plan.files[0].code + '\n<!-- Team change -->';
     const updates: string[] = [];
     await assert.rejects(
         publish(plan.fingerprint, async (path) => {
             updates.push(path);
-            if (path === design.component) await writeFile(created, external);
+
+            if (path === design.component) {
+                await writeFile(created, external);
+            }
         }),
         SourceConflict,
     );
     const record = await pendingChanges(project, storage);
     assert.deepEqual(
-        record?.files.map((f) => f.state),
+        record?.files.map((file) => file.state),
         ['conflict', 'original'],
     );
     await resolveChanges(project, storage, record!.id, 'release', () => true);
     assert.equal(await readFile(target, 'utf8'), before);
     assert.equal(await readFile(created, 'utf8'), external);
     assert.deepEqual(updates, [design.component]);
-    assert.ok(! (await readdir(project.root, { recursive: true })).some((n) => /\.penbend-/.test(n)));
+    assert.ok(
+        ! (await readdir(project.root, { recursive: true })).some((name) => /\.penbend-/.test(name)),
+    );
 });
-test('a change to a local script or stylesheet invalidates an insertion even with identical output', async (t) => {
-    const { project, design, created, target, before, publish, insert } = await fixture(t);
+test('a change to a local script or stylesheet invalidates an insertion even with identical output', async (context) => {
+    const { project, design, created, target, before, publish, insert } = await fixture(context);
     const source = before.replace(
         '<script setup lang="ts">',
         '<script setup lang="ts">\nimport "../local.ts"',
@@ -208,15 +263,19 @@ test('a change to a local script or stylesheet invalidates an insertion even wit
         'src/local.css': 'h2 { color: #333 }',
     };
     await writeFile(target, source);
-    for (const [path, contents] of Object.entries(modules))
+
+    for (const [path, contents] of Object.entries(modules)) {
         await writeFile(join(project.root, path), contents);
+    }
+
     const current = await buildPreview(project, insert.path);
     insert.version = current.version!;
-    insert.id = current.entry!.elements.find((e) => e.name === 'section')!.id;
+    insert.id = current.entry!.elements.find((site) => site.name === 'section')!.id;
     const plan = await reviewFiles(project, design);
+
     for (const [path, contents] of Object.entries(modules)) {
         assert.ok(
-            plan.files[1].preview.inputs.some(([p]) => p === path),
+            plan.files[1].preview.inputs.some(([currentPath]) => currentPath === path),
             path,
         );
         const file = join(project.root, path);

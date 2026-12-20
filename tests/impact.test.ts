@@ -6,21 +6,25 @@ import { test } from 'node:test';
 
 import * as engine from '../src/frameworks/shared/vite.ts';
 import { buildImpact } from '../src/server/impact.ts';
-const card = 'src/components/SessionCard.vue',
-    board = 'src/pages/Board.vue';
-async function fixture(t: import('node:test').TestContext) {
+
+const card = 'src/components/SessionCard.vue';
+const board = 'src/pages/Board.vue';
+
+async function fixture(context: import('node:test').TestContext): Promise<engine.Project> {
     const root = await mkdtemp(join(tmpdir(), 'vue-usage-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    context.after(() => rm(root, { recursive: true, force: true }));
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     await writeFile(
         join(root, 'penbend.preview.ts'),
         'export default async function setup(app,{path}) {app.provide(\'event\',\'Test conference \'+path)}',
     );
+
     return engine.viteProject(root);
 }
-test('preview configuration and transitive Vue dependencies are discoverable without running the app entry', async (t) => {
-    const project = await fixture(t);
+
+test('preview configuration and transitive Vue dependencies are discoverable without running the app entry', async (context) => {
+    const project = await fixture(context);
     const catalog = await engine.indexProject(project);
     assert.equal(catalog.setup, 'penbend.preview.ts');
     assert.equal(catalog.config, 'vite.config.ts');
@@ -28,17 +32,18 @@ test('preview configuration and transitive Vue dependencies are discoverable wit
     assert.match(direct.js, /Test conference/);
     assert.ok(direct.dependencies.includes(card));
     assert.ok(direct.diagnostics.aliases.includes('@'));
-    assert.ok(direct.diagnostics.plugins.some((p) => p.includes('vue')));
+    assert.ok(direct.diagnostics.plugins.some((plugin) => plugin.includes('vue')));
     const indirect = await engine.buildPreview(project, 'src/pages/Lineup.vue');
     assert.ok(indirect.dependencies.includes(card));
     assert.ok(indirect.dependencies.includes('src/components/Track.vue'));
-    assert.ok(! indirect.entry?.sites.some((s) => s.componentPath === card));
+    assert.ok(! indirect.entry?.sites.some((site) => site.componentPath === card));
 });
-test('a shared change can be rendered in direct and indirect pages without writing any files', async (t) => {
-    const project = await fixture(t);
+test('a shared change can be rendered in direct and indirect pages without writing any files', async (context) => {
+    const project = await fixture(context);
     const base = await engine.buildPreview(project, card);
-    const article = base.entry!.elements.find((s) => s.name === 'article')!;
+    const article = base.entry!.elements.find((site) => site.name === 'article')!;
     const before = await readFile(join(project.root, card), 'utf8');
+
     for (const path of [board, 'src/pages/Lineup.vue']) {
         const request = {
             path: card,
@@ -55,29 +60,29 @@ test('a shared change can be rendered in direct and indirect pages without writi
         assert.equal(await readFile(join(project.root, card), 'utf8'), before);
     }
 });
-test('impact fails closed for stale sources, invalid targets, and unsafe edits', async (t) => {
-    const project = await fixture(t);
+test('impact fails closed for stale sources, invalid targets, and unsafe edits', async (context) => {
+    const project = await fixture(context);
     const base = await engine.buildPreview(project, card);
-    const req = { path: card, version: base.version!, edits: {} };
-    await assert.rejects(buildImpact(project, board, { ...req, path: '../SessionCard.vue' }));
+    const file = { path: card, version: base.version!, edits: {} };
+    await assert.rejects(buildImpact(project, board, { ...file, path: '../SessionCard.vue' }));
     await assert.rejects(
         buildImpact(project, board, {
-            ...req,
+            ...file,
             edits: { [base.entry!.elements[0].id]: { color: 'red;display:none' } },
         }),
     );
     const unused = await buildImpact(project, card, {
-        ...req,
+        ...file,
         path: board,
         version: (await engine.buildPreview(project, board)).version!,
     });
     assert.equal(unused.relation, 'none');
     assert.equal(unused.after, undefined);
     await writeFile(join(project.root, card), base.entry!.source + '\n');
-    await assert.rejects(buildImpact(project, board, req), engine.SourceConflict);
+    await assert.rejects(buildImpact(project, board, file), engine.SourceConflict);
 });
-test('fragments render as unverified, without misleading instance counts', async (t) => {
-    const project = await fixture(t);
+test('fragments render as unverified, without misleading instance counts', async (context) => {
+    const project = await fixture(context);
     const fragment = '<template><article>One</article><span>Two</span></template>';
     await writeFile(join(project.root, card), fragment);
     const result = await buildImpact(project, board, {
@@ -88,14 +93,17 @@ test('fragments render as unverified, without misleading instance counts', async
     assert.equal(result.measurable, false);
     assert.equal(result.relation, 'direct');
 });
-test('impact composes a reviewed page structure on both sides and rejects stale page contexts', async (t) => {
-    const project = await fixture(t);
+test('impact composes a reviewed page structure on both sides and rejects stale page contexts', async (context) => {
+    const project = await fixture(context);
     const base = await engine.buildPreview(project, card);
     const page = await engine.buildPreview(project, board);
     const structure: import('../src/frameworks/vue/structure.ts').Structure = {
         version: page.version!,
         steps: [
-            { kind: 'duplicate', id: page.entry!.sites.find((site) => site.componentPath === card)!.id },
+            {
+                kind: 'duplicate',
+                id: page.entry!.sites.find((site) => site.componentPath === card)!.id,
+            },
         ],
     };
     const pageDraft = await engine.buildPreview(project, board, { draft: structure });
@@ -106,11 +114,13 @@ test('impact composes a reviewed page structure on both sides and rejects stale 
         consumerStructure: { ...structure, reviewed: pageDraft.version! },
     };
     const result = await buildImpact(project, board, draft);
+
     for (const output of [result.before, result.after]) {
         assert.equal(output?.entry?.sites.length, page.entry!.sites.length + 1);
         assert.equal(output?.entry?.sites.filter((site) => site.componentPath === card).length, 3);
         assert.equal(output?.entry?.source, pageDraft.entry?.source);
     }
+
     assert.equal(await readFile(join(project.root, board), 'utf8'), page.entry!.source);
     await assert.rejects(
         buildImpact(project, board, {
@@ -120,8 +130,8 @@ test('impact composes a reviewed page structure on both sides and rejects stale 
         engine.SourceConflict,
     );
 });
-test('visual review previews only selected edits and rejects changed compiled dependencies before applying', async (t) => {
-    const project = await fixture(t);
+test('visual review previews only selected edits and rejects changed compiled dependencies before applying', async (context) => {
+    const project = await fixture(context);
     const initial = await engine.buildPreview(project, board);
     const edits = { [initial.entry!.sites[0].id]: { title: 'Evening' } };
     const review = await engine.reviewPreview(project, board, initial.version!, edits);
@@ -161,8 +171,8 @@ test('visual review previews only selected edits and rejects changed compiled de
     );
 });
 
-test('impact classifies noneditable direct imports, lazy imports and unrelated provider imports', async (t) => {
-    const project = await fixture(t);
+test('impact classifies noneditable direct imports, lazy imports and unrelated provider imports', async (context) => {
+    const project = await fixture(context);
     const path = join(project.root, board);
     const base = await engine.buildPreview(project, card);
     const draft = { path: card, version: base.version!, edits: {} };
@@ -190,17 +200,22 @@ test('impact classifies noneditable direct imports, lazy imports and unrelated p
 test('a shared Button draft reaches the local home without writing source', async () => {
     const project = await engine.viteProject('.', 'src/ui/styles/editor.css');
     const catalog = await engine.indexProject(project);
-    const pages = catalog.entries.filter((entry) => entry.type === 'page').map((entry) => entry.path);
+    const pages = catalog.entries
+        .filter((entry) => entry.type === 'page')
+        .map((entry) => entry.path);
     assert.ok(! catalog.entries.some((entry) => entry.path.startsWith(project.name + '/examples/')));
     const path = 'src/ui/components/Button.vue';
     const original = await readFile(join(project.root, path), 'utf8');
     const button = await engine.buildPreview(project, path);
-    const root = button.entry!.elements.find((el) => el.tree?.parent === - 1)!;
+    const root = button.entry!.elements.find((site) => site.tree?.parent === -1)!;
+
     for (const name of ['Home']) {
         const consumer = 'src/app/' + name + '.vue';
         assert.ok(pages.includes(project.name + '/' + consumer));
         const result = await buildImpact(project, consumer, {
-            path, version: button.version!, edits: { [root.id]: { 'border-radius': '18px' } },
+            path,
+            version: button.version!,
+            edits: { [root.id]: { 'border-radius': '18px' } },
         });
         assert.ok(result.measurable);
         assert.ok(result.before && result.after);
@@ -208,5 +223,6 @@ test('a shared Button draft reaches the local home without writing source', asyn
         assert.notEqual(result.before.js, result.after.js);
         assert.match(result.after.js, /18px/);
     }
+
     assert.equal(await readFile(join(project.root, path), 'utf8'), original);
 });

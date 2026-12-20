@@ -12,89 +12,179 @@ import { declaredProps } from '../frameworks/vue/props.ts';
 import { slotOutlets } from '../frameworks/vue/slotOutlets.ts';
 import { check, type Input, parentId, primitives } from './canvas.ts';
 
-export type Connection = { root: string; css?: string }
-export async function catalog(source: Connection) {
+import type { Entry, Token } from '../frameworks/shared/scan.ts';
+
+type ProjectResult =
+    | {
+          project: string;
+          stack: string[];
+          entries: Pick<Entry, 'path' | 'type' | 'uses'>[];
+          skipped: number;
+      }
+    | { tokens: Token[] }
+    | { token: string; value: string | null }
+    | { path: string; source: string }
+    | {
+          file: Entry;
+          props: Record<string, string>;
+          required: string[];
+          slots: Record<string, string>;
+          warning?: string;
+      }
+    | { id: string; path: string; required: string[]; warning?: string };
+
+export interface Connection {
+    root: string;
+    css?: string;
+}
+
+export async function catalog(source: Connection): Promise<{
+    project: Awaited<ReturnType<typeof viteProject>>;
+    index: Awaited<ReturnType<typeof indexProject>>;
+}> {
     const project = await viteProject(source.root, source.css);
     const index = await indexProject(project);
+
     return { project, index };
 }
-export async function projectTool(connection: Connection, tool: string, a: {
-    kind?: string; query?: string; token: string; value?: string; path: string
-    values?: Input; x?: number; y?: number; parent?: string; w?: number; h?: number
-}, page?: Page) {
+
+export async function projectTool(
+    connection: Connection,
+    tool: string,
+    input: {
+        kind?: string;
+        query?: string;
+        token: string;
+        value?: string;
+        path: string;
+        values?: Input;
+        x?: number;
+        y?: number;
+        parent?: string;
+        w?: number;
+        h?: number;
+    },
+    page?: Page,
+): Promise<ProjectResult> {
     const { project, index } = await catalog(connection);
-    if (tool === 'list_project_entries')
+
+    if (tool === 'list_project_entries') {
         return {
             project: index.name,
             stack: index.stack,
             entries: index.entries
                 .filter(
-                    (e) =>
-                        (! a.kind || e.type === a.kind) &&
-                        (! a.query || e.path.toLowerCase().includes(a.query.toLowerCase())),
+                    (entry) =>
+                        (! input.kind || entry.type === input.kind) &&
+                        (! input.query ||
+                            entry.path.toLowerCase().includes(input.query.toLowerCase())),
                 )
-                .map((e) => ({ path: e.path, type: e.type, uses: e.uses })),
+                .map((entry) => ({ path: entry.path, type: entry.type, uses: entry.uses })),
             skipped: index.skipped,
         };
-    if (tool === 'get_project_tokens') return { tokens: index.entries.flatMap((e) => e.tokens) };
+    }
+
+    if (tool === 'get_project_tokens') {
+        return { tokens: index.entries.flatMap((entry) => entry.tokens) };
+    }
+
     if (tool === 'set_project_token') {
         check(
-            page && project.css && /^--[\w-]+$/.test(a.token),
+            page && project.css && /^--[\w-]+$/.test(input.token),
             'Use a token from the project stylesheet.',
         );
         const matches = index.entries
-            .flatMap((e) => e.tokens)
-            .filter((t) => t.path === project.name + '/' + project.css && t.name === a.token);
-        const overrides = ((page.viteTokens ??= {})[project.id] ??= {});
-        if (a.value === undefined) delete overrides[a.token];
-        else {
+            .flatMap((entry) => entry.tokens)
+            .filter(
+                (currentToken) =>
+                    currentToken.path === project.name + '/' + project.css &&
+                    currentToken.name === input.token,
+            );
+        page.viteTokens ??= {};
+        page.viteTokens[project.id] ??= {};
+        const overrides = page.viteTokens[project.id];
+
+        if (input.value === undefined) {
+            delete overrides[input.token];
+        } else {
             check(matches.length === 1, 'Expected one declaration in the project stylesheet.');
             const hex = /^#(?:[\da-f]{3}|[\da-f]{6})$/i;
             check(
-                hex.test(matches[0].value) ? hex.test(a.value) : tokenLiteral(a.token, a.value),
+                hex.test(matches[0].value)
+                    ? hex.test(input.value)
+                    : tokenLiteral(input.token, input.value),
                 'Use a compatible CSS literal.',
             );
-            overrides[a.token] = a.value;
+            overrides[input.token] = input.value;
         }
-        return { token: a.token, value: overrides[a.token] ?? null };
+
+        return { token: input.token, value: overrides[input.token] ?? null };
     }
-    const file = index.entries.find((e) => e.path === a.path);
+
+    const file = index.entries.find((entry) => entry.path === input.path);
     check(file, 'Use an exact indexed path from list_project_entries.');
     const source = await readFile(
         await previewFile(project.root, file.path.slice(project.name.length + 1)),
         'utf8',
     );
-    if (tool === 'get_project_source') return { path: file.path, source };
+
+    if (tool === 'get_project_source') {
+        return { path: file.path, source };
+    }
+
     check(file.type !== 'css', 'Choose a component or page.');
     const required: string[] = [];
-    let props: Record<string, string> = {},
-        warning: string | undefined;
+    let props: Record<string, string> = {};
+    let warning: string | undefined;
     const react = isReact(file.path);
-    const slots = react ? {} as Record<string, string> : slotOutlets(parse(parseSfc(source).descriptor.template?.content ?? '').children);
+    const slots = react
+        ? ({} as Record<string, string>)
+        : slotOutlets(parse(parseSfc(source).descriptor.template?.content ?? '').children);
+
     if (react) {
         const component = reactComponent(source);
         check(component, 'Choose a supported React export.');
-        props = Object.fromEntries(component.fields.map(f => [f.key, f.kind]));
-        required.push(...component.fields.filter(f => f.required).map(f => f.key));
-        if (component.children) slots.default = '';
-    } else try {
-        props = declaredProps(source, required, file.path);
-    } catch {
-        warning = 'Some imported prop types could not be resolved.';
+        props = Object.fromEntries(component.fields.map((field) => [field.key, field.kind]));
+        required.push(
+            ...component.fields.filter((field) => field.required).map((field) => field.key),
+        );
+
+        if (component.children) {
+            slots.default = '';
+        }
+    } else {
+        try {
+            props = declaredProps(source, required, file.path);
+        } catch {
+            warning = 'Some imported prop types could not be resolved.';
+        }
     }
-    if (tool === 'inspect_component') return { file, props, required, slots, warning };
+
+    if (tool === 'inspect_component') {
+        return { file, props, required, slots, warning };
+    }
+
     check(page && tool === 'insert_component', 'Expected an insertion canvas.');
-    const values = primitives(a.values);
+    const values = primitives(input.values);
+
     for (const [key, value] of Object.entries(values)) {
         check(
             props[key] === typeof value,
             'Unknown prop or incompatible type for ' + key + '. Inspect the component first.',
         );
     }
-    const n = add(page, 'vue', a.x ?? 0, a.y ?? 0, parentId(page, a.parent));
-    n.name = file.name.replace(/\.(vue|tsx|jsx)$/i, '');
-    n.source = { path: file.path, exportName: file.exportName, vite: project.id, stylesheet: project.css, values };
-    n.w = a.w ?? (file.type === 'page' ? 1440 : 360);
-    n.h = a.h ?? (file.type === 'page' ? 960 : 240);
-    return { id: n.id, path: file.path, required, warning };
+
+    const layer = add(page, 'vue', input.x ?? 0, input.y ?? 0, parentId(page, input.parent));
+    layer.name = file.name.replace(/\.(vue|tsx|jsx)$/i, '');
+    layer.source = {
+        path: file.path,
+        exportName: file.exportName,
+        vite: project.id,
+        stylesheet: project.css,
+        values,
+    };
+    layer.w = input.w ?? (file.type === 'page' ? 1440 : 360);
+    layer.h = input.h ?? (file.type === 'page' ? 960 : 240);
+
+    return { id: layer.id, path: file.path, required, warning };
 }

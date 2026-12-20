@@ -326,6 +326,30 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     assert.equal(await selected('Tailwind Gap'), '3px');
     assert.equal(await selected('Tailwind Padding'), '0px 12px');
     assert.equal(await selected('Tailwind Wrap'), 'No wrap');
+    // Hovering zero used to remove the Gap row, moving the open picker
+    // under a stationary pointer and repeatedly previewing the next option.
+    const gap = label('Tailwind Gap');
+    await gap.click();
+    const zero = gap.locator('option[value="gap-0!"]');
+    const initial = await zero.boundingBox();
+    assert.ok(initial);
+    await page.mouse.move(initial.x + 30, initial.y + initial.height / 2);
+    const preview = page.frameLocator('iframe').first().locator('nav[class~="gap-0!"]');
+    await preview.waitFor({timeout: 3000});
+    assert.equal(await preview.evaluate(el => getComputedStyle(el).gap), '0px');
+    assert.equal(await selected('Tailwind Gap'), '3px');
+    assert.deepEqual(await zero.boundingBox(), initial);
+    await page.keyboard.press('Escape');
+    await preview.waitFor({state: 'detached'});
+    assert.equal(await nav.evaluate(el => getComputedStyle(el).gap), '3px');
+    assert.equal(await button('Reset Gap').count(), 0);
+    await gap.click();
+    await zero.click();
+    await page.locator('.box-model .metrics').getByText('0px', {exact:true}).waitFor();
+    assert.equal(await selected('Tailwind Gap'), 'gap-0!');
+    await button('Reset Gap').click();
+    await page.locator('.box-model .metrics').getByText('3px').waitFor();
+
     for (const [field, token] of [['Gap', 'gap-6!'], ['Padding', 'p-4!'], ['Width', 'w-48!'], ['Height', 'h-24!']]) {
         await label('Tailwind ' + field).selectOption(token, {timeout: 3000});
         await page.frameLocator('iframe').first().locator('nav[class~="' + token + '"]').waitFor();

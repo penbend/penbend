@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { FolderOpen, RotateCcw } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 
 import { editInstance, editItemLabel, editSlot, templateId } from '../../core/instanceChanges';
 import { activeBreakpoint } from '../../core/utilities';
@@ -59,7 +59,7 @@ function changeItemLabel(event?: Event): void {
 const entry = computed(() => previewFor(props.source)?.entry);
 // A component instance has two editing targets. Its props belong to the
 // instance, while styles belong to the single, rendered template root.
-const styleTarget = computed(() => {
+const renderedTarget = computed(() => {
     if (props.child) {
         return props.child;
     }
@@ -74,6 +74,26 @@ const styleTarget = computed(() => {
 
     return roots?.length === 1 ? roots[0] : undefined;
 });
+
+// Keep the picker anchored to the committed measurements while the canvas
+// previews options. A layout shift can put another option under the pointer.
+const pickerTarget = shallowRef<ChildView>();
+const styleTarget = computed(() => {
+    const target = renderedTarget.value;
+
+    if (pickerTarget.value && pickerTarget.value.id === target?.id) {
+        return pickerTarget.value;
+    }
+
+    return target;
+});
+
+function previewMetrics(changes?: Record<string, string | undefined>): void {
+    const previewsUtility = changes && Object.keys(changes).some((key) => key.startsWith('tw-'));
+    pickerTarget.value = previewsUtility ? styleTarget.value : undefined;
+    emit('preview', changes ? withChanges(changes) : undefined);
+}
+
 const rootScope = ref<string>();
 const styleScope = computed(() =>
     props.child
@@ -431,7 +451,7 @@ function edit(field: Field, event: Event): void {
       :tokens="{ ...previews.get(key)?.colors, ...overrides }"
       @scope="changeScope"
       @preview="preview"
-      @preview-metrics="emit('preview', $event ? withChanges($event) : undefined)"
+      @preview-metrics="previewMetrics"
       @edit="(name, value) => updateMany({ [name]: value })"
       @layout="updateMany"
     />

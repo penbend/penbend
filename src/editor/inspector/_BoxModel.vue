@@ -63,7 +63,7 @@ function visible(value: string): boolean {
       >{{ pixels(box.width) }} × {{ pixels(box.height) }}</span>
     </div>
     <div class="metrics">
-      <span v-if="visible(box.gap)">{{ $t('gap') }} <b>{{ box.gap }}</b></span>
+      <span v-if="box.gap">{{ $t('gap') }} <b>{{ box.gap }}</b></span>
       <span v-if="visible(box.minHeight)">{{ $t('minHeightReading') }} <b>{{ box.minHeight }}</b></span>
       <span v-if="visible(box.parentGap)">{{ $t('parentGap') }} <b>{{ box.parentGap }}</b></span>
     </div>

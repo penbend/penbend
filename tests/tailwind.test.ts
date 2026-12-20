@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { add, empty } from '../src/core/model.ts';
 import { previewEdits } from '../src/core/utilities.ts';
 import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
+import { classFields, utilityFamilies } from '../src/frameworks/shared/tailwind.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
 import { patchEntry } from '../src/frameworks/vue/nested.ts';
 
@@ -22,6 +23,21 @@ const source = `<script setup lang="ts">const dark=false</script>
         <div class="p-6 p-[20px]" />
     </article>
 </template>`;
+
+test('single-edge padding can extend a uniform utility without competing with other rules', () => {
+    function offersLeftPadding(classes: string): boolean {
+        const families = utilityFamilies('', classes);
+        const fields = classFields(classes, undefined, families, true);
+
+        return fields.some((field) => field.key === 'tw-pl' && field.choices.includes('pl-2'));
+    }
+
+    assert.ok(offersLeftPadding('p-4 md:p-8'));
+
+    for (const classes of ['p-4!', 'p-4 p-6', 'p-4 ps-2', 'p-4 px-2', 'p-4 [padding-left:2px]']) {
+        assert.equal(offersLeftPadding(classes), false, classes);
+    }
+});
 
 test('static utility choices are compiled by Tailwind and preserve variants, whitespace and draft overrides', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-tw-'));

@@ -76,7 +76,11 @@ test('dragging a spacing grip preserves the active Tailwind priority', () => {
     const plain = spacingField([gap], {}, 'gap-y');
     assert.equal(spacingChange('gap-y', 16, plain).value, 'gap-4');
     const blocked = spacingField([gap], {}, 'gap-y', ['gap']);
-    assert.equal(spacingChange('gap-y', 16, blocked).value, 'gap-4!');
+    assert.deepEqual(spacingChange('gap-y', 16, blocked), {
+        key: 'gap',
+        value: '16px',
+        label: '16 px',
+    });
 });
 
 test('Vue handles use real grid gaps, excluding margins and descendants', () => {

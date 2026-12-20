@@ -22,6 +22,7 @@ export interface BoxModel {
     rules: Declaration[];
     overriddenClasses: string[];
     stylesheetProperties: string[];
+    importantProperties?: string[];
 }
 
 // Each measurement belongs to a specific frame, even when two previews share
@@ -74,7 +75,11 @@ function readBox(value: BoxModel | undefined): BoxModel | undefined {
         ? value.stylesheetProperties.slice(0, 4).filter(shortText)
         : [];
 
-    return { ...value, rules, overriddenClasses, stylesheetProperties };
+    const importantProperties = Array.isArray(value.importantProperties)
+        ? value.importantProperties.slice(0, 60).filter(shortText)
+        : [];
+
+    return { ...value, rules, overriddenClasses, stylesheetProperties, importantProperties };
 }
 
 function inspectBox(target: ChildView, update: (box?: BoxModel) => void): () => void {

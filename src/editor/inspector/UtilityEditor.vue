@@ -29,6 +29,12 @@ const groups = computed(() => {
     const sections = new Map<string, Utility[]>();
 
     for (const field of props.fields) {
+        // Design can split uniform padding. Show an individual edge here
+        // once it exists in the source or draft.
+        if (/^tw-p[trbl]$/.test(field.key) && ! field.current && ! props.values[field.key]) {
+            continue;
+        }
+
         const name = groupName(field.property);
 
         if (! sections.has(name)) {
@@ -371,9 +377,11 @@ function emptyLabel(field: Utility): string {
     .pair .utility-name {
         gap: 0;
     }
+    .pair .utility,
     .utility:has(.reading) {
         grid-template-columns: minmax(0, 1fr) auto;
     }
+    .pair .utility .utility-value,
     .utility:has(.reading) .utility-value {
         grid-row: 2;
         grid-column: 1/-1;

@@ -2,12 +2,12 @@
 import { computed, onUnmounted, ref } from 'vue';
 
 import { editInstance, templateId } from '../../core/instanceChanges';
-import { utilityForCascade } from '../../core/utilities';
 import { ToolButton } from '../../ui';
 import { useInspectorDrag } from '../../ui/composables/useInspectorDrag';
 import { stylesheetPropertiesFor } from '../preview/boxModel';
 import { type ChildView } from '../preview/session';
 import { type Grip, spacingChange, spacingField, spacingGrips } from '../preview/vueSpacing';
+import { loadPreference, planStyles } from './styleEdits';
 
 import type { Instance } from '../../core/model';
 
@@ -35,6 +35,9 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
         side,
         stylesheetPropertiesFor(view),
     );
+    const existing = base && (values[base.key] ?? base.current);
+    const preferUtility = existing || loadPreference(source.vite) === 'tailwind';
+    const baseField = preferUtility ? base : undefined;
     const field = p.scope
         ? list.find(
               (utility) =>
@@ -43,7 +46,7 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
                   utility.property ===
                       (base?.property ?? (side.startsWith('gap') ? 'gap' : 'padding')),
           )
-        : base;
+        : baseField;
 
     if (p.scope && ! field) {
         return;
@@ -87,33 +90,21 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
 }
 
 function hug(axis: 'width' | 'height'): void {
-    const field = p.view.element?.utilities?.find(
-        (utility) =>
-            (utility.breakpoint ?? '') === (p.scope ?? '') &&
-            utility.property === axis &&
-            ! utility.shadowed,
+    const { source, view, scope } = p;
+    const plan = planStyles(
+        {
+            scope,
+            preference: loadPreference(source.vite),
+            values: source.nested?.[templateId(view.id)] ?? {},
+            utilities: view.element?.utilities,
+            stylesheetProperties: stylesheetPropertiesFor(view),
+        },
+        { [axis]: 'fit-content' },
     );
-    const name = (p.scope ? p.scope + ':' : '') + (axis === 'width' ? 'w-fit' : 'h-fit');
 
-    if (p.scope && ! field) {
-        return;
+    if (plan.changes) {
+        emit('edit', editInstance(source, view.id, plan.changes));
     }
-
-    const values = p.source.nested?.[templateId(p.view.id)] ?? {};
-    const choices =
-        field && utilityForCascade(field, values, stylesheetPropertiesFor(p.view)).choices;
-    const token = choices?.includes(name + '!') ? name + '!' : name;
-    const useClass = choices?.includes(token) && ! (axis in values);
-    emit(
-        'edit',
-        editInstance(
-            p.source,
-            p.view.id,
-            useClass && field
-                ? { [field.key]: field.current === token ? undefined : token }
-                : { [axis]: 'fit-content' },
-        ),
-    );
 }
 
 onUnmounted(() => {

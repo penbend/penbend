@@ -118,7 +118,13 @@ export function spacingField(
         );
 
     if (field && ! field.shadowed) {
-        return utilityForCascade(field, values, stylesheetProperties);
+        const current = String(values[field.key] ?? field.current);
+
+        if (stylesheetProperties?.includes(field.property) && ! current.endsWith('!')) {
+            return;
+        }
+
+        return utilityForCascade(field, values);
     }
 }
 

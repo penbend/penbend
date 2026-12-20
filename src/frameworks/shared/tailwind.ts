@@ -222,8 +222,15 @@ export function classFields(
         const baseKey = family.breakpoint
             ? family.key.replace('tw-' + family.breakpoint + '-', 'tw-')
             : family.key;
+        // A single, editable p-* can keep supplying the other three edges.
+        // Leave logical edges, axis overrides and important padding alone.
+        const uniform =
+            /^tw-p[trbl]$/.test(family.key) &&
+            fields.find((field) => field.key === 'tw-p')?.current;
+        const edgePattern = uniform && ! uniform.endsWith('!') ? /^p[trblxyse]-/ : undefined;
         const pattern =
             layoutPatterns[baseKey] ??
+            edgePattern ??
             (root && ! matches.length ? appearancePatterns[baseKey] : undefined);
 
         if (matches.length > 1) {

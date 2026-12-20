@@ -164,6 +164,7 @@ window.startCanvas = function startCanvas(createRenderer) {
 
             const winners = new Set()
             const protectedProperties = new Set()
+            const importantProperties = new Set()
             const stylesheetProperties = new Set()
             try {
                 for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
@@ -184,6 +185,11 @@ window.startCanvas = function startCanvas(createRenderer) {
                     const source = fromParent ? outer : style
                     const winner = entries[parseInt(source.getPropertyValue(key), 10)]
                     const control = controlName(key)
+                    if (winner?.priority && !winner.fromParent) {
+                        const physical = key.slice(prefix.length)
+                        const property = /^border-.+-radius$/.test(physical) ? 'border-radius' : physical
+                        importantProperties.add(control ?? property)
+                    }
                     if (inline !== undefined && (!winner?.priority || entries[inline].priority)) {
                         winners.add(entries[inline])
                         protectedProperties.add(control)
@@ -249,6 +255,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 rules,
                 overriddenClasses: Array.from(overriddenClasses),
                 stylesheetProperties: Array.from(stylesheetProperties),
+                importantProperties: Array.from(importantProperties),
             }
         }
 
@@ -281,7 +288,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             }
 
             const parentLayout = outer && /flex|grid/.test(outer.display)
-            const { rules, overriddenClasses, stylesheetProperties } = inspectCascade(el, parentLayout ? parent : null, style)
+            const { rules, overriddenClasses, stylesheetProperties, importantProperties } = inspectCascade(el, parentLayout ? parent : null, style)
             return {
                 tag: el.localName,
                 margin: edges('margin'),
@@ -294,6 +301,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 parentGap: parentLayout ? outer.gap : '',
                 overriddenClasses,
                 stylesheetProperties,
+                importantProperties,
                 rules: rules.slice(-60),
             }
         }

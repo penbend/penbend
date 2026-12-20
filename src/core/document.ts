@@ -16,7 +16,12 @@ export function reconnectProject(doc: DesignDoc, aliases: string[], id: string) 
                 delete tokens[old];
             }
         }
-        for (const layer of [...page.nodes, ...page.definitions ?? []]) {
+        for (const draft of page.definitions ?? []) {
+            const old = draft.source?.vite;
+            if (old && aliases.includes(old) && draft.id.startsWith('definition-' + old + '-'))
+                draft.id = draft.id.replace('definition-' + old + '-', 'definition-' + id + '-');
+        }
+        for (const layer of [...page.nodes, ...(page.definitions ?? [])]) {
             const source = layer.source;
             if (source?.vite && aliases.includes(source.vite)) source.vite = id;
             for (const step of source?.structure?.steps ?? [])

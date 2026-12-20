@@ -11,7 +11,7 @@ execFileSync(process.execPath, [
     'node_modules/typescript/bin/tsc',
     '--rootDir', 'src', '--outDir', join(stage, 'runtime'), '--target', 'es2023', '--module', 'esnext', '--moduleResolution', 'bundler',
     '--rewriteRelativeImportExtensions', '--skipLibCheck', '--strict', '--types', 'node,vite/client',
-    'src/cli/index.ts', 'src/mcp/local.ts', 'src/server/vite-command.ts', 'src/core/index.ts',
+    'src/cli/index.ts', 'src/mcp/local.ts', 'src/server/vite-command.ts', 'src/core/index.ts', 'src/frameworks/react/sandboxPlugin.ts',
 ], { stdio: 'inherit' });
 const files = execFileSync('git', ['ls-files', '-z', 'examples', 'src']).toString().split('\0').filter(Boolean);
 for (const path of [...files, 'LICENSE', 'THIRD_PARTY.md', 'README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'docs/architecture.md']) cpSync(path, join(stage, path));
@@ -26,6 +26,7 @@ for (const key of ['@babel/parser', '@tailwindcss/oxide', '@tailwindcss/vite', '
 const bin = { penbend: 'runtime/cli/index.js', 'penbend-mcp': 'runtime/mcp/local.js' };
 for (const path of Object.values(bin)) chmodSync(join(stage, path), 0o755);
 exports['./core'] = { types: exports['./core'], default: './runtime/core/index.js' };
+exports['./react-sandbox'] = { types: exports['./react-sandbox'], default: './runtime/frameworks/react/sandboxPlugin.js' };
 writeFileSync(join(stage, 'package.json'), JSON.stringify({
     name, private: true, version: '0.0.0-local', type: 'module', exports, bin, license, engines, dependencies,
 }, null, 2));

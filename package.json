@@ -66,6 +66,7 @@
     "./editor": "./src/editor/index.ts",
     "./ui": "./src/ui/index.ts",
     "./core": "./src/core/index.ts",
+    "./react-sandbox": "./src/frameworks/react/sandboxPlugin.ts",
     "./*": "./src/*"
   }
 }

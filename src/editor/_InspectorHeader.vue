@@ -1,0 +1,73 @@
+<script setup lang="ts">
+import { Code2, Layers } from '@lucide/vue';
+import { computed } from 'vue';
+
+import { ToolButton } from '../ui';
+import InspectorToggle from './inspector/InspectorToggle.vue';
+
+interface Props {
+    canvasName: string;
+    building: boolean;
+    busy: boolean;
+    showReview: boolean;
+    canExport: boolean;
+    hasProjectChanges: boolean;
+    react: boolean;
+}
+
+const props = defineProps<Props>();
+const emit = defineEmits<{
+    review: [];
+    export: [];
+    collapse: [];
+}>();
+
+const exportTooltip = computed(() => {
+    if (props.hasProjectChanges) {
+        return 'Review project changes';
+    }
+
+    return props.react ? 'Export React' : 'Export Vue';
+});
+</script>
+
+<template>
+  <header class="row justify-between">
+    <div class="row min-w-0">
+      <Layers />
+      <span
+        class="truncate"
+        :title="canvasName"
+      >{{ canvasName }}</span>
+    </div>
+    <div class="row">
+      <span
+        v-if="building"
+        class="muted"
+      >{{ $t('building') }}</span>
+      <ToolButton
+        v-if="showReview"
+        :disabled="busy"
+        @click="emit('review')"
+      >
+        {{ $t('review') }}
+      </ToolButton>
+      <ToolButton
+        variant="primary"
+        :disabled="!canExport || busy"
+        :tooltip="exportTooltip"
+        @click="emit('export')"
+      >
+        <Code2 />{{ react ? 'React' : $t('vue2') }}<span
+          v-if="hasProjectChanges"
+          class="draft-dot"
+          aria-hidden="true"
+        />
+      </ToolButton>
+      <InspectorToggle
+        open
+        @click="emit('collapse')"
+      />
+    </div>
+  </header>
+</template>

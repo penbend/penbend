@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { FolderOpen } from '@lucide/vue';
 
-import { type Kind, names } from '../../core/model';
-import { shortcut, ToolButton } from '../../ui';
-import { localCatalog } from '../preview/vite';
-import { icons, options, shortcuts } from '../toolbar/tools';
+import { type Kind, names } from '../core/model';
+import { shortcut, ToolButton } from '../ui';
+import { localCatalog } from './preview/vite';
+import { icons, options, shortcuts } from './toolbar/tools';
 
 interface Props {
     layerCount: number;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Maximize, Minus, Plus, Redo2, Undo2 } from '@lucide/vue';
 
-import { Toolbar, ToolButton } from '../../ui';
+import { Toolbar, ToolButton } from '../ui';
 
 interface Props {
     canUndo: boolean;

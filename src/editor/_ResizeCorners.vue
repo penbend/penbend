@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Layer } from '../../core/model';
-import type { Canvas } from './useCanvas';
+import type { Layer } from '../core/model';
+import type { Canvas } from './canvas/useCanvas';
 
 interface Props {
     box: Layer;

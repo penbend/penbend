@@ -13,7 +13,6 @@ import {
     Monitor,
     MoveVertical,
     Scan,
-    Search,
     Smartphone,
     Tablet,
     Unlink,
@@ -29,22 +28,18 @@ import { bindMetric, type MetricKey, updateMetric } from '../core/metrics';
 import { children, empty, forExport, node, viewports } from '../core/model';
 import { capabilities } from '../frameworks/adapter.ts';
 import { createdComponents, type Step } from '../frameworks/vue/structure';
-import {
-    CommandMenu,
-    ControlGroup,
-    InputControl,
-    SegmentedControl,
-    shortcut,
-    ToolButton,
-} from '../ui';
-import CanvasControls from './canvas/CanvasControls.vue';
+import { CommandMenu, SegmentedControl, shortcut, ToolButton } from '../ui';
+import CanvasControls from './_CanvasControls.vue';
+import CanvasOverview from './_CanvasOverview.vue';
+import InspectorHeader from './_InspectorHeader.vue';
+import ResizeCorners from './_ResizeCorners.vue';
+import ThemePanel from './_ThemePanel.vue';
 import CanvasGuides from './canvas/CanvasGuides.vue';
 import CanvasLayer from './canvas/CanvasLayer.vue';
 import CanvasList from './canvas/CanvasList.vue';
 import CanvasTools from './canvas/CanvasTools.vue';
 import FramePresets from './canvas/FramePresets.vue';
 import LayoutHandles from './canvas/LayoutHandles.vue';
-import ResizeCorners from './canvas/ResizeCorners.vue';
 import { useCanvas } from './canvas/useCanvas';
 import { useViewportEditing } from './canvas/useViewportEditing';
 import ViewportBar from './canvas/ViewportBar.vue';
@@ -54,7 +49,6 @@ import ComponentLab from './components/ComponentLab.vue';
 import SwapPicker from './components/SwapPicker.vue';
 import { useComponentEditing } from './components/useComponentEditing';
 import { fileKey } from './host';
-import CanvasOverview from './inspector/CanvasOverview.vue';
 import InspectorToggle from './inspector/InspectorToggle.vue';
 import MultiProperties from './inspector/MultiProperties.vue';
 import PropEditor from './inspector/PropEditor.vue';
@@ -67,7 +61,6 @@ import { useInlineText } from './interactions/useInlineText';
 import { useTemplateEditing } from './interactions/useTemplateEditing';
 import LayerTree from './layers/LayerTree.vue';
 import ImpactDialog from './preview/ImpactDialog.vue';
-import ProjectColors from './preview/ProjectColors.vue';
 import { childViews, horizontalOverflow, keyFor, previewFor, previews } from './preview/session';
 import StructureEditor from './preview/StructureEditor.vue';
 import { localCatalog } from './preview/vite';
@@ -198,7 +191,6 @@ const {
 
 const treeHover = ref<SelectionTarget>();
 const tokenFilter = ref('');
-const tokenQuery = computed(() => tokenFilter.value.toLowerCase().trim());
 
 if (startup.browseProject) {
     void nextTick(() => openTab('Components'));
@@ -498,16 +490,6 @@ function setProjectColor(project: string, name: string, value?: string): void {
     });
 }
 
-const visibleMetrics = computed(() =>
-    Object.entries(page.value.metrics ?? {}).filter(([name]) => name.includes(tokenQuery.value)),
-);
-
-const visibleTokens = computed(() =>
-    Object.entries(page.value.tokens).filter(([name, value]) =>
-        (name + ' ' + value).toLowerCase().includes(tokenQuery.value),
-    ),
-);
-
 function goToDraft(id: string): void {
     modal.value = false;
     pick(id);
@@ -535,13 +517,13 @@ const hasProjectChanges = computed(() =>
     Boolean(changeDrafts.value.length || githubDrafts.value.length || pendingTheme.value),
 );
 
-const exportTooltip = computed(() => {
-    if (hasProjectChanges.value) {
-        return 'Review project changes';
-    }
-
-    return reactActive.value ? 'Export React' : 'Export Vue';
-});
+const showReview = computed(
+    () =>
+        ! multiple.value &&
+        ! focus.value &&
+        canReview.value &&
+        ! createdComponents(layer.value?.source?.structure).length,
+);
 
 const draftsOnCanvas = computed(() => definitionsFor(history.value.current));
 
@@ -755,61 +737,16 @@ const {
           :insert-vue="insertVue"
           @library="library = true"
         />
-        <template v-if="tab === 'Theme'">
-          <ControlGroup class="browser-search">
-            <Search /><InputControl
-              v-model="tokenFilter"
-              variant="bare"
-              type="search"
-              :aria-label="$t('filterTokens')"
-              :placeholder="$t('findAToken')"
-            />
-          </ControlGroup>
-          <ProjectColors
-            :filter="tokenFilter"
-            :page="history.current"
-            @color="setProjectColor"
-            @review="reviewTheme"
-          />
-          <template v-if="visibleMetrics.length">
-            <h4>{{ $t('canvasSizes') }}</h4>
-            <label
-              v-for="[name, value] in visibleMetrics"
-              :key="name"
-              class="row px-2"
-            >
-              <span class="truncate grow">{{ name }}</span>
-              <InputControl
-                style="width: 60px"
-                type="number"
-                step="any"
-                :min="name.startsWith('text-') || name.startsWith('leading-') ? 1 : 0"
-                max="9999"
-                :aria-label="'Token ' + name"
-                :value="value"
-                @change="changeMetric(name, $event)"
-              />
-              <span class="muted">{{ $t('px') }}</span>
-            </label>
-          </template>
-          <h4 v-if="visibleTokens.length">
-            {{ $t('canvasTokens') }}
-          </h4>
-          <label
-            v-for="[key, value] in visibleTokens"
-            :key="key"
-            class="row px-2"
-          >
-            <InputControl
-              variant="bare"
-              type="color"
-              :value="value"
-              @change="setToken(key, $event)"
-            /><span
-              class="truncate"
-            >{{ key }}</span><span class="muted ml-auto">{{ value }}</span>
-          </label>
-        </template>
+        <ThemePanel
+          v-if="tab === 'Theme'"
+          v-model:filter="tokenFilter"
+          :page="page"
+          :project-page="history.current"
+          @color="setProjectColor"
+          @review="reviewTheme"
+          @metric="changeMetric"
+          @token="setToken"
+        />
       </section>
       <LayerTree
         v-show="tab === 'Design'"
@@ -1234,50 +1171,18 @@ const {
       v-if="right"
       class="right"
     >
-      <header class="row justify-between">
-        <div class="row min-w-0">
-          <Layers /><span
-            class="truncate"
-            :title="activeCanvas.name"
-          >{{
-            activeCanvas.name
-          }}</span>
-        </div>
-        <div class="row">
-          <span
-            v-if="commandLoading || (busy && !child)"
-            class="muted"
-          >{{ $t('building') }}</span>
-          <ToolButton
-            v-if="
-              !multiple &&
-                !focus &&
-                canReview &&
-                !createdComponents(layer?.source?.structure).length
-            "
-            :disabled="busy"
-            @click="review(selected)"
-          >
-            {{ $t('review') }}
-          </ToolButton>
-          <ToolButton
-            variant="primary"
-            :disabled="(!layers.length && !changeDrafts.length && !pendingTheme) || busy"
-            :tooltip="exportTooltip"
-            @click="openReviewOrExport"
-          >
-            <Code2 />{{ reactActive ? 'React' : $t('vue2') }}<span
-              v-if="hasProjectChanges"
-              class="draft-dot"
-              aria-hidden="true"
-            />
-          </ToolButton>
-          <InspectorToggle
-            open
-            @click="showInspector"
-          />
-        </div>
-      </header>
+      <InspectorHeader
+        :canvas-name="activeCanvas.name"
+        :building="commandLoading || (busy && !child)"
+        :busy="busy"
+        :show-review="showReview"
+        :can-export="!!(layers.length || changeDrafts.length || pendingTheme)"
+        :has-project-changes="hasProjectChanges"
+        :react="reactActive"
+        @review="review(selected)"
+        @export="openReviewOrExport"
+        @collapse="showInspector"
+      />
       <section
         v-if="editScope"
         class="edit-scope"

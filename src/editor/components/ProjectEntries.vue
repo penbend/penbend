@@ -57,7 +57,7 @@ watch([section, folder, () => props.filter], () => {
 });
 const limit = 40;
 function instance(path: string) {
-    return { vite: props.catalog.id, path, stylesheet: props.catalog.css, values: {} };
+    return { vite: props.catalog.id, path, exportName: props.catalog.entries.find(e => e.path === path)?.exportName, stylesheet: props.catalog.css, values: {} };
 }
 const groups = computed(() => {
     const term = props.filter.toLowerCase().trim();

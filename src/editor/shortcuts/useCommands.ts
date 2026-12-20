@@ -273,7 +273,7 @@ export function useCommands(c: Canvas, hooks: Hooks) {
                     () => {
                         paint.value = undefined;
                         vuePaint.value = capturePaint(el, values);
-                        c.toast('Vue style copied');
+                        c.toast('Component style copied');
                     },
                     '⌘⌥C',
                     'Style',
@@ -427,7 +427,7 @@ export function useCommands(c: Canvas, hooks: Hooks) {
             add('Project library', FolderOpen, () => (c.library.value = true), undefined, 'Project');
             add('Components', Diamond, () => hooks.tab('Components'), undefined, 'Project');
             add('Theme tokens', Palette, () => hooks.tab('Theme'), undefined, 'Project');
-            if (d.nodes.length) add('Review or export Vue', Code2, hooks.vue, undefined, 'Project');
+            if (d.nodes.length) add('Review or export code', Code2, hooks.vue, undefined, 'Project');
             const seen = new Set<string>();
             const file = (source: Instance, isPage: boolean) => {
                 if (seen.has(keyFor(source))) return;
@@ -445,7 +445,7 @@ export function useCommands(c: Canvas, hooks: Hooks) {
                 for (const e of catalog.entries)
                     if (e.type === 'page' || e.type === 'component')
                         file(
-                            { vite: catalog.id, path: e.path, stylesheet: catalog.css, values: {} },
+                            { vite: catalog.id, path: e.path, exportName: e.exportName, stylesheet: catalog.css, values: {} },
                             e.type === 'page',
                         );
             for (const p of previews.values()) file(p.source, p.isPage);

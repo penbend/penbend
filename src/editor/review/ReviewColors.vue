@@ -36,7 +36,7 @@ async function apply() {
       :disabled="busy"
       @click="emit('export')"
     >
-      {{ $t('exportVue') }}
+      {{ $t('exportCode') }}
     </ToolButton>
     <p
       v-if="reason"

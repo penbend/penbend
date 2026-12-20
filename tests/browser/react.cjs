@@ -37,7 +37,7 @@ test('connect a React project, edit an instance, save and reopen the preview', a
         await shot('connected');
         await button('Browse components').click();
         await button('Add Notice to canvas').click();
-        const card = page.frameLocator('iframe').first().locator('article');
+        const card = page.frameLocator('iframe').first().locator('article').first();
         await card.getByText('Upcoming events').waitFor();
         assert.equal(await card.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(228, 223, 255)');
         const title = page.getByLabel('title', { exact: true });
@@ -53,7 +53,7 @@ test('connect a React project, edit an instance, save and reopen the preview', a
         await card.getByText('Design workshop').waitFor();
         await button('Components').first().click();
         await button('Add Overview to canvas').click();
-        await page.frameLocator('iframe').last().getByText('On the page').waitFor();
+        await page.frameLocator('iframe').last().getByText('Type in motion').waitFor();
         assert.equal(await fs.readFile(component, 'utf8'), code);
         await page.goto(server.url);
         await page.reload();
@@ -62,6 +62,97 @@ test('connect a React project, edit an instance, save and reopen the preview', a
     } catch (e) {
         console.log((await page.locator('body').innerText()).slice(0, 1300));
         await shot('react-failure');
+        throw e;
+    }
+});
+
+test('React canvas edits reach the JSX page only after review and confirmation', async t => {
+    const { launch } = await import('../../src/server/server.ts');
+    const { connections } = await import('../../src/server/connections.ts');
+    const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-jsx-editor-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const project = join(dir, 'Studio');
+    await fs.cp('examples/react/studio', project, {
+        recursive: true, filter: path => ! ['node_modules', 'dist'].includes(path.split('/').pop()),
+    });
+    await fs.symlink(resolve('node_modules'), join(project, 'node_modules'), 'dir');
+    const file = join(project, 'src/pages/Overview.jsx');
+    const original = await fs.readFile(file, 'utf8');
+    const folders = await connections(dir, [{ dir: project, writable: true }], dir, dir);
+    const server = await launch({ dir, dist: 'dist', port: 0, projects: folders.projects, folders });
+    t.after(() => server.close());
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(12000);
+    const button = name => page.getByRole('button', { name, exact: true });
+    const shot = async name => {
+        if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, name + '.png') });
+    };
+    try {
+        await page.goto(server.url);
+        await button('Browse components').click();
+        await button('Add Overview to canvas').click();
+        const card = page.frameLocator('iframe').first().locator('article').first();
+        const text = card.getByText('Type in motion');
+        await text.waitFor();
+        const box = await text.boundingBox();
+        await page.keyboard.down('Control');
+        await page.mouse.click(box.x + 8, box.y + 5);
+        await page.keyboard.up('Control');
+        const title = page.getByLabel('title', { exact: true });
+        await title.fill('Design workshop');
+        await title.blur();
+        await card.getByText('Design workshop').waitFor();
+        await page.keyboard.press('Control+z');
+        await card.getByText('Type in motion').waitFor();
+        await page.keyboard.press('Control+Shift+z');
+        await card.getByText('Design workshop').waitFor();
+        await shot('react-page');
+        await button('React').click();
+        await button('Apply 1 file').waitFor();
+        await shot('react-review');
+        await button('Apply 1 file').click();
+        assert.equal(await fs.readFile(file, 'utf8'), original);
+        await button('Confirm update').click();
+        await button('Confirm update').waitFor({ state: 'detached' });
+        await page.locator('.project-changes').waitFor({ state: 'detached' });
+        assert.equal(await fs.readFile(file, 'utf8'), original.replace('Type in motion', 'Design workshop'));
+    } catch (e) {
+        console.log((await page.locator('body').innerText()).slice(-1200));
+        await shot('react-apply-failure');
+        throw e;
+    }
+});
+
+test('browser-only React folder import renders TSX children in a sandbox without running Vite', async t => {
+    const { launch } = await import('../../src/server/server.ts');
+    const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-react-folder-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const project = join(dir, 'Studio');
+    await fs.cp('examples/react/studio/src', join(project, 'src'), { recursive: true });
+    await fs.writeFile(join(project, 'vite.config.ts'), 'throw Error("do not run")');
+    const server = await launch({ dir, dist: 'dist', port: 0, projects: [] });
+    t.after(() => server.close());
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(7500);
+    page.on('pageerror', err => console.log(err.message));
+    const button = name => page.getByRole('button', { name, exact: true });
+    try {
+        await page.goto(server.url);
+        await button('New file').click();
+        await button('Project menu').click();
+        await page.getByText('Project library', { exact: true }).first().click();
+        await page.locator('input[webkitdirectory]').setInputFiles(project);
+        await page.getByText('Studio/src/pages/Overview.jsx', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Run & insert' }).first().click();
+        const frame = page.frameLocator('iframe').first();
+        await frame.getByText('Type in motion').waitFor();
+        await frame.getByText('Reserve a seat ↗').waitFor();
+    } catch (e) {
+        console.log((await page.locator('body').innerText()).slice(-1100));
         throw e;
     }
 });

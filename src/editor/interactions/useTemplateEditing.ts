@@ -153,7 +153,7 @@ export function useTemplateEditing(
                 toast(
                     source.value?.path === component.path
                         ? 'A component cannot include itself.'
-                        : 'Select a frame or drag onto a frame or Vue page.',
+                        : 'Select a frame or drag onto a frame or page.',
                 );
                 return;
             }

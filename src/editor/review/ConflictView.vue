@@ -31,7 +31,7 @@ function download(contents: string, suffix: string) {
     a.download = props.path
         .split('/')
         .at(- 1)!
-        .replace(/\.vue$/, suffix + '.vue');
+        .replace(/\.(vue|jsx|tsx)$/, suffix + '.$1');
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }

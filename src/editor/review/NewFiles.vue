@@ -14,9 +14,10 @@ import {
 import { computed, ref, shallowRef, watch } from 'vue';
 
 import { browserKey } from '../../core/browserStorage.ts';
-import { type ComponentInputs, type Creation, creationName, projectFolders } from '../../core/creation';
+import { type ComponentInputs, type Creation, creationKey, creationName, projectFolders, reactExtension } from '../../core/creation';
 import { type CreationOption, readOptions, saveOption, unusedNames } from '../../core/creationDrafts';
 import { copy, type Layer, type Page } from '../../core/model';
+import { isReact } from '../../frameworks/adapter.ts';
 import { isolate } from '../../frameworks/vue/export';
 import { DialogSurface, InputControl, SegmentedControl, SelectControl, TextareaControl, ToolButton } from '../../ui';
 import { insertionFields, usePageInsertion } from '../interactions/usePageInsertion';
@@ -25,6 +26,7 @@ import { type Catalog, loadInputs, planCreation, recoverFiles } from '../preview
 
 type Plan = Awaited<ReturnType<typeof planCreation>>
 const props = defineProps<{
+    react?: boolean
     catalog: Catalog
     page: Page
     selected?: Layer
@@ -65,23 +67,29 @@ async function recover(operation: 'finish' | 'release') {
 const pages = projectFolders(project.folders, 'page');
 const components = projectFolders(project.folders, 'component');
 const paths = project.entries.map((entry) => entry.path.slice(project.name.length + 1));
+const reactProject = props.anchor ? isReact(props.anchor.path)
+    : props.react || (! paths.some(p => p.endsWith('.vue')) && (paths.some(isReact) || !! project.stack?.includes('React')));
+const initialExtension = reactProject
+    ? props.anchor?.path.slice(- 4) ?? reactExtension(paths)
+    : '.vue';
 const available = project.entries.filter(
-    (e) => e.type === 'component' && /(^|\/)components\//i.test(e.path),
+    (e) => e.type === 'component' && (reactProject ? isReact(e.path) : e.path.endsWith('.vue') && /(^|\/)components\//i.test(e.path)),
 );
 const frames = props.page.nodes.filter((n) => n.kind === 'frame');
 const chosen = props.selected?.kind === 'frame' ? props.selected : undefined;
-const baseKey = browserKey('creation.') + project.id;
+const baseKey = browserKey('creation.') + project.id + (reactProject ? '.react' : '');
 const storageKey =
     baseKey +
     (props.canvasId === 'playground' ? '' : '.' + props.canvasId) +
     (props.anchor ? '.insertion' : '');
 const fresh = () => ({
     ...insertionFields(),
+    extension: initialExtension,
     mode: ! pages.length || chosen ? 'Component' : ! components.length ? 'Page' : 'Both',
     pageFolder: pages[0] ?? '',
     componentFolder: components[0] ?? '',
-    page: creationName('Studio Guide', pages[0], paths),
-    component: creationName(chosen?.name || 'Welcome Card', components[0], paths),
+    page: creationName('Studio Guide', pages[0], paths, initialExtension),
+    component: creationName(chosen?.name || 'Welcome Card', components[0], paths, initialExtension),
     frame: chosen?.id ?? '',
     include: '',
     heading: 'A day at the studio',
@@ -90,6 +98,9 @@ const fresh = () => ({
     accent: '#195349',
 });
 const form = ref(fresh());
+const extension = computed(() => reactProject
+    ? form.value.extension === '.jsx' ? '.jsx' : '.tsx'
+    : '.vue');
 const confirming = ref(false);
 const sourceView = ref(false);
 const {
@@ -101,7 +112,7 @@ const {
     choosePage,
     problem: insertionProblem,
     draftProblem,
-} = usePageInsertion(project, props.page, form);
+} = usePageInsertion(project, props.page, form, reactProject);
 const inputs = shallowRef<ComponentInputs>();
 const inputError = ref('');
 const values = ref<Record<string, string | boolean | number>>({});
@@ -175,7 +186,7 @@ function persist(next: CreationOption[]) {
     try {
         const latest = readOptions(localStorage.getItem(optionsKey));
         if (JSON.stringify(latest) !== JSON.stringify(options.value))
-            throw Error('Saved versions changed in another window. Reopen New Vue files.');
+            throw Error('Saved versions changed in another window. Reopen New files.');
         localStorage.setItem(optionsKey, JSON.stringify(next));
         options.value = next;
         failure.value = '';
@@ -221,6 +232,7 @@ function load(d: Creation) {
     form.value = {
         ...fresh(),
         ...insertionFields(spec.insert),
+        extension: (page ?? component)?.slice(- 4) ?? initialExtension,
         heading,
         title,
         description,
@@ -271,7 +283,7 @@ function useAlternative() {
 try {
     const raw = localStorage.getItem(storageKey);
     if (raw) {
-        const saved = { ...insertionFields(), ...JSON.parse(raw) };
+        const saved = { ...insertionFields(), extension: initialExtension, ...JSON.parse(raw) };
         if (
             Object.keys(form.value).every((k) => typeof saved[k] === 'string') &&
             ['Both', 'Page', 'Component'].includes(saved.mode)
@@ -334,7 +346,7 @@ const design = computed<Creation>(() => {
         hasComponent.value && showingSnapshot.value
             ? copy(snapshot.value!)
             : selected &&
-              copy({ serial: selected.serial, nodes: selected.nodes, tokens: selected.tokens });
+              copy({ serial: selected.serial, nodes: selected.nodes, tokens: selected.tokens, metrics: selected.metrics });
     if (canvas) {
         for (const layer of canvas.nodes) if (layer.source) delete layer.source.stylesheet;
     }
@@ -343,8 +355,8 @@ const design = computed<Creation>(() => {
         title,
         description,
         accent,
-        page: hasPage.value ? pageFolder + '/' + page.trim() + '.vue' : undefined,
-        component: hasComponent.value ? componentFolder + '/' + component.trim() + '.vue' : undefined,
+        page: hasPage.value ? pageFolder + '/' + page.trim() + extension.value : undefined,
+        component: hasComponent.value ? componentFolder + '/' + component.trim() + extension.value : undefined,
         include: hasPage.value && include ? include : undefined,
         values: hasPage.value && include && Object.keys(values.value).length ? values.value : undefined,
         slots: hasPage.value && include && Object.keys(slots.value).length ? slots.value : undefined,
@@ -375,10 +387,10 @@ const problem = computed(() => {
         return 'The original frame is missing. Choose another frame.';
     for (const name of [hasPage.value && f.page, hasComponent.value && f.component]) {
         if (name !== false && ! /^[A-Z][a-zA-Z0-9]*$/.test(name.trim()))
-            return 'Use a name like StudioGuide, without the .vue extension.';
+            return 'Use a name like StudioGuide, without the ' + extension.value + ' extension.';
     }
     for (const path of [design.value.page, design.value.component]) {
-        if (path && paths.some((p) => path.toLowerCase() === p.toLowerCase()))
+        if (path && paths.some((p) => creationKey(path) === creationKey(p)))
             return path + ' already exists. Choose another name.';
     }
     return '';
@@ -530,7 +542,7 @@ function download(patch = false) {
               ? reviewed?.insert
                 ? 'Review insertion'
                 : 'Review new files'
-              : 'New Vue files'
+              : reactProject ? 'New React files' : 'New Vue files'
         }}
       </h2>
       <span class="muted">{{ project.name }}</span><ToolButton
@@ -644,6 +656,22 @@ function download(patch = false) {
         </ToolButton>
       </SegmentedControl>
       <fieldset :disabled="busy">
+        <label v-if="reactProject">
+          {{ $t('sourceFiles') }}
+          <SelectControl
+            v-model="form.extension"
+            variant="bare"
+            :aria-label="$t('sourceFiles')"
+          >
+            <option
+              v-for="format in ['.tsx', '.jsx']"
+              :key="format"
+              :value="format"
+            >
+              {{ format === '.tsx' ? 'TypeScript (.tsx)' : 'JavaScript (.jsx)' }}
+            </option>
+          </SelectControl>
+        </label>
         <template v-if="hasPage">
           <div class="paths">
             <label>{{ $t('pageFolder') }}<SelectControl
@@ -661,7 +689,7 @@ function download(patch = false) {
               variant="bare"
               :aria-label="$t('pageName')"
               maxlength="80"
-            /><span>{{ $t('vue') }}</span></span></label>
+            /><span>{{ extension }}</span></span></label>
           </div>
           <label>{{ $t('pageHeading') }}<InputControl
             v-model="form.heading"
@@ -687,7 +715,7 @@ function download(patch = false) {
             v-if="inputs && (Object.keys(inputs.props).length || inputs.slots.length)"
             :open="!!inputs.required.length"
           >
-            <summary>{{ $t('componentPropsAndSlots') }}</summary>
+            <summary>{{ reactProject ? 'Component props and children' : $t('componentPropsAndSlots') }}</summary>
             <div
               v-for="(type, key) in inputs.props"
               :key="key"
@@ -748,11 +776,11 @@ function download(patch = false) {
               :key="'slot-' + key"
               class="instance-input"
             >
-              <label>{{ $t('slot') }} {{ key }}</label>
+              <label>{{ reactProject ? 'Children' : $t('slot') + ' ' + key }}</label>
               <InputControl
                 variant="bare"
                 :placeholder="$t('useFallback')"
-                :aria-label="'Slot ' + key"
+                :aria-label="reactProject ? 'Children' : 'Slot ' + key"
                 maxlength="2000"
                 :value="slots[key]"
                 @input="setSlot(key, ($event.target as HTMLInputElement).value)"
@@ -778,7 +806,7 @@ function download(patch = false) {
               variant="bare"
               :aria-label="$t('componentName')"
               maxlength="80"
-            /><span>{{ $t('vue') }}</span></span></label>
+            /><span>{{ extension }}</span></span></label>
           </div>
           <label>{{ $t('startFrom') }}<SelectControl
             v-model="form.frame"

@@ -1,4 +1,4 @@
-import { canIndex, canPreview, catalogFile, type Entry } from '../../frameworks/shared/scan.ts';
+import { canPreview, type Entry, indexable, inspectFile } from '../../frameworks/shared/scan.ts';
 
 export type GitHubAccess = { file: string; repositoryId: number; revision: string }
 async function request<T>(access: GitHubAccess, revision: string, path?: string): Promise<T> {
@@ -101,9 +101,10 @@ async function loadSources(
             const path = repo.split('/')[1] + '/' + f;
             const text = await githubFile(repo, revision, path, access);
             sources.set(path, text);
-            if (canIndex(path)) {
+            if (indexable(path)) {
                 try {
-                    list.push(catalogFile(path, text));
+                    const item = await inspectFile(path, text);
+                    if (item) list.push(item);
                 } catch {
                     missed ++;
                 }

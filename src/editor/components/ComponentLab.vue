@@ -107,7 +107,7 @@ const items = computed(() =>
           :title="$t('startWithACapitalLetterAndUseOnly')"
         /></label>
         <div class="row muted">
-          <Diamond />{{ folder }}/{{ name }}{{ $t('vue') }}
+          <Diamond />{{ folder }}/{{ name }}{{ source.path.slice(-4) }}
         </div>
         <h4>{{ $t('props') }}</h4>
         <div class="chips">

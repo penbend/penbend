@@ -3,6 +3,7 @@ import { ArrowLeftRight, Check, Diamond, Search, X } from '@lucide/vue';
 import { computed, onUnmounted, ref, shallowRef } from 'vue';
 
 import { editInstance } from '../../core/instanceChanges';
+import { isReact } from '../../frameworks/adapter';
 import { resolveDraft, type Structure } from '../../frameworks/vue/structure';
 import { DialogSurface, InputControl, ToolButton } from '../../ui';
 import LiveView from '../preview/LiveView.vue';
@@ -40,6 +41,7 @@ const available = computed(() => {
     return catalog.entries.filter(
         (e) =>
             e.type === 'component' &&
+            isReact(e.path) === isReact(props.source.path) &&
             e.path !== props.source.path &&
             e.path.split('/').slice(1).join('/') !== props.site?.componentPath,
     );
@@ -102,7 +104,7 @@ async function choose(file: string) {
             const preview = previews.get(keyFor(replacement)) ?? (await renderVite(replacement, false));
             if (token !== current) return;
             candidate.value = preview;
-            proposal.value = replacement;
+            proposal.value = preview.source;
             return;
         }
         const base = previews.get(keyFor(source));

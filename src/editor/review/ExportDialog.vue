@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { Copy, Download, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
-import { useI18n } from 'vue-i18n';
 
-import { creationName } from '../../core/creation';
+import { creationName, reactExtension } from '../../core/creation';
 import { forExport, type Layer, type Page } from '../../core/model';
 import { isReact } from '../../frameworks/adapter.ts';
+import { exportReact } from '../../frameworks/react/export.ts';
 import { exportPath, exportVue, isolate } from '../../frameworks/vue/export';
 import { patchEntry } from '../../frameworks/vue/nested';
 import { templateDiff } from '../../frameworks/vue/structure';
 import { Overlay, SegmentedControl, ToolButton } from '../../ui';
 import { keyFor, previewFor, previews } from '../preview/session';
-const props = defineProps<{ canvasName: string; page: Page; frame?: Layer; active: string }>();
+import { localCatalog } from '../preview/vite';
+
+const props = defineProps<{ react?: boolean; canvasName: string; page: Page; frame?: Layer; active: string }>();
 const emit = defineEmits<{ close: []; review: [id: string] }>();
 const component = ref(!! props.frame);
 const target = computed(() => (component.value ? props.frame?.id : undefined));
@@ -46,16 +48,31 @@ const drafts = computed(() =>
 const current = computed(() => drafts.value.find((d) => d.id === selected.value) ?? drafts.value[0]);
 const wrapper = ref(false);
 const showDraft = computed(() => ! wrapper.value && current.value);
-const { t } = useI18n();
-const hasReact = computed(() => data.value.nodes.some(n => n.source && isReact(n.source.path)));
-const code = computed(() => {
-    if (showDraft.value) return showDraft.value.code;
-    if (hasReact.value) return '';
-    return exportVue(props.page, target.value);
+const extension = computed(() => {
+    const paths = data.value.nodes.flatMap(n => n.source ? [n.source.path] : []);
+    if (paths.some(isReact)) return reactExtension(paths);
+    if (paths.length || ! props.react) return '.vue';
+    return reactExtension(localCatalog.value?.entries.map(e => e.path) ?? []);
 });
-const warning = computed(() =>
-    showDraft.value ? showDraft.value.error : hasReact.value ? t('reactExport') : drafts.value.find((f) => f.error)?.error,
-);
+const output = computed(() => {
+    if (showDraft.value) return showDraft.value;
+    try {
+        const exports = new Map<string, string>();
+        for (const n of data.value.nodes) {
+            if (! n.source || ! isReact(n.source.path)) continue;
+            const name = previewFor(n.source)?.source.exportName ?? n.source.exportName;
+            if (name) exports.set(n.id, name);
+        }
+        const code = extension.value === '.vue'
+            ? exportVue(props.page, target.value)
+            : exportReact(props.page, target.value, { path: filename.value, exports });
+        return { code, error: drafts.value.find((f) => f.error)?.error };
+    } catch (e) {
+        return { code: '', error: String(e) };
+    }
+});
+const code = computed(() => output.value.code);
+const warning = computed(() => output.value.error);
 function choose(id: string) {
     wrapper.value = ! id;
     selected.value = id;
@@ -63,13 +80,13 @@ function choose(id: string) {
 }
 const filename = computed(() => {
     if (showDraft.value) return showDraft.value.name;
-    if (! component.value) return creationName(props.canvasName, '', []) + '.vue';
+    if (! component.value) return creationName(props.canvasName, '', []) + extension.value;
     const base =
         props.frame?.name
             .match(/[A-Za-z0-9]+/g)
             ?.map((s) => s[0].toUpperCase() + s.slice(1))
             .join('') || 'Frame';
-    return (/^[A-Z]/.test(base) && base !== 'PlaceCard' ? base : 'My' + base) + '.vue';
+    return (/^[A-Z]/.test(base) && base !== 'PlaceCard' ? base : 'My' + base) + extension.value;
 });
 const status = ref('Copy code');
 async function copyCode() {
@@ -102,7 +119,7 @@ function download() {
       class="review"
       role="dialog"
       aria-modal="true"
-      :aria-label="$t('exportVue')"
+      :aria-label="extension === '.vue' ? $t('exportVue') : 'Export React'"
     >
       <div class="row">
         <h2 class="grow">
@@ -241,7 +258,7 @@ function download() {
           :disabled="!!warning"
           @click="download"
         >
-          <Download />{{ $t('downloadVue') }}
+          <Download />{{ extension === '.vue' ? $t('downloadVue') : 'Download ' + filename.slice(-4) }}
         </ToolButton>
       </div>
     </div>

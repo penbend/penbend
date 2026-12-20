@@ -78,7 +78,7 @@ export function loadCatalog(id = selectedRoot.value) {
 type ViteResult = Pick<
     Preview,
     'entry' | 'colors' | 'version' | 'theme' | 'dependencies' | 'diagnostics'
-> & { js: string; css: string }
+> & { js: string; css: string; exportName?: string }
 const projectPath = (source: Instance) => source.path.split('/').slice(1).join('/');
 
 function previewDocument({ js, css }: Pick<ViteResult, 'js' | 'css'>) {
@@ -94,7 +94,7 @@ function makePreview(source: Instance, isPage: boolean, result: ViteResult, writ
     return {
         dependencies: result.dependencies,
         diagnostics: result.diagnostics,
-        source,
+        source: result.exportName ? { ...source, exportName: result.exportName } : source,
         document: previewDocument(result),
         isPage,
         colors,

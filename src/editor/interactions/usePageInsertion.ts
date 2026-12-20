@@ -1,5 +1,6 @@
 import { computed, type Ref, ref, shallowRef, watch } from 'vue';
 
+import { isReact } from '../../frameworks/adapter.ts';
 import { type Catalog, loadTargets } from '../preview/vite';
 
 import type { Creation } from '../../core/creation';
@@ -29,9 +30,10 @@ export function usePageInsertion(
     project: Catalog,
     canvas: Page,
     form: Ref<ReturnType<typeof insertionFields> & { mode: string }>,
+    react = false,
 ) {
     const pagePaths = project.entries
-        .filter((e) => e.type === 'page')
+        .filter((e) => e.type === 'page' && isReact(e.path) === react)
         .map((e) => e.path.slice(project.name.length + 1));
     const path = computed(() => (form.value.mode === 'Component' ? form.value.intoPage : ''));
     const targets = shallowRef<Awaited<ReturnType<typeof loadTargets>>>();

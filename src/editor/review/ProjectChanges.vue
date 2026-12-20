@@ -4,6 +4,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 
 import { copy, type Layer, type Page } from '../../core/model';
 import { projectTheme, reviewColors } from '../../core/theme';
+import { isReact } from '../../frameworks/adapter';
 import { patchEntry } from '../../frameworks/vue/nested';
 import { createdComponents } from '../../frameworks/vue/structure';
 import { ColorSwatch, DialogSurface, InputControl, SegmentedControl, SelectControl, ToolButton } from '../../ui';
@@ -286,7 +287,7 @@ function download() {
         :disabled="applying"
         @click="emit('export')"
       >
-        {{ $t('exportVue') }}
+        {{ drafts.some(d => d.source && isReact(d.source.path)) ? 'Export React' : $t('exportVue') }}
       </ToolButton>
       <ToolButton
         :aria-label="$t('closeProjectChanges')"

@@ -11,7 +11,7 @@ let inputs = new Map<string, File | string>();
 const mode = shallowRef<'sample' | 'folder' | 'vite'>('folder');
 </script>
 <script setup lang="ts">
-import { canIndex, canPreview, catalogFile, type Entry, resolveColor, type Token } from '../../frameworks/shared/scan';
+import { canPreview, type Entry, indexable, inspectFile, resolveColor, type Token } from '../../frameworks/shared/scan';
 import { ColorSwatch, ControlGroup, InputControl, Overlay, SegmentedControl, ToolButton } from '../../ui';
 import {
     activate,
@@ -185,7 +185,7 @@ async function scan() {
     const all = Array.from(chooser.value?.files || []);
     if (! all.length) return;
     const path = (f: File) => f.webkitRelativePath || f.name;
-    const selected = all.filter((f) => canIndex(path(f)));
+    const selected = all.filter((f) => indexable(path(f)));
     const list: Entry[] = [];
     let missed = 0;
     for (let i = 0; i < selected.length; i += 12) {
@@ -198,7 +198,8 @@ async function scan() {
                     return;
                 }
                 try {
-                    list.push(catalogFile(path(f), await f.text()));
+                    const item = await inspectFile(path(f), await f.text());
+                    if (item) list.push(item);
                 } catch {
                     missed ++;
                 }
@@ -220,8 +221,8 @@ function weekend() {
 }
 function reference(f: Entry): Instance {
     if (mode.value === 'vite' && vite.value)
-        return { path: f.path, vite: vite.value.id, stylesheet: vite.value.css, values: {} };
-    return { path: f.path, github: remote, sample: mode.value === 'sample', values: {} };
+        return { path: f.path, exportName: f.exportName, vite: vite.value.id, stylesheet: vite.value.css, values: {} };
+    return { path: f.path, exportName: f.exportName, github: remote, sample: mode.value === 'sample', values: {} };
 }
 function needsReconnect(f: Entry) {
     const key = keyFor(reference(f));
@@ -361,7 +362,7 @@ function use(token: Token, value: string) {
             v-if="mode === 'vite'"
             @click="emit('create')"
           >
-            <Plus />{{ vite?.interrupted ? 'Recover file updates' : 'New Vue files' }}
+            <Plus />{{ vite?.interrupted ? 'Recover file updates' : vite?.stack?.includes('React') && ! vite?.stack?.includes('Vue') ? 'New React files' : 'New Vue files' }}
           </ToolButton>
           <ToolButton
             v-if="mode === 'vite' && running.length"
@@ -432,7 +433,7 @@ function use(token: Token, value: string) {
           {{ $t('onlyRunProjectsYouTrustSavedPreviewsRebuild') }}
           {{
             vite?.writable
-              ? 'Review changes to Vue templates, props, Tailwind classes, inline styles and colors before applying them.'
+              ? 'Review changes to templates, props, Tailwind classes, inline styles and colors before applying them.'
               : 'Read-only connection. Drafts stay in this design.'
           }}
         </p>
@@ -442,7 +443,7 @@ function use(token: Token, value: string) {
         >
           {{ $t('onlyRunProjectsYouTrustPreviewsExecuteVue') }}
           {{
-            remote?.repositoryId ? 'Review template edits from Vue. Publishing requires GitHub write access.' : remote
+            remote?.repositoryId ? 'Review template edits before publishing. Publishing requires GitHub write access.' : remote
               ? 'The file keeps the commit, paths and prop overrides.'
               : 'Paths and prop overrides are saved in this browser.'
           }}
@@ -482,7 +483,7 @@ function use(token: Token, value: string) {
                 v-if="canPlace"
                 class="component-grip"
                 :disabled="busy"
-                :tooltip="'Drag ' + f.name + ' into a frame or Vue preview'"
+                :tooltip="'Drag ' + f.name + ' into a frame or component preview'"
                 @pointerdown.prevent="emit('place', reference(f), $event)"
                 @click="!$event.detail && emit('place', reference(f))"
               >

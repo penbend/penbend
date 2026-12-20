@@ -2,6 +2,7 @@
 import { File, Hand, Maximize, Minus, Monitor, MousePointer2, Plus, Smartphone, Tablet, Workflow, X } from '@lucide/vue';
 import { computed, onMounted, onUnmounted, ref, shallowReactive } from 'vue';
 
+import { isReact } from '../../frameworks/adapter';
 import { DialogSurface, InputControl, SelectControl, ToolButton } from '../../ui';
 import ImpactFrame from './ImpactFrame.vue';
 import { type Field, keyFor, previewFor, previews } from './session';
@@ -12,7 +13,7 @@ import type { Instance, Layer, PropValue } from '../../core/model';
 const props = defineProps<{ source: Instance; contexts: Layer[]; colors?: Record<string, string> }>();
 defineEmits<{ close: [] }>();
 const pages =
-    localCatalog.value?.entries.filter((e) => e.type === 'page' && e.path !== props.source.path) ?? [];
+    localCatalog.value?.entries.filter((e) => e.type === 'page' && e.path !== props.source.path && isReact(e.path) === isReact(props.source.path)) ?? [];
 const sizes = [
     { icon: Smartphone, width: 390 },
     { icon: Tablet, width: 768 },

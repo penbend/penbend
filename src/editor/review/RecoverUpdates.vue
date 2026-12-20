@@ -34,7 +34,7 @@ function download(f: (typeof record.files)[number]) {
     a.download = f.path
         .split('/')
         .at(- 1)!
-        .replace(/\.vue$/, 'Original.vue');
+        .replace(/\.(vue|jsx|tsx)$/, 'Original.$1');
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }

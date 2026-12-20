@@ -17,9 +17,10 @@ export function frameStep(
         beforeLabel?: boolean
         placement: 'before' | 'after' | 'inside'
     },
+    pagePath?: string,
 ): Step {
     const folder = projectFolders(project.folders, 'component')[0];
-    if (! folder) throw Error('This project needs a Components folder for new Vue components.');
+    if (! folder) throw Error('This project needs a Components folder for new components.');
     const selected = isolate(page, frameId);
     const frame = copy({
         nodes: selected.nodes,
@@ -33,13 +34,14 @@ export function frameStep(
         if (n.source?.vite === project.id)
             paths.push(...createdComponents(n.source.structure).map((c) => c.path));
     }
-    const name = creationName(frame.nodes[0].name, folder, paths);
+    const extension = pagePath?.slice(- 4) ?? '.vue';
+    const name = creationName(frame.nodes[0].name, folder, paths, extension);
     return {
         kind: 'component',
         id: target.id,
         placement: target.placement,
         ...(target.slotKey ? { slotKey: target.slotKey, beforeLabel: target.beforeLabel } : {}),
-        path: folder + '/' + name + '.vue',
+        path: folder + '/' + name + extension,
         frame,
     };
 }

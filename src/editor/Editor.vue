@@ -257,7 +257,7 @@ function finishFrameDrop(): boolean {
         void nextTick(() => {
             if (h.value.current !== before || modal.value || busy.value) return;
             try {
-                const step = frameStep(before, hit.frameId, project, target);
+                const step = frameStep(before, hit.frameId, project, target, node(before, hit.layerId)?.source?.path);
                 pick(hit.layerId);
                 void run(step, hit.frameId);
             } catch (error) {
@@ -734,12 +734,13 @@ async function editDefinition() {
         w: Math.ceil(site.w),
         h: Math.ceil(site.h),
     };
-    if (extracted.value) return toast('Edit props here. Apply in Vue before opening the new file.');
+    if (extracted.value) return toast('Edit props here. Apply the changes before opening the new file.');
     if (draftComponent.value) return enterFocus(target);
     const saved: Instance = {
         vite: source.vite,
         stylesheet: source.stylesheet,
         path: source.path.split('/')[0] + '/' + path,
+        exportName: site.importName,
         values: {},
     };
     opening.value = true;
@@ -766,6 +767,7 @@ async function openComponent() {
     const source: Instance = {
         vite: parent.vite,
         stylesheet: parent.stylesheet,
+        exportName: site.importName,
         path: parent.path.split('/')[0] + '/' + site.componentPath,
         values: {},
     };
@@ -872,14 +874,12 @@ function openChanges(id?: string) {
     initialReview.value = id;
     modal.value = 'changes';
 }
-const reactOnly = computed(() => {
+const reactActive = computed(() => {
+    const source = layer.value?.source ?? changeDrafts.value[0]?.source ?? layers.value.find(n => n.source)?.source;
+    if (source) return isReact(source.path);
     const files = localCatalog.value?.entries.filter(e => e.type !== 'css') ?? [];
-    return files.length > 0 && files.every(file => isReact(file.path));
+    return files.length ? files.every(file => isReact(file.path)) : !! localCatalog.value?.stack?.includes('React');
 });
-const reactPreview = computed(() =>
-    ! changeDrafts.value.length && ! githubDrafts.value.length && ! pendingTheme.value &&
-    (layer.value?.source ? isReact(layer.value.source.path) : reactOnly.value && ! layers.value.length),
-);
 function openVue() {
     if (focus.value) exitFocus();
     if (githubDrafts.value.length && (! changeDrafts.value.length || layer.value?.source?.github)) {
@@ -1092,17 +1092,19 @@ const extractInfo = computed(() => {
         ...catalog.entries.map((e) => e.path.slice(catalog.name.length + 1)),
         ...page.value.nodes.flatMap((n) => createdComponents(n.source?.structure).map((c) => c.path)),
     ];
+    const extension = source.path.slice(- 4);
     const name = creationName(
         (s.element.text?.kind === 'prop'
             ? layer.value!.name + ' ' + s.element.text.key
             : child.value?.element?.label?.slice(0, 30)) || layer.value!.name + ' ' + s.name,
         folder,
         paths,
+        extension,
     );
     const edits = Object.fromEntries(
         Object.entries(source.nested ?? {}).filter(([id]) => sites.some((t) => t.id === id)),
     );
-    return { folder, name, details: [...details], edits, id: s.id };
+    return { folder, name, extension, details: [...details], edits, id: s.id };
 });
 function extract(name: string) {
     const info = extractInfo.value;
@@ -1110,7 +1112,7 @@ function extract(name: string) {
     modal.value = false;
     void run({
         kind: 'extract',
-        path: info.folder + '/' + name + '.vue',
+        path: info.folder + '/' + name + info.extension,
         edits: info.edits,
         id: info.id,
     });
@@ -1274,7 +1276,6 @@ const editScope = computed(() => {
     const source = layer.value?.source;
     if (! source || multiple.value) return;
     const file = source.path.split('/').at(- 1);
-    if (isReact(source.path)) return { name: 'React preview', file, hint: t('reactPreview') };
     if (! child.value)
         return {
             name: layer.value?.linked ? 'Linked instance' : 'Canvas instance',
@@ -1289,7 +1290,7 @@ const editScope = computed(() => {
             file: child.value.name,
             hint: 'Props change this usage in ' + file + '.',
         };
-    return { name: 'Template draft', file, hint: 'Review changes in Vue before applying.' };
+    return { name: 'Template draft', file, hint: 'Review changes before applying.' };
 });
 
 const { t } = useI18n();
@@ -1301,9 +1302,9 @@ const projectActions = computed(() => {
             label: t('recoverFileUpdates'), icon: Redo2,
             action: () => { modal.value = 'create'; },
         });
-    else if (! reactOnly.value || project?.pending)
+    else
         items.push({
-            label: project?.pending ? t('recoverNewFiles') : indexing.value ? t('readingProject') : t('newVueFiles'),
+            label: project?.pending ? t('recoverNewFiles') : indexing.value ? t('readingProject') : reactActive.value ? 'New React files' : t('newVueFiles'),
             icon: project?.pending ? Redo2 : FilePlus2,
             disabled: indexing.value || busy.value, action: () => newFiles(),
         });
@@ -2002,13 +2003,13 @@ const projectActions = computed(() => {
           </ToolButton>
           <ToolButton
             variant="primary"
-            :disabled="reactPreview || (!layers.length && !changeDrafts.length && !pendingTheme) || busy"
+            :disabled="(!layers.length && !changeDrafts.length && !pendingTheme) || busy"
             :tooltip="
-              reactPreview ? $t('reactPreview') : changeDrafts.length || githubDrafts.length || pendingTheme ? 'Review project changes' : 'Export Vue'
+              changeDrafts.length || githubDrafts.length || pendingTheme ? 'Review project changes' : reactActive ? 'Export React' : 'Export Vue'
             "
             @click="openVue"
           >
-            <Code2 />{{ reactPreview ? 'React' : $t('vue2') }}<span
+            <Code2 />{{ reactActive ? 'React' : $t('vue2') }}<span
               v-if="changeDrafts.length || githubDrafts.length || pendingTheme"
               class="draft-dot"
               aria-hidden="true"
@@ -2221,7 +2222,7 @@ const projectActions = computed(() => {
               v-if="child.componentPath && !draftComponent && !focus && !extracted"
               variant="icon"
               :disabled="opening"
-              :tooltip="'Open ' + child.name + '.vue'"
+              :tooltip="'Open ' + child.componentPath?.split('/').at(-1)"
               @click="openComponent"
             >
               <ArrowUpRight />
@@ -2388,6 +2389,7 @@ const projectActions = computed(() => {
     />
     <NewFiles
       v-if="! (modal === 'create' && localCatalog?.interrupted) && (modal === 'create' && localCatalog)"
+      :react="reactActive"
       :catalog="localCatalog"
       :page="basePage"
       :selected="baseLayer"
@@ -2430,6 +2432,7 @@ const projectActions = computed(() => {
     />
     <ExportDialog
       v-if="modal === 'export'"
+      :react="reactActive"
       :canvas-name="activeCanvas.name"
       :active="selected"
       :page="basePage"

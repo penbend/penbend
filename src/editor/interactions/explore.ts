@@ -20,7 +20,7 @@ export function alternatives(page: Page, layer: Layer) {
 
 export function explore(page: Page, id: string, label: string) {
     const original = node(page, id);
-    if (! original?.source || original.parent) throw Error('Select a top-level Vue preview.');
+    if (! original?.source || original.parent) throw Error('Select a top-level preview.');
     const name = label.trim();
     if (! name || name.length > 60) throw Error('Use a name between 1 and 60 characters.');
     if (alternatives(page, original).some((n) => n.name.toLowerCase() === name.toLowerCase()))

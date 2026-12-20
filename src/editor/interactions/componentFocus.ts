@@ -70,7 +70,7 @@ export function mergeFocus(page: Page, focus: ComponentFocus, working: Page): Pa
     if (! root || root.parent) throw Error('Keep the component root and edit its children.');
     if (focus.saved) {
         if (! root.source || root.source.path !== focus.saved.path || working.nodes.length !== 1)
-            throw Error('Use the template controls for Vue layers.');
+            throw Error('Use the template controls for component layers.');
         d.tokens = working.tokens;
         d.definitions = (d.definitions ?? []).filter((n) => n.id !== root.id);
         if (root.source.structure || Object.keys(root.source.nested ?? {}).length)

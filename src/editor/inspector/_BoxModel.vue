@@ -1,35 +1,16 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue';
+import { computed } from 'vue';
 
-import { type BoxModel, inspectBox } from '../preview/boxModel';
+import type { BoxModel } from '../preview/boxModel';
 
-import type { ChildView } from '../preview/session';
-
-const props = defineProps<{ target: ChildView }>();
-const box = shallowRef<BoxModel>();
+const props = defineProps<{ box: BoxModel; component: boolean }>();
 const bands = ['margin', 'border', 'padding'] as const;
 const sides = ['top', 'right', 'bottom', 'left'];
-
-watch(
-    () => props.target,
-    (target, previous, onCleanup) => {
-        if (target.id !== previous?.id) {
-            box.value = undefined;
-        }
-
-        onCleanup(
-            inspectBox(target, (measurement) => {
-                box.value = measurement;
-            }),
-        );
-    },
-    { immediate: true },
-);
 
 const groups = computed(() => {
     const bySelector = new Map<string, BoxModel['rules']>();
 
-    for (const rule of box.value?.rules ?? []) {
+    for (const rule of props.box.rules) {
         const key = (rule.fromParent ? 'parent:' : 'self:') + rule.selector;
         const group = bySelector.get(key) ?? [];
         group.push(rule);
@@ -51,14 +32,13 @@ function visible(value: string): boolean {
 </script>
 <template>
   <details
-    v-if="box"
     class="box-model"
     open
   >
     <summary>
       {{ $t('boxModel') }}
       <span class="muted">
-        {{ target.element ? box.tag : $t('renderedRoot') + ' · ' + box.tag }}
+        {{ !component ? box.tag : $t('renderedRoot') + ' · ' + box.tag }}
       </span>
     </summary>
     <div class="diagram">

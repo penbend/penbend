@@ -10,6 +10,7 @@ import {
     Square,
 } from '@lucide/vue';
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { alignmentPoints, layoutFields } from '../../core/layout';
 import { AlignmentGrid, SegmentedControl, SelectControl, ToolButton } from '../../ui';
@@ -19,6 +20,7 @@ import type { ElementStyle } from '../../core/elementStyle';
 import type { PropValue } from '../../core/model';
 import type { Utility } from '../../core/utilities';
 
+const { t } = useI18n();
 const props = defineProps<{
     values: Record<string, PropValue>;
     styleValues: ElementStyle;
@@ -145,15 +147,18 @@ const columnCount = computed(() => {
 });
 
 function defaultText(field: Control): string {
-    if (field.tw) {
-        return 'Default';
+    if (field.changed) {
+        return t('reset');
     }
 
     if (field.property === 'grid-template-columns') {
         return columnCount.value ? 'Auto · ' + columnCount.value : 'Auto';
     }
 
-    return field.raw || 'Default';
+    const actual = props.styleValues[field.property];
+    const option = field.options.find((item) => item.css === actual);
+
+    return option?.label || actual || t('fromCSS');
 }
 
 const placement = computed(() =>

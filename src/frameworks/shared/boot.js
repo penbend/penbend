@@ -58,7 +58,7 @@ window.startCanvas = function startCanvas(createRenderer) {
         // Use the browser's cascade for specificity, layers, media and !important.
         // Mark only matching rules in this sandbox, never the DOM or inline styles.
         // Removing the private markers synchronously keeps them out of future reads.
-        function spacingRules(el, parent, style) {
+        function inspectCascade(el, parent, style) {
             const prefix = '--penbend-inspect-' + Math.random().toString(36).slice(2) + '-'
             const markers = new Map()
             const cleanup = []
@@ -91,14 +91,24 @@ window.startCanvas = function startCanvas(createRenderer) {
                 return block.getPropertyValue(axis) ? axis : name
             }
 
+            const controls = new Set([
+                'width', 'height', 'display', 'flex-direction', 'flex-wrap',
+                'align-items', 'justify-content', 'grid-template-columns',
+                'font-size', 'font-weight', 'color', 'background-color',
+            ])
+
             function record(selector, block, fromParent) {
                 const groups = new Map()
                 for (const name of Array.from(block)) {
                     const gap = name === 'row-gap' || name === 'column-gap'
-                    if (!gap && (fromParent || !/^(?:margin-|padding-|border-.+-width$|min-height$)/.test(name))) {
+                    const spacing = gap || /^(?:margin-|padding-|border-.+-width$|min-height$)/.test(name)
+                    if (fromParent && !gap) {
                         continue
                     }
-                    const property = gap && block.gap ? 'gap' : declaration(block, name)
+                    if (!spacing && !controls.has(name) && !/^border-.+-radius$/.test(name)) {
+                        continue
+                    }
+                    const property = spacing ? (gap && block.gap ? 'gap' : declaration(block, name)) : name
                     if (!property || !block.getPropertyValue(property)) {
                         continue
                     }
@@ -106,7 +116,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                         const priority = block.getPropertyPriority(property)
                         const value = block.getPropertyValue(property) + (priority ? ' !important' : '')
                         groups.set(property, entries.length)
-                        entries.push({ selector, property, value, fromParent, priority })
+                        entries.push({ selector, property, value, fromParent, priority, spacing })
                     }
                     const index = groups.get(property)
                     const physical = name.replace(/(inline|block)-(start|end)/, edge => logical[edge])
@@ -176,7 +186,16 @@ window.startCanvas = function startCanvas(createRenderer) {
                     entry.selector = entry.selector.split(',').filter(part => target.matches(part)).join(',').trim()
                 }
             }
-            return Array.from(winners).reverse()
+            const selectors = new Map(Array.from(el.classList, name => ['.' + CSS.escape(name), name]))
+            const overriddenClasses = new Set()
+            for (const entry of entries) {
+                const name = selectors.get(entry.selector)
+                if (name && !entry.fromParent && !winners.has(entry)) {
+                    overriddenClasses.add(name)
+                }
+            }
+            const rules = Array.from(winners).filter(entry => entry.spacing).reverse()
+            return { rules, overriddenClasses: Array.from(overriddenClasses) }
         }
 
         function inspectBox(id) {
@@ -208,7 +227,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             }
 
             const parentLayout = outer && /flex|grid/.test(outer.display)
-            const rules = spacingRules(el, parentLayout ? parent : null, style)
+            const { rules, overriddenClasses } = inspectCascade(el, parentLayout ? parent : null, style)
             return {
                 tag: el.localName,
                 margin: edges('margin'),
@@ -219,6 +238,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 gap: /flex|grid/.test(style.display) ? style.gap : '',
                 minHeight: style.minHeight,
                 parentGap: parentLayout ? outer.gap : '',
+                overriddenClasses,
                 rules: rules.slice(-60),
             }
         }

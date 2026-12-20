@@ -1,4 +1,4 @@
-import { toRaw } from 'vue';
+import { shallowRef, type ShallowRef, toRaw, watch } from 'vue';
 
 import type { ChildView } from './session';
 
@@ -20,6 +20,7 @@ export interface BoxModel {
     minHeight: string;
     parentGap: string;
     rules: Declaration[];
+    overriddenClasses: string[];
 }
 
 // Each measurement belongs to a specific frame, even when two previews share
@@ -57,10 +58,14 @@ function readBox(value: BoxModel | undefined): BoxModel | undefined {
                 typeof rule.fromParent === 'boolean',
         );
 
-    return { ...value, rules };
+    const overriddenClasses = Array.isArray(value.overriddenClasses)
+        ? value.overriddenClasses.slice(0, 100).filter(shortText)
+        : [];
+
+    return { ...value, rules, overriddenClasses };
 }
 
-export function inspectBox(target: ChildView, update: (box?: BoxModel) => void): () => void {
+function inspectBox(target: ChildView, update: (box?: BoxModel) => void): () => void {
     const preview = inspectionFrames.get(toRaw(target))?.contentWindow;
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = (event) => {
@@ -71,4 +76,28 @@ export function inspectBox(target: ChildView, update: (box?: BoxModel) => void):
     preview?.postMessage({ action: 'inspect-box', id: target.id }, '*', [port2]);
 
     return () => port1.close();
+}
+
+export function useBoxModel(target: () => ChildView | undefined): ShallowRef<BoxModel | undefined> {
+    const box = shallowRef<BoxModel>();
+
+    watch(
+        target,
+        (current, previous, onCleanup) => {
+            if (current?.id !== previous?.id) {
+                box.value = undefined;
+            }
+
+            if (current) {
+                onCleanup(
+                    inspectBox(current, (measurement) => {
+                        box.value = measurement;
+                    }),
+                );
+            }
+        },
+        { immediate: true },
+    );
+
+    return box;
 }

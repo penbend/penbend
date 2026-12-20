@@ -21,6 +21,7 @@ const props = defineProps<{
     tokens: Record<string, string>;
     scope?: string;
     utilities?: Utility[];
+    overriddenClasses?: string[];
     container?: boolean;
     textLayer?: boolean;
 }>();
@@ -31,7 +32,10 @@ const emit = defineEmits<{
     previewMetrics: [changes?: Record<string, string | undefined>];
     layout: [changes: Record<string, string | undefined>];
 }>();
-const mode = ref(props.utilities?.length ? 'Tailwind' : 'Inline CSS');
+// The compiler also offers candidate classes on plain elements in Tailwind
+// projects. Prefer the editing mode the source actually uses.
+const hasUtilities = props.utilities?.some((field) => field.current);
+const mode = ref(hasUtilities || props.scope ? 'Tailwind' : 'Inline CSS');
 const tailwind = computed(() => !! props.utilities?.length && mode.value === 'Tailwind');
 const expanded = ref(! props.textLayer);
 
@@ -43,6 +47,22 @@ const breakpoints = computed(() => [
 const currentScope = computed(() =>
     props.scope && breakpoints.value.includes(props.scope) ? props.scope : '',
 );
+const blocked = computed(() => {
+    const classes = props.overriddenClasses ?? [];
+
+    return (
+        props.utilities?.flatMap((field) => {
+            if ((field.breakpoint ?? '') !== currentScope.value || field.matches === false) {
+                return [];
+            }
+
+            const name = String(props.values[field.key] ?? field.current);
+
+            return classes.includes(name) ? [name] : [];
+        }) ?? []
+    );
+});
+
 const otherFields = computed(
     () =>
         props.utilities?.filter((utility) =>
@@ -114,6 +134,16 @@ function display(key: keyof ElementStyle): string {
       >{{ name }}</option>
     </SelectControl>
   </label>
+  <div
+    v-if="tailwind && blocked.length"
+    class="cascade-note"
+    role="status"
+  >
+    <span>{{ $t('cssOverrides', { classes: blocked.join(', ') }) }}</span>
+    <ToolButton @click="mode = 'Inline CSS'">
+      {{ $t('useInlineCSS') }}
+    </ToolButton>
+  </div>
   <LayoutEditor
     v-if="tailwind && !currentScope"
     :fields="tailwind ? utilities : undefined"
@@ -209,6 +239,16 @@ function display(key: keyof ElementStyle): string {
   </div>
 </template>
 <style scoped>
+.cascade-note {
+    display: grid;
+    gap: 5px;
+    color: var(--subtle-ui);
+    font-size: 11px;
+}
+.cascade-note button {
+    justify-self: start;
+    color: var(--signal);
+}
 .inline-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

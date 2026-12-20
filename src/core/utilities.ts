@@ -171,6 +171,6 @@ export function inheritedUtility(
             )
             .sort((first, second) => minWidth(second) - minWidth(first))
             .map((utility) => values[utility.key] ?? utility.current)
-            .find(Boolean) || 'Default'
+            .find(Boolean) || ''
     );
 }

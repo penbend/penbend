@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronRight, RotateCcw } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { paddingReading } from '../../core/elementStyle';
 import { layoutFields } from '../../core/layout';
@@ -11,6 +12,7 @@ import { vOptionPreview } from '../review/optionPreview';
 import type { ElementStyle } from '../../core/elementStyle';
 import type { PropValue } from '../../core/model';
 
+const { t } = useI18n();
 const props = defineProps<{
     all?: Utility[];
     fields: Utility[];
@@ -108,8 +110,8 @@ function overridden(field: Utility): boolean {
 function computedValue(field: Utility): string | undefined {
     const style = props.styleValues;
 
-    if (field.breakpoint) {
-        return '';
+    if (field.breakpoint && ! field.matches) {
+        return;
     }
 
     if (['padding', 'padding-block', 'padding-inline'].includes(field.property)) {
@@ -117,6 +119,26 @@ function computedValue(field: Utility): string | undefined {
     }
 
     return style[field.property as keyof ElementStyle];
+}
+
+function currentClass(field: Utility): string {
+    return String(props.values[field.key] ?? field.current);
+}
+
+// The empty option removes a draft or inherits the cascade. Its label is
+// informational. Never pass measured pixels back as a class name.
+function emptyLabel(field: Utility): string {
+    if (field.breakpoint) {
+        const inherited = inheritedUtility(field, props.all ?? [], props.values);
+
+        return inherited ? '↳ ' + inherited : t('inherited');
+    }
+
+    if (currentClass(field)) {
+        return t('reset');
+    }
+
+    return computedValue(field) || t('fromCSS');
 }
 </script>
 <template>
@@ -181,25 +203,21 @@ function computedValue(field: Utility): string | undefined {
             v-option-preview="(v) => emit('preview', field.key, v)"
             :class="{ changed: field.key in values }"
             :aria-label="'Tailwind ' + field.label"
-            :title="String(values[field.key] ?? field.current) || 'Default'"
+            :title="currentClass(field) || emptyLabel(field)"
             :value="values[field.key] ?? field.current"
             @change="select(field, $event)"
           >
             <option
-              v-if="field.breakpoint"
+              v-if="field.breakpoint || !field.current"
               value=""
             >
-              {{ $t('symbol8627') }} {{ inheritedUtility(field, all ?? [], values) }}
+              {{ emptyLabel(field) }}
             </option>
             <option
-              v-if="
-                field.current
-                  ? !field.choices.includes(field.current)
-                  : !field.breakpoint
-              "
+              v-if="field.current && !field.choices.includes(field.current)"
               :value="field.current"
             >
-              {{ field.current || 'Default' }}
+              {{ field.current }}
             </option>
             <option
               v-for="name in field.choices"
@@ -218,7 +236,7 @@ function computedValue(field: Utility): string | undefined {
           </SelectControl>
         </div>
         <span
-          v-if="computedValue(field)"
+          v-if="computedValue(field) && (currentClass(field) || field.breakpoint)"
           class="muted reading truncate"
           :title="computedValue(field)"
         >
@@ -254,9 +272,7 @@ function computedValue(field: Utility): string | undefined {
     color: var(--signal);
     font-weight: 550;
 }
-.utility-value select:has(option[value='']:checked) {
-    color: var(--subtle-ui);
-}
+
 
 .utilities,
 .utility-group {

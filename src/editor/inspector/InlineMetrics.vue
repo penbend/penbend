@@ -144,7 +144,7 @@ function editMargin(side: (typeof sides)[number], event: Event): void {
         @change="mode(k, $event)"
       >
         <option value="">
-          {{ $t('default') }}
+          {{ k in values ? $t('reset') : $t('fromCSS') }}
         </option>
         <option
           v-if="String(values[k]).endsWith('px')"

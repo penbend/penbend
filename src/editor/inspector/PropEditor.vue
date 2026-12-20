@@ -6,6 +6,7 @@ import { editInstance, editItemLabel, editSlot, templateId } from '../../core/in
 import { activeBreakpoint } from '../../core/utilities';
 import { targets } from '../../frameworks/vue/nested';
 import { InputControl, SelectControl, ToolButton } from '../../ui';
+import { useBoxModel } from '../preview/boxModel';
 import {
     type ChildView,
     childViews,
@@ -154,6 +155,10 @@ const stale = computed(
         ),
 );
 
+const box = useBoxModel(() =>
+    ! stale.value && previews.has(key.value) ? styleTarget.value : undefined,
+);
+
 function update(name: string, value?: PropValue): void {
     emit('update', editInstance(props.source, props.child?.id, { [name]: value }));
 }
@@ -215,8 +220,9 @@ function edit(field: Field, event: Event): void {
       </ToolButton>
     </div>
     <BoxModel
-      v-if="styleTarget && !stale && previews.has(key)"
-      :target="styleTarget"
+      v-if="box"
+      :box="box"
+      :component="!styleTarget?.element"
     />
     <span
       v-if="child?.slot"
@@ -417,6 +423,7 @@ function edit(field: Field, event: Event): void {
       :text-layer="!!styleTarget.texts.length || !!styleTarget.element.label"
       :scope="styleScope"
       :utilities="styleTarget.element.utilities"
+      :overridden-classes="box?.overriddenClasses"
       :container="entry?.elements.some((s) => s.id === styleTarget?.id && (s.tree?.close !== undefined || s.element?.forwarded))"
       :style-values="styleTarget.element.style"
       :links="styleTarget.element.links"

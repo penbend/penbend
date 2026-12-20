@@ -188,7 +188,7 @@ export default defineConfig(
         },
       },
       {
-        files: ['resources/ts/preview/boot.js'],
+        files: ['resources/ts/preview/boot.js', 'resources/ts/preview/react.js'],
         languageOptions: { globals: { ...globals.browser, Vue: "readonly" } },
       },
       {

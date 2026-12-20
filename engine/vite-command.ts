@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { isReact } from '../resources/ts/playground/model.ts';
 import { applyChanges, pendingChanges, resolveChanges } from './changeRecovery.ts';
 import { reviewChanges } from './changeSet.ts';
 import { componentInputs } from './generateVue.ts';
@@ -42,6 +43,11 @@ try {
               };
     const selected = location();
     const project = await viteProject(selected.root, selected.css);
+    if (selected.id && selected.root !== project.root) throw Error('The project path changed. Reconnect the folder.');
+    if (selected.id && selected.name) {
+        project.id = selected.id;
+        project.name = selected.name;
+    }
     const canWrite = () => {
         const current = location();
         return (
@@ -142,7 +148,7 @@ try {
         if ('stylesheet' in result && result.stylesheet) {
             const { path, patch } = result.stylesheet;
             respond({ ...result, stylesheet: { path, patch }, writable: canWrite() });
-        } else respond({ ...result, writable: canWrite() });
+        } else respond({ ...result, writable: ! isReact(target) && canWrite() });
     }
 } catch (error) {
     respond({

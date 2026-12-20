@@ -7,11 +7,14 @@ import { fileURLToPath } from 'node:url';
 
 import { createLibrary, limit } from './library.ts';
 
+import type { Connected, connections } from './connections.ts';
+
 type Options = {
     dir: string
     dist: string
     port: number
-    projects: { id: string; name: string; config: string; writable: boolean }[]
+    projects: Connected[]
+    folders?: Awaited<ReturnType<typeof connections>>
     cloud?: string
 }
 const allowed = new Set(['preview', 'review', 'theme', 'apply', 'batch', 'restore', 'recover',
@@ -54,7 +57,7 @@ export function command(input: object, config?: string) {
     });
 }
 
-export async function launch({ dir, dist, projects, port, cloud }: Options) {
+export async function launch({ dir, dist, projects, folders, port, cloud }: Options) {
     const root = await realpath(dir);
     const library = createLibrary(root);
     const token = randomBytes(32).toString('hex');
@@ -91,8 +94,11 @@ export async function launch({ dir, dist, projects, port, cloud }: Options) {
             if (! get && (req.method !== 'POST' || req.headers.origin !== url ||
                 req.headers['content-type'] !== 'application/json')) return reply(403);
             const data = get ? {} : await body(req);
-            if (pathname === '/local/info') return reply(200, {
-                root, cloud, projects: projects.map(({ id, name, writable }) => ({ id, name, writable })),
+            const update = ! get && pathname === '/local/connect' && folders;
+            if (update) await update.update(data);
+            if (pathname === '/local/info' || update) return reply(200, {
+                root, cloud, missing: folders?.missing(),
+                projects: projects.map(({ id, name, writable, root, css, stack, example }) => ({ id, name, writable, root, css, stack, example })),
             });
             if (pathname === '/local/list') return reply(200, await library.list(data.folder));
             if (pathname === '/local/open') return reply(200, await library.open(data.path));
@@ -104,7 +110,7 @@ export async function launch({ dir, dist, projects, port, cloud }: Options) {
                 return reply(404);
             const id = get ? searchParams.get('id') : data.id;
             const project = id ? projects.find(p => p.id === id) : projects[0];
-            if (! example && ! project) return reply(404, { error: 'Reconnect the project from the CLI.' });
+            if (! example && ! project) return reply(404, { error: 'Reconnect the project from Local files.' });
             if (! example && writes.has(action) && ! project?.writable)
                 return reply(403, { error: 'Restart with --write for this trusted source.' });
             const result = example
@@ -125,5 +131,5 @@ export async function launch({ dir, dist, projects, port, cloud }: Options) {
     const address = server.address();
     if (! address || typeof address === 'string') throw Error('Could not bind to localhost.');
     url = 'http://127.0.0.1:' + address.port;
-    return { url, close: () => { server.close(); } };
+    return { url, close: () => { server.close(); folders?.cleanup(); } };
 }

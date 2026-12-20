@@ -7,7 +7,9 @@ import { fileKey } from './host';
 import { blank, type Info, localFile, type Opened, records, request } from './local/files';
 import Home from './local/Home.vue';
 import Picker from './local/Picker.vue';
-import { selectedRoot, selectRoot } from './preview/vite';
+import { add } from './playground/model';
+import { fields, previews } from './preview/session';
+import { localCatalog, selectedRoot, selectRoot } from './preview/vite';
 
 const Editor = defineAsyncComponent(() => import('./playground/Playground.vue'));
 const info = shallowRef<Info>();
@@ -21,6 +23,7 @@ const choose = () => picker.value?.show(host().file.name);
 const sourceKey = 'penbend.source';
 function switchSource(id: string) {
     if (selectedRoot.value === id) return;
+    localCatalog.value = undefined;
     sessionStorage.setItem(sourceKey, id);
     selectRoot(id);
 }
@@ -42,6 +45,28 @@ provide(fileKey, {
         })),
     ],
 });
+const browseProject = ref(false);
+function updated(data: Info) {
+    info.value = data;
+    localCatalog.value = undefined;
+    previews.clear();
+    fields.clear();
+    if (! data.projects.some(p => p.id === selectedRoot.value)) switchSource(data.projects[0]?.id ?? '');
+}
+function start(id: string) {
+    const source = info.value!.projects.find(p => p.id === id)!;
+    switchSource(id);
+    const file = blank();
+    if (source.example) {
+        const canvas = file.document.canvases[0];
+        canvas.name = 'Atlas';
+        const layer = add(canvas.page, 'vue', 0, 0);
+        Object.assign(layer, { name: 'Board', w: 1440, h: 960,
+            source: { vite: id, path: source.name + '/src/pages/Board.vue', stylesheet: source.css, values: {} } });
+    }
+    browseProject.value = ! source.example;
+    edit(file);
+}
 function edit(file: Opened, key?: string) {
     const root = info.value!.root;
     if (file.path) {
@@ -103,6 +128,8 @@ request<Info>('info').then(data => {
     v-if="info && !holder"
     :info="info"
     :error="issue"
+    @update="updated"
+    @start="start"
     @create="edit(blank())"
     @open="open"
     @browse="picker?.show()"
@@ -111,6 +138,7 @@ request<Info>('info').then(data => {
   <Editor
     v-if="holder"
     :key="session"
+    :browse-project="browseProject"
     @reopen="session++"
   />
   <Picker

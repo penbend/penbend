@@ -4,9 +4,10 @@ import { ArrowUpRight, File, FilePlus2, FolderOpen, History, Laptop } from '@luc
 import { Button, Wordmark } from '../design-system';
 import { useFormat } from '../design-system/lib/useFormat';
 import { type Info, records } from './files';
+import Folders from './Folders.vue';
 
 const props = defineProps<{ info: Info; error: string }>();
-const emit = defineEmits<{ create: []; browse: []; open: [path: string]; recover: [key: string] }>();
+const emit = defineEmits<{ update: [info: Info]; start: [id: string]; create: []; browse: []; open: [path: string]; recover: [key: string] }>();
 const data = records(props.info.root);
 const recent = data.list();
 const drafts = data.drafts().map(key => ({ key, path: JSON.parse(localStorage.getItem(key)!).path }));
@@ -76,10 +77,16 @@ const format = useFormat();
           <History />{{ draft.path || $t('localUntitled') }}
         </Button>
       </div>
-      <h2 class="mb-3 text-body font-semibold">
+      <h2
+        v-if="recent.length"
+        class="mb-3 text-body font-semibold"
+      >
         {{ $t('localRecent') }}
       </h2>
-      <div class="grid divide-y divide-divider rounded-xl border border-divider bg-surface">
+      <div
+        v-if="recent.length"
+        class="grid divide-y divide-divider rounded-xl border border-divider bg-surface"
+      >
         <Button
           v-for="item in recent"
           :key="item.path"
@@ -91,30 +98,12 @@ const format = useFormat();
           <File class="text-accent" /><span class="text-ink">{{ item.path }}</span>
           <span class="text-caption">{{ format.date(new Date(item.time), { dateStyle: 'medium' }) }}</span>
         </Button>
-        <div
-          v-if="!recent.length"
-          class="flex flex-col items-center gap-3 py-16 text-muted"
-        >
-          <File class="mb-2 size-9 text-accent" />
-          <p class="font-medium text-ink">
-            {{ $t('localFirst') }}
-          </p>
-          <p>{{ $t('localHelp') }}</p>
-        </div>
       </div>
-      <h2 class="mt-10 mb-3 text-body font-semibold">
-        {{ $t('localSources') }}
-      </h2>
-      <div class="flex flex-wrap gap-3">
-        <span
-          v-for="source in info.projects"
-          :key="source.id"
-          class="flex items-center gap-2 rounded-control border border-divider px-4 py-3"
-        >
-          <FolderOpen class="size-4 text-accent" />{{ source.name }}
-          <small class="text-muted">{{ source.writable ? $t('localWrite') : $t('localRead') }}</small>
-        </span>
-      </div>
+      <Folders
+        :info="info"
+        @update="emit('update', $event)"
+        @start="emit('start', $event)"
+      />
     </div>
   </main>
 </template>

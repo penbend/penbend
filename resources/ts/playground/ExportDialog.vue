@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Copy, Download, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { Overlay, SegmentedControl, ToolButton } from '../design-system';
 import { patchEntry } from '../preview/nested';
@@ -8,7 +9,7 @@ import { keyFor, previewFor, previews } from '../preview/session';
 import { templateDiff } from '../preview/structure';
 import { creationName } from './creation';
 import { exportPath, exportVue, isolate } from './export';
-import { forExport, type Layer, type Page } from './model';
+import { forExport, isReact, type Layer, type Page } from './model';
 const props = defineProps<{ canvasName: string; page: Page; frame?: Layer; active: string }>();
 const emit = defineEmits<{ close: []; review: [id: string] }>();
 const component = ref(!! props.frame);
@@ -44,12 +45,15 @@ const drafts = computed(() =>
 const current = computed(() => drafts.value.find((d) => d.id === selected.value) ?? drafts.value[0]);
 const wrapper = ref(false);
 const showDraft = computed(() => ! wrapper.value && current.value);
+const { t } = useI18n();
+const hasReact = computed(() => data.value.nodes.some(n => n.source && isReact(n.source.path)));
 const code = computed(() => {
     if (showDraft.value) return showDraft.value.code;
+    if (hasReact.value) return '';
     return exportVue(props.page, target.value);
 });
 const warning = computed(() =>
-    showDraft.value ? showDraft.value.error : drafts.value.find((f) => f.error)?.error,
+    showDraft.value ? showDraft.value.error : hasReact.value ? t('reactExport') : drafts.value.find((f) => f.error)?.error,
 );
 function choose(id: string) {
     wrapper.value = ! id;

@@ -10,6 +10,7 @@ import {
     descendants,
     forExport,
     frameTag,
+    isReact,
     type Layer,
     limits,
     node,
@@ -193,6 +194,8 @@ export function exportPath(layer: Layer) {
 export function exportVue(page: Page, frameId?: string, projectImport?: (path: string) => string) {
     page = forExport(page);
     const d = isolate(page, frameId);
+    if (d.nodes.some(n => n.source && isReact(n.source.path)))
+        throw Error('A React preview cannot be exported as a Vue component.');
     const region = frameId && d !== page ? d.nodes[0] : bounds(d);
     const props = d === page ? new Map<string, string>() : textProps(d);
     const fluidPage =

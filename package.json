@@ -35,10 +35,12 @@
     "vue-i18n": "^11.4.25"
   },
   "devDependencies": {
+    "@babel/parser": "^7.29.21",
     "@eslint/js": "^10.0.1",
     "@tailwindcss/oxide": "^4.3.5",
     "@tailwindcss/vite": "^4.1.0",
     "@types/node": "^24.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "@vitejs/plugin-vue": "^6.0.0",
     "@vue/compiler-dom": "^3.5.47",
     "@vue/compiler-sfc": "^3.5.0",
@@ -50,6 +52,8 @@
     "laravel-vite-plugin": "^3.0.0",
     "postcss": "^8.5.0",
     "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "sucrase": "^3.35.1",
     "tailwindcss": "^4.1.0",
     "typescript": "~5.9.3",

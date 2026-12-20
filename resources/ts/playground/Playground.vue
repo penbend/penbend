@@ -98,6 +98,7 @@ import {
     empty,
     forExport,
     type Instance,
+    isReact,
     names,
     node,
     photoUrl,
@@ -344,6 +345,8 @@ watch(selectedRoot, async id => {
         toast(String(error));
     }
 });
+const startup = defineProps<{ browseProject?: boolean }>();
+if (startup.browseProject) nextTick(() => openTab('Components'));
 const sourceProject = managedFile?.file.project;
 const githubAccess =
     sourceProject?.connection === 'github-app' && managedFile
@@ -892,6 +895,14 @@ function openChanges(id?: string) {
     initialReview.value = id;
     modal.value = 'changes';
 }
+const reactOnly = computed(() => {
+    const files = localCatalog.value?.entries.filter(e => e.type !== 'css') ?? [];
+    return files.length > 0 && files.every(file => isReact(file.path));
+});
+const reactPreview = computed(() =>
+    ! changeDrafts.value.length && ! githubDrafts.value.length && ! pendingTheme.value &&
+    (layer.value?.source ? isReact(layer.value.source.path) : reactOnly.value && ! layers.value.length),
+);
 function openVue() {
     if (focus.value) exitFocus();
     if (githubDrafts.value.length && (! changeDrafts.value.length || layer.value?.source?.github)) {
@@ -1287,6 +1298,7 @@ const editScope = computed(() => {
     const source = layer.value?.source;
     if (! source || multiple.value) return;
     const file = source.path.split('/').at(- 1);
+    if (isReact(source.path)) return { name: 'React preview', file, hint: t('reactPreview') };
     if (! child.value)
         return {
             name: layer.value?.linked ? 'Linked instance' : 'Canvas instance',
@@ -1313,7 +1325,7 @@ const projectActions = computed(() => {
             label: t('recoverFileUpdates'), icon: Redo2,
             action: () => { modal.value = 'create'; },
         });
-    else
+    else if (! reactOnly.value || project?.pending)
         items.push({
             label: project?.pending ? t('recoverNewFiles') : indexing.value ? t('readingProject') : t('newVueFiles'),
             icon: project?.pending ? Redo2 : FilePlus2,
@@ -2172,13 +2184,13 @@ const projectActions = computed(() => {
           </ToolButton>
           <ToolButton
             variant="primary"
-            :disabled="(!layers.length && !changeDrafts.length && !pendingTheme) || busy"
+            :disabled="reactPreview || (!layers.length && !changeDrafts.length && !pendingTheme) || busy"
             :tooltip="
-              changeDrafts.length || githubDrafts.length || pendingTheme ? 'Review project changes' : 'Export Vue'
+              reactPreview ? $t('reactPreview') : changeDrafts.length || githubDrafts.length || pendingTheme ? 'Review project changes' : 'Export Vue'
             "
             @click="openVue"
           >
-            <Code2 />{{ $t('vue2') }}<span
+            <Code2 />{{ reactPreview ? 'React' : $t('vue2') }}<span
               v-if="changeDrafts.length || githubDrafts.length || pendingTheme"
               class="draft-dot"
               aria-hidden="true"
@@ -2240,6 +2252,7 @@ const projectActions = computed(() => {
         v-if="
           !multiple &&
             layer?.source?.vite &&
+            !isReact(layer.source.path) &&
             localCatalog?.id === layer.source.vite &&
             previewFor(layer.source)?.isPage === false
         "

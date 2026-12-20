@@ -13,11 +13,11 @@ execFileSync(process.execPath, [
     'engine/local/cli.ts', 'engine/mcp/local.ts', 'engine/command.ts', 'engine/vite-command.ts',
 ], { stdio: 'inherit' });
 const demos = execFileSync('git', ['ls-files', '-z', 'example', 'samples']).toString().split('\0').filter(Boolean);
-for (const path of [...demos, 'resources/ts/preview/boot.js', 'LICENSE', 'THIRD_PARTY.md', 'README.md'])
+for (const path of [...demos, 'resources/ts/preview/boot.js', 'resources/ts/preview/react.js', 'LICENSE', 'THIRD_PARTY.md', 'README.md'])
     cpSync(path, join(stage, path));
 cpSync('dist', join(stage, 'dist'), { recursive: true });
 const { name, license, engines, dependencies, devDependencies } = JSON.parse(readFileSync('package.json', 'utf8'));
-for (const key of ['@tailwindcss/oxide', '@tailwindcss/vite', '@vitejs/plugin-vue', '@vue/compiler-dom',
+for (const key of ['@babel/parser', '@tailwindcss/oxide', '@tailwindcss/vite', '@vitejs/plugin-vue', '@vue/compiler-dom',
     '@vue/compiler-sfc', 'postcss', 'tailwindcss', 'vite']) dependencies[key] = devDependencies[key];
 const bin = { penbend: 'engine/local/cli.js', 'penbend-mcp': 'engine/mcp/local.js' };
 for (const path of Object.values(bin)) chmodSync(join(stage, path), 0o755);

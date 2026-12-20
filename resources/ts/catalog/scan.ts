@@ -26,7 +26,7 @@ export function canIndex(path: string) {
 export function canPreview(path: string) {
     const parts = path.toLowerCase().split(/[\\/]/);
     return (
-        /\.(vue|css|js|ts)$/i.test(path) &&
+        /\.(vue|css|js|ts|jsx|tsx)$/i.test(path) &&
         parts.every((s) => s && ! s.startsWith('.') && ! ignored.has(s))
     );
 }
@@ -34,7 +34,7 @@ export function canPreview(path: string) {
 function pagePath(path: string) {
     const sections = path.toLowerCase().split('/');
     if (sections.some((n) => ['components', 'partials', 'stories', 'layouts'].includes(n))) return false;
-    return sections.at(- 1) === 'page.vue' || sections.some((n) => n === 'pages' || n === 'views');
+    return /^page\.(vue|tsx|jsx)$/.test(sections.at(- 1)!) || sections.some((n) => n === 'pages' || n === 'views');
 }
 export function catalogFile(path: string, source: string): Entry {
     const tokens: Token[] = [];
@@ -59,7 +59,7 @@ export function catalogFile(path: string, source: string): Entry {
         }
     }
     if (type === 'css') css(source, 0);
-    else {
+    else if (! /\.[jt]sx$/.test(name)) {
         const ast = parse(source, { parseMode: 'sfc' });
         for (const n of ast.children) {
             if (n.type !== 1) continue;

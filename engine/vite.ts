@@ -12,6 +12,7 @@ import {
     resolveColor,
     type Token,
 } from '../resources/ts/catalog/scan.ts';
+import { isReact } from '../resources/ts/playground/model.ts';
 import { instrumentEntry, markPropText } from '../resources/ts/preview/instrument.ts';
 import {
     type EntrySource,
@@ -24,6 +25,7 @@ import { normalizedToken, type Theme, tokenKind } from '../resources/ts/preview/
 import { planImports } from './componentImports.ts';
 import { frameFiles } from './generateVue.ts';
 import { declaredProps } from './props.ts';
+import { reactComponent } from './react.ts';
 import { restructure } from './structure.ts';
 import { classFields, utilityFamilies, verifyUtilities } from './tailwind.ts';
 import { patchTheme, readTheme, tokenUsage } from './theme.ts';
@@ -39,14 +41,21 @@ export type Project = {
     config: string
     css?: string
 }
-async function checkedFile(root: string, path: string) {
-    if (! canIndex(path) || path.includes('\\') || /[?#\0]/.test(path))
+function indexable(path: string) {
+    return canIndex(path) || (isReact(path) && canPreview(path) && ! /\.(test|spec|stories)\.[jt]sx$/.test(path));
+}
+async function checkedFile(root: string, path: string, preview = false) {
+    if (! (preview ? indexable(path) : canIndex(path)) || path.includes('\\') || /[?#\0]/.test(path))
         throw Error('Invalid project path.');
     const file = join(root, path);
     const info = await lstat(file);
     if (! info.isFile() || (await realpath(file)) !== file)
         throw Error('Invalid or linked project file.');
     return { file, size: info.size };
+}
+
+export async function previewFile(root: string, path: string) {
+    return (await checkedFile(root, path, true)).file;
 }
 
 export async function fileAt(root: string, path: string) {
@@ -61,6 +70,21 @@ export async function viteProject(dir: string, style?: string): Promise<Project>
     if (! config || ! (await lstat(join(root, config))).isFile())
         throw Error('Choose a project with a Vite configuration file.');
     let css = style;
+    if (! css) {
+        for (const ext of ['ts', 'js', 'tsx', 'jsx']) {
+            try {
+                const file = join(root, 'src/main.' + ext);
+                if (await realpath(file) !== file || (await lstat(file)).size > 500000) continue;
+                const text = await readFile(file, 'utf8');
+                const match = /^\s*import\s*['"](\.\/[^'"]+\.css)['"]/m.exec(text);
+                if (! match) continue;
+                const candidate = 'src/' + match[1].slice(2);
+                await fileAt(root, candidate);
+                css = candidate;
+                break;
+            } catch { /* Continue with conventional stylesheets. */ }
+        }
+    }
     if (! css) {
         for (const candidate of [
             'resources/css/app.css',
@@ -108,6 +132,7 @@ export async function indexProject(project: Project) {
             const deps = { ...pkg.dependencies, ...pkg.devDependencies };
             for (const [name, label] of Object.entries({
                 vue: 'Vue',
+                react: 'React',
                 'laravel-vite-plugin': 'Laravel',
                 '@inertiajs/vue3': 'Inertia',
                 tailwindcss: 'Tailwind CSS',
@@ -134,7 +159,8 @@ export async function indexProject(project: Project) {
                 }
                 continue;
             }
-            if (entry.isFile() && canIndex(path)) files.push(path);
+            if (entry.isFile() && indexable(path) && (! isReact(path) || stack.includes('React') || ! stack.includes('Vue')))
+                files.push(path);
         }
     }
     await visit(root);
@@ -143,12 +169,13 @@ export async function indexProject(project: Project) {
     async function scan() {
         for (const path of queue) {
             try {
-                const { file, size } = await checkedFile(root, path);
+                const { file, size } = await checkedFile(root, path, true);
                 if (size > 2_000_000) {
                     skipped ++;
                     continue;
                 }
                 const text = await readFile(file, 'utf8');
+                if (isReact(path) && ! reactComponent(text)) continue;
                 const item = catalogFile(name + '/' + path, text);
                 if (item.type === 'component' && pages.has(path)) item.type = 'page';
                 entries.push(item);
@@ -309,14 +336,16 @@ export async function buildPreview(
     virtual?: Map<string, string>,
 ) {
     const { root, config, css } = project;
-    if (! path.endsWith('.vue')) throw Error('Invalid component file.');
+    const react = isReact(path);
+    if (! react && ! path.endsWith('.vue')) throw Error('Invalid component file.');
+    if (react && (proposal || virtual || observation)) throw Error('React supports canvas previews and instance props only.');
     if (proposal && 'draft' in proposal && createdComponents(proposal.draft).length) {
         virtual = new Map([...(virtual ?? []), ...(await frameFiles(project, proposal.draft))]);
     }
     const locate = (path: string) =>
         virtual?.has(join(root, path)) ? join(root, path) : fileAt(root, path);
     const sourceOf = (file: string) => virtual?.get(file) ?? readFile(file, 'utf8');
-    const component = await locate(path);
+    const component = react ? await previewFile(root, path) : await locate(path);
     const style = css ? await fileAt(root, css) : undefined;
     const stylesheet = proposal && 'stylesheet' in proposal ? proposal.stylesheet : undefined;
     const styleText = style ? (stylesheet ?? (await readFile(style, 'utf8'))) : undefined;
@@ -329,8 +358,8 @@ export async function buildPreview(
     }
     const { build, loadConfigFromFile } = await import('vite');
     // Keep prop types available to the inspector, including type-only defineProps.
-    process.env.NODE_ENV = 'development';
-    const env = { command: 'build' as const, mode: 'development' };
+    process.env.NODE_ENV = react ? 'production' : 'development';
+    const env = { command: 'build' as const, mode: react ? 'production' : 'development' };
     const loaded = await loadConfigFromFile(env, config, root, 'silent', undefined, 'runner');
     if (! loaded) throw Error('Unable to load Vite configuration.');
     const tailwind =
@@ -368,7 +397,9 @@ export async function buildPreview(
         ? styleText + '\n@source inline("' + candidates.join(' ') + '");\n'
         : stylesheet;
     const entry = join(root, '__canvas_preview__.js');
-    const boot = await readFile(new URL('../resources/ts/preview/boot.js', import.meta.url), 'utf8');
+    const boot = await readFile(new URL(react ? '../resources/ts/preview/react.js' : '../resources/ts/preview/boot.js', import.meta.url), 'utf8');
+    const exported = react ? reactComponent(await sourceOf(component)) : undefined;
+    if (react && ! exported) throw Error('Use a default export or a single named React component.');
     let original: EntrySource | undefined;
     const inserted = new Set<string>();
     const directChildren = new Set<string>();
@@ -436,6 +467,7 @@ export async function buildPreview(
                             ? markPropText(observation.replacement)
                             : observation.replacement;
                     }
+                    if (react) return;
                     if (id !== component) return directChildren.has(id) ? markPropText(text) : undefined;
                     if (proposal && 'before' in proposal && proposal.before !== text)
                         throw Error('Vite transformed the original source. Use draft export.');
@@ -557,7 +589,7 @@ export async function buildPreview(
                             if (visited.has(id)) continue;
                             visited.add(id);
                             const rel = relative(root, id);
-                            if (id !== component && rel.endsWith('.vue') && canIndex(rel))
+                            if (id !== component && (rel.endsWith('.vue') || isReact(rel)) && indexable(rel))
                                 dependencies.add(rel);
                             if (id === observation?.file)
                                 usage.relation =
@@ -595,6 +627,14 @@ export async function buildPreview(
                     if (virtual?.has(id)) return virtual.get(id);
                     if (id === style && buildStyle !== undefined) return buildStyle;
                     if (id !== entry) return;
+                    if (exported) return [
+                        'import {createElement} from "react"',
+                        'import {createRoot} from "react-dom/client"',
+                        style ? 'import ' + JSON.stringify(style) : '',
+                        'import {' + exported.name + ' as Component} from ' + JSON.stringify(component),
+                        boot,
+                        'window.mountReact(Component,createElement,createRoot,' + JSON.stringify(exported.fields) + ')',
+                    ].join('\n');
                     return [
                         'import * as Vue from "vue"',
                         style ? 'import ' + JSON.stringify(style) : '',
@@ -689,7 +729,7 @@ export async function buildPreview(
         }
     }
     return {
-        theme,
+        theme: react ? undefined : theme,
         inputs: [...inputs.entries()].sort(([a], [b]) => a.localeCompare(b)),
         dependencies: [...dependencies].sort(),
         relation: usage.relation,

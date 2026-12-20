@@ -1,6 +1,6 @@
 # Penbend
 
-Design with real Vue components on an infinite canvas. Open a file, experiment with a page, compare layouts across screen sizes and review the result before changing source.
+Design with real Vue and React components on an infinite canvas. Open a file, experiment with a page, compare layouts across screen sizes and review the result before changing source.
 
 ## Start locally
 
@@ -12,7 +12,20 @@ npm run build
 npm start
 ```
 
-Open [the local editor](http://127.0.0.1:4321). The first launch connects the Atlas example read-only. No account, PHP runtime or database is required. After installing dependencies the editor works offline. Remote assets and optional online services still need a connection.
+Open [the local editor](http://127.0.0.1:4321). Choose **Explore Atlas** for a working Vue page, **Connect folder** to browse an existing Vue or React Vite project, or **New file** for a blank canvas. No account, PHP runtime or database is required. After installing dependencies the editor works offline. Remote assets and optional online services still need a connection.
+
+### Try the private CLI from a trusted project
+
+Build the local package once from the Penbend checkout. Run it from a project with an installed Vite setup. This uses the private tarball without changing the project's dependencies.
+
+```sh
+npm run pack:local
+package="$PWD/penbend-0.0.0-local.tgz"
+cd ~/Code/shop
+npx --yes --package "$package" penbend
+```
+
+Open the printed address and choose **Browse components**. The CLI detects a Vite config in the current folder, checks the package manifest for Vue, React and Tailwind CSS, and looks for a relative stylesheet import in `src/main` before trying conventional CSS paths. Use `--project . --css src/theme.css` to choose another stylesheet. The bare command `npx penbend` is for an installed local package. There is no public npm release yet.
 
 ### Save a design
 
@@ -22,15 +35,21 @@ The home screen shows recent files and unsaved recovery drafts for this browser,
 
 ### Connect code
 
-Start from the Penbend checkout. Supply a separate design folder and one or more trusted Vue projects with their dependencies installed.
+Start from the Penbend checkout. Supply a separate design folder and one or more trusted Vue or React projects with their dependencies installed.
 
 ```sh
 npm start -- --files ~/Designs --project ~/Code/shop --css src/style.css --write --project ~/Code/ui
 ```
 
-Switch sources in the logo menu. Each layer remembers its source. Use the same checkout paths to reconnect after a restart. Moving a checkout currently changes its identity. The optional `--css` and `--write` switches apply to the preceding project. The example above allows reviewed edits in shop and keeps ui read-only.
+Switch sources in the logo menu. Each layer remembers its source. Penbend remembers trusted folders per design library in `~/.penbend/libraries`. Normal launches restore them read-only. With explicit `--project` arguments, only those folders are loaded at startup. Use **Relink folder** on Home after moving a checkout to keep existing design references. **Forget folder** removes a connection and leaves the project and designs on disk. A CLI argument or launching inside that project can add it again. The optional `--css` and `--write` switches apply to the preceding project. The example above allows reviewed edits in shop and keeps ui read-only.
 
-Open **Components** and insert a component or page. Edit a draft, use **Check impact**, then open **Vue** to inspect changes. Saving a design never applies a source patch.
+Open **Components** and insert a component or page. For Vue, edit a draft, use **Check impact**, then open **Vue** to inspect changes. Saving a design never applies a source patch.
+
+### React preview
+
+Use a React Vite project with React 18 or 19 and React DOM installed. Penbend uses the project's JSX transform and runtime. It recognizes `.jsx` and `.tsx` files with a default export or a single named component export. Files in pages and views folders appear as pages. For components, edit string, number and boolean props inferred from literal destructuring defaults, inline TypeScript props or local prop interfaces and type literals. MCP can also inspect and insert these entries.
+
+React overrides stay in the design. React source writes, JSX tree editing, Vue export of React layers and automatic provider setup are unavailable. Imported types or complex wrappers may render without prop controls. Components that require a router or another provider may need a standalone preview wrapper.
 
 ### Optional connections
 

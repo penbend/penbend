@@ -5,7 +5,12 @@ import { empty, history } from '../playground/model';
 
 import type { DesignDoc } from '../document';
 
-export type Info = { root: string; cloud?: string; projects: { id: string; name: string; writable: boolean }[] }
+export type Info = {
+    root: string
+    cloud?: string
+    projects: { id: string; name: string; writable: boolean; root?: string; css?: string; stack?: string; example?: boolean }[]
+    missing?: { id: string; name: string; root: string }[]
+}
 export type Opened = { path: string; revision: string | null; document: DesignDoc }
 export type Entry = { name: string; folder: boolean }
 export type Recent = { path: string; time: number }

@@ -3,11 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { parse } from '@vue/compiler-dom';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 
-import { add, type Page } from '../../resources/ts/playground/model.ts';
+import { add, isReact, type Page } from '../../resources/ts/playground/model.ts';
 import { slotOutlets } from '../../resources/ts/preview/slotOutlets.ts';
 import { tokenLiteral } from '../../resources/ts/preview/theme.ts';
 import { declaredProps } from '../props.ts';
-import { fileAt, indexProject, viteProject } from '../vite.ts';
+import { reactComponent } from '../react.ts';
+import { indexProject, previewFile, viteProject } from '../vite.ts';
 import { check, type Input, parentId, primitives } from './canvas.ts';
 
 export type Connection = { root: string; css?: string }
@@ -59,20 +60,27 @@ export async function projectTool(connection: Connection, tool: string, a: {
     const file = index.entries.find((e) => e.path === a.path);
     check(file, 'Use an exact indexed path from list_project_entries.');
     const source = await readFile(
-        await fileAt(project.root, file.path.slice(project.name.length + 1)),
+        await previewFile(project.root, file.path.slice(project.name.length + 1)),
         'utf8',
     );
     if (tool === 'get_project_source') return { path: file.path, source };
-    check(file.type !== 'css', 'Choose a Vue file.');
+    check(file.type !== 'css', 'Choose a component or page.');
     const required: string[] = [];
     let props: Record<string, string> = {},
         warning: string | undefined;
-    try {
+    const react = isReact(file.path);
+    if (react) {
+        const component = reactComponent(source);
+        check(component, 'Choose a supported React export.');
+        props = Object.fromEntries(component.fields.map(f => [f.key, f.kind]));
+        required.push(...component.fields.filter(f => f.required).map(f => f.key));
+        warning = 'React preview only. Prop overrides stay in the design.';
+    } else try {
         props = declaredProps(source, required, file.path);
     } catch {
         warning = 'Some imported prop types could not be resolved.';
     }
-    const slots = slotOutlets(parse(parseSfc(source).descriptor.template?.content ?? '').children);
+    const slots = react ? {} : slotOutlets(parse(parseSfc(source).descriptor.template?.content ?? '').children);
     if (tool === 'inspect_component') return { file, props, required, slots, warning };
     check(page && tool === 'insert_component', 'Expected an insertion canvas.');
     const values = primitives(a.values);
@@ -83,7 +91,7 @@ export async function projectTool(connection: Connection, tool: string, a: {
         );
     }
     const n = add(page, 'vue', a.x ?? 0, a.y ?? 0, parentId(page, a.parent));
-    n.name = file.name.replace(/\.vue$/i, '');
+    n.name = file.name.replace(/\.(vue|tsx|jsx)$/i, '');
     n.source = { path: file.path, vite: project.id, stylesheet: project.css, values };
     n.w = a.w ?? (file.type === 'page' ? 1440 : 360);
     n.h = a.h ?? (file.type === 'page' ? 960 : 240);

@@ -1,16 +1,14 @@
 #!/usr/bin/env node
-import { randomUUID } from 'node:crypto';
-import { unlinkSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { viteProject } from '../vite.ts';
+import { connections, type Input } from './connections.ts';
 import { launch } from './server.ts';
 
 const args = process.argv.slice(2);
-const inputs: { dir: string; css?: string; writable: boolean }[] = [];
+const inputs: Input[] = [];
 let dir = join(homedir(), 'Penbend');
 let port = 4321;
 let cloud: string | undefined;
@@ -34,28 +32,16 @@ while (args.length) {
         cloud = url.origin;
     } else if (flag === '--help') {
         console.log('penbend [--files folder] [--port number] [--cloud URL] [--project trusted-folder [--css relative.css] [--write]] ...');
+        console.log('Run inside a trusted Vue or React Vite project. Saved folders reopen read-only. Use --project . --write for reviewed Vue edits.');
         process.exit(0);
     } else throw Error('Unknown option: ' + flag);
 }
 await mkdir(dir, { recursive: true, mode: 0o700 });
 const dist = fileURLToPath(new URL('../../dist', import.meta.url));
-if (! inputs.length) inputs.push({ dir: fileURLToPath(new URL('../../samples/atlas', import.meta.url)), writable: false });
-const projects = [];
-for (const input of inputs) {
-    const { id, name, root, css } = await viteProject(input.dir, input.css);
-    const storage = join(homedir(), '.penbend', 'connections', id);
-    await mkdir(storage, { recursive: true, mode: 0o700 });
-    const config = join(storage, 'vite-local-' + randomUUID() + '.json');
-    await writeFile(config, JSON.stringify({ root, css, write: input.writable }), { flag: 'wx', mode: 0o600 });
-    process.once('exit', () => {
-        try {
-            unlinkSync(config);
-        } catch { /* The connection may have been removed manually. */ }
-    });
-    projects.push({ id, name, config, writable: input.writable });
-    console.log(name, input.writable ? '(reviewed writes)' : '(read only)');
-}
+const folders = await connections(dir, inputs);
+for (const project of folders.projects)
+    console.log(project.name, project.writable ? '(reviewed writes)' : '(read only)', project.css ?? '');
 process.once('SIGINT', () => process.exit(0));
 process.once('SIGTERM', () => process.exit(0));
-const server = await launch({ dir, dist, projects, port, cloud });
+const server = await launch({ dir, dist, projects: folders.projects, folders, port, cloud });
 console.log('Penbend · ' + server.url + '\nDesign folder · ' + dir);

@@ -241,7 +241,7 @@ update(
 edit('delete_token', 'Delete a local token only if unused.', { token }, ['token'], true);
 update(
     'set_instance_props',
-    'Merge primitive Vue prop overrides into this instance and linked views.',
+    'Merge primitive Vue or React prop overrides into this instance and linked views.',
     props,
     ['values'],
 );
@@ -264,7 +264,7 @@ update(
 tool(
     'project',
     'list_project_entries',
-    'List indexed Vue pages, components and stylesheets from the connected local project.',
+    'List indexed Vue and React pages, components and stylesheets from the connected local project.',
     { kind: choice('page', 'component', 'css'), query: str(100) },
 );
 tool(
@@ -282,7 +282,7 @@ tool(
 tool(
     'project',
     'get_project_source',
-    'Read one indexed Vue or CSS file. Requires explicit project permission.',
+    'Read one indexed Vue, JSX, TSX or CSS file. Requires explicit project permission.',
     { path },
     ['path'],
 );
@@ -296,7 +296,7 @@ tool(
 tool(
     'projectEdit',
     'insert_component',
-    'Insert a real, connected Vue component or page by indexed path.',
+    'Insert a connected Vue or React component or page by indexed path.',
     { canvas, path, ...position, ...props },
     ['canvas', 'path'],
 );

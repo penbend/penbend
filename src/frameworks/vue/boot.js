@@ -115,6 +115,7 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
             fields: describe(component.props, undefined, component.__name),
             nodeOf,
             boundsFor,
+            isFragment: (vm) => !(vm instanceof Element) && !(vm?.$el instanceof Element),
             fieldsFor(vm, id) {
                 if (vm instanceof HTMLElement || nodeOf(vm).getAttribute('data-canvas-root') === id) return
                 return describe(vm.$options.props, vm.$props, vm.$options.__name)

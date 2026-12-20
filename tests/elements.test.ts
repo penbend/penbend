@@ -294,3 +294,43 @@ test('scoped component roots accept styles without rewriting their slot or bound
         assert.equal(instrumentEntry(complex).entry.elements.length, 0);
     }
 });
+
+test('spacing preserves asymmetric padding and supports reviewed margin overrides', async () => {
+    const { paddingReading, simpleStyle } = await import('../src/core/elementStyle.ts');
+    const style = {
+        'padding-top': '0px',
+        'padding-right': '12px',
+        'padding-bottom': '0px',
+        'padding-left': '12px',
+    };
+    assert.equal(paddingReading(style, 'padding'), '0px 12px');
+    assert.equal(paddingReading({ ...style, 'padding-left': '4px' }, 'padding-inline'), '4px 12px');
+    assert.equal(paddingReading({ ...style, 'padding-bottom': '8px' }, 'padding'), '0px 12px 8px');
+    const { entry } = instrumentEntry(source);
+    const id = entry.elements[1].id;
+    const patch = patchEntry(entry, { [id]: { 'margin-top': 'auto', 'margin-left': '-2.5px' } });
+    assert.match(patch.code, /margin: 0; color: red; margin-top: auto; margin-left: -2.5px;/);
+    assert.equal(simpleStyle('margin-left: 1px; margin: 0'), false);
+    assert.throws(() => patchEntry(entry, { [id]: { 'margin-right': 'auto; color: red' } }));
+});
+
+test('generic wrappers use readable classes without replacing source tags', async () => {
+    const { readChildren } = await import('../src/editor/preview/session.ts');
+    const { entry } = instrumentEntry('<template><div><div>Group</div></div></template>');
+    const views = readChildren(
+        entry,
+        entry.elements.map((element, index) => ({
+            id: element.id,
+            x: 0,
+            y: 0,
+            w: 160,
+            h: 40,
+            classes: index ? 'grid p-4 gap-3' : 'flex py-2 team-row',
+            style: { 'margin-bottom': '18px' },
+        })),
+    );
+    assert.equal(views[0].name, 'div');
+    assert.equal(views[0].classLabel, 'team-row');
+    assert.equal(views[0].element?.style['margin-bottom'], '18px');
+    assert.equal(views[1].classLabel, undefined);
+});

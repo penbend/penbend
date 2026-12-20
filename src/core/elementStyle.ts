@@ -11,8 +11,11 @@ export const dimensions = [
     'padding-left',
     'border-radius',
 ] as const;
+const margins = ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'] as const;
+
 export const styleKeys = [
     ...dimensions,
+    ...margins,
     'opacity',
     ...layoutFields.map((layoutField) => layoutField.property),
     'direction',
@@ -116,6 +119,10 @@ export function validStyle(key: string, value: unknown): value is string {
         return /^[1-9]00$/.test(value);
     }
 
+    if (margins.some((margin) => margin === key)) {
+        return /^(?:auto|-?\d{1,4}(?:\.\d{1,2})?px)$/.test(value);
+    }
+
     if (key === 'gap' || key === 'font-size' || dimensions.some((dimension) => dimension === key)) {
         return /^\d{1,4}(?:\.\d{1,2})?px$/.test(value);
     }
@@ -144,7 +151,14 @@ export function simpleStyle(text: string): boolean {
         const key = match[1].toLowerCase();
 
         if (
-            ['font', 'padding', 'background', 'border-radius', 'text-decoration'].includes(key) &&
+            [
+                'font',
+                'margin',
+                'padding',
+                'background',
+                'border-radius',
+                'text-decoration',
+            ].includes(key) &&
             [...seen].some((name) => name.startsWith(key + '-'))
         ) {
             return false;
@@ -201,4 +215,31 @@ export function styleEdit(
         end: original?.end ?? insert,
         text: (original ? '' : ' ') + 'style="' + encode(css) + '"',
     };
+}
+
+export function paddingReading(style: ElementStyle, property: string): string | undefined {
+    const top = style['padding-top'];
+    const right = style['padding-right'];
+    const bottom = style['padding-bottom'];
+    const left = style['padding-left'];
+
+    if (property === 'padding-inline') {
+        const pair = style.direction === 'rtl' ? [right, left] : [left, right];
+
+        return left === right ? left : pair.join(' ');
+    }
+
+    if (property === 'padding-block') {
+        return top === bottom ? top : [top, bottom].join(' ');
+    }
+
+    if (left !== right) {
+        return [top, right, bottom, left].join(' ');
+    }
+
+    if (top !== bottom) {
+        return [top, right, bottom].join(' ');
+    }
+
+    return top === right ? top : [top, right].join(' ');
 }

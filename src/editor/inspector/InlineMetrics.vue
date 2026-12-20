@@ -3,7 +3,7 @@ import { Link2, RotateCcw, Scan, Unlink } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 import { type ElementStyle, validStyle } from '../../core/elementStyle';
-import { MetricField, SelectControl, ToolButton } from '../../ui';
+import { ControlGroup, InputControl, MetricField, SelectControl, ToolButton } from '../../ui';
 import { vOptionPreview } from '../review/optionPreview';
 
 import type { PropValue } from '../../core/model';
@@ -87,6 +87,19 @@ function toggleCorners(): void {
         emit('edit', { 'border-radius': quad.value![0] + 'px' });
     } else {
         split.value = true;
+    }
+}
+
+function editMargin(side: (typeof sides)[number], event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const key = `margin-${side}` as const;
+    const raw = input.value.trim();
+    const value = raw === 'auto' || raw.endsWith('px') ? raw : raw + 'px';
+
+    if (! raw || validStyle(key, value)) {
+        emit('edit', { [key]: raw ? value : undefined });
+    } else {
+        input.value = display(key);
     }
 }
 </script>
@@ -189,6 +202,33 @@ function toggleCorners(): void {
       >
         <RotateCcw />
       </ToolButton>
+    </div>
+    <span class="muted">{{ $t('margin') }}</span>
+    <div class="pair">
+      <div
+        v-for="side in sides"
+        :key="side"
+        class="row"
+      >
+        <ControlGroup class="min-w-0 grow">
+          <span>{{ side[0].toUpperCase() + side.slice(1) }}</span>
+          <InputControl
+            variant="bare"
+            :aria-label="$t('margin') + ' ' + side"
+            :title="$t('marginInput')"
+            :value="display(`margin-${side}`)"
+            @change="editMargin(side, $event)"
+          />
+        </ControlGroup>
+        <ToolButton
+          v-if="'margin-' + side in values"
+          variant="icon"
+          :tooltip="'Reset margin-' + side"
+          @click="emit('edit', { ['margin-' + side]: undefined })"
+        >
+          <RotateCcw />
+        </ToolButton>
+      </div>
     </div>
     <span class="muted">{{ $t('padding') }}</span>
     <div class="pair">

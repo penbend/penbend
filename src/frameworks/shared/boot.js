@@ -21,6 +21,10 @@ window.startCanvas = function startCanvas(createRenderer) {
             const s = getComputedStyle(el)
             const values = {}
             for (const name of [
+                'margin-top',
+                'margin-right',
+                'margin-bottom',
+                'margin-left',
                 'padding-top',
                 'padding-right',
                 'padding-bottom',
@@ -50,6 +54,173 @@ window.startCanvas = function startCanvas(createRenderer) {
             values.color = s.color
             values['background-color'] = s.backgroundColor
             return values
+        }
+        // Use the browser's cascade for specificity, layers, media and !important.
+        // Mark only matching rules in this sandbox, never the DOM or inline styles.
+        // Removing the private markers synchronously keeps them out of future reads.
+        function spacingRules(el, parent, style) {
+            const prefix = '--penbend-inspect-' + Math.random().toString(36).slice(2) + '-'
+            const markers = new Map()
+            const cleanup = []
+            const entries = []
+            const vertical = style.writingMode.startsWith('vertical')
+            const inline = vertical ? ['top', 'bottom'] : ['left', 'right']
+            const blockStart = style.writingMode === 'vertical-rl' ? 'right' : 'left'
+            if (style.direction === 'rtl') {
+                inline.reverse()
+            }
+            const logical = {
+                'inline-start': inline[0],
+                'inline-end': inline[1],
+                'block-start': vertical ? blockStart : 'top',
+                'block-end': vertical ? (blockStart === 'right' ? 'left' : 'right') : 'bottom',
+            }
+
+            // CSSOM enumerates longhands. Present the shorthand once if it
+            // supplies more than one edge, including rules with var() values.
+            function declaration(block, name) {
+                const group = name.split('-')[0]
+                if (group === 'border') {
+                    const edge = name.slice(0, -6)
+                    return ['border-width', name, edge, 'border'].find(key => block.getPropertyValue(key))
+                }
+                if (block.getPropertyValue(group)) {
+                    return group
+                }
+                const axis = name.replace(/-(start|end)$/, '')
+                return block.getPropertyValue(axis) ? axis : name
+            }
+
+            function record(selector, block, fromParent) {
+                const groups = new Map()
+                for (const name of Array.from(block)) {
+                    const gap = name === 'row-gap' || name === 'column-gap'
+                    if (!gap && (fromParent || !/^(?:margin-|padding-|border-.+-width$|min-height$)/.test(name))) {
+                        continue
+                    }
+                    const property = gap && block.gap ? 'gap' : declaration(block, name)
+                    if (!property || !block.getPropertyValue(property)) {
+                        continue
+                    }
+                    if (!groups.has(property)) {
+                        const priority = block.getPropertyPriority(property)
+                        const value = block.getPropertyValue(property) + (priority ? ' !important' : '')
+                        groups.set(property, entries.length)
+                        entries.push({ selector, property, value, fromParent, priority })
+                    }
+                    const index = groups.get(property)
+                    const physical = name.replace(/(inline|block)-(start|end)/, edge => logical[edge])
+                    const key = prefix + (fromParent ? 'parent-' : '') + physical
+                    if (!markers.has(key)) {
+                        markers.set(key, { fromParent })
+                    }
+                    if (selector) {
+                        block.setProperty(key, String(index), entries[index].priority)
+                        cleanup.push([block, key])
+                    } else {
+                        markers.get(key).inline = index
+                    }
+                }
+            }
+
+            function collect(list) {
+                for (const rule of list) {
+                    if (rule instanceof CSSStyleRule) {
+                        const selector = rule.selectorText
+                        if (el.matches(selector)) {
+                            record(selector, rule.style, false)
+                        }
+                        if (parent && parent.matches(selector)) {
+                            record(selector, rule.style, true)
+                        }
+                    } else if (rule.cssRules) {
+                        collect(rule.cssRules)
+                    }
+                }
+            }
+
+            const winners = new Set()
+            try {
+                for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
+                    if (!sheet.disabled) {
+                        try {
+                            collect(sheet.cssRules)
+                        } catch {
+                            // Cross-origin styles still contribute to computed values.
+                        }
+                    }
+                }
+                if (parent) {
+                    record('', parent.style, true)
+                }
+                record('', el.style, false)
+                const outer = parent && getComputedStyle(parent)
+                for (const [key, { fromParent, inline }] of markers) {
+                    const source = fromParent ? outer : style
+                    const winner = entries[parseInt(source.getPropertyValue(key), 10)]
+                    if (inline !== undefined && (!winner?.priority || entries[inline].priority)) {
+                        winners.add(entries[inline])
+                    } else if (winner) {
+                        winners.add(winner)
+                    }
+                }
+            } finally {
+                for (const [block, key] of cleanup) {
+                    block.removeProperty(key)
+                }
+            }
+            for (const entry of winners) {
+                // Leave complex selector lists such as :where(.a, .b) intact.
+                if (entry.selector.includes(',') && !entry.selector.includes('(') && !entry.selector.includes('[') && !entry.selector.includes('\\')) {
+                    const target = entry.fromParent ? parent : el
+                    entry.selector = entry.selector.split(',').filter(part => target.matches(part)).join(',').trim()
+                }
+            }
+            return Array.from(winners).reverse()
+        }
+
+        function inspectBox(id) {
+            const vm = refs.get(id)
+            const el = vm && nodeOf(vm)
+            if (!el?.isConnected || renderer.isFragment?.(vm)) {
+                return
+            }
+
+            const style = getComputedStyle(el)
+            const parent = el.parentElement
+            const outer = parent && getComputedStyle(parent)
+            const sides = ['top', 'right', 'bottom', 'left']
+
+            function edges(name, suffix = '') {
+                return sides.map(side => parseFloat(style.getPropertyValue(name + '-' + side + suffix)) || 0)
+            }
+
+            const padding = edges('padding')
+            const border = edges('border', '-width')
+
+            function content(axis, start, end) {
+                const size = parseFloat(style[axis])
+                const inset = padding[start] + padding[end] + border[start] + border[end]
+                if (!Number.isFinite(size)) {
+                    return Math.max(0, el.getBoundingClientRect()[axis] - inset)
+                }
+                return Math.max(0, style.boxSizing === 'border-box' ? size - inset : size)
+            }
+
+            const parentLayout = outer && /flex|grid/.test(outer.display)
+            const rules = spacingRules(el, parentLayout ? parent : null, style)
+            return {
+                tag: el.localName,
+                margin: edges('margin'),
+                padding,
+                border,
+                width: content('width', 1, 3),
+                height: content('height', 0, 2),
+                gap: /flex|grid/.test(style.display) ? style.gap : '',
+                minHeight: style.minHeight,
+                parentGap: parentLayout ? outer.gap : '',
+                rules: rules.slice(-60),
+            }
         }
         function spacingUnit(el) {
             const raw = getComputedStyle(el).getPropertyValue('--spacing').trim()
@@ -353,6 +524,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                         sites.push({
                             ...box,
                             texts: textBox(el, id.includes('~') ? '$item' : undefined),
+                            classes: el.getAttribute('class')?.slice(0, 512),
                             style: computedStyle(el),
                             spacing: spacingUnit(el),
                             label: el.childElementCount ? '' : el.textContent.trim().slice(0, 44),
@@ -443,6 +615,11 @@ window.startCanvas = function startCanvas(createRenderer) {
         let overrides = []
         window.addEventListener('message', (e) => {
             if (e.source !== parent) return
+            if (e.data?.action === 'inspect-box' && e.ports[0]) {
+                e.ports[0].postMessage(inspectBox(e.data.id))
+                e.ports[0].close()
+                return
+            }
             if (e.data?.action === 'edit-text' && e.ports[0]) return editInPlace(e.data, e.ports[0])
             if (e.data?.action === 'end-text') return endText?.(null)
             if (e.data?.action !== 'props') return

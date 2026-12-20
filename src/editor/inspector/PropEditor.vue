@@ -17,6 +17,7 @@ import {
     restoring,
     slotInitial,
 } from '../preview/session';
+import BoxModel from './_BoxModel.vue';
 import ElementEditor from './ElementEditor.vue';
 
 import type { Instance, PropValue } from '../../core/model';
@@ -192,7 +193,7 @@ function edit(field: Field, event: Event): void {
   <section class="instance">
     <div class="row">
       <h4 class="grow truncate">
-        {{ child?.name ?? 'Properties' }}
+        {{ child?.classLabel ?? child?.name ?? 'Properties' }}
       </h4>
       <span
         v-if="!child?.element && definitions?.length && !shared"
@@ -213,6 +214,10 @@ function edit(field: Field, event: Event): void {
         <FolderOpen />
       </ToolButton>
     </div>
+    <BoxModel
+      v-if="styleTarget && !stale && previews.has(key)"
+      :target="styleTarget"
+    />
     <span
       v-if="child?.slot"
       class="muted truncate"

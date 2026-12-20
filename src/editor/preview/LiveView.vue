@@ -5,6 +5,7 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import { readTextHits, type TextHit, textTarget } from '../../core/directText';
 import { previewEdits } from '../../core/utilities';
 import { Skeleton } from '../../ui';
+import { inspectionFrames } from './boxModel';
 import {
     childViews,
     componentHeights,
@@ -224,7 +225,13 @@ function receive(event: MessageEvent): void {
                       hit.value === (props.source.slots?.[hit.key] ?? entry.slots![hit.key]),
               )
             : [];
-        childViews.set(props.layerId, readChildren(entry, event.data.sites, event.data.media));
+        const children = readChildren(entry, event.data.sites, event.data.media);
+
+        for (const child of children) {
+            inspectionFrames.set(child, frame.value);
+        }
+
+        childViews.set(props.layerId, children);
 
         return;
     }

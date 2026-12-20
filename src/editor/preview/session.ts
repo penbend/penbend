@@ -66,6 +66,7 @@ export function slotInitial(
 }
 
 export type ChildView = Box & {
+    classLabel?: string;
     repeated?: boolean;
     slotLabel?: string;
     parentId?: string;
@@ -97,6 +98,43 @@ export const inlineWidths = shallowReactive(new Map<string, number>());
 export const horizontalOverflow = shallowReactive(new Set<string>());
 export const childViews = shallowReactive(new Map<string, ChildView[]>());
 
+const layoutUtilities = new Set(
+    'flex grid block inline hidden relative absolute sticky fixed contents container group peer grow shrink truncate isolate'.split(
+        ' ',
+    ),
+);
+const utilityPrefixes = new Set(
+    [
+        'w h bg text border rounded shadow gap space flex grid items justify self col row overflow font',
+        'ring transition cursor object inset aspect leading tracking z opacity min max size place content',
+        'align divide box pointer whitespace select top left bottom right',
+    ]
+        .join(' ')
+        .split(' '),
+);
+
+// Keep source tag names intact for editing. Prefer a descriptive class over a
+// generic wrapper name, excluding utility classes and generated scope tokens.
+function wrapperLabel(classes: unknown, site: Site): string | undefined {
+    if (site.name !== 'div' || typeof classes !== 'string') {
+        return;
+    }
+
+    const utilities = site.element?.classes?.fields.map((field) => field.current);
+
+    return classes
+        .slice(0, 512)
+        .split(/\s+/)
+        .find(
+            (name) =>
+                /^[a-zA-Z][\w-]{0,62}$/.test(name) &&
+                ! layoutUtilities.has(name) &&
+                ! /^[pm][trblxyse]?-/.test(name) &&
+                ! utilityPrefixes.has(name.split('-')[0]) &&
+                ! utilities?.includes(name),
+        );
+}
+
 export function readChildren(
     entry: EntrySource,
     items: unknown[],
@@ -107,6 +145,7 @@ export function readChildren(
     const hits = new Map<
         string,
         Box & {
+            classes?: unknown;
             spacing?: number;
             fields?: unknown;
             style?: Record<string, unknown>;
@@ -184,6 +223,7 @@ export function readChildren(
             h: height,
             id,
             name: site.name,
+            classLabel: wrapperLabel(hit.classes, site),
             line: site.line,
             fields,
             locked,

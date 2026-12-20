@@ -58,12 +58,35 @@ for (const [extension, source] of Object.entries(fixtures)) {
             window.frames[0].postMessage({ action: 'props', ...options }, '*');
         }, options);
         const buttons = page.frameLocator('iframe').locator('button');
+        await page.frames()[1].addStyleTag({content: `
+            @layer base { nav button { padding: 66px; min-height: 7px } }
+            nav { display: flex; padding: 0 12px; gap: 3px }
+            nav > button { padding: 0 9px; margin-top: auto; min-height: 35px; border: 1px solid }
+            button {min-height: 4px; padding: 20px}
+            @media (max-width: 1px) { button { margin: 99px } }
+        `});
         await send({values: {items}});
         await buttons.nth(1).waitFor();
         await page.waitForFunction(() => window.messages.some(message => message.sites?.length));
         const hits = await page.evaluate(() => window.messages.find(message => message.sites?.length).sites);
         const recent = hits.find(hit => hit.label === 'Recent');
         assert.equal(recent.texts.find(text => text.key === '$item').value, 'Recent');
+        const box = await page.evaluate(id => new Promise(resolve => {
+            const {port1, port2} = new MessageChannel();
+            port1.onmessage = event => resolve(event.data);
+            window.frames[0].postMessage({action: 'inspect-box', id}, '*', [port2]);
+            setTimeout(() => resolve(null), 1200);
+        }), recent.id);
+        assert.equal(box?.tag, 'button');
+        assert.equal(box.padding[1], 9);
+        assert.equal(box.border[0], 1);
+        assert.equal(box.minHeight, '35px');
+        assert.equal(box.parentGap, '3px');
+        assert.ok(box.rules.some(rule => rule.selector === 'nav > button' && rule.value === 'auto'));
+        assert.ok(!box.rules.some(rule => /(?:99|66|20|4|7)px/.test(rule.value)));
+        assert.ok(box.rules.some(rule => rule.value === '3px' && rule.fromParent));
+        assert.ok(await buttons.first().evaluate(el => Array.from(el.ownerDocument.styleSheets)
+            .every(sheet => Array.from(sheet.cssRules).every(rule => !rule.cssText.includes('--penbend-inspect')))));
         await send({
             values: {items: [...items].reverse()},
             itemLabels: { [recent.id]: 'History' },

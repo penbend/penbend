@@ -2,6 +2,7 @@
 import { ChevronRight, RotateCcw } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
+import { paddingReading } from '../../core/elementStyle';
 import { layoutFields } from '../../core/layout';
 import { inheritedUtility, type Utility } from '../../core/utilities';
 import { ColorSwatch, SelectControl, ToolButton } from '../../ui';
@@ -111,12 +112,8 @@ function computedValue(field: Utility): string | undefined {
         return '';
     }
 
-    if (field.property === 'padding' || field.property === 'padding-block') {
-        return style['padding-top'];
-    }
-
-    if (field.property === 'padding-inline') {
-        return style['padding-left'];
+    if (['padding', 'padding-block', 'padding-inline'].includes(field.property)) {
+        return paddingReading(style, field.property);
     }
 
     return style[field.property as keyof ElementStyle];
@@ -320,7 +317,9 @@ function computedValue(field: Utility): string | undefined {
     grid-column: 2/-1;
 }
 .reading {
-    width: 55px;
+    min-width: 55px;
+    max-width: 94px;
+    white-space: normal;
     text-align: end;
     font-variant-numeric: tabular-nums;
 }

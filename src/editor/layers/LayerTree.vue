@@ -183,7 +183,7 @@ const rows = computed(() => {
                 child: currentChild.id,
                 dim: !! slots,
                 icon: currentChild.repeated ? Repeat2 : siteIcon(currentChild),
-                name: currentChild.name,
+                name: currentChild.classLabel ?? currentChild.name,
                 title: currentChild.name + ' · line ' + currentChild.line,
                 hint:
                     currentChild.element?.label ??

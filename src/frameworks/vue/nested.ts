@@ -1,6 +1,7 @@
 import { type StaticStyle, styleEdit } from '../../core/elementStyle.ts';
 import { encode } from '../../core/encode.ts';
 import { type ClassList, replaceUtilities, splitEdits } from '../../core/utilities.ts';
+import { type JSXSite, reactEdits } from '../react/patch.ts';
 
 import type { PropValue } from '../../core/model';
 export type NestedValues = Record<string, Record<string, PropValue>>
@@ -8,6 +9,8 @@ export type TextSource =
     | { kind: 'literal'; start: number; end: number; value: string; close: number }
     | { kind: 'prop'; key: string }
 export type Site = {
+    jsx?: JSXSite
+    importName?: string
     selectionParent?: string
     slot?: string
     namedTexts?: Record<string, Extract<TextSource, { kind: 'literal' }>>
@@ -34,6 +37,7 @@ export type Site = {
     attrs: { key: string; raw: string; locked: boolean; start: number; end: number }[]
 }
 export type EntrySource = {
+    framework?: 'react' | 'vue'
     slots?: Record<string, string>
     source: string
     sites: Site[]
@@ -56,7 +60,7 @@ export function patchEntry(entry: EntrySource, values: NestedValues) {
     for (const site of [...sites].reverse()) {
         if (! values[site.id]) continue;
         const edits: { start: number; end: number; text: string }[] = [];
-        let end = source.indexOf('>', site.insert) + 1;
+        let end = site.jsx?.openingEnd ?? source.indexOf('>', site.insert) + 1;
         const changesForSite = { ...values[site.id] };
         for (const key of Object.keys(changesForSite)) {
             if (key !== '$text' && ! key.startsWith('$slot-')) continue;
@@ -73,10 +77,13 @@ export function patchEntry(entry: EntrySource, values: NestedValues) {
                 throw Error('Unsupported text edit.');
             delete changesForSite[key];
             end = Math.max(end, target.close);
-            const text = encode(value).replaceAll('{', '&#123;').replaceAll('}', '&#125;');
+            const text = site.jsx?.textExpression ? JSON.stringify(value) :
+                encode(value).replaceAll('{', '&#123;').replaceAll('}', '&#125;');
             edits.push({ start: target.start, end: target.end, text });
         }
-        if (site.element) {
+        if (entry.framework === 'react') {
+            edits.push(...reactEdits(site, changesForSite));
+        } else if (site.element) {
             const { utilities, styles } = splitEdits(changesForSite);
             if (Object.keys(utilities).length) {
                 const list = site.element.classes;

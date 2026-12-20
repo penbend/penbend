@@ -6,9 +6,11 @@ import postcss from 'postcss';
 
 import { normalizedToken, type Theme, tokenKind } from '../../core/theme.ts';
 import { capabilities, isReact } from '../adapter.ts';
+import { planReactImports } from '../react/imports.ts';
+import { inspectReact, reactComponent, usageFields } from '../react/inspect.ts';
+import { instrumentReact, markReactPropText } from '../react/instrument.ts';
 import { reactPreview } from '../react/preview.ts';
 import { planImports } from '../vue/componentImports.ts';
-import { frameFiles } from '../vue/generateVue.ts';
 import { instrumentEntry, markPropText } from '../vue/instrument.ts';
 import {
     type EntrySource,
@@ -20,9 +22,9 @@ import { vuePreview } from '../vue/preview.ts';
 import { declaredProps } from '../vue/props.ts';
 import { createdComponents } from '../vue/structure.ts';
 import { restructure } from '../vue/transform.ts';
-import { fileAt, indexable, previewFile, type Project } from './project.ts';
+import { frameFiles } from './creation.ts';
+import { fileAt, indexable, type Project } from './project.ts';
 import {
-    canIndex,
     canPreview,
     resolveColor,
     type Token,
@@ -85,7 +87,7 @@ function proposedEntry(
     const patched = patchEntry(entry, edits);
     if (! patched.changes.length && (! structure || patched.code === before))
         throw Error('No source changes selected.');
-    const next = instrumentEntry(patched.code, utilities);
+    const next = (entry.framework === 'react' ? instrumentReact : instrumentEntry)(patched.code, utilities);
     const updated = targets(next.entry);
     if (
         updated.length !== original.length ||
@@ -178,14 +180,13 @@ export async function buildPreview(
     const adapters = { vue: vuePreview, react: reactPreview };
     const adapter = adapters[features.framework];
     const react = features.framework === 'react';
-    if (! adapter.capabilities.sourceEdits && (proposal || virtual || observation)) throw Error('React supports canvas previews and instance props only.');
     if (proposal && 'draft' in proposal && createdComponents(proposal.draft).length) {
-        virtual = new Map([...(virtual ?? []), ...(await frameFiles(project, proposal.draft))]);
+        virtual = new Map([...(virtual ?? []), ...(await frameFiles(project, proposal.draft, path))]);
     }
     const locate = (path: string) =>
         virtual?.has(join(root, path)) ? join(root, path) : fileAt(root, path);
     const sourceOf = (file: string) => virtual?.get(file) ?? readFile(file, 'utf8');
-    const component = react ? await previewFile(root, path) : await locate(path);
+    const component = await locate(path);
     const style = css ? await fileAt(root, css) : undefined;
     const stylesheet = proposal && 'stylesheet' in proposal ? proposal.stylesheet : undefined;
     const styleText = style ? (stylesheet ?? (await readFile(style, 'utf8'))) : undefined;
@@ -227,7 +228,7 @@ export async function buildPreview(
     if (tailwind && virtual) {
         const { Scanner } = await import('@tailwindcss/oxide');
         const scanner = new Scanner({ sources: [] });
-        const sources = Array.from(virtual.values(), (content) => ({ content, extension: 'vue' }));
+        const sources = Array.from(virtual, ([path, content]) => ({ content, extension: path.split('.').at(- 1)! }));
         candidates.push(
             ...scanner.scanFiles(sources).filter((name) => /^[a-zA-Z0-9._:-]{1,120}$/.test(name)),
         );
@@ -236,15 +237,22 @@ export async function buildPreview(
         ? styleText + '\n@source inline("' + candidates.join(' ') + '");\n'
         : stylesheet;
     const entry = join(root, '__canvas_preview__.js');
-    const boot = await readFile(new URL(react ? '../react/boot.js' : '../vue/boot.js', import.meta.url), 'utf8');
+    const reactSource = react ? await sourceOf(component) : '';
+    const boot = await readFile(new URL('./boot.js', import.meta.url), 'utf8') + '\n' + await readFile(new URL(react ? '../react/boot.js' : '../vue/boot.js', import.meta.url), 'utf8');
     const previewEntry = adapter.entry({
         component, style, boot, path,
         setup: project.setup ? join(root, project.setup) : undefined,
-        source: react ? await sourceOf(component) : '',
+        source: reactSource,
     });
     let original: EntrySource | undefined;
     const inserted = new Set<string>();
     const directChildren = new Set<string>();
+    const reactChildren = new Map<string, Set<string>>();
+    const canvasFields = new Map<string, ReturnType<typeof usageFields>>();
+    const childBindings = new Map<string, { child: NonNullable<ReturnType<typeof inspectReact>>; file: string }>();
+    function markChild(id: string, text: string) {
+        return reactChildren.has(id) ? markReactPropText(text, reactChildren.get(id)) : markPropText(text);
+    }
     const references = new Map<string, string>();
     if (css && styleText) references.set(css, styleText);
     const dependencies = new Set<string>();
@@ -280,15 +288,24 @@ export async function buildPreview(
                         ),
                     ];
                 },
-                resolveId(id, importer) {
+                async resolveId(id, importer) {
                     if (virtual) {
                         const file = importer && id.startsWith('.') ? resolve(dirname(importer), id) : id;
                         if (virtual.has(file)) return file;
+                        if (importer && id.startsWith('.')) {
+                            const matches = ['.tsx', '.jsx'].map(ext => file + ext).filter(path => virtual.has(path));
+                            if (matches.length) {
+                                const existing = await this.resolve(id, importer, { skipSelf: true });
+                                if (matches.length > 1 || (existing && existing.id !== matches[0]))
+                                    throw Error('Ambiguous component import ' + id);
+                                return matches[0];
+                            }
+                        }
                     }
                     if (id === entry) return entry;
                 },
                 async transform(text, id) {
-                    if (id.endsWith('.vue') && canIndex(relative(root, id)))
+                    if (capabilities(id) && indexable(relative(root, id)))
                         references.set(relative(root, id), text);
                     if (
                         virtual &&
@@ -306,11 +323,10 @@ export async function buildPreview(
                         if (text !== observation.original)
                             changed('Shared component changed during preview. Refresh and retry.');
                         return directChildren.has(id)
-                            ? markPropText(observation.replacement)
+                            ? markChild(id, observation.replacement)
                             : observation.replacement;
                     }
-                    if (react) return;
-                    if (id !== component) return directChildren.has(id) ? markPropText(text) : undefined;
+                    if (id !== component) return directChildren.has(id) ? markChild(id, text) : undefined;
                     if (proposal && 'before' in proposal && proposal.before !== text)
                         throw Error('Vite transformed the original source. Use draft export.');
                     const structure =
@@ -326,7 +342,7 @@ export async function buildPreview(
                         );
                     const imports =
                         structure &&
-                        (await planImports(
+                        (await (react ? planReactImports : planImports)(
                             text,
                             id,
                             structure.steps,
@@ -334,7 +350,7 @@ export async function buildPreview(
                             async (specifier) => {
                                 const planned = resolve(dirname(id), specifier);
                                 if (specifier.startsWith('.') && virtual?.has(planned)) return planned;
-                                return (await this.resolve(specifier, id))?.id;
+                                return (await this.resolve(specifier, id, { skipSelf: false }))?.id;
                             },
                             async (file) => sourceOf(await locate(relative(root, file))),
                         ));
@@ -344,8 +360,8 @@ export async function buildPreview(
                               if (virtual?.get(file) !== '')
                                   throw Error('Review the extracted component together with its page.');
                               virtual.set(file, code);
-                          })
-                        : instrumentEntry(text, utilities);
+                          }, react)
+                        : (react ? instrumentReact : instrumentEntry)(text, utilities);
                     if (structure?.reviewed && structure.reviewed !== hash(parsed.entry.source))
                         changed('The component imports changed. Refresh the preview and review again.');
                     if (imports)
@@ -381,8 +397,23 @@ export async function buildPreview(
                                 const resolved =
                                     specifier.startsWith('.') && virtual?.has(planned)
                                         ? { id: planned }
-                                        : await this.resolve(specifier, id);
-                                if (resolved?.id.endsWith('.vue')) {
+                                        : await this.resolve(specifier, id, { skipSelf: false });
+                                if (react && resolved && isReact(resolved.id)) {
+                                    const file = await locate(relative(root, resolved.id));
+                                    const childSource = await sourceOf(file);
+                                    const child = inspectReact(childSource, site.importName);
+                                    if (child) {
+                                        // Only open a shared file when its selectable export is this exact usage.
+                                        if (child.name === 'default' || reactComponent(childSource)?.name === child.name)
+                                            componentPath = relative(root, file);
+                                        directChildren.add(file);
+                                        const names = reactChildren.get(file) ?? new Set<string>();
+                                        names.add(child.name);
+                                        reactChildren.set(file, names);
+                                        childBindings.set(site.name, { child, file });
+                                        if (child.children) outlets = ['default'];
+                                    }
+                                } else if (! react && resolved?.id.endsWith('.vue')) {
                                     const file = await locate(relative(root, resolved.id));
                                     componentPath = relative(root, file);
                                     directChildren.add(file);
@@ -400,6 +431,11 @@ export async function buildPreview(
                         }
                         const { outlets, ...declaration } = declarations.get(site.name)!;
                         Object.assign(site, declaration);
+                        const binding = childBindings.get(site.name);
+                        if (binding) {
+                            const fields = usageFields(binding.child, site, binding.file);
+                            site.props = Object.fromEntries(fields.map(f => [f.key, f.kind]));
+                        }
                         if (site.slotTemplates && outlets?.length)
                             site.emptySlots = outlets.filter((key) => site.slotTemplates![key] !== null);
                     }
@@ -407,6 +443,10 @@ export async function buildPreview(
                         proposal && 'edits' in proposal
                             ? proposedEntry(parsed.entry, proposal, utilities, requested)
                             : parsed;
+                    for (const site of result.entry.sites) {
+                        const binding = childBindings.get(site.name);
+                        if (binding) canvasFields.set(site.id, usageFields(binding.child, site, binding.file));
+                    }
                     references.set(path, result.entry.source);
                     original = result.entry;
                     return result.code;
@@ -551,12 +591,13 @@ export async function buildPreview(
         }
     }
     return {
-        theme: react ? undefined : theme,
+        theme,
+        exportName: react ? reactComponent(reactSource)?.name : undefined,
         inputs: [...inputs.entries()].sort(([a], [b]) => a.localeCompare(b)),
         dependencies: [...dependencies].sort(),
         relation: usage.relation,
         diagnostics,
-        js: chunks[0].code,
+        js: (react ? 'window.$canvasFields=' + JSON.stringify(Object.fromEntries(canvasFields)) + ';\n' : '') + chunks[0].code,
         css: sheet,
         colors,
         entry: original,
@@ -595,7 +636,7 @@ export async function applyPreview(
     reviewedBuild?: string,
 ) {
     if (
-        ! path.endsWith('.vue') ||
+        ! capabilities(path)?.sourceEdits ||
         ! edits ||
         typeof edits !== 'object' ||
         (Array.isArray(edits) && edits.length > 0)
@@ -606,7 +647,7 @@ export async function applyPreview(
     return reviewedWrite(project, path, version, canWrite, async (before) => {
         const preview = await buildPreview(project, path, { before, edits, structure });
         if (! preview.entry || preview.entry.source === before)
-            throw Error('Unable to verify the updated Vue source.');
+            throw Error('Unable to verify the updated component source.');
         if (reviewedBuild !== undefined && fingerprint(preview) !== reviewedBuild)
             throw new SourceConflict(
                 'The compiled result changed since visual review. Refresh previews and review again.',
@@ -666,7 +707,7 @@ async function reviewedWrite<T>(
         if (createHash('sha256').update(bytes).digest('hex') !== version)
             throw new SourceConflict(
                 'Source changed on disk. Your draft is intact. Download it before refreshing previews.',
-                path.endsWith('.vue') ? bytes.toString('utf8') : undefined,
+                capabilities(path)?.sourceEdits ? bytes.toString('utf8') : undefined,
             );
         return { file, before: bytes.toString('utf8') };
     }

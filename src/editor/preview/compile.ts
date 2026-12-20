@@ -1,22 +1,32 @@
 import { babelParse, compileScript, compileStyle, compileTemplate, parse } from '@vue/compiler-sfc';
 import { transform } from 'sucrase';
 
+import { isReact } from '../../frameworks/adapter.ts';
+import { inspectReact, reactComponent, usageFields } from '../../frameworks/react/inspect.ts';
+import { instrumentReact, markReactPropText } from '../../frameworks/react/instrument.ts';
 import { instrumentEntry, markPropText } from '../../frameworks/vue/instrument.ts';
 import { sandboxDocument } from './document.ts';
 
 import type { EntrySource } from '../../frameworks/vue/nested.ts';
 
-export type Bundle = { entry?: EntrySource; files: string[]; factory: string; css: string }
+type Component = NonNullable<ReturnType<typeof reactComponent>>;
+export type Bundle = {
+    react?: { component: Component; fields: Record<string, Component['fields']>; path: string };
+    entry?: EntrySource;
+    files: string[];
+    factory: string;
+    css: string;
+};
 
 export function resolveLocal(from: string, spec: string) {
     const parts = from.split('/').slice(0, - 1);
-    if (! /^\.\.?\//.test(spec) || ! /\.(?:vue|css|ts|js)$/.test(spec) || /[?#\\]/.test(spec))
+    if (! /^\.\.?\//.test(spec) || ! /\.(?:vue|css|tsx?|jsx?)$/.test(spec) || /[?#\\]/.test(spec))
         throw Error(
             'Unsupported import ' +
                 spec +
                 ' in ' +
                 from +
-                '. Use relative Vue, CSS, JS or TS files with extensions.',
+                '. Use relative component, CSS, JS or TS files with extensions.',
         );
     for (const part of spec.split('/')) {
         if (part === '.') continue;
@@ -79,13 +89,74 @@ export async function bundlePreview(
         styles: string[] = [];
     let original: EntrySource | undefined;
     const directChildren = new Set<string>();
+    const react = isReact(entry);
+    let meta: Bundle['react'];
+    const children = new Map<string, Set<string>>();
+    const sources = new Map<string, string>();
+    async function get(path: string) {
+        const saved = sources.get(path);
+        if (saved !== undefined) return saved;
+        const text = await read(path);
+        if (text == null) throw Error('Missing file ' + path);
+        sources.set(path, text);
+        return text;
+    }
+    async function dependency(from: string, spec: string) {
+        if (! react || ! /^\.\.?\//.test(spec) || /\.[\w]+$/.test(spec)) return resolveLocal(from, spec);
+        for (const suffix of [
+            '.tsx',
+            '.jsx',
+            '.ts',
+            '.js',
+            '/index.tsx',
+            '/index.jsx',
+            '/index.ts',
+            '/index.js',
+        ]) {
+            const file = resolveLocal(from, spec + suffix);
+            try {
+                await get(file);
+                return file;
+            } catch {
+                // A pinned GitHub tree or user-selected directory can omit any candidate.
+            }
+        }
+        throw Error('Missing local dependency ' + spec);
+    }
     let remaining = 4_000_000;
     async function add(path: string): Promise<number> {
         if (files.includes(path)) return files.indexOf(path);
         if (files.length >= 60) throw Error('Preview exceeds 60 dependencies.');
         const index = files.push(path) - 1;
-        let source = await read(path);
-        if (instrument && path === entry) {
+        let source = await get(path);
+        if (react && path === entry) {
+            const component = reactComponent(source);
+            if (! component) throw Error('Choose a default or single named component.');
+            meta = { component, fields: {}, path };
+            if (instrument) {
+                const result = instrumentReact(source);
+                original = result.entry;
+                source = result.code;
+                for (const site of original.sites) {
+                    const spec = result.imports.get(site.name);
+                    if (! spec?.startsWith('.')) continue;
+                    const file = await dependency(path, spec);
+                    if (! isReact(file)) continue;
+                    const child = inspectReact(await get(file), site.importName);
+                    if (! child) continue;
+                    const exports = children.get(file) ?? new Set<string>();
+                    exports.add(child.name);
+                    children.set(file, exports);
+                    // A repository patch can replace existing static props only.
+                    const fields = usageFields(child, site, file).filter((f) =>
+                        site.attrs.some((a) => a.key === f.key && ! a.locked),
+                    );
+                    site.props = Object.fromEntries(fields.map((f) => [f.key, f.kind]));
+                    meta.fields[site.id] = fields;
+                }
+            }
+        } else if (react && children.has(path)) source = markReactPropText(source, children.get(path));
+        else if (instrument && path === entry) {
             const result = instrumentEntry(source);
             for (const spec of result.imports.values())
                 if (spec.startsWith('.')) directChildren.add(resolveLocal(path, spec));
@@ -99,7 +170,13 @@ export async function bundlePreview(
             : path.endsWith('.css')
               ? { code: '', css: source }
               : { code: source, css: '' };
-        const js = transform(code, { transforms: ['typescript'], disableESTransforms: true }).code;
+        const js = transform(code, {
+            transforms: isReact(path) ? ['typescript', 'jsx'] : ['typescript'],
+            jsxPragma: 'PreviewReact.React.createElement',
+            jsxFragmentPragma: 'PreviewReact.React.Fragment',
+            production: true,
+            disableESTransforms: true,
+        }).code;
         const imports = new Map<string, number>();
         for (const n of babelParse(js, { sourceType: 'module' }).program.body) {
             if (
@@ -109,8 +186,8 @@ export async function bundlePreview(
             )
                 continue;
             const spec = n.source?.value;
-            if (! spec || spec === 'vue') continue;
-            imports.set(spec, await add(resolveLocal(path, spec)));
+            if (! spec || spec === (react ? 'react' : 'vue')) continue;
+            imports.set(spec, await add(await dependency(path, spec)));
         }
         styles.push(css);
         const compiled = transform(js, { transforms: ['imports'], disableESTransforms: true }).code;
@@ -130,18 +207,35 @@ export async function bundlePreview(
             const [execute,deps]=modules[i]
             const m=cache[i]={exports:{}}
             execute(key=>{
-                if(key==='vue')return Vue
+                ${react ? 'if(key===\'react\')return PreviewReact.React' : 'if(key===\'vue\')return Vue'}
                 if(!Object.hasOwn(deps,key))throw Error('Unknown import '+key)
                 return load(deps[key])
             },m.exports,m)
             return m.exports
         }
-        return load(0).default
+        return load(0)[${JSON.stringify(meta?.component.name ?? 'default')}]
     })()`;
-    return { entry: original, factory, files, css: styles.join('\n') };
+    return { react: meta, entry: original, factory, files, css: styles.join('\n') };
 }
 
 export function previewDocument(bundle: Bundle, runtime: string, boot: string) {
+    if (bundle.react) {
+        const { component, fields, path } = bundle.react;
+        return sandboxDocument(
+            runtime,
+            boot,
+            'window.$canvasFields=' + JSON.stringify(fields) + ';',
+            'document.head.appendChild(document.createElement("style")).textContent=' +
+                JSON.stringify(bundle.css),
+            'mountReact(' +
+                bundle.factory +
+                ',PreviewReact.React,PreviewReact.createRoot,' +
+                JSON.stringify(component.fields) +
+                ',undefined,' +
+                JSON.stringify(path) +
+                ')',
+        );
+    }
     return sandboxDocument(
         runtime,
         boot,

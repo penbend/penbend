@@ -1,17 +1,18 @@
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import { canIndex } from '../shared/scan.ts';
-import { type Project, SourceConflict } from '../shared/vite.ts';
+import { creationKey } from '../../core/creation.ts';
+import { canPreview } from './scan.ts';
+import { type Project, SourceConflict } from './vite.ts';
 
 export async function destination(project: Project, path: string, page: boolean, existing = false) {
     if (
         typeof path !== 'string' ||
         path.length > 400 ||
-        ! canIndex(path) ||
-        ! /^(?:[\w-]+\/)+[A-Z][a-zA-Z0-9]*\.vue$/.test(path)
+        ! canPreview(path) ||
+        ! /^(?:[\w-]+\/)+[A-Z][a-zA-Z0-9]*\.(vue|jsx|tsx)$/.test(path)
     )
-        throw Error('Use an existing project folder and a PascalCase Vue filename.');
+        throw Error('Use an existing project folder and a PascalCase .vue, .jsx or .tsx filename.');
     const parts = dirname(path).toLowerCase().split('/');
     if (
         page
@@ -24,10 +25,8 @@ export async function destination(project: Project, path: string, page: boolean,
     const folder = dirname(file);
     if ((await realpath(folder)) !== folder || ! (await lstat(folder)).isDirectory())
         throw Error('Choose a project folder without links.');
-    if (
-        ! existing &&
-        (await readdir(folder)).some((name) => name.toLowerCase() === basename(path).toLowerCase())
-    )
+    const target = creationKey(basename(path));
+    if (! existing && (await readdir(folder)).some(name => creationKey(name) === target))
         throw new SourceConflict(path + ' already exists. Choose another filename.');
     return file;
 }

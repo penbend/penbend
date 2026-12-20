@@ -6,6 +6,7 @@ export type Entry = {
     name: string
     path: string
     type: 'page' | 'component' | 'css'
+    exportName?: string
     uses: string[]
     tokens: Token[]
 }
@@ -22,6 +23,19 @@ const ignored = new Set([
 ]);
 export function canIndex(path: string) {
     return /\.(vue|css)$/i.test(path) && canPreview(path);
+}
+export function indexable(path: string) {
+    return canIndex(path) || (/\.[jt]sx$/.test(path) && canPreview(path) && ! /\.(test|spec|stories)\.[jt]sx$/.test(path));
+}
+export async function inspectFile(path: string, text: string) {
+    const item = catalogFile(path, text);
+    if (/\.[jt]sx$/.test(path)) {
+        const { reactComponent } = await import('../react/inspect.ts');
+        const component = reactComponent(text);
+        if (! component) return;
+        item.exportName = component.name;
+    }
+    return item;
 }
 export function canPreview(path: string) {
     const parts = path.toLowerCase().split(/[\\/]/);
@@ -59,7 +73,9 @@ export function catalogFile(path: string, source: string): Entry {
         }
     }
     if (type === 'css') css(source, 0);
-    else if (! /\.[jt]sx$/.test(name)) {
+    else if (/\.[jt]sx$/.test(name)) {
+        for (const [, tag] of source.matchAll(/<([A-Z]\w*)[\s/>]/g)) uses.add(tag);
+    } else {
         const ast = parse(source, { parseMode: 'sfc' });
         for (const n of ast.children) {
             if (n.type !== 1) continue;

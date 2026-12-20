@@ -115,3 +115,20 @@ test('clicking to insert a preview leaves existing layers visible', async () => 
     assert.equal(placePreview(page, separate), false);
     assert.equal(separate.x, 0);
 });
+
+test('pinned React preview bundles local JSX, TSX, CSS and named imports without running user code', async () => {
+    const files = new Map([
+        ['studio/Home.jsx', 'import { Notice } from "./Notice"; import "./theme.css"; export default () => <Notice title="Hello" />'],
+        ['studio/Notice.tsx', 'export function Notice({title}: {title: string}) {return <p>{title}</p>}'],
+        ['studio/theme.css', 'p {color: orange}'],
+    ]);
+    const bundle = await bundlePreview('studio/Home.jsx', async path => files.get(path)!, true);
+    assert.deepEqual(bundle.files, [...files.keys()]);
+    assert.equal(bundle.react?.component.name, 'default');
+    assert.equal(bundle.entry?.sites[0].props?.title, 'string');
+    assert.match(bundle.css, /orange/);
+    assert.match(bundle.factory, /PreviewReact.React.createElement/);
+    assert.match(bundle.factory, /\$canvasRoot/);
+    assert.match(previewDocument(bundle, '', ''), /mountReact/);
+    await assert.rejects(bundlePreview('studio/Home.jsx', async () => 'import "untrusted-package";export default () => <p/>'), /Unsupported/);
+});

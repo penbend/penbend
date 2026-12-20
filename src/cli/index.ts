@@ -32,7 +32,7 @@ while (args.length) {
         cloud = url.origin;
     } else if (flag === '--help') {
         console.log('penbend [--files folder] [--port number] [--cloud URL] [--project trusted-folder [--css relative.css] [--write]] ...');
-        console.log('Run inside a trusted Vue or React Vite project. Saved folders reopen read-only. Use --project . --write for reviewed Vue edits.');
+        console.log('Run inside a trusted Vue or React Vite project. Saved folders reopen read-only. Use --project . --write for reviewed Vue or React edits.');
         process.exit(0);
     } else throw Error('Unknown option: ' + flag);
 }

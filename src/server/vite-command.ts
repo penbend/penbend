@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { capabilities } from '../frameworks/adapter.ts';
+import { componentInputs } from '../frameworks/shared/creation.ts';
 import { renderShared } from '../frameworks/shared/vite.ts';
 import {
     applyPreview,
@@ -12,7 +12,6 @@ import {
     SourceConflict,
     viteProject,
 } from '../frameworks/shared/vite.ts';
-import { componentInputs } from '../frameworks/vue/generateVue.ts';
 import { applyChanges, pendingChanges, resolveChanges } from './changeRecovery.ts';
 import { reviewChanges } from './changeSet.ts';
 import { buildImpact } from './impact.ts';
@@ -76,7 +75,7 @@ try {
         )
             throw new SourceConflict('An update was interrupted. Open Local Vite to recover it first.');
         if (action === 'batch' && (await pendingCreation(project, storage)))
-            throw new SourceConflict('A creation was interrupted. Open New Vue files to recover first.');
+            throw new SourceConflict('A creation was interrupted. Open New files to recover first.');
         switch (action) {
             case 'batch':
                 result = await applyChanges(
@@ -148,7 +147,7 @@ try {
         if ('stylesheet' in result && result.stylesheet) {
             const { path, patch } = result.stylesheet;
             respond({ ...result, stylesheet: { path, patch }, writable: canWrite() });
-        } else respond({ ...result, writable: (typeof target !== 'string' || capabilities(target)?.sourceEdits !== false) && canWrite() });
+        } else respond({ ...result, writable: canWrite() });
     }
 } catch (error) {
     respond({

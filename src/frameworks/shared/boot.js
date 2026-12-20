@@ -1,0 +1,454 @@
+// Both sandbox renderers report the same canvas geometry and handle the
+// same edit gestures. Only rendering and resolving live refs are framework-specific.
+window.startCanvas = function startCanvas(createRenderer) {
+    const report = (message) => parent.postMessage({ preview: true, ...message }, '*')
+    const fail = (error) => report({ error: String(error?.message || error).slice(0, 250) })
+    window.addEventListener('error', (e) => fail(e.message))
+    window.addEventListener('unhandledrejection', (e) => fail(e.reason))
+    try {
+        const refs = new Map()
+        function computedStyle(el) {
+            const s = getComputedStyle(el)
+            const values = {}
+            for (const name of [
+                'padding-top',
+                'padding-right',
+                'padding-bottom',
+                'padding-left',
+                'font-size',
+                'font-weight',
+                'font-family',
+                'font-style',
+                'letter-spacing',
+                'line-height',
+                'text-align',
+                'text-decoration-line',
+                'border-radius',
+                'opacity',
+                'gap',
+                'width',
+                'height',
+                'display',
+                'direction',
+                'flex-direction',
+                'flex-wrap',
+                'grid-template-columns',
+                'justify-content',
+                'align-items',
+            ])
+                values[name] = s.getPropertyValue(name)
+            values.color = s.color
+            values['background-color'] = s.backgroundColor
+            return values
+        }
+        function spacingUnit(el) {
+            const raw = getComputedStyle(el).getPropertyValue('--spacing').trim()
+            if (/^[.\d]+px$/.test(raw)) return parseFloat(raw)
+            if (/^[.\d]+rem$/.test(raw))
+                return parseFloat(raw) * parseFloat(getComputedStyle(document.documentElement).fontSize)
+        }
+        const callbacks = new Map()
+        const pageLabels = new Map()
+        // Locate a caller-supplied label in the rendered child, even when a
+        // design system wraps it. Ambiguous text stays editable in the inspector.
+        function labelNode(el, id, key) {
+            const labels = pageLabels.get(id)
+            const value = labels?.get(key)
+            if (!value || [...labels.values()].filter((v) => v === value).length !== 1) return
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+            let match
+            while (walker.nextNode()) {
+                const n = walker.currentNode
+                if (n.data.trim() !== value) continue
+                if (match) return
+                match = n
+            }
+            return match
+        }
+        const projected = new Map()
+        // The sandbox lays out a measured box for each canvas layer. The editor
+        // draws the live, editable subtree at the resulting location.
+        let measureSlots = false
+        let measureComponent = false
+        // Keep preview sizing outside the observed subtree. Natural size
+        // measurements must not trigger another mutation and measurement.
+        const sizing = document.createElement('style')
+        document.head.append(sizing)
+        const naturalSizing = document.createElement('style')
+        naturalSizing.textContent = '#preview > :only-child {width:max-content!important}'
+        document.head.append(naturalSizing)
+        naturalSizing.disabled = true
+        const projectedLayers = new Map()
+        function layerBoxes() {
+            return Array.from(projectedLayers).flatMap(([id, vnode]) => {
+                const el = vnode.el
+                if (!el?.isConnected || getComputedStyle(el).visibility !== 'visible') return []
+                const { x, y, width: w, height: h } = el.getBoundingClientRect()
+                return w && h ? [{ id, x, y, w, h, color: getComputedStyle(el).color }] : []
+            })
+        }
+        // Follow the root at the actual canvas width, including line wrapping.
+        // Never feed document.scrollHeight back into the iframe: it cannot shrink.
+        let lastWidth, lastHeight, lastViewport
+        let feedback = 0
+        function componentSize() {
+            if (!measureComponent) return {}
+            const roots = document.getElementById('preview').children
+            if (roots.length !== 1) return {}
+            const el = roots[0]
+            const height = Math.ceil(el.getBoundingClientRect().bottom)
+            // Bound resize feedback for viewport-relative rules like calc(100vh + 8px).
+            if (innerWidth !== lastWidth || innerHeight === lastViewport || height === innerHeight)
+                feedback = 0
+            else if (innerHeight === lastHeight) feedback++
+            lastWidth = innerWidth
+            lastViewport = innerHeight
+            if (feedback > 2) return { componentHeight: lastHeight }
+            lastHeight = height
+            return { componentHeight: height }
+        }
+        function inlineSize() {
+            if (!measureSlots || compare) return {}
+            const roots = document.getElementById('preview').children
+            const el = roots.length === 1 && roots[0]
+            if (!el || !getComputedStyle(el).display.startsWith('inline')) return {}
+            sizing.disabled = true
+            naturalSizing.disabled = false
+            const natural = el.getBoundingClientRect()
+            naturalSizing.disabled = true
+            sizing.disabled = false
+            return { inlineWidth: Math.ceil(natural.width) }
+        }
+        function slotBoxes() {
+            return Array.from(projected).flatMap(([name, vnode]) => {
+                const text = vnode.el
+                if (!text?.isConnected || !text.parentElement || text.nodeType !== Node.TEXT_NODE)
+                    return []
+                if (getComputedStyle(text.parentElement).visibility !== 'visible') return []
+                const range = document.createRange()
+                range.selectNodeContents(text)
+                const { x, y, width: w, height: h } = range.getBoundingClientRect()
+                const style = getComputedStyle(text.parentElement)
+                return [
+                    {
+                        key: name,
+                        value: text.data,
+                        x,
+                        y,
+                        w,
+                        h,
+                        size: parseFloat(style.fontSize),
+                        weight: parseInt(style.fontWeight),
+                    },
+                ]
+            })
+        }
+        function textBox(el, key) {
+            const nodes = Array.from(el.childNodes).filter(
+                (n) => n.nodeType === Node.TEXT_NODE && n.data.trim(),
+            )
+            if (nodes.length !== 1) return []
+            return textBounds(nodes[0], key)
+        }
+        function textBounds(node, key) {
+            const el = node.parentElement
+            if (!el || getComputedStyle(el).visibility !== 'visible') return []
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            const { x, y, width: w, height: h } = range.getBoundingClientRect()
+            const s = getComputedStyle(el)
+            return [
+                {
+                    x,
+                    y,
+                    w,
+                    h,
+                    key,
+                    value: node.data.trim(),
+                    size: parseFloat(s.fontSize),
+                    weight: parseInt(s.fontWeight),
+                },
+            ]
+        }
+        // Replace just the text node for the duration of a gesture. Its parent
+        // still lays out the text, icons and other siblings using the project's CSS.
+        function textNode(target) {
+            if (target.scope === 'slot') return projected.get(target.key)?.el
+            const el = nodeOf(refs.get(target.id))
+            if (!(el instanceof Element)) return
+            if (target.scope === 'literal' && pageLabels.has(target.id))
+                return labelNode(el, target.id, target.key)
+            const labels =
+                target.scope === 'nested'
+                    ? [el, ...el.querySelectorAll('[data-canvas-prop]')].filter(
+                          (n) => n.getAttribute('data-canvas-prop') === target.key,
+                      )
+                    : [el]
+            const nodes = labels
+                .flatMap((label) => Array.from(label.childNodes))
+                .filter((n) => n.nodeType === Node.TEXT_NODE && n.data.trim() === target.value)
+            if (nodes.length < 2) return nodes[0]
+            // A single prop may be rendered in multiple places in a component.
+            return nodes.find((n) => {
+                const range = document.createRange()
+                range.selectNodeContents(n)
+                const { x, y } = range.getBoundingClientRect()
+                return Math.abs(x - target.x) < 2 && Math.abs(y - target.y) < 2
+            })
+        }
+        let endText
+        function editInPlace(target, port) {
+            endText?.()
+            const original = textNode(target)
+            if (!original?.isConnected || original.data.trim() !== target.value) {
+                port.postMessage({ action: 'cancel' })
+                port.close()
+                return
+            }
+            const editor = document.createElement('span')
+            editor.contentEditable = 'plaintext-only'
+            editor.setAttribute('role', 'textbox')
+            editor.setAttribute('aria-label', 'Edit ' + target.label)
+            editor.spellcheck = false
+            editor.style.cssText =
+                'all:unset;display:inline;white-space:pre-wrap;outline:none;cursor:text;user-select:text;-webkit-user-select:text;pointer-events:auto;caret-color:currentColor;min-width:1px'
+            if (getComputedStyle(original.parentElement).whiteSpace === 'nowrap')
+                editor.style.whiteSpace = 'pre'
+            editor.textContent = target.value
+            original.replaceWith(editor)
+            const capture = new AbortController()
+            const options = { capture: true, signal: capture.signal }
+            const send = (action) => port.postMessage({ action, value: editor.textContent })
+            endText = (action = 'cancel') => {
+                if (action) send(action)
+                endText = undefined
+                capture.abort()
+                editor.replaceWith(original)
+                port.close()
+                measure()
+            }
+            function done(commit) {
+                endText(commit ? 'commit' : 'cancel')
+            }
+            port.onmessage = () => done(true)
+            window.addEventListener(
+                'pointerdown',
+                (e) => {
+                    e.stopImmediatePropagation()
+                    if (!editor.contains(e.target)) {
+                        e.preventDefault()
+                        done(true)
+                    }
+                },
+                options,
+            )
+            window.addEventListener(
+                'click',
+                (e) => {
+                    e.stopImmediatePropagation()
+                    e.preventDefault()
+                },
+                options,
+            )
+            window.addEventListener(
+                'keydown',
+                (e) => {
+                    e.stopImmediatePropagation()
+                    if (e.isComposing) return
+                    if (['Enter', 'Escape', 'Tab'].includes(e.key)) {
+                        e.preventDefault()
+                        done(e.key !== 'Escape')
+                    }
+                },
+                options,
+            )
+            editor.addEventListener(
+                'beforeinput',
+                (e) => {
+                    if (e.isComposing) return
+                    if (['insertLineBreak', 'insertParagraph'].includes(e.inputType)) {
+                        e.preventDefault()
+                        done(true)
+                    } else if (
+                        e.data &&
+                        (e.data.length +
+                            editor.textContent.length -
+                            window.getSelection().toString().length >
+                            2000 ||
+                            /[\0\n\r]/.test(e.data))
+                    )
+                        e.preventDefault()
+                },
+                options,
+            )
+            editor.addEventListener(
+                'input',
+                () => {
+                    send('input')
+                    measure()
+                },
+                options,
+            )
+            editor.addEventListener('blur', () => done(true), options)
+            editor.focus({ preventScroll: true })
+            const range = document.createRange()
+            range.selectNodeContents(editor)
+            const selection = window.getSelection()
+            selection.removeAllRanges()
+            selection.addRange(range)
+        }
+        const renderer = createRenderer({
+            canvasRef, fail, committed, pageLabels, projected, projectedLayers,
+        })
+        const { nodeOf } = renderer
+        let queries = []
+        let pending = false
+        let ready = false
+        let measureOnly = false
+        function committed() {
+            if (measureOnly) {
+                const roots = document.getElementById('preview').children
+                const rect = roots.length === 1 && roots[0].getBoundingClientRect()
+                report({ measured: true, w: rect?.right, h: rect?.bottom })
+            } else {
+                ready = true
+                measure()
+            }
+        }
+        function measure() {
+            if (!ready || pending) return
+            pending = true
+            requestAnimationFrame(() => {
+                pending = false
+                if (!ready) return
+                renderer.beforeMeasure?.(refs)
+                const sites = []
+                for (const [id, vm] of refs) {
+                    const el = nodeOf(vm)
+                    if (!el?.getBoundingClientRect || !el.isConnected) continue
+                    const { x, y, width: w, height: h } = el.getBoundingClientRect()
+                    if (!w || !h) continue
+                    const box = { id, x, y, w, h }
+                    const fields = renderer.fieldsFor(vm, id)
+                    if (!fields) {
+                        sites.push({
+                            ...box,
+                            texts: textBox(el),
+                            style: computedStyle(el),
+                            spacing: spacingUnit(el),
+                            label: el.childElementCount ? '' : el.textContent.trim().slice(0, 44),
+                        })
+                    } else {
+                        const labels = [el, ...el.querySelectorAll('[data-canvas-prop]')].flatMap(
+                            (label) => {
+                                const key = label.getAttribute('data-canvas-prop')
+                                const field = fields.find((f) => f.key === key)
+                                if (typeof field?.initial !== 'string') return []
+                                return textBox(label, key).filter(
+                                    (hit) => hit.value === field.initial.trim(),
+                                )
+                            },
+                        )
+                        for (const key of pageLabels.get(id)?.keys() ?? []) {
+                            const text = labelNode(el, id, key)
+                            if (text) labels.push(...textBounds(text, key))
+                        }
+                        sites.push({
+                            ...box,
+                            fields,
+                            texts: labels,
+                            label: el.textContent.trim().slice(0, 44),
+                        })
+                    }
+                }
+                if (compare) {
+                    const impact = Array.from(
+                        document.querySelectorAll('[data-penbend-impact]'),
+                    ).flatMap((el) => {
+                        const { width, height } = el.getBoundingClientRect()
+                        if (!width || !height || getComputedStyle(el).visibility !== 'visible') return []
+                        if (
+                            el.checkVisibility &&
+                            !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+                        )
+                            return []
+                        return [true]
+                    }).length
+                    report({
+                        impact,
+                        ...componentSize(),
+                        height: document.documentElement.scrollHeight,
+                        overflow: document.documentElement.scrollWidth > innerWidth,
+                    })
+                } else
+                    report({
+                        sites,
+                        slotHits: slotBoxes(),
+                        slotBoxes: layerBoxes(),
+                        ...componentSize(),
+                        ...inlineSize(),
+                        media: Object.fromEntries(
+                            queries.map((query) => [query, matchMedia(query).matches]),
+                        ),
+                        overflow: document.documentElement.scrollWidth > innerWidth,
+                    })
+            })
+        }
+        const observer = new ResizeObserver(measure)
+        function canvasRef(id) {
+            if (!callbacks.has(id))
+                callbacks.set(id, (vm) => {
+                    const old = refs.get(id)
+                    if (nodeOf(old) instanceof Element) observer.unobserve(nodeOf(old))
+                    if (nodeOf(vm) instanceof Element) {
+                        refs.set(id, vm)
+                        observer.observe(nodeOf(vm))
+                    } else refs.delete(id)
+                    measure()
+                })
+            return callbacks.get(id)
+        }
+        window.addEventListener('resize', measure)
+        let compare = false
+        let overrides = []
+        window.addEventListener('message', (e) => {
+            if (e.source !== parent) return
+            if (e.data?.action === 'edit-text' && e.ports[0]) return editInPlace(e.data, e.ports[0])
+            if (e.data?.action === 'end-text') return endText?.(null)
+            if (e.data?.action !== 'props') return
+            endText?.()
+            if (e.data.compare && !compare) {
+                compare = true
+                document.documentElement.style.overflow = 'auto'
+                document.documentElement.style.scrollbarWidth = 'none'
+                observer.observe(document.getElementById('preview'))
+                new MutationObserver(measure).observe(document.getElementById('preview'), {
+                    subtree: true,
+                    attributes: true,
+                    childList: true,
+                })
+            }
+            queries = e.data.media || []
+            // Projected icons using currentColor inherit from their actual place in the slot.
+            document.getElementById('preview').style.color = e.data.slotColor ?? ''
+            sizing.textContent =
+                '#preview > :only-child {' +
+                (e.data.fillWidth ? 'width:100%;' : '') +
+                (e.data.fillHeight ? 'height:100vh;' : '') +
+                '}'
+            measureSlots = e.data.measureSlots
+            measureComponent = e.data.measureComponent
+            if (measureComponent) observer.observe(document.getElementById('preview'))
+            const root = document.documentElement.style
+            for (const name of overrides) root.removeProperty(name)
+            overrides = Object.keys(e.data.colors || {}).filter((key) => key.startsWith('--'))
+            for (const name of overrides) root.setProperty(name, e.data.colors[name])
+            ready = false
+            measureOnly = e.data.measureOnly
+            renderer.update(e.data)
+        })
+        report({ fields: renderer.fields })
+    } catch (error) {
+        fail(error)
+    }
+};

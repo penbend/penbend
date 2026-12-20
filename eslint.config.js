@@ -188,7 +188,7 @@ export default defineConfig(
         },
       },
       {
-        files: ['src/frameworks/vue/boot.js', 'src/frameworks/react/boot.js'],
+        files: ['src/frameworks/vue/boot.js', 'src/frameworks/react/boot.js', 'src/frameworks/shared/boot.js'],
         languageOptions: { globals: { ...globals.browser, Vue: "readonly" } },
       },
       {

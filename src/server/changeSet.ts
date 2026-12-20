@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { relative } from 'node:path';
 
 import { normalizedToken } from '../core/theme.ts';
+import { frameFiles } from '../frameworks/shared/creation.ts';
 import { patchTheme } from '../frameworks/shared/theme.ts';
 import {
     buildPreview,
@@ -12,7 +13,6 @@ import {
     reviewPreview,
     SourceConflict,
 } from '../frameworks/shared/vite.ts';
-import { frameFiles } from '../frameworks/vue/generateVue.ts';
 
 import type { NestedValues } from '../frameworks/vue/nested.ts';
 import type { Structure } from '../frameworks/vue/structure.ts';
@@ -21,10 +21,10 @@ export type Proposal = { path: string; version: string; edits: NestedValues; str
 function validPath(path: string, allowCSS = false) {
     if (
         typeof path !== 'string' ||
-        ! /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(vue|css)$/.test(path) ||
-        (! allowCSS && ! path.endsWith('.vue'))
+        ! /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(vue|jsx|tsx|css)$/.test(path) ||
+        (! allowCSS && path.endsWith('.css'))
     )
-        throw Error('Use simple project-relative Vue paths for patch export.');
+        throw Error('Use simple project-relative component paths for patch export.');
 }
 
 // Look ahead for the nearest unchanged line. The bounded window keeps large
@@ -137,7 +137,7 @@ export async function reviewChanges(project: Project, proposals: Proposal[], the
         const before = await readFile(file, 'utf8');
         if (hash(before) !== version)
             throw new SourceConflict(path + ' changed on disk. Refresh and review again.');
-        const components = await frameFiles(project, structure);
+        const components = await frameFiles(project, structure, path);
         const single = await reviewPreview(
             project,
             path,

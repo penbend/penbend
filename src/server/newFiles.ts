@@ -2,19 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { link, lstat, open, readFile, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
+import { capabilities, isReact } from '../frameworks/adapter.ts';
+import { instrumentReact } from '../frameworks/react/instrument.ts';
+import { generate } from '../frameworks/shared/creation.ts';
+import { destination } from '../frameworks/shared/destination.ts';
 import { catalogFile } from '../frameworks/shared/scan.ts';
 import { buildPreview, checkInputs, fileAt, hash, type Project, SourceConflict } from '../frameworks/shared/vite.ts';
-import { generate } from '../frameworks/vue/generateVue.ts';
 import { instrumentEntry } from '../frameworks/vue/instrument.ts';
 import { targets } from '../frameworks/vue/nested.ts';
-import { destination } from '../frameworks/vue/vueDestination.ts';
 import { publishReviewed } from './changeRecovery.ts';
 import { patchFile } from './changeSet.ts';
 
 import type { Creation } from '../core/creation.ts';
 
 async function existingPage(project: Project, path: string) {
-    if (typeof path !== 'string' || ! path.endsWith('.vue')) throw Error('Choose a Vue page.');
+    if (typeof path !== 'string' || ! capabilities(path)) throw Error('Choose a project page.');
     const file = await fileAt(project.root, path);
     if ((await lstat(file)).size > 2000000) throw Error('Page too large for insertion.');
     const source = await readFile(file, 'utf8');
@@ -26,7 +28,7 @@ async function existingPage(project: Project, path: string) {
 // Reading the insertion choices parses the saved template without running Vite.
 export async function insertionTargets(project: Project, path: string) {
     const { source } = await existingPage(project, path);
-    const { entry } = instrumentEntry(source);
+    const { entry } = isReact(path) ? instrumentReact(source) : instrumentEntry(source);
     const all = targets(entry);
     const containers = new Set(all.filter((s) => s.tree?.close !== undefined).map((s) => s.start));
     const layers = all
@@ -60,7 +62,7 @@ export async function reviewFiles(project: Project, spec: Creation, includeBasel
         const { path, version, id, placement } = insertion;
         if (
             typeof path !== 'string' ||
-            ! path.endsWith('.vue') ||
+            isReact(path) !== isReact(spec.component) ||
             typeof id !== 'string' ||
             ! id ||
             id.length > 80
@@ -113,11 +115,12 @@ export async function reviewFiles(project: Project, spec: Creation, includeBasel
         const preview = await buildPreview(project, file.path, undefined, undefined, virtual);
         if (preview.entry?.source !== file.code)
             throw Error('Vite transformed the generated file. Check the project plugins.');
-        if (file.isPage) {
-            for (const path of [spec.component, spec.include]) {
-                if (path && ! preview.dependencies.includes(path))
-                    throw Error('Unexpected import resolution for ' + path);
-            }
+        const imports = file.isPage
+            ? [spec.component, spec.include]
+            : spec.frame?.nodes.map(n => n.source?.path.slice(project.name.length + 1)) ?? [];
+        for (const path of imports) {
+            if (path && ! preview.dependencies.includes(path))
+                throw Error('Unexpected import resolution for ' + path);
         }
         const updating = file.path === insertion?.path;
         files.push({
@@ -287,7 +290,7 @@ export async function recoverCreation(
     check();
     const record = await receipt(project, storage);
     if (! record || record.fingerprint !== expected)
-        throw new SourceConflict('The recovery record changed. Reopen New Vue files.');
+        throw new SourceConflict('The recovery record changed. Reopen New files.');
     const files = await inspectReceipt(project, record);
     if (action === 'finish') {
         if (files.some((f) => f.state === 'conflict' || f.state === 'missing' || ! f.code))
@@ -367,7 +370,7 @@ export async function createFiles(
     };
     check();
     if (storage && (await receipt(project, storage)))
-        throw new SourceConflict('Open New Vue files to check an interrupted creation.');
+        throw new SourceConflict('Open New files to check an interrupted creation.');
     const result = await reviewFiles(project, spec, false);
     if (result.fingerprint !== expected)
         throw new SourceConflict('The proposed files or compiled dependencies changed. Review again.');

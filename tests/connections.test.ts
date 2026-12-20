@@ -29,7 +29,7 @@ test('launch from a checkout, restart read-only and reattach a moved project wit
     assert.deepEqual(catalog.entries.map(f => [f.name, f.type]), [
         ['brand.css', 'css'], ['Button.jsx', 'component'], ['Home.tsx', 'page'],
     ]);
-    await assert.rejects(buildPreview(project, 'src/Button.jsx', { stylesheet: '' }), /React supports/);
+    await assert.rejects(buildPreview(project, 'src/pages/Home.test.tsx'), /Invalid project path/);
     const page = empty();
     await projectTool({ root: dir }, 'insert_component', { token: '', path: 'shop/src/Button.jsx' }, page);
     assert.equal(page.nodes[0].name, 'Button');

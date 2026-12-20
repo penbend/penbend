@@ -3,8 +3,7 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 
 import { isReact } from '../adapter.ts';
-import { reactComponent } from '../react/inspect.ts';
-import { canIndex, canPreview, catalogFile, type Entry } from './scan.ts';
+import { canIndex, type Entry, indexable, inspectFile } from './scan.ts';
 
 export type Project = {
     setup?: string
@@ -14,11 +13,9 @@ export type Project = {
     config: string
     css?: string
 }
-export function indexable(path: string) {
-    return canIndex(path) || (isReact(path) && canPreview(path) && ! /\.(test|spec|stories)\.[jt]sx$/.test(path));
-}
-async function checkedFile(root: string, path: string, preview = false) {
-    if (! (preview ? indexable(path) : canIndex(path)) || path.includes('\\') || /[?#\0]/.test(path))
+export { indexable };
+async function checkedFile(root: string, path: string) {
+    if (! indexable(path) || path.includes('\\') || /[?#\0]/.test(path))
         throw Error('Invalid project path.');
     const file = join(root, path);
     const info = await lstat(file);
@@ -27,9 +24,7 @@ async function checkedFile(root: string, path: string, preview = false) {
     return { file, size: info.size };
 }
 
-export async function previewFile(root: string, path: string) {
-    return (await checkedFile(root, path, true)).file;
-}
+export { fileAt as previewFile };
 
 export async function fileAt(root: string, path: string) {
     return (await checkedFile(root, path)).file;
@@ -142,14 +137,14 @@ export async function indexProject(project: Project) {
     async function scan() {
         for (const path of queue) {
             try {
-                const { file, size } = await checkedFile(root, path, true);
+                const { file, size } = await checkedFile(root, path);
                 if (size > 2_000_000) {
                     skipped ++;
                     continue;
                 }
                 const text = await readFile(file, 'utf8');
-                if (isReact(path) && ! reactComponent(text)) continue;
-                const item = catalogFile(name + '/' + path, text);
+                const item = await inspectFile(name + '/' + path, text);
+                if (! item) continue;
                 if (item.type === 'component' && pages.has(path)) item.type = 'page';
                 entries.push(item);
             } catch {

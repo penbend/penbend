@@ -15,14 +15,14 @@ execFileSync(process.execPath, [
 ], { stdio: 'inherit' });
 const files = execFileSync('git', ['ls-files', '-z', 'examples', 'src']).toString().split('\0').filter(Boolean);
 for (const path of [...files, 'LICENSE', 'THIRD_PARTY.md', 'README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'docs/architecture.md']) cpSync(path, join(stage, path));
-for (const framework of ['vue', 'react']) {
+for (const framework of ['vue', 'react', 'shared']) {
     const boot = 'frameworks/' + framework + '/boot.js';
     cpSync('src/' + boot, join(stage, 'runtime', boot));
 }
 cpSync('dist', join(stage, 'dist'), { recursive: true });
 const { name, license, engines, dependencies, devDependencies, exports } = JSON.parse(readFileSync('package.json', 'utf8'));
 for (const key of ['@babel/parser', '@tailwindcss/oxide', '@tailwindcss/vite', '@vitejs/plugin-vue', '@vue/compiler-dom',
-    '@vue/compiler-sfc', 'postcss', 'sucrase', 'tailwindcss', 'typescript', 'vite']) dependencies[key] = devDependencies[key];
+    '@vue/compiler-sfc', 'postcss', 'react', 'react-dom', '@vitejs/plugin-react', 'sucrase', 'tailwindcss', 'typescript', 'vite']) dependencies[key] = devDependencies[key];
 const bin = { penbend: 'runtime/cli/index.js', 'penbend-mcp': 'runtime/mcp/local.js' };
 for (const path of Object.values(bin)) chmodSync(join(stage, path), 0o755);
 exports['./core'] = { types: exports['./core'], default: './runtime/core/index.js' };

@@ -1,0 +1,38 @@
+import { fileURLToPath } from 'node:url';
+
+import { build, type Plugin } from 'vite';
+
+// Build the trusted runtime once from Penbend's own dependencies. Project
+// modules only execute inside the isolated preview, including for GitHub files.
+export function reactSandbox(): Plugin {
+    const id = 'virtual:penbend-react-runtime';
+    return {
+        name: 'penbend-react-sandbox',
+        resolveId(name) {
+            if (name === id) return '\0' + id;
+        },
+        async load(name) {
+            if (name !== '\0' + id) return;
+            const result = await build({
+                root: fileURLToPath(new URL('../../../', import.meta.url)),
+                configFile: false,
+                publicDir: false,
+                logLevel: 'silent',
+                envFile: false,
+                define: { 'process.env.NODE_ENV': '"production"' },
+                build: {
+                    write: false,
+                    lib: {
+                        entry: 'src/frameworks/react/sandboxRuntime.js',
+                        formats: ['iife'],
+                        name: 'PreviewReact',
+                    },
+                },
+            });
+            const output = Array.isArray(result) ? result[0] : result;
+            if (! ('output' in output) || output.output.length !== 1 || output.output[0].type !== 'chunk')
+                throw Error('Could not bundle the React preview runtime.');
+            return 'export default ' + JSON.stringify(output.output[0].code);
+        },
+    };
+}

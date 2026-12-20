@@ -70,18 +70,18 @@ export async function projectTool(connection: Connection, tool: string, a: {
     let props: Record<string, string> = {},
         warning: string | undefined;
     const react = isReact(file.path);
+    const slots = react ? {} as Record<string, string> : slotOutlets(parse(parseSfc(source).descriptor.template?.content ?? '').children);
     if (react) {
         const component = reactComponent(source);
         check(component, 'Choose a supported React export.');
         props = Object.fromEntries(component.fields.map(f => [f.key, f.kind]));
         required.push(...component.fields.filter(f => f.required).map(f => f.key));
-        warning = 'React preview only. Prop overrides stay in the design.';
+        if (component.children) slots.default = '';
     } else try {
         props = declaredProps(source, required, file.path);
     } catch {
         warning = 'Some imported prop types could not be resolved.';
     }
-    const slots = react ? {} : slotOutlets(parse(parseSfc(source).descriptor.template?.content ?? '').children);
     if (tool === 'inspect_component') return { file, props, required, slots, warning };
     check(page && tool === 'insert_component', 'Expected an insertion canvas.');
     const values = primitives(a.values);
@@ -93,7 +93,7 @@ export async function projectTool(connection: Connection, tool: string, a: {
     }
     const n = add(page, 'vue', a.x ?? 0, a.y ?? 0, parentId(page, a.parent));
     n.name = file.name.replace(/\.(vue|tsx|jsx)$/i, '');
-    n.source = { path: file.path, vite: project.id, stylesheet: project.css, values };
+    n.source = { path: file.path, exportName: file.exportName, vite: project.id, stylesheet: project.css, values };
     n.w = a.w ?? (file.type === 'page' ? 1440 : 360);
     n.h = a.h ?? (file.type === 'page' ? 960 : 240);
     return { id: n.id, path: file.path, required, warning };

@@ -13,7 +13,7 @@ export interface PreviewAdapter {
 }
 
 export const vue = { framework: 'vue', sourceEdits: true, slots: true, impact: true } as const;
-export const react = { framework: 'react', sourceEdits: false, slots: false, impact: false } as const;
+export const react = { framework: 'react', sourceEdits: true, slots: true, impact: true } as const;
 
 export function capabilities(path: string) {
     if (/\.[jt]sx$/.test(path)) return react;

@@ -104,8 +104,8 @@ export function tokenUsage(root: import('postcss').Root, files: Map<string, stri
         const lines = source.split('\n');
         for (const [i, line] of lines.entries())
             for (const key of refs(line)) add(key, path + ':' + (i + 1));
-        if (! path.endsWith('.vue')) continue;
-        for (const match of source.matchAll(/\sclass\s*=\s*(["'])([^"']*)\1/g)) {
+        if (! /\.(vue|[jt]sx)$/.test(path)) continue;
+        for (const match of source.matchAll(/\sclass(?:Name)?\s*=\s*(["'])([^"']*)\1/g)) {
             const line = source.slice(0, match.index + 1).split('\n').length;
             for (const token of match[2].split(/\s+/))
                 for (const key of classes.get(token) ?? []) add(key, path + ':' + line + ' · ' + token);

@@ -62,6 +62,7 @@ export type ChildView = Box & {
         label: string
     }
     componentPath?: string
+    importName?: string
     id: string
     name: string
     line: number
@@ -120,6 +121,7 @@ export function readChildren(
             fields,
             locked,
             componentPath: site.componentPath,
+            importName: site.importName,
             slot: site.slot,
         };
         if (site.element) {
@@ -223,16 +225,14 @@ export async function connect(
     read: (path: string) => Promise<string>,
     active: () => boolean,
 ) {
-    const [{ bundlePreview, previewDocument }, { default: runtime }, { default: boot }] =
-        await Promise.all([
-            import('./compile'),
-            import('vue/dist/vue.runtime.global.prod.js?raw'),
-            import('../../frameworks/vue/boot.js?raw'),
+    const [{ bundlePreview }, { browserDocument }] = await Promise.all([
+            import('./compile.ts'),
+            import('./browser.ts'),
         ]);
     const bundle = await bundlePreview(source.path, read, true);
     if (active()) {
-        const document = previewDocument(bundle, runtime, boot);
-        activate({ document, source, isPage, entry: bundle.entry });
+        const document = await browserDocument(bundle);
+        if (active()) activate({ document, source, isPage, entry: bundle.entry });
     }
 }
 

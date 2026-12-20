@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 
 import { parse } from '@vue/compiler-sfc';
 
+import { capabilities, isReact } from '../frameworks/adapter.ts';
+import { instrumentReact } from '../frameworks/react/instrument.ts';
 import { buildPreview, fileAt, hash, type Project, SourceConflict } from '../frameworks/shared/vite.ts';
 import { instrumentEntry, nativeSwitch } from '../frameworks/vue/instrument.ts';
 
@@ -9,20 +11,24 @@ import type { NestedValues } from '../frameworks/vue/nested.ts';
 import type { Structure } from '../frameworks/vue/structure.ts';
 
 export type SharedDraft = {
-    path: string
-    version: string
-    edits: NestedValues
-    structure?: Structure
-    consumerStructure?: Structure
-}
+    path: string;
+    version: string;
+    edits: NestedValues;
+    structure?: Structure;
+    consumerStructure?: Structure;
+};
 
 // Only annotate single native roots. Fragments and component roots still
 // render for comparison but cannot give a reliable visible instance count.
-function annotate(source: string) {
-    const nodes = parse(source).descriptor.template?.ast?.children.filter((n) => n.type !== 3);
-    if (nodes?.length !== 1 || nodes[0].type !== 1 || (nodes[0].tagType !== 0 && ! nativeSwitch(nodes[0])))
-        return { code: source, measurable: false };
-    const roots = instrumentEntry(source).entry.elements.filter((s) => s.tree?.parent === - 1);
+function annotate(source: string, react: boolean) {
+    if (! react) {
+        const nodes = parse(source).descriptor.template?.ast?.children.filter((n) => n.type !== 3);
+        if (nodes?.length !== 1 || nodes[0].type !== 1 || (nodes[0].tagType !== 0 && ! nativeSwitch(nodes[0])))
+            return { code: source, measurable: false };
+    }
+    const roots = (react ? instrumentReact : instrumentEntry)(source).entry.elements.filter(
+        (s) => s.tree?.parent === - 1,
+    );
     if (roots.length !== 1 || source.includes('data-penbend-impact'))
         return { code: source, measurable: false };
     const at = roots[0].insert;
@@ -32,13 +38,17 @@ function annotate(source: string) {
     };
 }
 export async function buildImpact(project: Project, consumer: string, draft: SharedDraft) {
-    if (consumer === draft.path || ! draft.path.endsWith('.vue'))
-        throw Error('Choose a different Vue page.');
+    if (
+        consumer === draft.path ||
+        ! capabilities(draft.path)?.impact ||
+        capabilities(consumer) !== capabilities(draft.path)
+    )
+        throw Error('Choose a different page in the same framework.');
     const file = await fileAt(project.root, draft.path);
     const original = await readFile(file, 'utf8');
     if (hash(original) !== draft.version)
         throw new SourceConflict('Shared source changed. Refresh before comparing.');
-    const baseline = annotate(original);
+    const baseline = annotate(original, isReact(draft.path));
     const context = draft.consumerStructure ? { draft: draft.consumerStructure } : undefined;
     const before = await buildPreview(project, consumer, context, {
         file,
@@ -56,7 +66,7 @@ export async function buildImpact(project: Project, consumer: string, draft: Sha
         structure: draft.structure,
     });
     if (! candidate.entry) throw Error('Could not build the shared draft.');
-    const next = annotate(candidate.entry.source);
+    const next = annotate(candidate.entry.source, isReact(draft.path));
     const after = await buildPreview(project, consumer, context, {
         file,
         original,

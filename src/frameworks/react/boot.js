@@ -1,41 +1,149 @@
-// Compiled into the sandbox with the connected project's own React runtime.
-window.mountReact = function(Component, createElement, createRoot, fields) {
-    const send = (payload) => parent.postMessage({ preview: true, ...payload }, '*')
-    const container = document.getElementById('preview')
-    const root = createRoot(container)
-    const sizing = document.createElement('style')
-    document.head.append(sizing)
-    let colors = []
-    let options
-    let frame
-    let previous
-    let feedback = 0
-    function measure() {
-        cancelAnimationFrame(frame)
-        frame = requestAnimationFrame(() => {
-            if (!options) return
-            const box = container.children.length === 1 && container.firstElementChild.getBoundingClientRect()
-            if (options.measureOnly) return send({ measured: true, w: box?.right, h: box?.bottom })
-            const height = Math.ceil(box ? box.bottom : container.getBoundingClientRect().bottom)
-            feedback = previous === innerHeight && height !== innerHeight ? feedback + 1 : 0
-            if (feedback > 2) return
-            previous = height
-            send({ sites: [], componentHeight: height, overflow: document.documentElement.scrollWidth > innerWidth })
-        })
-    }
-    new ResizeObserver(measure).observe(container)
-    window.addEventListener('resize', measure)
-    window.addEventListener('message', (event) => {
-        if (event.source !== parent || event.data?.action !== 'props') return
-        options = event.data
-        const style = document.documentElement.style
-        for (const key of colors) style.removeProperty(key)
-        colors = Object.keys(options.colors || {}).filter((key) => key.startsWith('--'))
-        for (const key of colors) style.setProperty(key, options.colors[key])
-        sizing.textContent = '#preview > :only-child {' +
-            (options.fillWidth ? 'width:100%;' : '') +
-            (options.fillHeight ? 'height:100vh;' : '') + '}'
-        root.render(createElement(Component, options.values))
+// Bundled with the project's own React runtime. The instrumented JSX only
+// runs inside this frame and never changes the component files on disk.
+window.mountReact = function (Component, React, createRoot, fields, setup, path) {
+    window.startCanvas(({ canvasRef, fail, committed, pageLabels, projected, projectedLayers }) => {
+        const { createElement: h, cloneElement } = React
+        const container = document.getElementById('preview')
+        const root = createRoot(container, { onUncaughtError: fail })
+        const context = { path }
+        const Site = React.createContext(null)
+        const components = new Map()
+        let current
+        let configured
+
+        function describe(name, definitions, values = {}) {
+            return definitions.map((field) => {
+                const value = values[field.key] === undefined ? field.initial : values[field.key]
+                return {
+                    ...field,
+                    options: setup?.choices?.[name]?.[field.key] ?? field.options,
+                    initial: typeof value === field.kind ? value : undefined,
+                }
+            })
+        }
+
+        // Preserve the project's own ref, including React 19 callback cleanup.
+        const refAsProp = parseInt(React.version) >= 19
+        const refs = new Map()
+        function hostRef(id, node) {
+            const original = refAsProp ? node.props.ref : node.ref
+            const attach = canvasRef(id)
+            if (!original) return attach
+            if (refs.get(id)?.original === original) return refs.get(id).ref
+            const ref = (el) => {
+                attach(el)
+                if (typeof original !== 'function') {
+                    original.current = el
+                    return
+                }
+                const cleanup = original(el)
+                if (refAsProp && typeof cleanup === 'function')
+                    return () => {
+                        attach(null)
+                        cleanup()
+                    }
+            }
+            refs.set(id, { original, ref })
+            return ref
+        }
+
+        // The child's instrumented DOM root consumes its caller's site ID.
+        // No wrapper element affects flex/grid layout or child selectors.
+        window.$canvasRoot = (node) =>
+            h(Site.Consumer, null, (id) => {
+                if (!id || typeof node.type !== 'string') return node
+                const element = cloneElement(node, { ref: hostRef(id, node) })
+                return h(Site.Provider, { value: null }, element)
+            })
+
+        window.$canvasNode = (id, node, name) => {
+            const edits = current.nested?.[id] ?? {}
+            const text = current.texts?.[id]
+            const props = {}
+            if (typeof text === 'string') props.children = text
+            if (name) {
+                const child = cloneElement(node, { ...edits, ...props })
+                const definitions = window.$canvasFields?.[id]
+                // Unresolved imports, e.g. third-party controls, may depend
+                // on their parent's ability to inspect their element type.
+                if (!Array.isArray(definitions)) return child
+                components.set(id, describe(name, definitions, child.props))
+                if (typeof child.props.children === 'string')
+                    pageLabels.set(id, new Map([['$text', child.props.children.trim()]]))
+                else pageLabels.delete(id)
+                return h(Site.Provider, { key: node.key ?? undefined, value: id }, child)
+            }
+            if (current.classes?.[id] !== undefined) props.className = current.classes[id]
+            if (Object.keys(edits).length) {
+                props.style = { ...node.props.style }
+                for (const [key, value] of Object.entries(edits)) {
+                    const property = key.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+                    props.style[property] = value
+                }
+            }
+            props.ref = hostRef(id, node)
+            return cloneElement(node, props)
+        }
+
+        function placeholder(item) {
+            return h('span', {
+                key: item.id,
+                'aria-hidden': 'true',
+                ref: (el) => {
+                    if (el) projectedLayers.set(item.id, { el })
+                    else projectedLayers.delete(item.id)
+                },
+                style: {
+                    display: 'inline-block',
+                    verticalAlign: 'middle',
+                    flex: 'none',
+                    width: item.w + 'px',
+                    height: item.h + 'px',
+                },
+            })
+        }
+        function render() {
+            const props = { ...current.values }
+            const text = current.slots?.default
+            const layers = (current.slotLayers ?? []).filter((item) => item.name === 'default')
+            if (layers.length) {
+                props.children = [
+                    ...layers.filter((item) => item.before).map(placeholder),
+                    ...(text ? [text] : []),
+                    ...layers.filter((item) => !item.before).map(placeholder),
+                ]
+            } else if (text !== undefined) props.children = text
+            return h(Component, props)
+        }
+        function Preview() {
+            React.useLayoutEffect(committed)
+            return context.wrap ? context.wrap(render) : render()
+        }
+
+        return {
+            fields: describe(path.split('/').pop().replace(/\.[jt]sx$/, ''), fields),
+            nodeOf: (el) => el,
+            fieldsFor: (_, id) => components.get(id),
+            beforeMeasure(refs) {
+                projected.clear()
+                const text = current.slots?.default
+                if (!text) return
+                // A nested component may display the same label as the entry.
+                // Only use the entry's own outlets when locating editable text.
+                const matches = Array.from(refs)
+                    .filter(([id, el]) => !components.has(id) && el.getAttribute('data-canvas-prop') === 'children')
+                    .map(([, el]) => el)
+                    .flatMap((el) => Array.from(el.childNodes))
+                    .filter((node) => node.nodeType === Node.TEXT_NODE && node.data === text)
+                if (matches.length === 1) projected.set('default', { el: matches[0] })
+            },
+            update(data) {
+                current = data
+                const mount = () => root.render(h(Preview))
+                if (!setup) return mount()
+                configured ??= Promise.resolve().then(() => setup(React, context))
+                configured.then(mount).catch(fail)
+            },
+        }
     })
-    send({ fields })
-}
+};

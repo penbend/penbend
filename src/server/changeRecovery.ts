@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { link, lstat, open, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { destination } from '../frameworks/shared/destination.ts';
 import { checkInputs, fileAt, hash, type Project, SourceConflict } from '../frameworks/shared/vite.ts';
-import { destination } from '../frameworks/vue/vueDestination.ts';
 import { type Proposal, reviewChanges } from './changeSet.ts';
 
 type Change = {
@@ -56,7 +56,7 @@ async function readJournal(project: Project, storage: string) {
         journal.files.some(
             (f) =>
                 ! /^\.penbend-[a-f0-9-]{36}\.tmp$/.test(f.stage) ||
-                (! f.path.endsWith('.vue') && ! (f.path === project.css && f.before !== null)) ||
+                (! /\.(vue|[jt]sx)$/.test(f.path) && ! (f.path === project.css && f.before !== null)) ||
                 (f.before === null ? f.original !== null : hash(f.before) !== f.original) ||
                 ! /^[a-f0-9]{64}$/.test(f.updated),
         )

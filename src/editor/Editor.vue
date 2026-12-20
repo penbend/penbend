@@ -471,6 +471,16 @@ function changeMetric(name: string, event: Event): void {
     input.value = String(page.value.metrics?.[name] ?? '');
 }
 
+function addToken(name: string, value: string | number): void {
+    change((draft) => {
+        if (typeof value === 'number') {
+            updateMetric(draft, name, value);
+        } else {
+            draft.tokens[name] = value;
+        }
+    });
+}
+
 function setToken(key: string, event: Event): void {
     change((draft) => {
         draft.tokens[key] = (event.target as HTMLInputElement).value;
@@ -747,6 +757,7 @@ const {
           @review="reviewTheme"
           @metric="changeMetric"
           @token="setToken"
+          @add="addToken"
         />
       </section>
       <LayerTree

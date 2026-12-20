@@ -99,20 +99,6 @@
 .studio .left .canvas-row.chosen svg {
     color: var(--ink-ui);
 }
-.studio .left .token-row {
-    gap: 5px;
-    min-height: 27px;
-    border-radius: 4px;
-}
-.studio .left .token-row:hover {
-    background: var(--over);
-}
-.studio .token-row button {
-    padding: 0 3px;
-}
-.studio .token-row button:disabled {
-    opacity: 0;
-}
 .studio .left .layer-tree {
     min-height: 0;
     flex: 1;

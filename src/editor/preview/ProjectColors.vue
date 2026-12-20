@@ -10,6 +10,8 @@ import {
     tokenLiteral,
 } from '../../core/theme';
 import { InputControl, ToolButton } from '../../ui';
+import TokenList from '../_TokenList.vue';
+import { type ThemeRow } from '../themeTokens';
 import { keyFor, previewFor, previews } from './session';
 
 import type { Page } from '../../core/model';
@@ -38,8 +40,6 @@ function editHex(project: string, name: string, previous: string, event: Event):
 }
 
 const showDefaults = ref(false);
-const open = ref('');
-const categories = ['Typography', 'Spacing', 'Radii', 'Shadows'];
 
 function update(event: Event, project: string, key: string, token: DesignToken): void {
     const input = event.target as HTMLInputElement;
@@ -61,19 +61,18 @@ function update(event: Event, project: string, key: string, token: DesignToken):
     );
 }
 
+interface Theme {
+    design: Record<string, DesignToken>;
+    editable: Set<string>;
+    usage: Record<string, string[]>;
+    name: string;
+    values: Record<string, string>;
+    reason: string;
+    dirty: boolean;
+}
+
 const themes = computed(() => {
-    const groups = new Map<
-        string,
-        {
-            design: Record<string, DesignToken>;
-            editable: Set<string>;
-            usage: Record<string, string[]>;
-            name: string;
-            values: Record<string, string>;
-            reason: string;
-            dirty: boolean;
-        }
-    >();
+    const groups = new Map<string, Theme>();
 
     for (const layer of props.page.nodes) {
         if (! layer.source?.vite) {
@@ -162,6 +161,38 @@ const themes = computed(() => {
 
     return groups;
 });
+
+const count = computed(() => {
+    let total = 0;
+
+    for (const group of themes.value.values()) {
+        total += Object.keys(group.design).length + Object.keys(group.values).length;
+    }
+
+    return total;
+});
+
+defineExpose({ count });
+
+function rows(project: string, theme: Theme): ThemeRow[] {
+    const overrides = props.page.viteTokens?.[project] ?? {};
+    const colors = Object.entries(theme.values).map(([name, value]) => ({
+        name,
+        value,
+        color: true,
+        changed: name in overrides,
+    }));
+    const metrics = Object.entries(theme.design)
+        .sort(([a], [b]) => Number(theme.editable.has(b)) - Number(theme.editable.has(a)))
+        .map(([name, token]) => ({
+            name,
+            value: overrides[name] ?? token.value,
+            color: false,
+            changed: name in overrides,
+        }));
+
+    return [...colors, ...metrics];
+}
 </script>
 <template>
   <template
@@ -175,16 +206,14 @@ const themes = computed(() => {
       >
         {{ theme.name }} {{ $t('designSystem') }}
       </h4>
-      <span class="muted mr-2">{{ Object.keys(theme.values).length + Object.keys(theme.design).length }} {{ $t('tokens') }}</span>
+      <span
+        v-if="theme.reason"
+        class="muted mr-2"
+        :title="theme.reason"
+      >{{ $t('tokenPreview') }}</span>
     </div>
-    <p
-      v-if="theme.reason"
-      class="muted px-2"
-    >
-      {{ theme.reason }}
-    </p>
     <ToolButton
-      v-if="! (theme.reason) && (theme.dirty)"
+      v-if="!theme.reason && theme.dirty"
       variant="primary"
       class="mx-2"
       @click="emit('review', project)"
@@ -195,227 +224,68 @@ const themes = computed(() => {
           : 'Review colors'
       }}
     </ToolButton>
-    <label
-      v-if="!filter"
-      class="row muted px-2"
-    ><InputControl
-      v-model="showDefaults"
-      variant="bare"
-      type="checkbox"
-    />{{ $t('showUnusedDefaults') }}</label>
-    <details
-      v-for="kind in categories.filter((k) =>
-        Object.values(theme.design).some((t) => t.kind === k),
-      )"
-      :key="kind"
-      :open="!!filter"
-      class="category"
-    >
-      <summary>
-        {{ kind }}
-        <span>{{ Object.values(theme.design).filter((t) => t.kind === kind).length }}</span>
-      </summary>
-      <template
-        v-for="[key, token] in Object.entries(theme.design)
-          .filter(([, t]) => t.kind === kind)
-          .sort(([a], [b]) => Number(theme.editable.has(b)) - Number(theme.editable.has(a)))"
-        :key="key"
-      >
-        <div
-          class="system-row"
-          :class="{ changed: page.viteTokens?.[project]?.[key] }"
-        >
-          <ToolButton
-            class="row usage"
-            :aria-label="'Uses of ' + key"
-            :tooltip="key"
-            @click="open = open === project + key ? '' : project + key"
-          >
-            <i v-if="kind === 'Typography'">{{ $t('aa') }}</i><i v-if="! (kind === 'Typography') && (kind === 'Spacing')">{{ $t('symbol8596') }}</i><i
-              v-if="! (kind === 'Typography') && ! (kind === 'Spacing')"
-              :style="
-                kind === 'Radii'
-                  ? { borderRadius: page.viteTokens?.[project]?.[key] ?? token.value }
-                  : { boxShadow: page.viteTokens?.[project]?.[key] ?? token.value }
-              "
-              class="specimen"
-            />
-            <span class="grow truncate">{{ key }}</span><small>{{
-              theme.usage[key]?.length ?? 0
-            }}</small>
-          </ToolButton>
-          <div class="row">
-            <InputControl
-              class="grow min-w-0"
-              :value="page.viteTokens?.[project]?.[key] ?? token.value"
-              :aria-label="'Value of ' + key"
-              :title="token.value"
-              @input="($event.target as HTMLInputElement).setCustomValidity('')"
-              @keydown.enter="($event.target as HTMLInputElement).blur()"
-              @change="update($event, project, key, token)"
-            />
-            <ToolButton
-              v-if="page.viteTokens?.[project]?.[key]"
-              variant="icon"
-              :tooltip="'Reset ' + key"
-              @click="emit('color', project, key)"
-            >
-              <RotateCcw />
-            </ToolButton>
-          </div>
-          <div
-            v-if="open === project + key"
-            class="refs"
-          >
-            <strong>{{
-              theme.editable.has(key) ? 'Project stylesheet' : 'Preview only'
-            }}</strong>
-            <div
-              v-for="use in theme.usage[key]"
-              :key="use"
-            >
-              {{ use }}
-            </div>
-            <span v-if="!theme.usage[key]?.length">{{ $t('noDirectMatchesInLoadedFiles') }}</span>
-          </div>
-        </div>
-      </template>
-    </details>
-    <details
-      v-if="Object.keys(theme.values).length"
-      open
-      class="category"
-    >
-      <summary>
-        {{ $t('colors') }} <span>{{ Object.keys(theme.values).length }}</span>
-      </summary>
-      <template
-        v-for="(value, name) in theme.values"
-        :key="name"
-      >
-        <div class="row px-1 token-row">
+    <TokenList :rows="rows(project, theme)">
+      <template #default="{ row }">
+        <div class="row">
           <InputControl
-            variant="bare"
+            v-if="row.color"
             type="color"
-            :aria-label="name"
-            :value="value"
-            @change="emit('color', project, name, ($event.target as HTMLInputElement).value)"
-          />
-          <ToolButton
-            class="usage truncate grow"
-            :aria-label="'Uses of ' + name"
-            :tooltip="name"
-            @click="open = open === project + name ? '' : project + name"
-          >
-            <span class="truncate grow">{{ name }}</span><small>{{
-              theme.usage[name]?.length ?? 0
-            }}</small>
-          </ToolButton>
-          <InputControl
             variant="bare"
-            class="hex"
-            :aria-label="name + ' hex'"
-            :value="value"
-            maxlength="7"
-            @change="editHex(project, name, value, $event)"
+            :aria-label="row.name"
+            :value="row.value"
+            @change="emit('color', project, row.name, ($event.target as HTMLInputElement).value)"
+          />
+          <InputControl
+            class="grow min-w-0"
+            :value="row.value"
+            :aria-label="row.color ? row.name + ' hex' : 'Value of ' + row.name"
+            :maxlength="row.color ? 7 : 240"
+            @input="($event.target as HTMLInputElement).setCustomValidity('')"
             @keydown.enter="($event.target as HTMLInputElement).blur()"
+            @change="row.color ? editHex(project, row.name, row.value, $event) : update($event, project, row.name, theme.design[row.name])"
           />
           <ToolButton
+            v-if="row.changed"
             variant="icon"
-            :disabled="!page.viteTokens?.[project]?.[name]"
-            :tooltip="'Reset ' + name"
-            @click="emit('color', project, name)"
+            :tooltip="'Reset ' + row.name"
+            @click="emit('color', project, row.name)"
           >
             <RotateCcw />
           </ToolButton>
         </div>
-        <div
-          v-if="open === project + name"
-          class="refs"
-        >
+        <div class="refs muted">
+          <strong :title="theme.reason">{{ !theme.reason && theme.editable.has(row.name) ? $t('tokenProject') : $t('tokenPreview') }}</strong>
           <div
-            v-for="use in theme.usage[name]"
+            v-for="use in theme.usage[row.name]"
             :key="use"
           >
             {{ use }}
           </div>
-          <span v-if="!theme.usage[name]?.length">{{ $t('noDirectMatchesInLoadedFiles') }}</span>
         </div>
       </template>
-    </details>
+    </TokenList>
   </template>
+  <label
+    v-if="!filter && themes.size"
+    class="row muted px-2"
+  >
+    <InputControl
+      v-model="showDefaults"
+      variant="bare"
+      type="checkbox"
+    />{{ $t('showUnusedDefaults') }}
+  </label>
 </template>
 <style scoped>
-.category {
-    border-top: 1px solid var(--divider);
-    margin-top: 7px;
-    padding: 5px 4px;
-}
-summary {
-    cursor: pointer;
-    padding: 7px 3px;
-    font-weight: 550;
-}
-summary span {
-    float: right;
-    color: var(--subtle-ui);
-    font-weight: 400;
-}
-.usage {
-    width: 100%;
-    text-align: left;
-    padding: 2px;
-    min-width: 0;
-    gap: 6px;
-}
-.usage small {
-    font-variant-numeric: tabular-nums;
-    color: var(--subtle-ui);
-}
-.usage i {
-    width: 18px;
-    text-align: center;
-    font-style: normal;
-    color: var(--subtle-ui);
-}
-.specimen {
-    height: 14px;
-    background: var(--active);
-    border: 1px solid var(--subtle-ui);
-}
-.system-row {
-    margin-bottom: 8px;
-}
-.system-row.changed .usage,
-.refs strong {
-    color: var(--signal);
-}
 .refs {
+    max-height: 160px;
+    overflow: auto;
     font-size: 11px;
-    color: var(--subtle-ui);
     line-height: 1.75;
     overflow-wrap: anywhere;
-    padding: 7px 5px;
-}
-.control:invalid {
-    outline: 1px solid var(--warning);
-}
-
-.hex {
-    width: 63px;
-    font:
-        12px ui-monospace,
-        monospace;
-    color: #57575e;
-    padding: 4px 3px;
-    border-radius: 4px;
-    flex-shrink: 0;
-}
-.hex:hover,
-.hex:focus {
-    background: white;
 }
 input[type='color'] {
+    width: 28px;
     flex-shrink: 0;
 }
 </style>

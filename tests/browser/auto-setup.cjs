@@ -309,6 +309,18 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     await button('Add Sidebar to canvas').click();
     const nav = page.frameLocator('iframe').first().locator('nav');
     await nav.waitFor();
+    await page.locator('aside.left').getByRole('button', {name:'Theme',exact:true}).click();
+    await button('Add canvas token').click();
+    await page.getByRole('menuitem', {name:'Spacing',exact:true}).click();
+    await page.getByLabel('Token name', {exact:true}).fill('panel');
+    await page.getByLabel('Token value', {exact:true}).fill('17');
+    await button('Create token').click();
+    const token = page.getByRole('button', {name:'space-panel', exact:true});
+    await token.click();
+    assert.equal(await page.getByLabel('Token space-panel').inputValue(), '17');
+    await page.keyboard.press('Escape');
+    await button('Design').click();
+
     await page.locator('.layer-tree').getByText('nav', {exact:true}).click();
     const inspector = page.locator('.instance');
     const label = name => inspector.getByLabel(name, {exact:true});

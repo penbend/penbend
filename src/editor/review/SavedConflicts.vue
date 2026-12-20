@@ -5,12 +5,13 @@ import { ref, shallowRef, watch } from 'vue';
 import { DialogSurface, SelectControl, ToolButton } from '../../ui';
 import { type ConflictCopy, loadConflict, removeConflict, savedConflicts } from './conflictStore';
 import ConflictView from './ConflictView.vue';
+
 const emit = defineEmits<{ close: [] }>();
 const id = ref(savedConflicts.value[0]?.id);
 const copy = shallowRef<ConflictCopy>();
-const error = ref(''),
-    confirming = ref(false),
-    busy = ref(false);
+const error = ref('');
+const confirming = ref(false);
+const busy = ref(false);
 watch(
     id,
     async (selected, _, cleanup) => {
@@ -19,25 +20,43 @@ watch(
         copy.value = undefined;
         confirming.value = false;
         error.value = '';
+
         try {
             const result = await loadConflict(selected);
-            if (! result) throw Error('This copy is no longer available.');
-            if (! stale) copy.value = result;
-        } catch (e) {
-            if (! stale) error.value = String(e);
+
+            if (! result) {
+                throw new Error('This copy is no longer available.');
+            }
+
+            if (! stale) {
+                copy.value = result;
+            }
+        } catch (currentError) {
+            if (! stale) {
+                error.value = String(currentError);
+            }
         }
     },
     { immediate: true },
 );
-async function remove() {
-    if (! confirming.value || busy.value) return;
+
+async function remove(): Promise<void> {
+    if (! confirming.value || busy.value) {
+        return;
+    }
+
     busy.value = true;
+
     try {
         await removeConflict(id.value);
-        if (! savedConflicts.value.length) emit('close');
-        else id.value = savedConflicts.value[0].id;
-    } catch (e) {
-        error.value = String(e);
+
+        if (! savedConflicts.value.length) {
+            emit('close');
+        } else {
+            id.value = savedConflicts.value[0].id;
+        }
+    } catch (currentError) {
+        error.value = String(currentError);
     } finally {
         busy.value = false;
     }

@@ -5,13 +5,17 @@ import { editorSnapshot } from './src/app/editorSnapshot';
 import { canvasSnapshot } from './src/core/canvasFiles';
 import en from './src/editor/locales/en';
 
-type PreviewContext = { path: string; wrap?: (render: () => VNode) => VNode }
+interface PreviewContext {
+    path: string;
+    wrap?: (render: () => VNode) => VNode;
+}
 
-function setup(app: App, context: PreviewContext) {
+function setup(app: App, context: PreviewContext): void {
     if (context.path === 'src/editor/Editor.vue') {
         app.provide(canvasSnapshot, editorSnapshot());
         context.wrap = (render) => h('div', { id: 'editor' }, [render()]);
     }
+
     app.use(createI18n({ legacy: false, locale: 'en', messages: { en } }));
     document.body.style.colorScheme = 'dark';
     document.body.style.color = 'var(--color-ink)';

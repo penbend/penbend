@@ -10,45 +10,56 @@ import { type Grip, spacingChange, spacingField, spacingGrips } from '../preview
 import type { Instance } from '../../core/model';
 
 const p = defineProps<{
-    scope?: string
-    source: Instance
-    view: ChildView
-    views: ChildView[]
-    zoom: number
+    scope?: string;
+    source: Instance;
+    view: ChildView;
+    views: ChildView[];
+    zoom: number;
 }>();
 const emit = defineEmits<{ preview: [source?: Instance]; edit: [source: Instance] }>();
 const captureOn = ref<HTMLElement>();
 const active = ref<{ index: number; label: string }>();
 const drag = useInspectorDrag();
 const grips = computed(() => spacingGrips(p.view, p.views));
-function start(e: PointerEvent, g: Grip, index: number) {
+
+function start(event: PointerEvent, grip: Grip, index: number): void {
     const { view, source, zoom } = p;
-    const side = g.side;
+    const side = grip.side;
     const list = view.element?.utilities ?? [];
     const values = source.nested?.[view.id] ?? {};
     const base = spacingField(
-        list.filter((f) => ! f.breakpoint),
+        list.filter((utility) => ! utility.breakpoint),
         values,
         side,
     );
     const field = p.scope
         ? list.find(
-              (f) =>
-                  f.breakpoint === p.scope &&
-                  ! f.shadowed &&
-                  f.property === (base?.property ?? (side.startsWith('gap') ? 'gap' : 'padding')),
+              (utility) =>
+                  utility.breakpoint === p.scope &&
+                  ! utility.shadowed &&
+                  utility.property ===
+                      (base?.property ?? (side.startsWith('gap') ? 'gap' : 'padding')),
           )
         : base;
-    if (p.scope && ! field) return;
+
+    if (p.scope && ! field) {
+        return;
+    }
+
     let next: Instance | undefined;
-    function move(ev: PointerEvent) {
+
+    function move(ev: PointerEvent): void {
         const delta =
             (['left', 'right', 'gap-x'].includes(side)
-                ? ev.clientX - e.clientX
-                : ev.clientY - e.clientY) * (['right', 'bottom'].includes(side) ? - 1 : 1);
-        if (! active.value && Math.abs(delta) < 2) return;
-        const change = spacingChange(side, g.value + delta / zoom, field, view.element?.spacing);
-        const origin = spacingChange(side, g.value, field, view.element?.spacing);
+                ? ev.clientX - event.clientX
+                : ev.clientY - event.clientY) * (['right', 'bottom'].includes(side) ? -1 : 1);
+
+        if (! active.value && Math.abs(delta) < 2) {
+            return;
+        }
+
+        const change = spacingChange(side, grip.value + delta / zoom, field, view.element?.spacing);
+        const origin = spacingChange(side, grip.value, field, view.element?.spacing);
         next =
             change.value === origin.value
                 ? undefined
@@ -56,24 +67,37 @@ function start(e: PointerEvent, g: Grip, index: number) {
         active.value = { index, label: change.label };
         emit('preview', next);
     }
+
     drag(
-        e,
+        event,
         move,
         (abort) => {
             active.value = undefined;
             emit('preview');
-            if (! abort && next && p.view.id === view.id) emit('edit', next);
+
+            if (! abort && next && p.view.id === view.id) {
+                emit('edit', next);
+            }
         },
         captureOn.value,
     );
 }
-function hug(axis: 'width' | 'height') {
+
+function hug(axis: 'width' | 'height'): void {
     const field = p.view.element?.utilities?.find(
-        (f) => (f.breakpoint ?? '') === (p.scope ?? '') && f.property === axis && ! f.shadowed,
+        (utility) =>
+            (utility.breakpoint ?? '') === (p.scope ?? '') &&
+            utility.property === axis &&
+            ! utility.shadowed,
     );
     const name = (p.scope ? p.scope + ':' : '') + (axis === 'width' ? 'w-fit' : 'h-fit');
-    if (p.scope && ! field) return;
-    const useClass = field?.choices.includes(name) && ! (axis in (p.source.nested?.[p.view.id] ?? {}));
+
+    if (p.scope && ! field) {
+        return;
+    }
+
+    const useClass =
+        field?.choices.includes(name) && ! (axis in (p.source.nested?.[p.view.id] ?? {}));
     emit(
         'edit',
         editInstance(
@@ -85,8 +109,11 @@ function hug(axis: 'width' | 'height') {
         ),
     );
 }
+
 onUnmounted(() => {
-    if (active.value) emit('preview');
+    if (active.value) {
+        emit('preview');
+    }
 });
 </script>
 <template>

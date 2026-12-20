@@ -11,29 +11,33 @@ import {
 import { drawnComponents } from '../src/frameworks/vue/structure.ts';
 
 test('editing one shared definition updates all uses in one history step, keeping overrides and project boundaries', () => {
-    const h = history();
-    const page = h.current;
+    const currentHistory = history();
+    const page = currentHistory.current;
     const frame = empty();
     const root = add(frame, 'frame', 0, 0);
     add(frame, 'text', 8, 8, root.id).text = 'Default';
     const path = 'src/components/Banner.vue';
+
     for (const [name, vite] of [
         ['Home', 'project'],
         ['About', 'project'],
         ['Other', 'another'],
     ]) {
-        const n = add(page, 'vue', 100, 80);
-        n.source = {
+        const layer = add(page, 'vue', 100, 80);
+        layer.source = {
             path: 'atlas/src/pages/' + name + '.vue',
             vite,
             values: {},
             nested: { n0: { text: name } },
             structure: {
                 version: 'v',
-                steps: [{ kind: 'component', path, placement: 'inside', id: 's', frame: copy(frame) }],
+                steps: [
+                    { kind: 'component', path, placement: 'inside', id: 's', frame: copy(frame) },
+                ],
             },
         };
     }
+
     const focus: ComponentFocus = {
         owner: page.nodes[0].id,
         site: 'n0',
@@ -60,21 +64,27 @@ test('editing one shared definition updates all uses in one history step, keepin
     const savedPage = copy(focusPage(next, saved)!);
     savedPage.viteTokens!.project['--color-brand'] = '#224488';
     assert.deepEqual(mergeFocus(next, saved, savedPage).viteTokens, savedPage.viteTokens);
-    commit(h, next);
+    commit(currentHistory, next);
     assert.equal(definitionsFor(next).length, 2);
-    const texts = () =>
-        h.current.nodes.map((n) => drawnComponents(n.source?.structure)[0].frame.nodes[1].text);
+
+    function texts(): string[] {
+        return currentHistory.current.nodes.map(
+            (currentLayer) =>
+                drawnComponents(currentLayer.source?.structure)[0].frame.nodes[1].text,
+        );
+    }
+
     assert.deepEqual(texts(), ['Updated', 'Updated', 'Default']);
-    assert.equal(h.current.nodes[1].source!.nested!.n0.text, 'About');
+    assert.equal(currentHistory.current.nodes[1].source!.nested!.n0.text, 'About');
     assert.equal(drawnComponents(next.nodes[0].source?.structure)[0].frame.nodes[0].x, 0);
-    travel(h, - 1);
+    travel(currentHistory, -1);
     assert.deepEqual(texts(), ['Default', 'Default', 'Default']);
 });
 test('frame sizing, alignment and mobile overrides round trip into scoped CSS', async () => {
     const { exportVue, styleFor } = await import('../src/frameworks/vue/export.ts');
-    const d = empty();
-    const frame = add(d, 'frame', 0, 0);
-    const title = add(d, 'text', 8, 8, frame.id);
+    const page = empty();
+    const frame = add(page, 'frame', 0, 0);
+    const title = add(page, 'text', 8, 8, frame.id);
     Object.assign(frame, {
         layout: 'row',
         justify: 'center',
@@ -84,11 +94,11 @@ test('frame sizing, alignment and mobile overrides round trip into scoped CSS', 
         responsive: { mobile: { layout: 'column', padding: 8, gap: 12 } },
     });
     Object.assign(title, { widthMode: 'fill', heightMode: 'hug' });
-    const styles = styleFor(d, frame);
+    const styles = styleFor(page, frame);
     assert.equal(styles['align-items'], 'flex-end');
     assert.equal(styles['justify-content'], 'center');
-    assert.equal(styleFor(d, title).flex, '1 1 0%');
-    const code = exportVue(d, frame.id);
+    assert.equal(styleFor(page, title).flex, '1 1 0%');
+    const code = exportVue(page, frame.id);
     assert.match(code, /@media \(max-width: 639px\)/);
     assert.match(code, /flex-direction: column/);
     assert.match(code, /gap: 12px/);

@@ -11,8 +11,22 @@ let inputs = new Map<string, File | string>();
 const mode = shallowRef<'sample' | 'folder' | 'vite'>('folder');
 </script>
 <script setup lang="ts">
-import { canPreview, type Entry, indexable, inspectFile, resolveColor, type Token } from '../../frameworks/shared/scan';
-import { ColorSwatch, ControlGroup, InputControl, Overlay, SegmentedControl, ToolButton } from '../../ui';
+import {
+    canPreview,
+    type Entry,
+    indexable,
+    inspectFile,
+    resolveColor,
+    type Token,
+} from '../../frameworks/shared/scan';
+import {
+    ColorSwatch,
+    ControlGroup,
+    InputControl,
+    Overlay,
+    SegmentedControl,
+    ToolButton,
+} from '../../ui';
 import {
     activate,
     connect,
@@ -26,56 +40,63 @@ import { loadCatalog, renderVite, localCatalog as vite } from '../preview/vite';
 import { weekendEntries, weekendSources } from './weekend';
 
 import type { Instance, Layer } from '../../core/model';
+
 const emit = defineEmits<{
-    insert: [source: Instance, page: boolean]
-    place: [source: Instance, e?: PointerEvent]
-    close: []
-    create: []
-    useColor: [name: string, value: string]
+    insert: [source: Instance, page: boolean];
+    place: [source: Instance, event?: PointerEvent];
+    close: [];
+    create: [];
+    useColor: [name: string, value: string];
 }>();
 const props = defineProps<{
-    repository?: string | null
-    githubAccess?: import('./github').GitHubAccess
-    branch?: string | null
-    layers?: Layer[]
-    placement?: string
-    placing?: boolean
-    busy?: boolean
+    repository?: string | null;
+    githubAccess?: import('./github').GitHubAccess;
+    branch?: string | null;
+    layers?: Layer[];
+    placement?: string;
+    placing?: boolean;
+    busy?: boolean;
 }>();
 const canPlace = computed(
     () =>
         mode.value === 'vite' &&
         category.value === 'component' &&
         props.layers?.some(
-            (n) =>
-                (n.kind === 'frame' && ! n.locked && ! n.hidden) ||
-                (n.source?.vite === vite.value?.id && n.source && previews.has(keyFor(n.source))),
+            (layer) =>
+                (layer.kind === 'frame' && ! layer.locked && ! layer.hidden) ||
+                (layer.source?.vite === vite.value?.id &&
+                    layer.source &&
+                    previews.has(keyFor(layer.source))),
         ),
 );
 const failure = ref('');
 const chooser = ref<HTMLInputElement>();
-const progress = ref(''),
-    filter = ref(''),
-    category = ref<'page' | 'component' | 'tokens'>('page');
-const tokens = computed(() => entries.value.flatMap((e) => e.tokens));
+const progress = ref('');
+const filter = ref('');
+const category = ref<'page' | 'component' | 'tokens'>('page');
+const tokens = computed(() => entries.value.flatMap((entry) => entry.tokens));
 const counts = computed(() => ({
-    page: entries.value.filter((e) => e.type === 'page').length,
-    component: entries.value.filter((e) => e.type === 'component').length,
+    page: entries.value.filter((entry) => entry.type === 'page').length,
+    component: entries.value.filter((entry) => entry.type === 'component').length,
     tokens: tokens.value.length,
 }));
 const search = computed(() => filter.value.toLowerCase().trim());
 const files = computed(() =>
     entries.value.filter(
-        (f) =>
-            f.type === category.value &&
-            (f.path + ' ' + f.uses.join(' ')).toLowerCase().includes(search.value),
+        (entry) =>
+            entry.type === category.value &&
+            (entry.path + ' ' + entry.uses.join(' ')).toLowerCase().includes(search.value),
     ),
 );
 const matches = computed(() =>
-    tokens.value.filter((t) => [t.name, t.path, t.value].join(' ').toLowerCase().includes(search.value)),
+    tokens.value.filter((t) =>
+        [t.name, t.path, t.value].join(' ').toLowerCase().includes(search.value),
+    ),
 );
 const limit = ref(80);
-const active = computed(() => (category.value === 'tokens' ? matches.value.length : files.value.length));
+const active = computed(() =>
+    category.value === 'tokens' ? matches.value.length : files.value.length,
+);
 const visibleColors = computed(() =>
     matches.value
         .slice(0, limit.value)
@@ -85,84 +106,122 @@ let stopped = false;
 onUnmounted(() => {
     stopped = true;
 });
-function selectCategory(next: typeof category.value) {
+
+function selectCategory(next: typeof category.value): void {
     category.value = next;
     filter.value = '';
     limit.value = 80;
 }
+
 function complete(
     list: Entry[],
     name: string,
     missed: number,
     sources = new Map<string, File | string>(),
     kind: typeof mode.value = 'folder',
-) {
+): void {
     failure.value = '';
-    if (! name) disconnect();
-    if (kind !== 'vite') vite.value = undefined;
+
+    if (! name) {
+        disconnect();
+    }
+
+    if (kind !== 'vite') {
+        vite.value = undefined;
+    }
+
     remote = undefined;
     inputs = sources;
     mode.value = kind;
     entries.value = list;
     project.value = name;
     skipped.value = missed;
-    selectCategory(counts.value.page ? 'page' : counts.value.component ? 'component' : 'tokens');
+    const fallback = counts.value.component ? 'component' : 'tokens';
+    selectCategory(counts.value.page ? 'page' : fallback);
     progress.value = '';
 }
+
 // A project update advances new inserts while existing layers keep their revision.
-if (remote?.repositoryId && (
-    remote.repositoryId !== props.githubAccess?.repositoryId ||
-    remote.sha !== props.githubAccess.revision || remote.repo !== props.repository
-)) {
+if (
+    remote?.repositoryId &&
+    (remote.repositoryId !== props.githubAccess?.repositoryId ||
+        remote.sha !== props.githubAccess.revision ||
+        remote.repo !== props.repository)
+) {
     remote = undefined;
     project.value = '';
     entries.value = [];
     inputs = new Map();
     skipped.value = 0;
 }
+
 // The library can open before the saved canvas has finished reconnecting.
 watch(
     [vite, () => [...previews.values()].some((p) => p.source.sample)],
     ([catalog, hasSample]) => {
-        if (catalog && entries.value !== catalog.entries)
+        if (catalog && entries.value !== catalog.entries) {
             complete(catalog.entries, catalog.name, catalog.skipped, undefined, 'vite');
-        else if (! project.value && hasSample) weekend();
+        } else if (! project.value && hasSample) {
+            weekend();
+        }
     },
     { immediate: true },
 );
 const running = computed(() =>
     Array.from(previews.values()).filter((p) => p.source.vite && p.source.vite === vite.value?.id),
 );
-async function localVite(refresh = false) {
+
+async function localVite(refresh = false): Promise<void> {
     failure.value = '';
     progress.value = 'Reading the local Vite project…';
+
     try {
         const catalog = await loadCatalog();
-        if (stopped) return;
+
+        if (stopped) {
+            return;
+        }
+
         if (refresh) {
-            if (catalog.id !== vite.value?.id)
+            if (catalog.id !== vite.value?.id) {
                 throw Error('The active project changed. Click Local Vite to open it.');
+            }
+
             const updates: Preview[] = [];
+
             for (const item of running.value) {
                 progress.value = 'Rebuilding ' + item.source.path + '…';
                 updates.push(await renderVite(item.source, item.isPage));
-                if (stopped) return;
+
+                if (stopped) {
+                    return;
+                }
             }
+
             updates.forEach(activate);
         }
+
         vite.value = catalog;
         complete(catalog.entries, catalog.name, catalog.skipped, undefined, 'vite');
-        if (refresh) emit('close');
+
+        if (refresh) {
+            emit('close');
+        }
     } catch (error) {
         failure.value = String(error).slice(0, 480);
     } finally {
         progress.value = '';
     }
 }
-async function github() {
-    if (! props.repository || progress.value) return;
+
+async function github(): Promise<void> {
+    if (! props.repository || progress.value) {
+        return;
+    }
+
     failure.value = '';
     progress.value = 'Opening GitHub…';
+
     try {
         const { githubProject } = await import('./github');
         const repo = props.repository;
@@ -171,97 +230,167 @@ async function github() {
             (s) => (progress.value = s),
             props.githubAccess,
         );
+
         if (! stopped) {
             complete(list, repo + ' · ' + revision.slice(0, 7), missed, sources);
             remote = { repo, sha: revision, repositoryId: props.githubAccess?.repositoryId };
         }
-    } catch (e) {
-        failure.value = (e as Error).message;
+    } catch (error) {
+        failure.value = (error as Error).message;
     } finally {
         progress.value = '';
     }
 }
-async function scan() {
+
+async function scan(): Promise<void> {
     const all = Array.from(chooser.value?.files || []);
-    if (! all.length) return;
-    const path = (f: File) => f.webkitRelativePath || f.name;
-    const selected = all.filter((f) => indexable(path(f)));
+
+    if (! all.length) {
+        return;
+    }
+
+    function path(file: File): string {
+        return file.webkitRelativePath || file.name;
+    }
+
+    const selected = all.filter((file) => indexable(path(file)));
     const list: Entry[] = [];
     let missed = 0;
+
     for (let i = 0; i < selected.length; i += 12) {
-        if (stopped) return;
+        if (stopped) {
+            return;
+        }
+
         progress.value = 'Reading ' + (i + 1) + ' of ' + selected.length;
         await Promise.all(
-            selected.slice(i, i + 12).map(async (f) => {
-                if (f.size > 2_000_000) {
-                    missed ++;
+            selected.slice(i, i + 12).map(async (file) => {
+                if (file.size > 2_000_000) {
+                    missed++;
+
                     return;
                 }
+
                 try {
-                    const item = await inspectFile(path(f), await f.text());
-                    if (item) list.push(item);
+                    const item = await inspectFile(path(file), await file.text());
+
+                    if (item) {
+                        list.push(item);
+                    }
                 } catch {
-                    missed ++;
+                    missed++;
                 }
             }),
         );
         await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    if (stopped) return;
+
+    if (stopped) {
+        return;
+    }
+
     complete(
         list.sort((a, b) => a.path.localeCompare(b.path)),
         path(all[0]).split('/')[0],
         missed,
-        new Map(all.filter((f) => f.size <= 2_000_000 && canPreview(path(f))).map((f) => [path(f), f])),
+        new Map(
+            all
+                .filter((file) => file.size <= 2_000_000 && canPreview(path(file)))
+                .map((file) => [path(file), file]),
+        ),
     );
     chooser.value!.value = '';
 }
-function weekend() {
+
+function weekend(): void {
     complete(weekendEntries, 'Weekend · Vue 3', 0, weekendSources, 'sample');
 }
-function reference(f: Entry): Instance {
-    if (mode.value === 'vite' && vite.value)
-        return { path: f.path, exportName: f.exportName, vite: vite.value.id, stylesheet: vite.value.css, values: {} };
-    return { path: f.path, exportName: f.exportName, github: remote, sample: mode.value === 'sample', values: {} };
+
+function reference(entry: Entry): Instance {
+    if (mode.value === 'vite' && vite.value) {
+        return {
+            path: entry.path,
+            exportName: entry.exportName,
+            vite: vite.value.id,
+            stylesheet: vite.value.css,
+            values: {},
+        };
+    }
+
+    return {
+        path: entry.path,
+        exportName: entry.exportName,
+        github: remote,
+        sample: mode.value === 'sample',
+        values: {},
+    };
 }
-function needsReconnect(f: Entry) {
-    const key = keyFor(reference(f));
-    return ! previews.has(key) && props.layers?.some((n) => n.source && keyFor(n.source) === key);
+
+function needsReconnect(entry: Entry): boolean | undefined {
+    const key = keyFor(reference(entry));
+
+    return (
+        ! previews.has(key) &&
+        props.layers?.some((layer) => layer.source && keyFor(layer.source) === key)
+    );
 }
-async function run(f: Entry) {
-    const reconnect = needsReconnect(f);
+
+async function run(entry: Entry): Promise<void> {
+    const reconnect = needsReconnect(entry);
     failure.value = '';
-    progress.value = 'Compiling ' + f.name + '…';
+    progress.value = 'Compiling ' + entry.name + '…';
+
     try {
-        const source = reference(f);
+        const source = reference(entry);
         const sources = inputs;
+
         if (source.vite) {
-            const preview = await renderVite(source, f.type === 'page');
-            if (stopped) return;
+            const preview = await renderVite(source, entry.type === 'page');
+
+            if (stopped) {
+                return;
+            }
+
             activate(preview);
-        } else
+        } else {
             await connect(
                 source,
-                f.type === 'page',
+                entry.type === 'page',
                 async (path) => {
                     const file = sources.get(path);
-                    if (file === undefined) throw Error('Missing or excluded file ' + path);
+
+                    if (file === undefined) {
+                        throw Error('Missing or excluded file ' + path);
+                    }
+
                     return typeof file === 'string' ? file : file.text();
                 },
                 () => ! stopped,
             );
-        if (stopped) return;
-        if (reconnect) emit('close');
-        else emit('insert', source, f.type === 'page');
+        }
+
+        if (stopped) {
+            return;
+        }
+
+        if (reconnect) {
+            emit('close');
+        } else {
+            emit('insert', source, entry.type === 'page');
+        }
     } catch (error) {
-        failure.value = f.name + ' · ' + String(error).slice(0, 420);
+        failure.value = entry.name + ' · ' + String(error).slice(0, 420);
     } finally {
         progress.value = '';
     }
 }
-function use(token: Token, value: string) {
+
+function use(token: Token, value: string): void {
     const name = token.name.slice(2);
-    if (/^[a-zA-Z0-9_-]+$/.test(name)) emit('useColor', name, value);
+
+    if (/^[a-zA-Z0-9_-]+$/.test(name)) {
+        emit('useColor', name, value);
+    }
 }
 </script>
 <template>
@@ -463,38 +592,38 @@ function use(token: Token, value: string) {
           </p>
           <template v-if="category !== 'tokens'">
             <div
-              v-for="f in files.slice(0, limit)"
-              :key="f.path"
+              v-for="entry in files.slice(0, limit)"
+              :key="entry.path"
               class="row"
             >
               <details class="grow min-w-0">
                 <summary class="row">
                   <component :is="category === 'page' ? File : Diamond" /><span
                     class="truncate"
-                    :title="f.path"
-                  >{{ f.path }}</span><span class="tag ml-auto">{{ f.uses.length }}
-                    {{ f.uses.length === 1 ? 'tag' : 'tags' }}</span>
+                    :title="entry.path"
+                  >{{ entry.path }}</span><span class="tag ml-auto">{{ entry.uses.length }}
+                    {{ entry.uses.length === 1 ? 'tag' : 'tags' }}</span>
                 </summary>
                 <div class="muted pl-6 pb-3">
-                  {{ f.uses.join(', ') || 'No custom tags found.' }}
+                  {{ entry.uses.join(', ') || 'No custom tags found.' }}
                 </div>
               </details>
               <ToolButton
                 v-if="canPlace"
                 class="component-grip"
                 :disabled="busy"
-                :tooltip="'Drag ' + f.name + ' into a frame or component preview'"
-                @pointerdown.prevent="emit('place', reference(f), $event)"
-                @click="!$event.detail && emit('place', reference(f))"
+                :tooltip="'Drag ' + entry.name + ' into a frame or component preview'"
+                @pointerdown.prevent="emit('place', reference(entry), $event)"
+                @click="!$event.detail && emit('place', reference(entry))"
               >
                 <GripVertical />{{ placement || 'Drag' }}
               </ToolButton>
               <ToolButton
                 variant="primary"
-                :disabled="restoring.has(keyFor(reference(f)))"
-                @click="run(f)"
+                :disabled="restoring.has(keyFor(reference(entry)))"
+                @click="run(entry)"
               >
-                {{ needsReconnect(f) ? 'Run & reconnect' : 'Run & insert' }}
+                {{ needsReconnect(entry) ? 'Run & reconnect' : 'Run & insert' }}
               </ToolButton>
             </div>
           </template>

@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { Component as ComponentIcon, Hand, Moon, MousePointer2, Palette, PanelLeft, Search, Sun } from '@lucide/vue';
+import {
+    Component as ComponentIcon,
+    Hand,
+    Moon,
+    MousePointer2,
+    Palette,
+    PanelLeft,
+    Search,
+    Sun,
+} from '@lucide/vue';
 
 import { type Kind, names } from '../../core/model';
 import { shortcut, Toolbar, ToolButton } from '../../ui';
@@ -7,11 +16,11 @@ import { icons, options, shortcuts } from './tools';
 
 defineProps<{ left: boolean; pan: boolean; drawing?: Kind; light: boolean }>();
 const emit = defineEmits<{
-    tool: [kind?: Kind]
-    panel: [name: string]
-    hand: []
-    palette: []
-    appearance: []
+    tool: [kind?: Kind];
+    panel: [name: string];
+    hand: [];
+    palette: [];
+    appearance: [];
 }>();
 </script>
 

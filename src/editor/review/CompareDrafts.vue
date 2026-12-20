@@ -7,16 +7,19 @@ import { alternatives, resolveDraft } from '../interactions/explore';
 import ImpactFrame from '../preview/ImpactFrame.vue';
 
 import type { Layer, Page } from '../../core/model';
+
 const props = defineProps<{ page: Page; layer: Layer }>();
 const emit = defineEmits<{ close: []; create: [name: string]; select: [id: string] }>();
 const options = computed(() => alternatives(props.page, props.layer));
 const current = options.value.find(
-    (n) => n.id === props.layer.id || (n.linked && n.linked === props.layer.linked),
+    (currentLayer) =>
+        currentLayer.id === props.layer.id ||
+        (currentLayer.linked && currentLayer.linked === props.layer.linked),
 )!;
-const selected = ref([options.value.find((n) => n !== current)?.id ?? '', current.id]);
+const selected = ref([options.value.find((layer) => layer !== current)?.id ?? '', current.id]);
 const name = ref('');
 const duplicate = computed(() =>
-    options.value.some((n) => n.name.toLowerCase() === name.value.trim().toLowerCase()),
+    options.value.some((layer) => layer.name.toLowerCase() === name.value.trim().toLowerCase()),
 );
 const sizes = [
     { icon: Smartphone, width: 390 },
@@ -29,17 +32,22 @@ const colors = computed(() =>
 );
 const panels = computed(() =>
     selected.value.map((id) => {
-        const layer = options.value.find((n) => n.id === id);
+        const layer = options.value.find((layer) => layer.id === id);
+
         try {
             const source = layer?.source ?? props.layer.source!;
+
             return { id, layer, display: resolveDraft(source, ! id) };
-        } catch (e) {
-            return { id, error: String(e) };
+        } catch (currentError) {
+            return { id, error: String(currentError) };
         }
     }),
 );
-function create() {
-    if (name.value.trim() && ! duplicate.value) emit('create', name.value.trim());
+
+function create(): void {
+    if (name.value.trim() && ! duplicate.value) {
+        emit('create', name.value.trim());
+    }
 }
 </script>
 <template>

@@ -6,39 +6,71 @@ import { SelectControl } from '../../ui';
 import { previewFor } from '../preview/session';
 
 import type { Layer, Page } from '../../core/model';
+
 const p = defineProps<{ page: Page; layer: Layer }>();
 const emit = defineEmits<{ bind: [key: MetricKey, name: string, value?: number] }>();
 const available = computed(() => {
     const values = { ...p.page.metrics };
+
     // Project tokens enter the canvas as local values. Keep project files read-only.
-    for (const n of p.page.nodes) {
-        const src = n.source;
-        if (! src?.vite) continue;
-        for (const [name, token] of Object.entries(previewFor(src)?.theme?.design ?? {})) {
-            const value = p.page.viteTokens?.[src.vite]?.[name] ?? token.value;
+    for (const layer of p.page.nodes) {
+        const instance = layer.source;
+
+        if (! instance?.vite) {
+            continue;
+        }
+
+        for (const [name, token] of Object.entries(previewFor(instance)?.theme?.design ?? {})) {
+            const value = p.page.viteTokens?.[instance.vite]?.[name] ?? token.value;
             const match = /^(\d+(?:\.\d+)?)(px|rem)$/.exec(value);
-            if (! match) continue;
+
+            if (! match) {
+                continue;
+            }
+
             const size = Number(match[1]) * (match[2] === 'rem' ? 16 : 1);
-            if (size <= 9999) values[name.slice(2)] ??= size;
+
+            if (size <= 9999) {
+                values[name.slice(2)] ??= size;
+            }
         }
     }
+
     return values;
 });
 const rows = computed(() =>
     keys.flatMap((key) => {
-        const n = p.layer;
+        const currentLayer = p.layer;
+
         if (key === 'padding' || key === 'gap') {
-            if (n.kind !== 'frame' || n.layout === 'free' || (key === 'padding' && n.insets)) return [];
+            if (
+                currentLayer.kind !== 'frame' ||
+                currentLayer.layout === 'free' ||
+                (key === 'padding' && currentLayer.insets)
+            ) {
+                return [];
+            }
         } else if (key === 'radius') {
-            if (n.kind === 'text' || n.kind === 'circle' || n.corners) return [];
-        } else if (n.kind !== 'text') return [];
+            if (
+                currentLayer.kind === 'text' ||
+                currentLayer.kind === 'circle' ||
+                currentLayer.corners
+            ) {
+                return [];
+            }
+        } else if (currentLayer.kind !== 'text') {
+            return [];
+        }
+
         const options = Object.keys(available.value)
-            .filter((k) => compatible(key, k))
-            .sort((a, b) => available.value[a] - available.value[b]);
+            .filter((currentKey) => compatible(key, currentKey))
+            .sort((first, second) => available.value[first] - available.value[second]);
+
         return options.length ? [{ key, options }] : [];
     }),
 );
-function choose(key: MetricKey, event: Event) {
+
+function choose(key: MetricKey, event: Event): void {
     const name = (event.target as HTMLSelectElement).value;
     emit('bind', key, name, available.value[name]);
 }

@@ -19,18 +19,19 @@ import { useInspectorDrag } from '../../ui/composables/useInspectorDrag';
 import { vOptionPreview } from '../review/optionPreview';
 
 const p = defineProps<{
-    values: Partial<Record<TypeKey, string>>
-    overrides?: Record<string, unknown>
+    values: Partial<Record<TypeKey, string>>;
+    overrides?: Record<string, unknown>;
 }>();
 const emit = defineEmits<{
-    edit: [key: TypeKey, value: string]
-    reset: [keys: TypeKey[]]
-    preview: [key: TypeKey, value?: string]
+    edit: [key: TypeKey, value: string];
+    reset: [keys: TypeKey[]];
+    preview: [key: TypeKey, value?: string];
 }>();
 const changed = computed(() => typeKeys.filter((key) => p.overrides && key in p.overrides));
 const family = computed(() => {
     const raw = p.values['font-family'] || 'Inherited';
     const first = raw.split(',')[0].trim().replaceAll('"', '');
+
     return fonts.includes(first) ? first : raw;
 });
 const weights = [
@@ -57,56 +58,89 @@ const toggles = [
 const measures = [
     ['font-size', 'Font size', ALargeSmall, 1, 400, 1],
     ['line-height', 'Line height', MoveVertical, 1, 9999, 1],
-    ['letter-spacing', 'Letter spacing', MoveHorizontal, - 100, 100, 0.1],
+    ['letter-spacing', 'Letter spacing', MoveHorizontal, -100, 100, 0.1],
 ] as const;
-type Metric = (typeof measures)[number]
+
+type Metric = (typeof measures)[number];
+
 const active = ref<{ key: TypeKey; value: string }>();
 // A preview can remeasure the previous edit while the next field is still focused.
 const typing = ref<{ key: TypeKey; value: string }>();
-function recordInput(key: TypeKey, event: Event) {
+
+function recordInput(key: TypeKey, event: Event): void {
     typing.value = { key, value: (event.target as HTMLInputElement).value };
 }
-function pixels(key: TypeKey) {
+
+function pixels(key: TypeKey): number | '' {
     const value = active.value?.key === key ? active.value.value : p.values[key];
+
     return value?.endsWith('px') ? Number(parseFloat(value).toFixed(2)) : '';
 }
-function bounded(n: number, metric: Metric) {
-    return Number(Math.max(metric[3], Math.min(metric[4], n)).toFixed(2)) + 'px';
+
+function bounded(amount: number, metric: Metric): string {
+    return Number(Math.max(metric[3], Math.min(metric[4], amount)).toFixed(2)) + 'px';
 }
-function enter(metric: Metric, e: Event) {
-    const key = metric[0],
-        input = e.target as HTMLInputElement;
+
+function enter(metric: Metric, event: Event): void {
+    const key = metric[0];
+    const input = event.target as HTMLInputElement;
+
     if (! input.value) {
-        if (p.overrides) emit('reset', [key]);
-        else if (key !== 'font-size') emit('edit', key, '');
-        else input.value = String(pixels(key));
+        if (p.overrides) {
+            emit('reset', [key]);
+        } else if (key !== 'font-size') {
+            emit('edit', key, '');
+        } else {
+            input.value = String(pixels(key));
+        }
+
         return;
     }
+
     const value = bounded(input.valueAsNumber, metric);
     input.value = String(parseFloat(value));
     emit('edit', key, value);
 }
-function select(key: TypeKey, event: Event) {
+
+function select(key: TypeKey, event: Event): void {
     emit('edit', key, (event.target as HTMLSelectElement).value);
 }
+
 const drag = useInspectorDrag();
-function scrub(e: PointerEvent, metric: Metric) {
+
+function scrub(event: PointerEvent, metric: Metric): void {
     const key = metric[0];
     const initial = pixels(key) || (key === 'line-height' ? Number(pixels('font-size')) * 1.2 : 0);
-    const move = (ev: PointerEvent) => {
-        if (ev.pointerId !== e.pointerId) return;
-        const dx = ev.clientX - e.clientX;
-        if (! active.value && Math.abs(dx) < 2) return;
-        const value = bounded(initial + Math.round(dx / 2) * metric[5], metric);
+
+    function move(ev: PointerEvent): void {
+        if (ev.pointerId !== event.pointerId) {
+            return;
+        }
+
+        const deltaX = ev.clientX - event.clientX;
+
+        if (! active.value && Math.abs(deltaX) < 2) {
+            return;
+        }
+
+        const value = bounded(initial + Math.round(deltaX / 2) * metric[5], metric);
         active.value = { key, value };
         emit('preview', key, value);
-    };
-    drag(e, move, (abort) => {
+    }
+
+    drag(event, move, (abort) => {
         const final = active.value;
         active.value = undefined;
-        if (! final) return;
+
+        if (! final) {
+            return;
+        }
+
         emit('preview', key);
-        if (! abort && parseFloat(final.value) !== initial) emit('edit', key, final.value);
+
+        if (! abort && parseFloat(final.value) !== initial) {
+            emit('edit', key, final.value);
+        }
     });
 }
 </script>

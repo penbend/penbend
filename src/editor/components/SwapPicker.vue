@@ -20,11 +20,12 @@ import { buildVariant, localCatalog, renderVite } from '../preview/vite';
 
 import type { Instance, Layer } from '../../core/model';
 import type { Site } from '../../frameworks/vue/nested';
+
 const props = defineProps<{
-    layer: Layer
-    source: Instance
-    site?: Site
-    colors?: Record<string, string>
+    layer: Layer;
+    source: Instance;
+    site?: Site;
+    colors?: Record<string, string>;
 }>();
 const emit = defineEmits<{ swap: [source: Instance, focus: string] }>();
 const dialog = ref<HTMLDialogElement>();
@@ -37,62 +38,88 @@ const candidate = shallowRef<Preview>();
 const name = computed(() => props.site?.name ?? props.layer.name);
 const available = computed(() => {
     const catalog = localCatalog.value;
-    if (! catalog || catalog.id !== props.source.vite) return [];
+
+    if (! catalog || catalog.id !== props.source.vite) {
+        return [];
+    }
+
     return catalog.entries.filter(
-        (e) =>
-            e.type === 'component' &&
-            isReact(e.path) === isReact(props.source.path) &&
-            e.path !== props.source.path &&
-            e.path.split('/').slice(1).join('/') !== props.site?.componentPath,
+        (entry) =>
+            entry.type === 'component' &&
+            isReact(entry.path) === isReact(props.source.path) &&
+            entry.path !== props.source.path &&
+            entry.path.split('/').slice(1).join('/') !== props.site?.componentPath,
     );
 });
 const entries = computed(() =>
-    available.value.filter((e) => e.path.toLowerCase().includes(query.value.toLowerCase())),
+    available.value.filter((entry) => entry.path.toLowerCase().includes(query.value.toLowerCase())),
 );
 const slot = 'swap-preview';
-const target = computed(() => childViews.get(slot)?.find((v) => v.id === props.site?.id));
+const target = computed(() => childViews.get(slot)?.find((child) => child.id === props.site?.id));
 const area = computed(() =>
     props.site ? target.value : { x: 0, y: 0, w: props.layer.w, h: props.layer.h },
 );
 const zoom = computed(() => (area.value ? Math.min(1, 326 / area.value.w, 222 / area.value.h) : 1));
 const applied = computed(() => {
-    if (! proposal.value) return {};
-    if (props.site) return proposal.value.nested?.[props.site.id] ?? {};
+    if (! proposal.value) {
+        return {};
+    }
+
+    if (props.site) {
+        return proposal.value.nested?.[props.site.id] ?? {};
+    }
+
     return proposal.value.values;
 });
 const removed = computed(() => {
-    if (! proposal.value) return [];
-    const old = props.site ? props.source.nested?.[props.site.id] : props.source.values;
-    const keys = new Set(Object.keys(old ?? {}).filter((k) => ! (k in applied.value)));
-    if (props.site && proposal.value) {
-        const attrs = previewFor(proposal.value)?.entry?.sites.find(
-            (s) => s.id === props.site!.id,
-        )?.attrs;
-        for (const a of props.site.attrs) if (! attrs?.some((b) => b.key === a.key)) keys.add(a.key);
+    if (! proposal.value) {
+        return [];
     }
+
+    const old = props.site ? props.source.nested?.[props.site.id] : props.source.values;
+    const keys = new Set(Object.keys(old ?? {}).filter((key) => ! (key in applied.value)));
+
+    if (props.site && proposal.value) {
+        const attribute = previewFor(proposal.value)?.entry?.sites.find(
+            (currentSite) => currentSite.id === props.site!.id,
+        )?.attrs;
+
+        for (const currentAttribute of props.site.attrs) {
+            if (! attribute?.some((b) => b.key === currentAttribute.key)) {
+                keys.add(currentAttribute.key);
+            }
+        }
+    }
+
     return [...keys];
 });
 let token = 0;
 let measureTimer: number | undefined;
-function reset() {
-    ++ token;
+
+function reset(): void {
+    ++token;
     clearTimeout(measureTimer);
     proposal.value = undefined;
     candidate.value = undefined;
-    query.value = path.value = failure.value = '';
+    failure.value = '';
+    path.value = '';
+    query.value = '';
     waiting.value = false;
 }
+
 onUnmounted(reset);
-async function choose(file: string) {
+
+async function choose(file: string): Promise<void> {
     clearTimeout(measureTimer);
     ready.value = false;
-    const current = ++ token;
+    const current = ++token;
     path.value = file;
     failure.value = '';
     waiting.value = true;
     proposal.value = undefined;
     candidate.value = undefined;
     const { source, site } = props;
+
     try {
         if (! site) {
             const replacement: Instance = {
@@ -101,14 +128,25 @@ async function choose(file: string) {
                 stylesheet: source.stylesheet,
                 values: {},
             };
-            const preview = previews.get(keyFor(replacement)) ?? (await renderVite(replacement, false));
-            if (token !== current) return;
+            const preview =
+                previews.get(keyFor(replacement)) ?? (await renderVite(replacement, false));
+
+            if (token !== current) {
+                return;
+            }
+
             candidate.value = preview;
             proposal.value = preview.source;
+
             return;
         }
+
         const base = previews.get(keyFor(source));
-        if (! base?.entry || ! base.version) throw Error('Refresh this page in the project library.');
+
+        if (! base?.entry || ! base.version) {
+            throw new Error('Refresh this page in the project library.');
+        }
+
         const structure: Structure = {
             version: base.version,
             steps: [
@@ -117,9 +155,17 @@ async function choose(file: string) {
             ],
         };
         const draft = await buildVariant(base, structure);
-        if (token !== current) return;
-        const swapped = draft.entry?.sites.find((s) => s.id === site.id);
-        if (! draft.entry || ! swapped?.componentPath) throw Error('Could not resolve this component.');
+
+        if (token !== current) {
+            return;
+        }
+
+        const swapped = draft.entry?.sites.find((currentSite) => currentSite.id === site.id);
+
+        if (! draft.entry || ! swapped?.componentPath) {
+            throw new Error('Could not resolve this component.');
+        }
+
         const clear = Object.keys(source.nested?.[site.id] ?? {}).filter(
             (key) => swapped.props?.[key] !== typeof source.nested![site.id][key],
         );
@@ -128,42 +174,73 @@ async function choose(file: string) {
             site.id,
             Object.fromEntries(clear.map((key) => [key, undefined])),
         );
-        const result = resolveDraft(base.entry, draft.entry, structure, filtered.nested ?? {}, site.id);
+        const result = resolveDraft(
+            base.entry,
+            draft.entry,
+            structure,
+            filtered.nested ?? {},
+            site.id,
+        );
         proposal.value = { ...source, nested: result.nested, structure: result.structure };
-    } catch (e) {
-        if (token === current) failure.value = e instanceof Error ? e.message : String(e);
+    } catch (error) {
+        if (token === current) {
+            failure.value = error instanceof Error ? error.message : String(error);
+        }
     } finally {
-        if (token === current) waiting.value = false;
+        if (token === current) {
+            waiting.value = false;
+        }
     }
 }
+
 const ready = ref(false);
-function rendered() {
-    if (! proposal.value) return;
+
+function rendered(): void {
+    if (! proposal.value) {
+        return;
+    }
+
     if (! props.site) {
         const types = fields.get(keyFor(proposal.value)) ?? [];
         const values = Object.fromEntries(
-            Object.entries(props.source.values).filter(([k, v]) =>
-                types.some((f) => f.key === k && f.kind === typeof v),
+            Object.entries(props.source.values).filter(([currentKey, value]) =>
+                types.some((field) => field.key === currentKey && field.kind === typeof value),
             ),
         );
-        const missing = types.filter((f) => f.required && f.initial === undefined && ! (f.key in values));
+        const missing = types.filter(
+            (field) => field.required && field.initial === undefined && ! (field.key in values),
+        );
+
         if (missing.length) {
-            failure.value = 'Missing required props: ' + missing.map((f) => f.key).join(', ');
+            failure.value =
+                'Missing required props: ' + missing.map((field) => field.key).join(', ');
+
             return;
         }
+
         proposal.value = { ...proposal.value, values };
     } else {
         measureTimer = window.setTimeout(() => {
-            if (! target.value && ! failure.value)
+            if (! target.value && ! failure.value) {
                 failure.value = 'This component did not render a visible element here.';
+            }
         }, 5000);
     }
+
     ready.value = true;
 }
-function replace() {
+
+function replace(): void {
     const source = proposal.value;
-    if (! source || ! ready.value || ! area.value || failure.value) return;
-    if (candidate.value) activate(candidate.value);
+
+    if (! source || ! ready.value || ! area.value || failure.value) {
+        return;
+    }
+
+    if (candidate.value) {
+        activate(candidate.value);
+    }
+
     dialog.value?.close();
     emit('swap', source, props.site?.id ?? '');
 }

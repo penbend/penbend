@@ -11,8 +11,13 @@ import {
 } from '@lucide/vue';
 
 import { ToolButton } from '../../ui';
+
 defineProps<{ count: number }>();
-const emit = defineEmits<{ align: [axis: 'x' | 'y', fraction: number]; duplicate: []; remove: [] }>();
+const emit = defineEmits<{
+    align: [axis: 'x' | 'y', fraction: number];
+    duplicate: [];
+    remove: [];
+}>();
 const actions = [
     ['Left', 'x', 0, AlignHorizontalJustifyStart],
     ['Horizontal centers', 'x', 0.5, AlignHorizontalJustifyCenter],

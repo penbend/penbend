@@ -1,12 +1,49 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, Copy, Link2, Minus, Plus, RotateCcw, Trash2, Unlink } from '@lucide/vue';
+import {
+    ArrowDown,
+    ArrowUp,
+    Copy,
+    Link2,
+    Minus,
+    Plus,
+    RotateCcw,
+    Trash2,
+    Unlink,
+} from '@lucide/vue';
 import { computed } from 'vue';
 
 import { textStyle, typePatch } from '../../core/appearance';
 import { alignmentPoints } from '../../core/layout';
-import { type Breakpoint, constrained, frameTags, layoutKeys, limits, textTags } from '../../core/model';
-import { blockedLayer, descendants, type Layer, local, node, ordered, type Page, photos, photoUrl } from '../../core/model';
-import { AlignmentGrid, ColorField, ControlGroup, InputControl, MetricField, SegmentedControl, SelectControl, TextareaControl, ToolButton } from '../../ui';
+import {
+    type Breakpoint,
+    constrained,
+    frameTags,
+    layoutKeys,
+    limits,
+    textTags,
+} from '../../core/model';
+import {
+    blockedLayer,
+    descendants,
+    type Layer,
+    local,
+    node,
+    ordered,
+    type Page,
+    photos,
+    photoUrl,
+} from '../../core/model';
+import {
+    AlignmentGrid,
+    ColorField,
+    ControlGroup,
+    InputControl,
+    MetricField,
+    SegmentedControl,
+    SelectControl,
+    TextareaControl,
+    ToolButton,
+} from '../../ui';
 import { hexColor } from '../../ui/composables/color';
 import { componentHeights, inlineWidths } from '../preview/session';
 import { vOptionPreview } from '../review/optionPreview';
@@ -16,32 +53,35 @@ import PropEditor from './PropEditor.vue';
 import TypeControls from './TypeControls.vue';
 
 import type { MetricKey } from '../../core/metrics';
+
 const p = defineProps<{
-    page: Page
-    layer: Layer
-    rendered?: { w: number; h: number; localPosition?: { x: number; y: number } } | null
-    breakpoint: Breakpoint | 'base'
-    rootLocked?: boolean
+    page: Page;
+    layer: Layer;
+    rendered?: { w: number; h: number; localPosition?: { x: number; y: number } } | null;
+    breakpoint: Breakpoint | 'base';
+    rootLocked?: boolean;
 }>();
 const emit = defineEmits<{
-    bindMetric: [key: MetricKey, name: string, value?: number]
-    patch: [value: Partial<Layer>]
-    preview: [value?: Partial<Layer>]
-    createToken: [key: 'fill' | 'border', name: string, value: string]
-    browse: []
-    scope: [key: Breakpoint | 'base']
-    resetSlot: [name: string]
-    resetScope: [key?: (typeof layoutKeys)[number]]
-    duplicate: []
-    remove: []
-    order: [step: - 1 | 1]
-    parent: [id: string | null]
+    bindMetric: [key: MetricKey, name: string, value?: number];
+    patch: [value: Partial<Layer>];
+    preview: [value?: Partial<Layer>];
+    createToken: [key: 'fill' | 'border', name: string, value: string];
+    browse: [];
+    scope: [key: Breakpoint | 'base'];
+    resetSlot: [name: string];
+    resetScope: [key?: (typeof layoutKeys)[number]];
+    duplicate: [];
+    remove: [];
+    order: [step: -1 | 1];
+    parent: [id: string | null];
 }>();
 const localOverrides = computed(() => {
     const overrides = p.breakpoint === 'base' ? undefined : p.layer.responsive?.[p.breakpoint];
-    return layoutKeys.filter((k) => overrides && k in overrides);
+
+    return layoutKeys.filter((property) => overrides && property in overrides);
 });
-function prettyKey(key: string) {
+
+function prettyKey(key: string): string {
     const labels: Record<string, string> = {
         w: 'Width',
         h: 'Height',
@@ -51,72 +91,114 @@ function prettyKey(key: string) {
         weight: 'Font weight',
         spacing: 'Tracking',
     };
+
     return (
         labels[key] ??
-        key[0].toUpperCase() + key.slice(1).replace(/[A-Z]/g, (c) => ' ' + c.toLowerCase())
+        key[0].toUpperCase() +
+            key.slice(1).replace(/[A-Z]/g, (letter) => ' ' + letter.toLowerCase())
     );
 }
+
 const frames = computed(() => {
-    const excluded = new Set([p.layer.id, ...descendants(p.page, p.layer.id).map((n) => n.id)]);
+    const excluded = new Set([
+        p.layer.id,
+        ...descendants(p.page, p.layer.id).map((layer) => layer.id),
+    ]);
+
     return ordered(p.page).filter(
-        (n) => n.kind === 'frame' && ! blockedLayer(p.page, n.id) && ! excluded.has(n.id),
+        (layer) =>
+            layer.kind === 'frame' && ! blockedLayer(p.page, layer.id) && ! excluded.has(layer.id),
     );
 });
 const points = computed(() => alignmentPoints(p.layer.layout));
 const activePoint = computed(() =>
     points.value.findIndex(
         ({ items, justify }) =>
-            items === (p.layer.items ?? 'flex-start') && justify === (p.layer.justify ?? 'flex-start'),
+            items === (p.layer.items ?? 'flex-start') &&
+            justify === (p.layer.justify ?? 'flex-start'),
     ),
 );
-const siblings = computed(() => p.page.nodes.filter((n) => n.parent === p.layer.parent));
+const siblings = computed(() =>
+    p.page.nodes.filter((currentLayer) => currentLayer.parent === p.layer.parent),
+);
 const auto = computed(
-    () => !! p.layer.slotName || (!! p.layer.parent && node(p.page, p.layer.parent)?.layout !== 'free'),
+    () =>
+        !! p.layer.slotName || (!! p.layer.parent && node(p.page, p.layer.parent)?.layout !== 'free'),
 );
 const gridParent = computed(() => {
     const parent = node(p.page, p.layer.parent);
+
     return parent?.layout === 'grid' ? parent : null;
 });
-function limit(key: (typeof limits)[number], event: Event) {
+
+function limit(key: (typeof limits)[number], event: Event): void {
     const input = event.target as HTMLInputElement;
     const value =
         input.value === '' ? null : Math.min(9999, Math.max(0, Math.round(input.valueAsNumber)));
     input.value = value === null ? '' : String(value);
     emit('patch', { [key]: value });
 }
+
 const text = computed(() => p.layer.kind === 'text');
 const tokens = computed(() =>
-    Object.fromEntries(Object.entries(p.page.tokens).map(([k, v]) => ['--' + k, v])),
+    Object.fromEntries(Object.entries(p.page.tokens).map(([key, value]) => ['--' + key, value])),
 );
 const palette = computed(() => {
     const colors = new Set<string>();
-    for (const n of p.page.nodes) {
-        if (n.source) continue;
-        for (const value of [n.fill, ...(n.stroke ? [n.border] : [])]) {
+
+    for (const layer of p.page.nodes) {
+        if (layer.source) {
+            continue;
+        }
+
+        for (const value of [layer.fill, ...(layer.stroke ? [layer.border] : [])]) {
             const hex = hexColor(value);
-            if (hex) colors.add(hex);
+
+            if (hex) {
+                colors.add(hex);
+            }
         }
     }
+
     return [...colors].slice(0, 10);
 });
-const val = (event: Event) => (event.target as HTMLInputElement).value;
+
+function val(event: Event): string {
+    return (event.target as HTMLInputElement).value;
+}
+
 const axes = ['x', 'y', 'w', 'h'] as const;
-function geometry(key: (typeof axes)[number], n?: number): Partial<Layer> | undefined {
-    if (n === undefined) return;
-    if (key === 'x' || key === 'y') return { [key]: n };
-    const value: Partial<Layer> = { [key]: n, [key === 'w' ? 'widthMode' : 'heightMode']: 'fixed' };
+
+function geometry(key: (typeof axes)[number], currentValue?: number): Partial<Layer> | undefined {
+    if (currentValue === undefined) {
+        return;
+    }
+
+    if (key === 'x' || key === 'y') {
+        return { [key]: currentValue };
+    }
+
+    const value: Partial<Layer> = {
+        [key]: currentValue,
+        [key === 'w' ? 'widthMode' : 'heightMode']: 'fixed',
+    };
+
     if (p.layer.proportional) {
         const other = key === 'w' ? 'h' : 'w';
         const ratio = dimension(other) / Math.max(1, dimension(key));
-        value[other] = Math.max(8, Math.min(9999, Math.round(n * ratio)));
-        value.widthMode = value.heightMode = 'fixed';
+        value[other] = Math.max(8, Math.min(9999, Math.round(currentValue * ratio)));
+        value.heightMode = 'fixed';
+        value.widthMode = 'fixed';
     }
+
     return value;
 }
-function dimension(key: 'w' | 'h') {
+
+function dimension(key: 'w' | 'h'): number {
     return Math.round((p.rendered?.[key] ?? p.layer[key]) * 100) / 100;
 }
-function sizeMode(axis: 'widthMode' | 'heightMode', event: Event) {
+
+function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
     const value = val(event);
     const key = axis === 'widthMode' ? 'w' : 'h';
     emit('patch', {

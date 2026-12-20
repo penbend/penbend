@@ -11,14 +11,14 @@ import type { definitionsFor } from '../interactions/componentFocus';
 
 const componentFilter = defineModel<string>({ required: true });
 defineProps<{
-    browserCatalog?: Catalog
-    draftsOnCanvas: ReturnType<typeof definitionsFor>
-    focused: boolean
-    busy: boolean
-    blocked: boolean
-    placement?: string
-    insertComponent: (source: Instance, event?: PointerEvent, frame?: Page) => void
-    insertVue: (source: Instance, isPage: boolean) => void
+    browserCatalog?: Catalog;
+    draftsOnCanvas: ReturnType<typeof definitionsFor>;
+    focused: boolean;
+    busy: boolean;
+    blocked: boolean;
+    placement?: string;
+    insertComponent: (source: Instance, event?: PointerEvent, frame?: Page) => void;
+    insertVue: (source: Instance, isPage: boolean) => void;
 }>();
 const emit = defineEmits<{ library: [] }>();
 </script>

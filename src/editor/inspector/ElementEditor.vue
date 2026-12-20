@@ -15,38 +15,41 @@ import type { PropValue } from '../../core/model';
 import type { Utility } from '../../core/utilities';
 
 const props = defineProps<{
-    values: Record<string, PropValue>
-    styleValues: ElementStyle
-    links: ElementStyle
-    tokens: Record<string, string>
-    scope?: string
-    utilities?: Utility[]
-    container?: boolean
-    textLayer?: boolean
+    values: Record<string, PropValue>;
+    styleValues: ElementStyle;
+    links: ElementStyle;
+    tokens: Record<string, string>;
+    scope?: string;
+    utilities?: Utility[];
+    container?: boolean;
+    textLayer?: boolean;
 }>();
 const emit = defineEmits<{
-    scope: [name: string]
-    edit: [key: string, value?: string]
-    preview: [key: string, value?: string]
-    previewMetrics: [changes?: Record<string, string | undefined>]
-    layout: [changes: Record<string, string | undefined>]
+    scope: [name: string];
+    edit: [key: string, value?: string];
+    preview: [key: string, value?: string];
+    previewMetrics: [changes?: Record<string, string | undefined>];
+    layout: [changes: Record<string, string | undefined>];
 }>();
 const mode = ref(props.utilities?.length ? 'Tailwind' : 'Inline CSS');
 const tailwind = computed(() => !! props.utilities?.length && mode.value === 'Tailwind');
 const expanded = ref(! props.textLayer);
 
 const breakpoints = computed(() => [
-    ...new Set(props.utilities?.flatMap((f) => (f.breakpoint ? [f.breakpoint] : []))),
+    ...new Set(
+        props.utilities?.flatMap((utility) => (utility.breakpoint ? [utility.breakpoint] : [])),
+    ),
 ]);
 const currentScope = computed(() =>
     props.scope && breakpoints.value.includes(props.scope) ? props.scope : '',
 );
 const otherFields = computed(
     () =>
-        props.utilities?.filter((f) =>
+        props.utilities?.filter((utility) =>
             currentScope.value
-                ? f.breakpoint === currentScope.value
-                : ! f.breakpoint && ! layoutFields.some((def) => 'tw-' + def.key === f.key),
+                ? utility.breakpoint === currentScope.value
+                : ! utility.breakpoint &&
+                  ! layoutFields.some((def) => 'tw-' + def.key === utility.key),
         ) ?? [],
 );
 const layout = computed(
@@ -62,10 +65,14 @@ const labels = {
 };
 const colors = ['color', 'background-color'] as const;
 const typeValues = computed(() => Object.fromEntries(typeKeys.map((key) => [key, display(key)])));
-function finishInput(event: KeyboardEvent) {
-    if (event.target instanceof HTMLInputElement) event.target.blur();
+
+function finishInput(event: KeyboardEvent): void {
+    if (event.target instanceof HTMLInputElement) {
+        event.target.blur();
+    }
 }
-function display(key: keyof ElementStyle) {
+
+function display(key: keyof ElementStyle): string {
     return String(props.values[key] ?? props.links[key] ?? props.styleValues[key] ?? '');
 }
 </script>

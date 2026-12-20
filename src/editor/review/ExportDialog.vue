@@ -13,83 +13,140 @@ import { Overlay, SegmentedControl, ToolButton } from '../../ui';
 import { keyFor, previewFor, previews } from '../preview/session';
 import { localCatalog } from '../preview/vite';
 
-const props = defineProps<{ react?: boolean; canvasName: string; page: Page; frame?: Layer; active: string }>();
+const props = defineProps<{
+    react?: boolean;
+    canvasName: string;
+    page: Page;
+    frame?: Layer;
+    active: string;
+}>();
 const emit = defineEmits<{ close: []; review: [id: string] }>();
 const component = ref(!! props.frame);
 const target = computed(() => (component.value ? props.frame?.id : undefined));
 const data = computed(() => isolate(forExport(props.page), target.value));
-const group = props.page.nodes.find((n) => n.id === props.active)?.linked;
-const selected = ref(group ? props.page.nodes.find((n) => n.linked === group)!.id : props.active);
+const group = props.page.nodes.find((layer) => layer.id === props.active)?.linked;
+const selected = ref(
+    group ? props.page.nodes.find((layer) => layer.linked === group)!.id : props.active,
+);
 const drafts = computed(() =>
-    data.value.nodes.flatMap((n) => {
-        if (! n.source || (! n.source.structure && ! Object.keys(n.source.nested ?? {}).length)) return [];
-        const preview = previewFor(n.source);
+    data.value.nodes.flatMap((layer) => {
+        if (
+            ! layer.source ||
+            (! layer.source.structure && ! Object.keys(layer.source.nested ?? {}).length)
+        ) {
+            return [];
+        }
+
+        const preview = previewFor(layer.source);
         const entry = preview?.entry;
-        const path = exportPath(n);
+        const path = exportPath(layer);
         const info = {
             writable: preview?.writable,
-            id: n.id,
+            id: layer.id,
             path,
-            original: n.source.path,
-            name: path.split('/').at(- 1)!,
+            original: layer.source.path,
+            name: path.split('/').at(-1)!,
         };
+
         try {
-            if (! entry)
-                throw Error('Reconnect ' + n.source.path + ' in Project library to export this draft.');
-            const patch = patchEntry(entry, n.source.nested ?? {});
-            if (n.source.structure)
-                patch.changes = templateDiff(previews.get(keyFor(n.source))!.entry!.source, patch.code);
+            if (! entry) {
+                throw new Error(
+                    'Reconnect ' + layer.source.path + ' in Project library to export this draft.',
+                );
+            }
+
+            const patch = patchEntry(entry, layer.source.nested ?? {});
+
+            if (layer.source.structure) {
+                patch.changes = templateDiff(
+                    previews.get(keyFor(layer.source))!.entry!.source,
+                    patch.code,
+                );
+            }
+
             return [{ ...info, ...patch, error: '' }];
         } catch (error) {
             return [{ ...info, code: '', changes: [], error: String(error) }];
         }
     }),
 );
-const current = computed(() => drafts.value.find((d) => d.id === selected.value) ?? drafts.value[0]);
+const current = computed(
+    () => drafts.value.find((draft) => draft.id === selected.value) ?? drafts.value[0],
+);
 const wrapper = ref(false);
 const showDraft = computed(() => ! wrapper.value && current.value);
 const extension = computed(() => {
-    const paths = data.value.nodes.flatMap(n => n.source ? [n.source.path] : []);
-    if (paths.some(isReact)) return reactExtension(paths);
-    if (paths.length || ! props.react) return '.vue';
-    return reactExtension(localCatalog.value?.entries.map(e => e.path) ?? []);
+    const paths = data.value.nodes.flatMap((layer) => (layer.source ? [layer.source.path] : []));
+
+    if (paths.some(isReact)) {
+        return reactExtension(paths);
+    }
+
+    if (paths.length || ! props.react) {
+        return '.vue';
+    }
+
+    return reactExtension(localCatalog.value?.entries.map((entry) => entry.path) ?? []);
 });
 const output = computed(() => {
-    if (showDraft.value) return showDraft.value;
+    if (showDraft.value) {
+        return showDraft.value;
+    }
+
     try {
         const exports = new Map<string, string>();
-        for (const n of data.value.nodes) {
-            if (! n.source || ! isReact(n.source.path)) continue;
-            const name = previewFor(n.source)?.source.exportName ?? n.source.exportName;
-            if (name) exports.set(n.id, name);
+
+        for (const layer of data.value.nodes) {
+            if (! layer.source || ! isReact(layer.source.path)) {
+                continue;
+            }
+
+            const name = previewFor(layer.source)?.source.exportName ?? layer.source.exportName;
+
+            if (name) {
+                exports.set(layer.id, name);
+            }
         }
-        const code = extension.value === '.vue'
-            ? exportVue(props.page, target.value)
-            : exportReact(props.page, target.value, { path: filename.value, exports });
-        return { code, error: drafts.value.find((f) => f.error)?.error };
-    } catch (e) {
-        return { code: '', error: String(e) };
+
+        const code =
+            extension.value === '.vue'
+                ? exportVue(props.page, target.value)
+                : exportReact(props.page, target.value, { path: filename.value, exports });
+
+        return { code, error: drafts.value.find((draft) => draft.error)?.error };
+    } catch (currentError) {
+        return { code: '', error: String(currentError) };
     }
 });
 const code = computed(() => output.value.code);
 const warning = computed(() => output.value.error);
-function choose(id: string) {
+
+function choose(id: string): void {
     wrapper.value = ! id;
     selected.value = id;
     status.value = 'Copy code';
 }
+
 const filename = computed(() => {
-    if (showDraft.value) return showDraft.value.name;
-    if (! component.value) return creationName(props.canvasName, '', []) + extension.value;
+    if (showDraft.value) {
+        return showDraft.value.name;
+    }
+
+    if (! component.value) {
+        return creationName(props.canvasName, '', []) + extension.value;
+    }
+
     const base =
         props.frame?.name
             .match(/[A-Za-z0-9]+/g)
-            ?.map((s) => s[0].toUpperCase() + s.slice(1))
+            ?.map((segment) => segment[0].toUpperCase() + segment.slice(1))
             .join('') || 'Frame';
+
     return (/^[A-Z]/.test(base) && base !== 'PlaceCard' ? base : 'My' + base) + extension.value;
 });
 const status = ref('Copy code');
-async function copyCode() {
+
+async function copyCode(): Promise<void> {
     try {
         await navigator.clipboard.writeText(code.value);
         status.value = 'Copied';
@@ -102,12 +159,13 @@ async function copyCode() {
         status.value = 'Press ⌘C or Ctrl+C';
     }
 }
-function download() {
+
+function download(): void {
     const url = URL.createObjectURL(new Blob([code.value], { type: 'text/plain;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename.value;
-    a.click();
+    const element = document.createElement('a');
+    element.href = url;
+    element.download = filename.value;
+    element.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 </script>

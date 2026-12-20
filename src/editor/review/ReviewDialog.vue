@@ -3,33 +3,42 @@ import { X } from '@lucide/vue';
 import { ref } from 'vue';
 
 import { DialogSurface, ToolButton } from '../../ui';
+
 const props = defineProps<{
-    recovery?: boolean
-    readOnly?: boolean
-    blocked?: boolean
-    title: string
-    path: string
-    count: number
-    submit: () => Promise<void>
+    recovery?: boolean;
+    readOnly?: boolean;
+    blocked?: boolean;
+    title: string;
+    path: string;
+    count: number;
+    submit: () => Promise<void>;
 }>();
 const emit = defineEmits<{ close: [] }>();
-const file = props.path.split('/').at(- 1);
+const file = props.path.split('/').at(-1);
 const busy = ref(false);
 const failure = ref('');
-async function apply() {
-    if (props.blocked || ! props.count || busy.value) return;
+
+async function apply(): Promise<void> {
+    if (props.blocked || ! props.count || busy.value) {
+        return;
+    }
+
     busy.value = true;
     failure.value = '';
+
     try {
         await props.submit();
-    } catch (e) {
-        failure.value = e instanceof Error ? e.message : String(e);
+    } catch (error) {
+        failure.value = error instanceof Error ? error.message : String(error);
     } finally {
         busy.value = false;
     }
 }
-function close() {
-    if (! busy.value) emit('close');
+
+function close(): void {
+    if (! busy.value) {
+        emit('close');
+    }
 }
 </script>
 <template>

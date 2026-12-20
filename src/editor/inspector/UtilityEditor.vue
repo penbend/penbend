@@ -11,61 +11,114 @@ import type { ElementStyle } from '../../core/elementStyle';
 import type { PropValue } from '../../core/model';
 
 const props = defineProps<{
-    all?: Utility[]
-    fields: Utility[]
-    values: Record<string, PropValue>
-    styleValues: ElementStyle
+    all?: Utility[];
+    fields: Utility[];
+    values: Record<string, PropValue>;
+    styleValues: ElementStyle;
 }>();
 const emit = defineEmits<{
-    preview: [key: string, value?: string]
-    edit: [key: string, value?: string]
+    preview: [key: string, value?: string];
+    edit: [key: string, value?: string];
 }>();
 // Assign known CSS properties once and keep any future utilities reachable.
 const folded = ref<Record<string, boolean>>({});
 const groups = computed(() => {
     const sections = new Map<string, Utility[]>();
+
     for (const field of props.fields) {
         const name = groupName(field.property);
-        if (! sections.has(name)) sections.set(name, []);
+
+        if (! sections.has(name)) {
+            sections.set(name, []);
+        }
+
         sections.get(name)!.push(field);
     }
+
     return ['Layout', 'Size', 'Spacing', 'Typography', 'Appearance', 'Other'].flatMap((name) => {
         const items = sections.get(name);
-        if (! items) return [];
+
+        if (! items) {
+            return [];
+        }
+
         const pair =
             items.length === 2 &&
             ['Size', 'Spacing', 'Typography'].includes(name) &&
             items.every((field) => computedValue(field) && ! overridden(field));
+
         return [{ name, items, pair }];
     });
 });
-function groupName(property: string) {
-    if (layoutFields.some((field) => field.property === property)) return 'Layout';
-    if (property === 'width' || property === 'height') return 'Size';
-    if (property.startsWith('padding') || property === 'gap') return 'Spacing';
-    if (property.startsWith('font-')) return 'Typography';
-    if (['border-radius', 'color', 'background-color'].includes(property)) return 'Appearance';
+
+function groupName(
+    property: string,
+): 'Layout' | 'Size' | 'Spacing' | 'Typography' | 'Appearance' | 'Other' {
+    if (layoutFields.some((field) => field.property === property)) {
+        return 'Layout';
+    }
+
+    if (property === 'width' || property === 'height') {
+        return 'Size';
+    }
+
+    if (property.startsWith('padding') || property === 'gap') {
+        return 'Spacing';
+    }
+
+    if (property.startsWith('font-')) {
+        return 'Typography';
+    }
+
+    if (['border-radius', 'color', 'background-color'].includes(property)) {
+        return 'Appearance';
+    }
+
     return 'Other';
 }
-function select(field: Utility, event: Event) {
+
+function select(field: Utility, event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
     emit('edit', field.key, value === field.current ? undefined : value);
 }
-function overridden(field: Utility) {
+
+function overridden(field: Utility): boolean {
     const property = field.property;
-    if (field.shadowed || property in props.values) return true;
-    if (property === 'padding') return Object.keys(props.values).some((k) => k.startsWith('padding-'));
-    if (property === 'padding-inline')
+
+    if (field.shadowed || property in props.values) {
+        return true;
+    }
+
+    if (property === 'padding') {
+        return Object.keys(props.values).some((key) => key.startsWith('padding-'));
+    }
+
+    if (property === 'padding-inline') {
         return 'padding-left' in props.values || 'padding-right' in props.values;
-    if (property === 'padding-block')
+    }
+
+    if (property === 'padding-block') {
         return 'padding-top' in props.values || 'padding-bottom' in props.values;
+    }
+
     return false;
 }
-function computedValue(field: Utility) {
+
+function computedValue(field: Utility): string | undefined {
     const style = props.styleValues;
-    if (field.breakpoint) return '';
-    if (field.property === 'padding' || field.property === 'padding-block') return style['padding-top'];
-    if (field.property === 'padding-inline') return style['padding-left'];
+
+    if (field.breakpoint) {
+        return '';
+    }
+
+    if (field.property === 'padding' || field.property === 'padding-block') {
+        return style['padding-top'];
+    }
+
+    if (field.property === 'padding-inline') {
+        return style['padding-left'];
+    }
+
     return style[field.property as keyof ElementStyle];
 }
 </script>

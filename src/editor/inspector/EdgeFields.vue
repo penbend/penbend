@@ -3,8 +3,8 @@ import { Scan, SquareDashed } from '@lucide/vue';
 
 import { MetricField, ToolButton } from '../../ui';
 
-
 import type { Layer, Quad } from '../../core/model';
+
 const p = defineProps<{ layer: Layer; kind: 'padding' | 'radius' }>();
 const emit = defineEmits<{ patch: [value: Partial<Layer>]; preview: [value?: Partial<Layer>] }>();
 const key = p.kind === 'padding' ? 'insets' : 'corners';
@@ -13,16 +13,28 @@ const titles =
     p.kind === 'padding'
         ? ['Top', 'Right', 'Bottom', 'Left']
         : ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
-function toggle() {
-    const values = p.layer[key],
-        v = p.layer[p.kind];
-    emit('patch', values ? { [key]: null, [p.kind]: values[0] } : { [key]: [v, v, v, v] });
+
+function toggle(): void {
+    const values = p.layer[key];
+    const value = p.layer[p.kind];
+    emit(
+        'patch',
+        values ? { [key]: null, [p.kind]: values[0] } : { [key]: [value, value, value, value] },
+    );
 }
-function value(n?: number, i?: number): Partial<Layer> | undefined {
-    if (n === undefined) return;
-    if (i === undefined) return { [p.kind]: n };
+
+function value(amount?: number, index?: number): Partial<Layer> | undefined {
+    if (amount === undefined) {
+        return;
+    }
+
+    if (index === undefined) {
+        return { [p.kind]: amount };
+    }
+
     const values = [...p.layer[key]!] as Quad;
-    values[i] = n;
+    values[index] = amount;
+
     return { [key]: values };
 }
 </script>

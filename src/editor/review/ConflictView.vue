@@ -5,15 +5,21 @@ import { computed, ref } from 'vue';
 import { ToolButton } from '../../ui';
 import { type ConflictCopy, saveConflict } from './conflictStore';
 import { conflictRegion } from './recovery';
+
 const props = defineProps<ConflictCopy & { archived?: boolean }>();
-const saved = ref(false),
-    busy = ref(false),
-    error = ref('');
-async function save() {
-    if (busy.value || saved.value) return;
+const saved = ref(false);
+const busy = ref(false);
+const error = ref('');
+
+async function save(): Promise<void> {
+    if (busy.value || saved.value) {
+        return;
+    }
+
     busy.value = true;
     error.value = '';
     const { path, loaded, disk, proposed, draft } = props;
+
     try {
         await saveConflict({ path, loaded, disk, proposed, draft });
         saved.value = true;
@@ -23,17 +29,23 @@ async function save() {
         busy.value = false;
     }
 }
+
 const area = computed(() => conflictRegion(props.loaded, props.disk, props.proposed));
-const versions = { loaded: 'Loaded source', disk: 'On disk at conflict', proposed: 'Selected changes' };
-function download(contents: string, suffix: string) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([contents], { type: 'text/plain;charset=utf-8' }));
-    a.download = props.path
+const versions = {
+    loaded: 'Loaded source',
+    disk: 'On disk at conflict',
+    proposed: 'Selected changes',
+};
+
+function download(contents: string, suffix: string): void {
+    const element = document.createElement('a');
+    element.href = URL.createObjectURL(new Blob([contents], { type: 'text/plain;charset=utf-8' }));
+    element.download = props.path
         .split('/')
-        .at(- 1)!
+        .at(-1)!
         .replace(/\.(vue|jsx|tsx)$/, suffix + '.$1');
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    element.click();
+    setTimeout(() => URL.revokeObjectURL(element.href), 2000);
 }
 </script>
 <template>

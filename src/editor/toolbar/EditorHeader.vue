@@ -12,14 +12,24 @@ const managedFile = inject(fileKey, null);
 const { t } = useI18n();
 const items = computed(() => {
     const back: DropdownItem = {
-        label: t('backToFiles'), icon: ArrowLeft,
-        action: () => managedFile ? managedFile.leave() : location.assign('/'),
+        label: t('backToFiles'),
+        icon: ArrowLeft,
+        action: () => (managedFile ? managedFile.leave() : location.assign('/')),
     };
-    if (! props.actions) return [back];
+
+    if (! props.actions) {
+        return [back];
+    }
+
     return [
         back,
         ...(managedFile?.actions?.() ?? []),
-        { label: t('projectLibrary'), icon: FolderOpen, separator: true, action: () => emit('library') },
+        {
+            label: t('projectLibrary'),
+            icon: FolderOpen,
+            separator: true,
+            action: () => emit('library'),
+        },
         ...props.actions,
     ];
 });

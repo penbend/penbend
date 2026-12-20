@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {
-    Archive,
     ArrowUpRight,
     ChevronLeft,
     Code2,
@@ -8,133 +7,109 @@ import {
     Component as ComponentIcon,
     Diamond,
     FilePlus2,
-    Files,
-    FolderOpen,
     GripVertical,
     Layers,
     Link2,
-    Maximize,
-    Minus,
     Monitor,
     MoveVertical,
-    Plus,
-    Redo2,
     Scan,
     Search,
     Smartphone,
     Tablet,
-    Undo2,
     Unlink,
     Workflow,
 } from '@lucide/vue';
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
-import { inject } from 'vue';
-import { useI18n } from 'vue-i18n';
+import { computed, defineAsyncComponent, inject, nextTick, ref } from 'vue';
 
-import { textStyle, type TypeKey, typePatch } from '../core/appearance';
 import { browserKey } from '../core/browserStorage.ts';
 import { canvasSnapshot } from '../core/canvasFiles';
 import { sizeDescription } from '../core/canvasSizing';
-import { type Creation, creationName, projectFolders } from '../core/creation';
-import { editText, textTarget, type TextTarget } from '../core/directText';
 import { editInstance } from '../core/instanceChanges';
 import { bindMetric, type MetricKey, updateMetric } from '../core/metrics';
+import { children, empty, forExport, node, viewports } from '../core/model';
+import { capabilities } from '../frameworks/adapter.ts';
+import { createdComponents, type Step } from '../frameworks/vue/structure';
 import {
-    add,
-    children,
-    empty,
-    forExport,
-    type Instance,
-    names,
-    node,
-    placePreview,
-    removeTree,
-    setSource,
-    setViewport,
-    unlinkView,
-    type Viewport,
-    viewports,
-} from '../core/model';
-import { activeBreakpoint } from '../core/utilities';
-import { capabilities, isReact } from '../frameworks/adapter.ts';
-import { type NestedValues, patchEntry, targets } from '../frameworks/vue/nested';
-import { createdComponents, drawnComponents, expandedHeight } from '../frameworks/vue/structure';
-import { CommandMenu, ControlGroup, type DropdownItem, InputControl, SegmentedControl, shortcut, Toolbar, ToolButton } from '../ui';
+    CommandMenu,
+    ControlGroup,
+    InputControl,
+    SegmentedControl,
+    shortcut,
+    ToolButton,
+} from '../ui';
+import CanvasControls from './canvas/CanvasControls.vue';
 import CanvasGuides from './canvas/CanvasGuides.vue';
 import CanvasLayer from './canvas/CanvasLayer.vue';
 import CanvasList from './canvas/CanvasList.vue';
 import CanvasTools from './canvas/CanvasTools.vue';
 import FramePresets from './canvas/FramePresets.vue';
 import LayoutHandles from './canvas/LayoutHandles.vue';
+import ResizeCorners from './canvas/ResizeCorners.vue';
 import { useCanvas } from './canvas/useCanvas';
+import { useViewportEditing } from './canvas/useViewportEditing';
 import ViewportBar from './canvas/ViewportBar.vue';
+import { useProjectFiles } from './catalog/useProjectFiles';
 import ComponentBrowser from './components/ComponentBrowser.vue';
 import ComponentLab from './components/ComponentLab.vue';
 import SwapPicker from './components/SwapPicker.vue';
+import { useComponentEditing } from './components/useComponentEditing';
 import { fileKey } from './host';
+import CanvasOverview from './inspector/CanvasOverview.vue';
 import InspectorToggle from './inspector/InspectorToggle.vue';
 import MultiProperties from './inspector/MultiProperties.vue';
 import PropEditor from './inspector/PropEditor.vue';
 import Properties from './inspector/Properties.vue';
 import VueSpacing from './inspector/VueSpacing.vue';
-import { definitionsFor, reviewPage, splitReview } from './interactions/componentFocus';
-import { explore } from './interactions/explore';
+import { definitionsFor } from './interactions/componentFocus';
+import { createExploration } from './interactions/explore';
 import { frameDropAt, frameStep } from './interactions/frameDrop';
-import { rebaseDrafts } from './interactions/rebase';
+import { useInlineText } from './interactions/useInlineText';
 import { useTemplateEditing } from './interactions/useTemplateEditing';
 import LayerTree from './layers/LayerTree.vue';
 import ImpactDialog from './preview/ImpactDialog.vue';
-import { startInlineEdit } from './preview/inlineEdit';
 import ProjectColors from './preview/ProjectColors.vue';
-import {
-    activate,
-    childViews,
-    fields,
-    horizontalOverflow,
-    keyFor,
-    type Preview,
-    previewFor,
-    previews,
-    slotInitial,
-} from './preview/session';
+import { childViews, horizontalOverflow, keyFor, previewFor, previews } from './preview/session';
 import StructureEditor from './preview/StructureEditor.vue';
-import { usePreviewRestore } from './preview/usePreviewRestore';
-import { buildVariant, localCatalog, renderVite } from './preview/vite';
-import { loadCatalog, type planCreation, selectedRoot } from './preview/vite';
+import { localCatalog } from './preview/vite';
 import CompareDrafts from './review/CompareDrafts.vue';
-import { listConflicts, savedConflicts } from './review/conflictStore';
+import { listConflicts } from './review/conflictStore';
 import ExportDialog from './review/ExportDialog.vue';
 import ReviewChanges from './review/ReviewChanges.vue';
 import ReviewColors from './review/ReviewColors.vue';
+import { useProjectReview } from './review/useProjectReview';
 import { useCommands } from './shortcuts/useCommands';
 import DrawingTools from './toolbar/DrawingTools.vue';
 import EditorHeader from './toolbar/EditorHeader.vue';
-import { icons, options, shortcuts } from './toolbar/tools';
+import { icons } from './toolbar/tools';
 
 import type { SelectionTarget } from '../core/layerSelection';
 import type { Variant } from '../core/model';
 
-const managedFile = inject(fileKey, null);
-const SavedConflicts = defineAsyncComponent(() => import('./review/SavedConflicts.vue'));
-const snapshot = inject(canvasSnapshot, null);
-if (! snapshot) void listConflicts().catch(() => {});
-const RecoverUpdates = defineAsyncComponent(() => import('./review/RecoverUpdates.vue'));
+interface EditorProps {
+    browseProject?: boolean;
+}
 
+const startup = defineProps<EditorProps>();
+const emit = defineEmits<{ reopen: [] }>();
+
+const SavedConflicts = defineAsyncComponent(() => import('./review/SavedConflicts.vue'));
+const RecoverUpdates = defineAsyncComponent(() => import('./review/RecoverUpdates.vue'));
 const ProjectChanges = defineAsyncComponent(() => import('./review/ProjectChanges.vue'));
-const completePage = computed(() => reviewPage(h.value.current));
-const changeDrafts = computed(() =>
-    forExport(completePage.value).nodes.filter(
-        (n) => n.source?.vite && (n.source.structure || Object.keys(n.source.nested ?? {}).length),
-    ),
-);
 const NewFiles = defineAsyncComponent(() => import('./review/NewFiles.vue'));
 const Library = defineAsyncComponent(() => import('./catalog/Library.vue'));
-const emit = defineEmits<{ reopen: [] }>();
+
+const managedFile = inject(fileKey, null);
+const sourceProject = managedFile?.file.project;
+const snapshot = inject(canvasSnapshot, null);
+
+if (! snapshot) {
+    void listConflicts().catch(() => {});
+}
+
 const canvas = useCanvas(duplicateChild, () => emit('reopen'), finishFrameDrop);
 const {
     focus,
     context,
-    enterFocus,
     exitFocus,
     breakpoint,
     clearBreakpoint,
@@ -142,7 +117,7 @@ const {
     activeCanvas,
     saveWarning,
     manageCanvas,
-    h,
+    h: history,
     stage,
     page,
     basePage,
@@ -188,7 +163,6 @@ const {
     change,
     pick,
     tool,
-
     patch,
     previewStyle,
     createToken,
@@ -198,16 +172,18 @@ const {
     parent,
     undo,
     fit,
-    fitViewport,
     zoom,
     wheel,
     addCentered,
     createFrame,
     previewOrder,
-    textEdit,
     finishText,
     toast,
 } = canvas;
+
+const templateEditing = useTemplateEditing(canvas, (source, focusId, consumedFrame) =>
+    structureChanged(source, focusId, consumedFrame),
+);
 const {
     site,
     options: destinations,
@@ -218,46 +194,139 @@ const {
     pointerDown,
     insertComponent,
     insertion,
-} = useTemplateEditing(canvas, structureChanged);
+} = templateEditing;
+
+const treeHover = ref<SelectionTarget>();
+const tokenFilter = ref('');
+const tokenQuery = computed(() => tokenFilter.value.toLowerCase().trim());
+
+if (startup.browseProject) {
+    void nextTick(() => openTab('Components'));
+}
+
+const projectFiles = useProjectFiles(canvas, templateEditing, sourceProject?.connection, openTab);
+const {
+    indexing,
+    componentFilter,
+    browserCatalog,
+    currentAnchor,
+    insertAt,
+    newFiles,
+    recovered,
+    updatesRecovered,
+    created,
+    insertVue,
+    drop,
+} = projectFiles;
+
+const {
+    child,
+    contentHeight,
+    peers,
+    echoes,
+    manualScope,
+    activeScope,
+    fluidFrame,
+    fitHeight,
+    responsive,
+    fork,
+    switchView,
+    structureChanged,
+} = useViewportEditing(canvas, busy);
+
+const {
+    completePage,
+    changeDrafts,
+    githubAccess,
+    githubDrafts,
+    pendingTheme,
+    themeId,
+    initialReview,
+    reviewing,
+    canReview,
+    fromExport,
+    reactActive,
+    projectActions,
+    synced,
+    reviewTheme,
+    colorsApplied,
+    changesApplied,
+    openReviewOrExport,
+    review,
+    applied,
+} = useProjectReview(canvas, managedFile, busy, projectFiles);
+
+const {
+    opening,
+    extracted,
+    draftComponent,
+    variantFields,
+    availablePresets,
+    extractInfo,
+    editDefinition,
+    openComponent,
+    extract,
+    saveVariants,
+    promote,
+} = useComponentEditing(canvas, templateEditing, child, openTab, insertVue);
+
+const { activeText, sidebarPage, inspectorLayer, quickText, quickBounds, formatText, doubleClick } =
+    useInlineText(canvas, child, activeScope, busy, editDefinition);
+
 function duplicateChild(): void {
     if (! site.value || ! destinations.value?.parent) {
         toast('Select a movable layer in a Local Vite template to duplicate it.');
+
         return;
     }
+
     if (site.value.tree?.duplicateBlocked) {
         toast('Cannot duplicate a layer with an ID, key, ref or unknown attributes.');
+
         return;
     }
+
     void run({ kind: 'duplicate', id: site.value.id });
 }
+
 const baseLayer = computed(() => node(basePage.value, selected.value));
-const contentHeight = computed(() =>
-    layer.value?.source && previewFor(layer.value.source)?.isPage
-        ? expandedHeight(layer.value.h, childViews.get(selected.value) ?? [])
-        : undefined,
-);
-function fitHeight() {
-    if (! contentHeight.value) return;
-    patch({ h: contentHeight.value });
-}
+
 const frameDrop = computed(
-    () => canvas.movingFrame.value && frameDropAt(h.value.current, canvas.movingFrame.value),
+    () => canvas.movingFrame.value && frameDropAt(history.value.current, canvas.movingFrame.value),
 );
+
 function finishFrameDrop(): boolean {
     const hit = frameDrop.value;
-    if (! hit) return false;
+
+    if (! hit) {
+        return false;
+    }
+
     const project = localCatalog.value;
     const target = hit.target;
-    if (! target) toast('Move over a supported page layer.');
-    else if (! project || project.id !== hit.projectId) toast('Reconnect this page in Local Vite.');
-    else if (busy.value) toast('Wait for the current page change to finish.');
-    else {
-        const before = h.value.current;
+
+    if (! target) {
+        toast('Move over a supported page layer.');
+    } else if (! project || project.id !== hit.projectId) {
+        toast('Reconnect this page in Local Vite.');
+    } else if (busy.value) {
+        toast('Wait for the current page change to finish.');
+    } else {
+        const before = history.value.current;
         // Let pointer capture release its temporary canvas before selecting the destination.
         void nextTick(() => {
-            if (h.value.current !== before || modal.value || busy.value) return;
+            if (history.value.current !== before || modal.value || busy.value) {
+                return;
+            }
+
             try {
-                const step = frameStep(before, hit.frameId, project, target, node(before, hit.layerId)?.source?.path);
+                const step = frameStep(
+                    before,
+                    hit.frameId,
+                    project,
+                    target,
+                    node(before, hit.layerId)?.source?.path,
+                );
                 pick(hit.layerId);
                 void run(step, hit.frameId);
             } catch (error) {
@@ -265,350 +334,195 @@ function finishFrameDrop(): boolean {
             }
         });
     }
+
     return true;
 }
+
 const canvasTarget = computed(() => (! drag.value?.target && drag.value?.frame) || undefined);
+
 const marker = computed(
     () => canvasTarget.value?.marker ?? (frameDrop.value ?? drag.value)?.target?.marker,
 );
+
+const markerDirection = computed(() => {
+    if (marker.value?.w === 0) {
+        return 'vertical';
+    }
+
+    return marker.value?.h === 0 ? 'horizontal' : 'inside';
+});
+
+const dropDescription = computed(() => {
+    const target = drag.value?.target;
+
+    if (target) {
+        return target.placement + ' ' + target.name;
+    }
+
+    return canvasTarget.value ? 'Inside ' + canvasTarget.value.name : 'No drop here';
+});
+
 const markerOrigin = computed(() =>
-    canvasTarget.value ? { x: 0, y: 0 } : (frameDrop.value?.origin ?? drag.value?.origin ?? box.value),
+    canvasTarget.value
+        ? { x: 0, y: 0 }
+        : (frameDrop.value?.origin ?? drag.value?.origin ?? box.value),
 );
+
 const placement = computed(() => {
-    if (layer.value?.kind === 'frame' && ! focus.value) return 'Add to ' + layer.value.name;
-    if (! insertion.value || layer.value?.source?.vite !== localCatalog.value?.id) return;
+    if (layer.value?.kind === 'frame' && ! focus.value) {
+        return 'Add to ' + layer.value.name;
+    }
+
+    if (! insertion.value || layer.value?.source?.vite !== localCatalog.value?.id) {
+        return;
+    }
+
     return (
-        (insertion.value.placement === 'inside' ? 'Add to ' : 'Add after ') + insertion.value.site.name
+        (insertion.value.placement === 'inside' ? 'Add to ' : 'Add after ') +
+        insertion.value.site.name
     );
 });
-const componentFilter = ref('');
-const openedCatalog = ref('');
-async function openProjectCatalog() {
-    if (busy.value || indexing.value) return;
-    indexing.value = true;
-    try {
-        const catalog = await loadCatalog();
-        if (selectedRoot.value && catalog.id !== selectedRoot.value) return;
-        componentFilter.value = '';
-        openedCatalog.value = catalog.id;
-        localCatalog.value = catalog;
-    } catch (error) {
-        toast(String(error));
-    } finally {
-        indexing.value = false;
+
+function viewportIcon(width: number): typeof Monitor {
+    if (width >= 1024) {
+        return Monitor;
     }
+
+    return width >= 600 ? Tablet : Smartphone;
 }
-const browserCatalog = computed(() => {
-    const catalog = localCatalog.value;
-    if (
-        catalog &&
-        (catalog.id === openedCatalog.value ||
-            [...previews.values()].some((p) => p.source.vite === catalog.id))
-    )
-        return catalog;
-        return undefined;
-});
-function importColor(name: string, value: string) {
-    let k = name,
-        number = 2;
-    while (k in page.value.tokens) k = name + '-' + number ++;
-    change((d) => {
-        d.tokens[k] = value;
-    });
-    library.value = false;
-    tokenFilter.value = '';
-    openTab('Theme');
-    toast('Copied --' + k + ' to ' + activeCanvas.value.name);
-}
-const indexing = ref(false);
-watch(selectedRoot, async id => {
-    if (! id) return;
-    try {
-        const catalog = await loadCatalog(id);
-        if (selectedRoot.value !== id) return;
-        localCatalog.value = catalog;
-        openedCatalog.value = id;
-        componentFilter.value = '';
-        openTab('Components');
-    } catch (error) {
-        toast(String(error));
-    }
-});
-const startup = defineProps<{ browseProject?: boolean }>();
-if (startup.browseProject) nextTick(() => openTab('Components'));
-const sourceProject = managedFile?.file.project;
-const githubAccess =
-    sourceProject?.connection === 'github-app' && managedFile
-        ? reactive({
-              file: managedFile.file.id,
-              repositoryId: sourceProject.repository_id!,
-              revision: sourceProject.revision!,
-          })
-        : undefined;
-const githubDrafts = computed(() => githubAccess ? forExport(h.value.current).nodes.filter(
-    ({ source }) => source?.github?.repositoryId === githubAccess.repositoryId &&
-        source.github.repo === sourceProject?.repository && Object.keys(source.nested ?? {}).length,
-) : []);
-function synced(revision: string) {
-    if (githubAccess && sourceProject) {
-        githubAccess.revision = revision;
-        sourceProject.revision = revision;
-    }
-}
-if (
-    sourceProject &&
-    (sourceProject.connection === 'atlas' || sourceProject.connection.startsWith('local-'))
-) {
-    if (localCatalog.value) openedCatalog.value = localCatalog.value.id;
-    else nextTick(() => openProjectCatalog());
-}
-const insertAt = ref<Creation['insert']>();
-const currentAnchor = computed(() => {
-    const source = layer.value?.source;
-    const location = insertion.value;
-    if (! source?.vite || ! location || source.structure || Object.keys(source.nested ?? {}).length) return;
-    const preview = previewFor(source);
-    if (! preview?.isPage || ! preview.version) return;
-    return {
-        path: source.path.split('/').slice(1).join('/'),
-        id: location.site.id,
-        version: preview.version,
-        placement: location.placement,
-    };
-});
-async function newFiles(here = false) {
-    if (indexing.value || busy.value) return;
-    const anchor = here ? currentAnchor.value : undefined;
-    const projectId = layer.value?.source?.vite;
-    if (here && ! anchor) return;
-    indexing.value = true;
-    try {
-        const project = await loadCatalog();
-        if (modal.value) return;
-        if (anchor && projectId !== project.id)
-            throw Error('The active project changed. Reopen Local Vite.');
-        insertAt.value = anchor;
-        library.value = false;
-        localCatalog.value = project;
-        modal.value = 'create';
-    } catch (error) {
-        toast(String(error));
-    } finally {
-        indexing.value = false;
-    }
-}
-async function updatesRecovered(restored: boolean) {
-    modal.value = false;
-    localCatalog.value = undefined;
-    try {
-        localCatalog.value = await loadCatalog();
-        library.value = true;
-        toast(
-            restored
-                ? 'Original files restored. Refresh previews before editing.'
-                : 'Recovery released. Project files were kept.',
-        );
-    } catch (e) {
-        toast(String(e));
-    }
-}
-function changesApplied(next: import('../core/model').Page, updates: Preview[], css = false) {
-    h.value = { current: splitReview(next), past: [], future: [] };
-    childId.value = '';
-    updates.forEach(activate);
-    if (updates.some((p) => ! localCatalog.value?.entries.some((e) => e.path === p.source.path))) {
-        const previous = localCatalog.value;
-        void loadCatalog()
-            .then((fresh) => {
-                if (localCatalog.value === previous && fresh.id === previous?.id)
-                    localCatalog.value = fresh;
-            })
-            .catch(() => toast('Refresh Local Vite to see new components.'));
-    }
-    modal.value = false;
-    toast('Updated ' + (updates.length + Number(css)) + ' files');
-    void (async () => {
-        if (css) await refreshConsumers(updates[0], true);
-        else for (const update of updates) await refreshConsumers(update);
-    })();
-}
-async function recovered(finished: boolean) {
-    modal.value = false;
-    try {
-        localCatalog.value = await loadCatalog();
-        library.value = true;
-        toast(
-            finished
-                ? 'Creation finished. Choose a file to insert.'
-                : 'Staging released. Existing files were kept.',
-        );
-    } catch (e) {
-        toast(String(e));
-    }
-}
-function created(result: Awaited<ReturnType<typeof planCreation>>, spec: Creation) {
-    const project = localCatalog.value!;
-    const files = result.files;
-    const entries = project.entries
-        .filter((e) => ! files.some((f) => e.path === f.entry.path))
-        .concat(files.map((f) => f.entry))
-        .sort((a, b) => a.path.localeCompare(b.path));
-    localCatalog.value = { ...project, entries };
-    modal.value = false;
-    openTab('Design');
-    for (const file of files) activate(file.preview);
-    const existing = layer.value;
-    const x = existing && ! existing.parent ? existing.x + existing.w + 48 : 0;
-    const y = existing && ! existing.parent ? existing.y : 0;
-    let focus = '';
-    change((d) => {
-        let left = x;
-        for (const file of [...files].reverse()) {
-            const preview = file.preview;
-            if (file.patch) {
-                const current = d.nodes.find(
-                    (n) => n.source && keyFor(n.source) === keyFor(preview.source),
-                );
-                if (current) {
-                    focus = current.id;
-                    continue;
-                }
-            }
-            const item = add(d, 'vue', left, y);
-            item.source = { ...preview.source };
-            item.name = file.path.split('/').at(- 1)!.slice(0, - 4);
-            item.w = preview.isPage ? viewports[0].w : (spec.frame?.nodes[0].w ?? 380);
-            item.h = preview.isPage ? viewports[0].h : (spec.frame?.nodes[0].h ?? 240);
-            placePreview(d, item);
-            left = item.x + item.w + 48;
-            if (! focus) focus = item.id;
-        }
-    });
-    pick(focus);
-    fit();
-    if (spec.insert) {
-        h.value = { current: h.value.current, past: [], future: [] };
-        const updated = files.find((f) => f.patch);
-        if (updated) void refreshConsumers(updated.preview);
-        toast(
-            'Created ' +
-                spec.component?.split('/').at(- 1) +
-                ' and updated ' +
-                spec.insert.path.split('/').at(- 1),
-        );
-    } else
-        toast(
-            'Created ' +
-                files.map((f) => f.path.split('/').at(- 1)).join(' and ') +
-                ' in ' +
-                project.name,
-        );
-}
-function insertVue(source: Instance, isPage: boolean, event?: DragEvent) {
-    library.value = false;
-    if (! event) openTab('Design');
-    const shifted = addCentered('vue', event, {
-        source: { ...source, values: {} },
-        name: source.path.split('/').at(- 1)!.slice(0, - 4),
-        ...(isPage ? { w: viewports[0].w, h: viewports[0].h } : {}),
-    });
-    if (shifted || (isPage && ! event)) fit();
-}
-const frameName = computed(() =>
+
+const namedFrames = computed(() =>
     layers.value.filter(
-        (n) =>
-            ! n.hidden &&
-            ! n.group &&
-            ! n.parent &&
-            (n.kind === 'frame' || n.linked || (n.source && ! focus.value)),
+        (candidate) =>
+            ! candidate.hidden &&
+            ! candidate.group &&
+            ! candidate.parent &&
+            (candidate.kind === 'frame' || candidate.linked || (candidate.source && ! focus.value)),
     ),
 );
-function openTab(t: string) {
+
+function openTab(name: string): void {
     treeHover.value = undefined;
-    tab.value = t;
+    tab.value = name;
     left.value = true;
-    if (innerWidth < 900) right.value = false;
+
+    if (innerWidth < 900) {
+        right.value = false;
+    }
 }
-function showInspector() {
+
+function showInspector(): void {
     right.value = ! right.value;
-    if (innerWidth < 900) left.value = false;
+
+    if (innerWidth < 900) {
+        left.value = false;
+    }
 }
-function bindSelected(key: MetricKey, name: string, value?: number) {
-    change((d) => {
-        const n = node(d, selected.value);
-        if (n) bindMetric(d, n, key, name, value);
-    });
-}
-function changeMetric(name: string, event: Event) {
-    const input = event.target as HTMLInputElement;
-    if (input.validity.valid && Number.isFinite(input.valueAsNumber))
-        change((d) => updateMetric(d, name, input.valueAsNumber));
-    input.value = String(page.value.metrics?.[name] ?? '');
-}
-function setToken(k: string, e: Event) {
-    change((d) => {
-        d.tokens[k] = (e.target as HTMLInputElement).value;
-    });
-}
-function setProjectColor(project: string, name: string, value?: string) {
-    change((d) => {
-        const colors = ((d.viteTokens ??= {})[project] ??= {});
-        if (value) colors[name] = value;
-        else delete colors[name];
-    });
-}
-function drop(e: DragEvent) {
-    const linked = previews.get(e.dataTransfer?.getData('application/x-penbend-component') || '');
-    if (linked) return insertVue(linked.source, linked.isPage, e);
-}
-const child = computed(() => childViews.get(selected.value)?.find((c) => c.id === childId.value));
-watch(child, (visible) => {
-    if (! visible) childId.value = '';
-});
-const treeHover = ref<SelectionTarget>();
-const tokenFilter = ref('');
-const visibleTokens = computed(() =>
-    Object.entries(page.value.tokens).filter(([name, value]) =>
-        (name + ' ' + value).toLowerCase().includes(tokenFilter.value.toLowerCase().trim()),
-    ),
-);
+
 const light = ref(false);
+
 try {
-    if (! snapshot) light.value = localStorage.getItem(browserKey('appearance')) === 'light';
-} catch { /* Browser storage is optional. */ }
-function toggleAppearance() {
+    if (! snapshot) {
+        light.value = localStorage.getItem(browserKey('appearance')) === 'light';
+    }
+} catch {
+    /* Browser storage is optional. */
+}
+
+function toggleAppearance(): void {
     light.value = ! light.value;
+
     try {
-        if (! snapshot) localStorage.setItem(browserKey('appearance'), light.value ? 'light' : 'dark');
+        if (! snapshot) {
+            localStorage.setItem(browserKey('appearance'), light.value ? 'light' : 'dark');
+        }
     } catch {
         toast('Appearance changed for this session.');
     }
 }
-const peers = computed(() =>
-    layer.value?.linked ? page.value.nodes.filter((n) => n.linked === layer.value?.linked) : [],
+
+function importColor(name: string, value: string): void {
+    let key = name;
+    let suffix = 2;
+
+    while (key in page.value.tokens) {
+        key = name + '-' + suffix++;
+    }
+
+    change((draft) => {
+        draft.tokens[key] = value;
+    });
+    library.value = false;
+    tokenFilter.value = '';
+    openTab('Theme');
+    toast('Copied --' + key + ' to ' + activeCanvas.value.name);
+}
+
+function bindSelected(key: MetricKey, name: string, value?: number): void {
+    change((draft) => {
+        const current = node(draft, selected.value);
+
+        if (current) {
+            bindMetric(draft, current, key, name, value);
+        }
+    });
+}
+
+function changeMetric(name: string, event: Event): void {
+    const input = event.target as HTMLInputElement;
+
+    if (input.validity.valid && Number.isFinite(input.valueAsNumber)) {
+        change((draft) => updateMetric(draft, name, input.valueAsNumber));
+    }
+
+    input.value = String(page.value.metrics?.[name] ?? '');
+}
+
+function setToken(key: string, event: Event): void {
+    change((draft) => {
+        draft.tokens[key] = (event.target as HTMLInputElement).value;
+    });
+}
+
+function setProjectColor(project: string, name: string, value?: string): void {
+    change((draft) => {
+        draft.viteTokens ??= {};
+        draft.viteTokens[project] ??= {};
+        const colors = draft.viteTokens[project];
+
+        if (value) {
+            colors[name] = value;
+        } else {
+            delete colors[name];
+        }
+    });
+}
+
+const visibleMetrics = computed(() =>
+    Object.entries(page.value.metrics ?? {}).filter(([name]) => name.includes(tokenQuery.value)),
 );
-const echoes = computed(() =>
-    child.value
-        ? peers.value.flatMap((n) => {
-              if (n.id === selected.value) return [];
-              const hit = childViews.get(n.id)?.find((c) => c.id === childId.value);
-              return hit ? [{ id: n.id, x: n.x + hit.x, y: n.y + hit.y, w: hit.w, h: hit.h }] : [];
-          })
-        : [],
+
+const visibleTokens = computed(() =>
+    Object.entries(page.value.tokens).filter(([name, value]) =>
+        (name + ' ' + value).toLowerCase().includes(tokenQuery.value),
+    ),
 );
-function goToDraft(id: string) {
+
+function goToDraft(id: string): void {
     modal.value = false;
     pick(id);
     fit();
 }
-function startExploration(name: string) {
+
+function startExploration(name: string): void {
     let id = '';
-    change((d) => {
-        id = explore(d, selected.value, name).id;
+    change((draft) => {
+        id = createExploration(draft, selected.value, name).id;
     });
     goToDraft(id);
     toast('Created ' + name + ' as an independent draft.');
 }
+
 const canClear = computed(
     () =>
         page.value.nodes.length > 0 ||
@@ -617,529 +531,103 @@ const canClear = computed(
         Object.values(page.value.viteTokens ?? {}).some((tokens) => Object.keys(tokens).length > 0),
 );
 
-const manualScope = ref<string>();
-watch(
-    () => [selected.value, childId.value, layer.value?.w, layer.value?.linked].join('/'),
-    () => (manualScope.value = undefined),
-    { flush: 'sync' },
+const hasProjectChanges = computed(() =>
+    Boolean(changeDrafts.value.length || githubDrafts.value.length || pendingTheme.value),
 );
-const activeScope = computed(() => {
-    if (manualScope.value !== undefined) return manualScope.value;
-    if (! layer.value?.viewportEditing && ! layer.value?.linked) return '';
-    return activeBreakpoint(child.value?.element?.utilities ?? []);
-});
-const fluidFrame = computed(() => {
-    let root = layer.value;
-    while (root?.parent) root = node(page.value, root.parent);
-    return root?.kind === 'frame' && root.widthMode === 'fill' ? root : undefined;
-});
-function responsive(size: Viewport) {
-    if (fluidFrame.value && size !== 'all') {
-        const id = fluidFrame.value.id;
-        const base = node(canvas.basePage.value, id);
-        if (! base) return;
-        const scope = size < 640 ? 'mobile' : size < 1024 ? 'tablet' : 'base';
-        const currentWidth = scope === 'base' ? base.w : (base.responsive?.[scope]?.w ?? base.w);
-        if (currentWidth !== size) {
-            change((d) => {
-                const n = node(d, id)!;
-                if (scope === 'base') n.w = size;
-                else ((n.responsive ??= {})[scope] ??= {}).w = size;
-            });
-        }
-        breakpoint.value = scope;
-        fitViewport(id);
-        return;
+
+const exportTooltip = computed(() => {
+    if (hasProjectChanges.value) {
+        return 'Review project changes';
     }
-    const current = layer.value;
-    if (! current?.source || current.parent || busy.value) return;
-    if (size === 'all' && page.value.nodes.some((n) => n.parent === current.id && n.slotName))
-        return toast('This component contains slot layers. Preview one size at a time.');
-    manualScope.value = undefined;
-    if (
-        ! current.viewportEditing ||
-        (size === 'all' ? ! current.linked : current.linked || size !== current.w)
-    ) {
-        let id = current.id;
-        change((d) => {
-            id = setViewport(d, current.id, size);
-        });
-        if (id !== current.id && size === 'all') {
-            // The matching width is a new iframe. Wait for its own layer map.
-            focusAfterBuild.value = childId.value ? { layer: id, id: childId.value } : undefined;
-            pick(id);
-        } else if (id !== current.id) switchView(id);
-    }
-    fitViewport();
-}
-function fork() {
-    change((d) => unlinkView(d, node(d, selected.value)!));
-    toast('This view now has an independent draft.');
-}
-function switchView(id: string) {
-    const key = childId.value;
-    const found = childViews.get(id)?.some((c) => c.id === key);
-    pick(id, found ? key : '');
-    if (key && ! found) toast('This layer is not visible at the selected width.');
-}
-const opening = ref(false);
-const { retryPreviews, restoreFailures, restoring } = usePreviewRestore(
-    () => h.value.current,
-    sourceProject?.repository,
-    githubAccess,
-);
-// Hidden definitions have no mounted LiveView to rebuild their template drafts.
-watch(
-    () => [h.value.current.definitions, ...previews.values()],
-    () => {
-        for (const layer of h.value.current.definitions ?? []) {
-            const source = layer.source;
-            if (! source?.vite || ! source.structure || previewFor(source)) continue;
-            const base = previews.get(keyFor(source));
-            if (base)
-                void buildVariant(base, source.structure).catch(() =>
-                    toast('Could not reconnect ' + layer.name + '. Check the source file.'),
-                );
-        }
-    },
-    { immediate: true },
-);
-const draftsOnCanvas = computed(() => definitionsFor(h.value.current));
+
+    return reactActive.value ? 'Export React' : 'Export Vue';
+});
+
+const draftsOnCanvas = computed(() => definitionsFor(history.value.current));
+
 const activeParent = computed(() =>
     context.value && focus.value ? node(context.value, focus.value.owner) : undefined,
 );
-async function editDefinition() {
-    const parent = layer.value;
-    const site = child.value;
-    const source = parent?.source;
-    if (
-        ! parent ||
-        ! source?.vite ||
-        ! site?.componentPath ||
-        ! box.value ||
-        focus.value ||
-        busy.value ||
-        opening.value
-    )
-        return;
-    const path = site.componentPath;
-    const target = {
-        owner: parent.id,
-        site: site.id,
-        project: source.vite,
-        path,
-        name: site.name,
-        x: Math.round(box.value.x + site.x),
-        y: Math.round(box.value.y + site.y),
-        w: Math.ceil(site.w),
-        h: Math.ceil(site.h),
-    };
-    if (extracted.value) return toast('Edit props here. Apply the changes before opening the new file.');
-    if (draftComponent.value) return enterFocus(target);
-    const saved: Instance = {
-        vite: source.vite,
-        stylesheet: source.stylesheet,
-        path: source.path.split('/')[0] + '/' + path,
-        exportName: site.importName,
-        values: {},
-    };
-    opening.value = true;
-    try {
-        const base = previews.get(keyFor(saved)) ?? (await renderVite(saved, false));
-        if (layer.value !== parent || child.value?.id !== site.id) return;
-        const prior = h.value.current.definitions?.find(
-            (n) => n.source?.path === saved.path && n.source?.vite === saved.vite,
-        );
-        if (prior && prior.definitionVersion !== base.version)
-            throw Error('Component changed on disk. Review your draft first.');
-        activate(base);
-        enterFocus({ ...target, saved, version: base.version });
-    } catch (error) {
-        toast(String(error));
-    } finally {
-        opening.value = false;
-    }
-}
-async function openComponent() {
-    const parent = layer.value?.source;
-    const site = child.value;
-    if (! parent?.vite || ! site?.componentPath || opening.value) return;
-    const source: Instance = {
-        vite: parent.vite,
-        stylesheet: parent.stylesheet,
-        exportName: site.importName,
-        path: parent.path.split('/')[0] + '/' + site.componentPath,
-        values: {},
-    };
-    const existing = page.value.nodes.find((n) => n.source && keyFor(n.source) === keyFor(source));
-    opening.value = true;
-    try {
-        const key = keyFor(source);
-        if (! previews.has(key)) {
-            const result = await renderVite(source, false);
-            if (childId.value !== site.id || layer.value?.source !== parent) return;
-            activate(result);
-        }
-        if (existing) {
-            pick(existing.id);
-            openTab('Design');
-            fit();
-        } else insertVue(source, false);
-    } catch (e) {
-        toast(e instanceof Error ? e.message : String(e));
-    } finally {
-        opening.value = false;
-    }
-}
-const focusAfterBuild = ref<{ layer: string; id: string }>();
-function structureChanged(source: Instance, focus: string, consumedFrame?: string) {
-    const samePreview = layer.value?.source && previewFor(layer.value.source) === previewFor(source);
-    if (consumedFrame) {
-        change((d) => {
-            setSource(d, node(d, selected.value)!, source);
-            removeTree(d, consumedFrame);
-        });
-        toast('Added to draft. Undo to move it back.');
-    } else patch({ source });
-    if (samePreview) {
-        childId.value = focus;
-        focusAfterBuild.value = undefined;
-        return;
-    }
-    childId.value = '';
-    focusAfterBuild.value = focus ? { layer: selected.value, id: focus } : undefined;
-}
-watch(
-    () => childViews.get(selected.value),
-    (rows) => {
-        const focus = focusAfterBuild.value;
-        if (! focus || ! rows?.length) return;
-        const placed = rows.find((c) => c.id === focus.id);
-        if (selected.value === focus.layer && placed) {
-            childId.value = focus.id;
-            if (
-                box.value &&
-                placed.y + placed.h > box.value.h + 1 &&
-                (! contentHeight.value || ! right.value)
-            )
-                toast('The layer extends below the preview. Increase the frame height to see it.');
-        }
-        focusAfterBuild.value = undefined;
-    },
-);
-const pendingTheme = computed(
-    () =>
-        Object.entries(h.value.current.viteTokens ?? {}).find(
-            ([, tokens]) => Object.keys(tokens).length,
-        )?.[0],
-);
-const themeId = ref('');
-function reviewTheme(id: string) {
-    if (focus.value) exitFocus();
-    themeId.value = id;
-    modal.value = 'colors';
-}
-function colorsApplied(updates: Preview[], names: string[]) {
-    const current = h.value.current;
-    const pending = current.viteTokens![themeId.value];
-    for (const name of names) delete pending[name];
-    if (! Object.keys(pending).length) delete current.viteTokens![themeId.value];
-    h.value = { current, past: [], future: [] };
-    updates.forEach(activate);
-    modal.value = false;
-    toast('Updated ' + updates[0].theme!.path);
-}
-const reviewId = ref('');
-const fromExport = ref(false);
-const reviewing = computed(() => page.value.nodes.find((n) => n.id === reviewId.value));
-const canReview = computed(() => {
-    const source = baseLayer.value?.source;
-    if (! source || (! source.structure && ! Object.keys(source.nested ?? {}).length)) return false;
-    const preview = previewFor(source);
-    if (! preview?.writable || ! preview.entry) return false;
-    try {
-        return !! source.structure || patchEntry(preview.entry, source.nested ?? {}).changes.length > 0;
-    } catch {
-        return false;
-    }
-});
-const drawnDrafts = computed(() =>
-    changeDrafts.value.filter((n) => createdComponents(n.source?.structure).length),
-);
-const initialReview = ref<string>();
-const draftComponent = computed(() =>
-    drawnComponents(layer.value?.source?.structure).find((c) => c.path === child.value?.componentPath),
-);
-function openChanges(id?: string) {
-    initialReview.value = id;
-    modal.value = 'changes';
-}
-const reactActive = computed(() => {
-    const source = layer.value?.source ?? changeDrafts.value[0]?.source ?? layers.value.find(n => n.source)?.source;
-    if (source) return isReact(source.path);
-    const files = localCatalog.value?.entries.filter(e => e.type !== 'css') ?? [];
-    return files.length ? files.every(file => isReact(file.path)) : !! localCatalog.value?.stack?.includes('React');
-});
-function openVue() {
-    if (focus.value) exitFocus();
-    if (githubDrafts.value.length && (! changeDrafts.value.length || layer.value?.source?.github)) {
-        modal.value = 'github';
-        return;
-    }
-    const active = changeDrafts.value.find(
-        (n) => n.id === selected.value || (n.linked && n.linked === layer.value?.linked),
-    );
-    const draft = active ?? drawnDrafts.value[0];
-    if (draft || changeDrafts.value.length) openChanges(draft?.id ?? changeDrafts.value[0].id);
-    else if (pendingTheme.value) reviewTheme(pendingTheme.value);
-    else modal.value = 'export';
-}
-function review(id: string) {
-    if (createdComponents(node(page.value, id)?.source?.structure).length) {
-        const n = node(page.value, id)!;
-        return openChanges(
-            drawnDrafts.value.find((item) => n.linked && item.linked === n.linked)?.id ?? id,
-        );
-    }
-    reviewId.value = id;
-    fromExport.value = modal.value === 'export';
-    modal.value = 'review';
-}
-function applied(preview: Preview, edits: NestedValues) {
-    const previous = previewFor(reviewing.value!.source!)!;
-    const current = h.value.current;
-    rebaseDrafts(
-        current,
-        reviewId.value,
-        edits,
-        previous.entry!,
-        preview.entry!,
-        preview.version,
-        previous.version,
-    );
-    h.value = { current, past: [], future: [] };
-    childId.value = '';
-    activate(preview);
-    modal.value = false;
-    toast('Updated ' + preview.source.path);
-    void refreshConsumers(preview);
-}
-async function refreshConsumers(updated: Preview, all = false) {
-    const path = updated.source.path.split('/').slice(1).join('/');
-    for (const [key, item] of [...previews]) {
-        if (
-            item === updated ||
-            item.source.vite !== updated.source.vite ||
-            (! all &&
-                ! item.dependencies?.includes(path) &&
-                ! item.entry?.sites.some((s) => s.componentPath === path))
-        )
-            continue;
-        try {
-            const next = await renderVite(item.source, item.isPage);
-            if (previews.get(key) !== item) continue;
-            if (next.version !== item.version) throw Error();
-            activate(next);
-        } catch {
-            toast('Saved. Check ' + item.source.path + ' and refresh previews.');
-        }
-    }
-}
-const inlineSlot = shallowRef<{ layer: string; key: string; value: string }>();
-const activeText = shallowRef<() => void>();
-function startTextEdit(el: Element, source: Instance, target: TextTarget, label: string) {
-    const frame = el.closest('[data-layer]')?.querySelector<HTMLIFrameElement>(':scope > iframe');
-    const owner = layer.value;
-    if (! frame?.contentWindow || ! owner) return;
-    activeText.value?.();
-    // Remember natural sizing before the first keystroke changes the measured label.
-    const id = owner.id;
-    const fitted = { ...owner };
-    if (target.scope === 'slot') canvas.fitSlot(fitted);
-    const sizing = { widthMode: fitted.widthMode, heightMode: fitted.heightMode };
-    if (target.scope === 'slot') previewStyle(sizing);
-    function finish(value?: string) {
-        activeText.value = undefined;
-        inlineSlot.value = undefined;
-        if (target.scope === 'slot') previewStyle();
-        if (! value || node(basePage.value, id)?.source !== source) return;
-        try {
-            const next = editText(source, target, value);
-            if (next !== source) canvas.commitText(id, next, target.scope === 'slot' ? sizing : {});
-        } catch (error) {
-            toast((error as Error).message);
-        }
-    }
-    function update(value: string) {
-        if (target.scope === 'slot') inlineSlot.value = { layer: id, key: target.key, value };
-    }
-    update(target.value);
-    activeText.value = startInlineEdit(frame, target, label, finish, update);
-    canvas.point();
-}
-onBeforeUnmount(() => activeText.value?.());
-function doubleClick(e: MouseEvent) {
-    if (pan.value || drawing.value || busy.value || e.button !== 0) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const handle = el?.closest<HTMLElement>('.corner')?.dataset.corner;
-    if (handle) return canvas.hug(handle);
-    if (el?.closest('.template-grip,.board-name')) return;
-    const slot = el?.closest<HTMLElement>('[data-slot-name]');
-    if (slot && slot.dataset.slotName) {
-        const hit = canvas.targetAt(slot, 'deep');
-        if (! hit) return;
-        const key = slot.dataset.slotName;
-        const instance = node(page.value, hit.layer)?.source;
-        const entry = instance && previewFor(instance)?.entry;
-        const filled = page.value.nodes.some((n) => n.parent === hit.layer && n.slotName === key);
-        const initial = slotInitial(entry, key, filled);
-        if (initial === undefined || hit.layer.startsWith('definition-')) return;
-        pick(hit.layer);
-        const source = layer.value?.source;
-        if (! source) return;
-        const target: TextTarget = {
-            scope: 'slot',
-            id: hit.layer,
-            key,
-            initial,
-            value: source.slots?.[key] ?? initial,
-            x: slot.offsetLeft,
-            y: slot.offsetTop,
-            w: slot.offsetWidth,
-            h: slot.offsetHeight,
-            size: Number(slot.dataset.fontSize),
-            weight: Number(slot.dataset.fontWeight),
+
+const trail = computed(() =>
+    canvas.currentPath.value.map((item) => {
+        const view =
+            item.child &&
+            childViews.get(item.layer)?.find((candidate) => candidate.id === item.child);
+        const current = node(page.value, item.layer);
+
+        return {
+            ...item,
+            name: view ? view.name : (current?.name ?? ''),
+            component: view ? !! view.componentPath : !! current?.source,
         };
-        startTextEdit(slot, source, target, (key === 'default' ? 'Default' : key) + ' slot');
+    }),
+);
+
+const editScope = computed(() => {
+    if (focus.value) {
+        return {
+            name: 'Shared component',
+            file: focus.value.path.split('/').at(-1),
+            hint: 'Edits update every use in this draft.',
+            shared: true,
+        };
+    }
+
+    const source = layer.value?.source;
+
+    if (! source || multiple.value) {
         return;
     }
-    const pageSlot = el?.closest<HTMLElement>('[data-page-slot]');
-    const hit = canvas.targetAt(el, pageSlot || e.metaKey || e.ctrlKey ? 'deep' : 'deeper');
-    if (! hit) return;
-    const { layer: id, child: site } = hit;
-    if (pageSlot) pick(id, site);
-    else if (id !== selected.value || site !== childId.value) return pick(id, site);
-    if (! site) return textEdit(id);
-    const index = el?.closest<HTMLElement>('[data-text-index]')?.dataset.textIndex;
-    const source = layer.value?.source;
-    if (index === undefined && child.value?.componentPath && ! focus.value) return void editDefinition();
-    if (index === undefined || ! source || ! child.value) return;
-    const target = textTarget(
-        child.value,
-        child.value.texts[Number(index)],
-        fields.get(keyFor(source)) ?? [],
-    );
-    if (! target) return;
-    const label = pageSlot
-        ? (target.key === '$text' ? 'Default' : target.key.slice(6)) + ' slot'
-        : target.scope === 'literal'
-          ? 'Text · ' + source.path.split('/').at(- 1)
-          : target.scope === 'instance'
-            ? target.key + ' · Instance only'
-            : child.value.name + ' · ' + target.key;
-    if (el) startTextEdit(el, source, target, label);
-}
-const variantFields = computed(() => {
-    const n = layer.value;
-    if (! n?.source?.vite || focus.value || multiple.value || ! previewFor(n.source)) return [];
-    if (child.value) return child.value.componentPath ? child.value.fields : [];
-    return previewFor(n.source)?.isPage ? [] : (fields.get(keyFor(n.source)) ?? []);
-});
-const variantKey = computed(() => child.value?.componentPath ?? layer.value?.source?.path ?? '');
-const availablePresets = computed(() =>
-    layer.value?.variations?.[variantKey.value]?.filter((v) =>
-        Object.entries(v.values).every(([key, value]) =>
-            variantFields.value.some((f) => f.key === key && f.kind === typeof value),
-        ),
-    ),
-);
-const extracted = computed(() =>
-    layer.value?.source?.structure?.steps.find(
-        (s) => s.kind === 'extract' && s.path === child.value?.componentPath,
-    ),
-);
-const extractInfo = computed(() => {
-    const source = layer.value?.source;
-    const catalog = localCatalog.value;
-    const s = site.value;
-    if (
-        ! source?.vite ||
-        catalog?.id !== source.vite ||
-        ! s?.element ||
-        ! s.tree ||
-        ! destinations.value?.parent ||
-        focus.value ||
-        s.tree.duplicateBlocked ||
-        s.slot
-    )
-        return;
-    const folder = projectFolders(catalog.folders, 'component')[0];
-    const entry = previewFor(source)?.entry;
-    if (! entry || ! folder) return;
-    const sites = targets(entry).filter((t) => t.start >= s.start && t.start < s.tree!.end);
-    if (sites.some((t) => ! t.element)) return;
-    const details = new Set(
-        sites.flatMap((t) => (t.element?.text?.kind === 'prop' ? [t.element.text.key] : [])),
-    );
-    for (const t of sites)
-        if (t.element?.text?.kind === 'literal') {
-            const stem = /^h[1-6]$/.test(t.name) ? 'title' : t.name === 'p' ? 'description' : 'label';
-            let key = stem;
-            for (let i = 2; details.has(key); i ++) key = stem + i;
-            details.add(key);
-        }
-    const paths = [
-        ...catalog.entries.map((e) => e.path.slice(catalog.name.length + 1)),
-        ...page.value.nodes.flatMap((n) => createdComponents(n.source?.structure).map((c) => c.path)),
-    ];
-    const extension = source.path.slice(- 4);
-    const name = creationName(
-        (s.element.text?.kind === 'prop'
-            ? layer.value!.name + ' ' + s.element.text.key
-            : child.value?.element?.label?.slice(0, 30)) || layer.value!.name + ' ' + s.name,
-        folder,
-        paths,
-        extension,
-    );
-    const edits = Object.fromEntries(
-        Object.entries(source.nested ?? {}).filter(([id]) => sites.some((t) => t.id === id)),
-    );
-    return { folder, name, extension, details: [...details], edits, id: s.id };
-});
-function extract(name: string) {
-    const info = extractInfo.value;
-    if (! info) return;
-    modal.value = false;
-    void run({
-        kind: 'extract',
-        path: info.folder + '/' + name + info.extension,
-        edits: info.edits,
-        id: info.id,
-    });
-}
-function saveVariants(variants: Variant[]) {
-    modal.value = false;
-    change((d) => {
-        const current = node(d, selected.value)!;
-        for (const n of d.nodes)
-            if (n === current || (current.linked && current.linked === n.linked)) {
-                n.variations = {
-                    ...n.variations,
-                    [variantKey.value]: JSON.parse(JSON.stringify(variants)),
-                };
-            }
-    });
-}
-async function promote(v: Variant) {
-    modal.value = false;
-    if (child.value) {
-        await editDefinition();
-        if (! focus.value?.saved) return;
+
+    const file = source.path.split('/').at(-1);
+
+    if (! child.value) {
+        return {
+            name: layer.value?.linked ? 'Linked instance' : 'Canvas instance',
+            file,
+            hint: layer.value?.linked
+                ? 'Props apply across these sizes.'
+                : 'Props affect this preview only.',
+        };
     }
-    await run({ kind: 'defaults', id: 'defaults', changes: v.values });
-    if (failure.value) toast(failure.value.slice(0, 180));
-    else toast('Shared defaults updated in draft. Explicit props stay unchanged.');
+
+    if (child.value.componentPath) {
+        return {
+            name: 'Component instance',
+            file: child.value.name,
+            hint: 'Props change this usage in ' + file + '.',
+        };
+    }
+
+    return { name: 'Template draft', file, hint: 'Review changes before applying.' };
+});
+
+const scopeIcon = computed(() => {
+    if (editScope.value?.shared) {
+        return ComponentIcon;
+    }
+
+    return child.value?.element ? Code2 : Diamond;
+});
+
+function moveTemplate(target: SelectionTarget, steps: Step[]): void {
+    if (! busy.value) {
+        pick(target.layer, target.child);
+        void run(steps);
+    }
 }
+
+function pickTreeLayer(id: string, child: string): void {
+    activeSlot.value = '';
+    pick(id, child);
+}
+
+function useVariant(variant: Variant): void {
+    modal.value = false;
+    patch({ source: editInstance(layer.value!.source!, child.value?.id, variant.values) });
+}
+
 const layerTree = ref<InstanceType<typeof LayerTree>>();
 const {
     menu,
@@ -1148,7 +636,8 @@ const {
     context: showContext,
     loading: commandLoading,
 } = useCommands(canvas, {
-    blocked: () => busy.value || opening.value || indexing.value || !! drag.value || !! activeText.value,
+    blocked: () =>
+        busy.value || opening.value || indexing.value || !! drag.value || !! activeText.value,
     rename: () => {
         openTab('Design');
         void nextTick(() => layerTree.value?.renameActive());
@@ -1158,7 +647,9 @@ const {
     scope: () => activeScope.value,
     adjacent: () => destinations.value,
     reorder: (kind) => {
-        if (site.value) void run({ kind, id: site.value.id });
+        if (site.value) {
+            void run({ kind, id: site.value.id });
+        }
     },
     canExplore: () => !! variantFields.value.length,
     explore: () => (modal.value = 'variants'),
@@ -1166,168 +657,24 @@ const {
     extract: () => (modal.value = 'extract'),
     canWrap: () => !! site.value && !! destinations.value?.parent,
     wrapChild: (flex) => {
-        if (site.value) void run({ kind: 'wrap', id: site.value.id, layout: flex ? 'flex' : undefined });
+        if (site.value) {
+            void run({ kind: 'wrap', id: site.value.id, layout: flex ? 'flex' : undefined });
+        }
     },
     tab: (name, filter = '') => {
-        if (name === 'Theme') tokenFilter.value = filter;
-        if (name === 'Components') componentFilter.value = filter;
+        if (name === 'Theme') {
+            tokenFilter.value = filter;
+        }
+
+        if (name === 'Components') {
+            componentFilter.value = filter;
+        }
+
         openTab(name);
     },
-    vue: openVue,
+    vue: openReviewOrExport,
     toggleTheme: toggleAppearance,
     insert: insertVue,
-});
-// Keep the sidebar in sync without sending props back into the live DOM and losing the caret.
-const sidebarPage = computed(() => {
-    const draft = inlineSlot.value;
-    if (! draft) return page.value;
-    return {
-        ...page.value,
-        nodes: page.value.nodes.map((n) => {
-            if (n.id !== draft.layer || ! n.source) return n;
-            return {
-                ...n,
-                source: { ...n.source, slots: { ...n.source.slots, [draft.key]: draft.value } },
-            };
-        }),
-    };
-});
-const inspectorLayer = computed(() =>
-    node(inlineSlot.value ? sidebarPage.value : canvas.documentPage.value, selected.value),
-);
-const trail = computed(() =>
-    canvas.currentPath.value.map((item) => {
-        const c = item.child && childViews.get(item.layer)?.find((v) => v.id === item.child);
-        const n = node(page.value, item.layer);
-        return {
-            ...item,
-            name: c ? c.name : (n?.name ?? ''),
-            component: c ? !! c.componentPath : !! n?.source,
-        };
-    }),
-);
-const quickText = computed(() => {
-    const n = inspectorLayer.value;
-    if (n?.kind === 'text') return textStyle(n);
-    const el = child.value?.element;
-    if (n?.source && el && (el.label || child.value?.texts.length)) return el.style;
-        return undefined;
-});
-const quickBounds = computed(() => {
-    const b = box.value,
-        c = child.value;
-    if (! b || ! quickText.value) return;
-    const x = tx.value + (b.x + (c?.x ?? 0)) * scale.value,
-        y = ty.value + (b.y + (c?.y ?? 0)) * scale.value,
-        w = (c?.w ?? b.w) * scale.value,
-        h = (c?.h ?? b.h) * scale.value;
-    if (
-        x + w < 0 ||
-        y + h < 0 ||
-        x > (stage.value?.clientWidth ?? 0) ||
-        y > (stage.value?.clientHeight ?? 0)
-    )
-        return;
-    const root = node(page.value, canvas.currentPath.value[0]?.layer ?? null);
-    const frameTop = root?.kind === 'frame' ? ty.value + root.y * scale.value : undefined;
-    return { x, y, w, h, frameTop };
-});
-function formatText(key: TypeKey, value?: string, live = false) {
-    const n = inspectorLayer.value;
-    if (! n || ! value) return previewStyle();
-    const weight = child.value?.element?.utilities?.find(
-        (f) => (f.breakpoint ?? '') === activeScope.value && f.property === 'font-weight',
-    );
-    const css = n.source?.nested?.[childId.value];
-    const utility =
-        (activeScope.value ? activeScope.value + ':' : '') +
-        (value === '700' ? 'font-bold' : 'font-normal');
-    const useClass =
-        key === 'font-weight' &&
-        weight &&
-        ! weight.shadowed &&
-        css?.[key] === undefined &&
-        weight.choices.includes(utility);
-    const changes = n.source
-        ? {
-              source: editInstance(
-                  n.source,
-                  childId.value,
-                  useClass
-                      ? { [weight.key]: utility === weight.current ? undefined : utility }
-                      : { [key]: value },
-              ),
-          }
-        : typePatch(key, value);
-    if (live) previewStyle(changes);
-    else {
-        previewStyle();
-        patch(changes);
-    }
-}
-const editScope = computed(() => {
-    if (focus.value)
-        return {
-            name: 'Shared component',
-            file: focus.value.path.split('/').at(- 1),
-            hint: 'Edits update every use in this draft.',
-            shared: true,
-        };
-    const source = layer.value?.source;
-    if (! source || multiple.value) return;
-    const file = source.path.split('/').at(- 1);
-    if (! child.value)
-        return {
-            name: layer.value?.linked ? 'Linked instance' : 'Canvas instance',
-            file,
-            hint: layer.value?.linked
-                ? 'Props apply across these sizes.'
-                : 'Props affect this preview only.',
-        };
-    if (child.value.componentPath)
-        return {
-            name: 'Component instance',
-            file: child.value.name,
-            hint: 'Props change this usage in ' + file + '.',
-        };
-    return { name: 'Template draft', file, hint: 'Review changes before applying.' };
-});
-
-const { t } = useI18n();
-const projectActions = computed(() => {
-    const items: DropdownItem[] = [];
-    const project = localCatalog.value;
-    if (project?.interrupted)
-        items.push({
-            label: t('recoverFileUpdates'), icon: Redo2,
-            action: () => { modal.value = 'create'; },
-        });
-    else
-        items.push({
-            label: project?.pending ? t('recoverNewFiles') : indexing.value ? t('readingProject') : reactActive.value ? 'New React files' : t('newVueFiles'),
-            icon: project?.pending ? Redo2 : FilePlus2,
-            disabled: indexing.value || busy.value, action: () => newFiles(),
-        });
-    if (changeDrafts.value.length)
-        items.push({
-            label: t('projectChanges'), icon: Files, count: changeDrafts.value.length,
-            disabled: busy.value, action: () => openChanges(),
-        });
-    if (githubDrafts.value.length)
-        items.push({
-            label: t('githubReview'), icon: Files, count: githubDrafts.value.length,
-            disabled: busy.value, action: () => { modal.value = 'github'; },
-        });
-    if (savedConflicts.value.length)
-        items.push({
-            label: t('savedConflicts'), icon: Archive, count: savedConflicts.value.length,
-            disabled: busy.value, action: () => { modal.value = 'archive'; },
-        });
-    if (restoreFailures.size)
-        items.push({
-            label: t('retryPreviews'), icon: Redo2, disabled: !! restoring.size, action: retryPreviews,
-        });
-    return items;
 });
 </script>
 <template>
@@ -1420,23 +767,14 @@ const projectActions = computed(() => {
           </ControlGroup>
           <ProjectColors
             :filter="tokenFilter"
-            :page="h.current"
+            :page="history.current"
             @color="setProjectColor"
             @review="reviewTheme"
           />
-          <template
-            v-if="
-              page.metrics &&
-                Object.keys(page.metrics).some((k) =>
-                  k.includes(tokenFilter.toLowerCase().trim()),
-                )
-            "
-          >
+          <template v-if="visibleMetrics.length">
             <h4>{{ $t('canvasSizes') }}</h4>
             <label
-              v-for="[name, value] in Object.entries(page.metrics).filter(([k]) =>
-                k.includes(tokenFilter.toLowerCase().trim()),
-              )"
+              v-for="[name, value] in visibleMetrics"
               :key="name"
               class="row px-2"
             >
@@ -1489,21 +827,9 @@ const projectActions = computed(() => {
         @context="showContext"
         @update-row="canvas.updateRow"
         @move-layers="canvas.moveLayers"
-        @move-template="
-          (target, steps) => {
-            if (!busy) {
-              pick(target.layer, target.child)
-              run(steps)
-            }
-          }
-        "
+        @move-template="moveTemplate"
         @toggle-layer="toggleLayer"
-        @pick="
-          (id, child) => {
-            activeSlot = ''
-            pick(id, child)
-          }
-        "
+        @pick="pickTreeLayer"
         @edit="editDefinition"
         @hover="treeHover = $event"
       />
@@ -1575,37 +901,37 @@ const projectActions = computed(() => {
           />
         </div>
         <div
-          v-for="n in frameName"
-          v-show="!frameDrop || n.id !== selected"
-          :key="n.id"
+          v-for="item in namedFrames"
+          v-show="!frameDrop || item.id !== selected"
+          :key="item.id"
           class="board-name row"
-          :inert="!!n.locked"
+          :inert="!!item.locked"
           :style="{
-            left: n.x + 'px',
+            left: item.x + 'px',
             bottom: 'auto',
-            top: 'calc(' + n.y + 'px - 26px / var(--z))',
+            top: 'calc(' + item.y + 'px - 26px / var(--z))',
           }"
-          :data-layer="n.id"
+          :data-layer="item.id"
         >
-          <template v-if="n.linked">
-            <component :is="n.w >= 1024 ? Monitor : n.w >= 600 ? Tablet : Smartphone" />
-            <span v-if="n.w * scale > 146">{{ viewports.find((v) => v.w === n.w)?.label ?? n.name }} {{ $t('dot') }} </span>{{ n.w }} {{ $t('px') }}
+          <template v-if="item.linked">
+            <component :is="viewportIcon(item.w)" />
+            <span v-if="item.w * scale > 146">{{ viewports.find((value) => value.w === item.w)?.label ?? item.name }} {{ $t('dot') }} </span>{{ item.w }} {{ $t('px') }}
             <span
-              v-if="horizontalOverflow.has(n.id)"
+              v-if="horizontalOverflow.has(item.id)"
               class="clip-warning"
             >{{ $t('overflow') }}</span>
           </template>
-          <template v-if="! (n.linked)">
-            <component :is="icons[n.kind]" />{{ n.name }}
+          <template v-if="!item.linked">
+            <component :is="icons[item.kind]" />{{ item.name }}
           </template>
         </div>
         <CanvasLayer
-          v-for="n in children(page, null).filter((n) => !n.hidden)"
-          :key="n.id"
-          :layer="n"
+          v-for="item in children(page, null).filter((item) => !item.hidden)"
+          :key="item.id"
+          :layer="item"
           :preview-order="previewOrder"
           :text-edit="editing ? { id: editing, finish: finishText } : undefined"
-          :class="{ 'frame-ghost': frameDrop && selected === n.id }"
+          :class="{ 'frame-ghost': frameDrop && selected === item.id }"
           :page="page"
           :hover="
             hover ||
@@ -1645,7 +971,7 @@ const projectActions = computed(() => {
             :data-child="child.id"
             :title="'Drag ' + child.name + ' to reorder or nest'"
           ><GripVertical />{{ busy ? 'Building…' : child.name }}</span>
-          <span v-if="! (destinations?.parent && !pan && !drawing)">{{ child.name }}</span>
+          <span v-if="!destinations?.parent || pan || drawing">{{ child.name }}</span>
           <VueSpacing
             v-if="
               child.element &&
@@ -1667,7 +993,7 @@ const projectActions = computed(() => {
           />
         </div>
         <div
-          v-if="! (box && child && !activeText) && (box && !multiple && !editing && !activeText && !frameDrop)"
+          v-if="box && !child && !multiple && !editing && !activeText && !frameDrop"
           class="selection"
           :class="{ blue: box.kind !== 'card' && !box.source }"
           :style="{
@@ -1677,25 +1003,9 @@ const projectActions = computed(() => {
             height: box.h + 'px',
           }"
         >
-          <div
-            v-for="c in ['n', 'e', 's', 'w', 'nw', 'ne', 'se', 'sw']"
-            :key="c"
-            :class="{ edge: c.length === 1, vertical: c === 'w' || c === 'e' }"
-            class="corner"
-            :data-corner="c"
-            :title="
-              canvas.supportsHug(box, c)
-                ? 'Double-click to ' +
-                  (box.kind === 'frame' && box.layout === 'free'
-                    ? 'fit children'
-                    : 'hug contents')
-                : undefined
-            "
-            :style="{
-              left: c.includes('w') ? '0' : c.includes('e') ? '100%' : '50%',
-              top: c.includes('n') ? '0' : c.includes('s') ? '100%' : '50%',
-              cursor: c + '-resize',
-            }"
+          <ResizeCorners
+            :box="box"
+            :supports-hug="canvas.supportsHug"
           />
           <LayoutHandles
             v-if="!box.source && !['circle', 'text'].includes(box.kind) && showHandles"
@@ -1731,7 +1041,7 @@ const projectActions = computed(() => {
               >
                 {{ Math.round(box[axis] * 10) / 10 }}
               </ToolButton>
-              <template v-if="! (!canvas.resizing.value && canvas.sizeModes(axis).length > 1)">{{ Math.round(box[axis] * 10) / 10 }}</template>
+              <template v-if="canvas.resizing.value || canvas.sizeModes(axis).length <= 1">{{ Math.round(box[axis] * 10) / 10 }}</template>
             </template>
             <template v-if="canvas.resizing.value"> {{ $t('dot') }} {{ sizeDescription(box) }}</template>
           </span>
@@ -1772,9 +1082,7 @@ const projectActions = computed(() => {
         <div
           v-if="markerOrigin && marker"
           class="template-marker"
-          :data-direction="
-            marker.w === 0 ? 'vertical' : marker.h === 0 ? 'horizontal' : 'inside'
-          "
+          :data-direction="markerDirection"
           :class="{
             inside: canvasTarget
               ? marker.w > 0 && marker.h > 0
@@ -1794,13 +1102,7 @@ const projectActions = computed(() => {
           :style="{ left: drag.point.x + 'px', top: drag.point.y + 'px' }"
         >
           {{ drag.copy ? 'Copy · ' : '' }}{{ drag.component ? drag.component + ' · ' : ''
-          }}{{
-            drag.target
-              ? drag.target.placement + ' ' + drag.target.name
-              : canvasTarget
-                ? 'Inside ' + canvasTarget.name
-                : 'No drop here'
-          }}
+          }}{{ dropDescription }}
         </div>
       </div>
       <div
@@ -1816,7 +1118,7 @@ const projectActions = computed(() => {
           {{ $t('place') }} {{ frameDrop.frame }} {{ frameDrop.target.placement }}
           {{ frameDrop.target.name }}
         </template>
-        <template v-if="! (frameDrop.target)">
+        <template v-if="!frameDrop.target">
           {{ $t('moveOverASupportedPageLayer') }}
         </template>
       </div>
@@ -1872,54 +1174,16 @@ const projectActions = computed(() => {
         :bounds="quickBounds"
         @pick="pick"
         @edit="formatText"
-        @preview="(key, v) => formatText(key, v, true)"
+        @preview="(key, value) => formatText(key, value, true)"
       />
-      <Toolbar :aria-label="$t('canvasControls')">
-        <ToolButton
-          variant="icon"
-          :tooltip="$t('undo')"
-          :disabled="!h.past.length"
-          @click="undo(-1)"
-        >
-          <Undo2 />
-        </ToolButton>
-        <ToolButton
-          variant="icon"
-          :tooltip="$t('redo')"
-          :disabled="!h.future.length"
-          @click="undo(1)"
-        >
-          <Redo2 />
-        </ToolButton><i />
-        <ToolButton
-          variant="icon"
-          :tooltip="$t('zoomOut')"
-          @click="zoom(0.83)"
-        >
-          <Minus />
-        </ToolButton>
-        <ToolButton
-          class="w-14"
-          :tooltip="$t('fit')"
-          @click="fit"
-        >
-          {{ Math.round(scale * 100) }}%
-        </ToolButton>
-        <ToolButton
-          variant="icon"
-          :tooltip="$t('zoomIn')"
-          @click="zoom(1.2)"
-        >
-          <Plus />
-        </ToolButton>
-        <ToolButton
-          variant="icon"
-          :tooltip="$t('fitAll1')"
-          @click="fit"
-        >
-          <Maximize />
-        </ToolButton>
-      </Toolbar>
+      <CanvasControls
+        :can-undo="!!history.past.length"
+        :can-redo="!!history.future.length"
+        :scale="scale"
+        @undo="undo"
+        @zoom="zoom"
+        @fit="fit"
+      />
       <div
         v-if="message"
         class="toast"
@@ -1935,7 +1199,7 @@ const projectActions = computed(() => {
       :child="child"
       :fields="variantFields"
       :colors="layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined"
-      :definitions="h.current.definitions"
+      :definitions="history.current.definitions"
       :folder="extractInfo?.folder ?? ''"
       :suggestion="extractInfo?.name ?? ''"
       :details="extractInfo?.details ?? []"
@@ -1945,12 +1209,7 @@ const projectActions = computed(() => {
       @extract="extract"
       @promote="promote"
       @save="saveVariants"
-      @use="
-        (v) => {
-          modal = false
-          patch({ source: editInstance(layer!.source!, child?.id, v.values) })
-        }
-      "
+      @use="useVariant"
     />
     <CompareDrafts
       v-if="modal === 'compare' && layer?.source"
@@ -2004,13 +1263,11 @@ const projectActions = computed(() => {
           <ToolButton
             variant="primary"
             :disabled="(!layers.length && !changeDrafts.length && !pendingTheme) || busy"
-            :tooltip="
-              changeDrafts.length || githubDrafts.length || pendingTheme ? 'Review project changes' : reactActive ? 'Export React' : 'Export Vue'
-            "
-            @click="openVue"
+            :tooltip="exportTooltip"
+            @click="openReviewOrExport"
           >
             <Code2 />{{ reactActive ? 'React' : $t('vue2') }}<span
-              v-if="changeDrafts.length || githubDrafts.length || pendingTheme"
+              v-if="hasProjectChanges"
               class="draft-dot"
               aria-hidden="true"
             />
@@ -2032,7 +1289,7 @@ const projectActions = computed(() => {
         >
           <summary class="row">
             <component
-              :is="editScope.shared ? ComponentIcon : child?.element ? Code2 : Diamond"
+              :is="scopeIcon"
             /><strong>{{ editScope.name }}</strong>
             <span class="truncate ml-auto">{{ editScope.file }}</span><ChevronLeft
               class="disclosure"
@@ -2101,15 +1358,15 @@ const projectActions = computed(() => {
           </div>
           <SegmentedControl class="view-tabs">
             <ToolButton
-              v-for="n in peers"
-              :key="n.id"
+              v-for="item in peers"
+              :key="item.id"
               :disabled="busy"
-              :aria-pressed="n.id === selected"
-              @click="switchView(n.id)"
+              :aria-pressed="item.id === selected"
+              @click="switchView(item.id)"
             >
               <component
-                :is="n.w >= 1024 ? Monitor : n.w >= 600 ? Tablet : Smartphone"
-              />{{ n.w }}
+                :is="viewportIcon(item.w)"
+              />{{ item.w }}
             </ToolButton>
           </SegmentedControl>
         </template>
@@ -2166,7 +1423,7 @@ const projectActions = computed(() => {
             layer?.kind === 'frame' &&
             !layer.group &&
             !layer.parent &&
-            layers.some((n) => !n.parent && n.source?.vite && previewFor(n.source)?.isPage)
+            layers.some((item) => !item.parent && item.source?.vite && previewFor(item.source)?.isPage)
         "
       >
         <span
@@ -2181,7 +1438,7 @@ const projectActions = computed(() => {
         @duplicate="duplicate"
         @remove="remove"
       />
-      <template v-if="! (multiple) && (layer?.source && child)">
+      <template v-if="!multiple && layer?.source && child">
         <section>
           <div class="row context-actions">
             <ToolButton
@@ -2272,7 +1529,7 @@ const projectActions = computed(() => {
           @run="run"
         />
       </template>
-      <section v-if="! (multiple) && ! (layer?.source && child) && (focus?.saved && layer)">
+      <section v-if="!multiple && layer && !(layer.source && child) && focus?.saved">
         <ToolButton
           v-if="layer.source && previewFor(layer.source)?.entry?.elements[0]"
           variant="item"
@@ -2282,7 +1539,7 @@ const projectActions = computed(() => {
         </ToolButton>
       </section>
       <Properties
-        v-if="! (multiple) && ! (layer?.source && child) && ! (focus?.saved && layer) && (layer)"
+        v-if="!multiple && layer && !(layer.source && child) && !focus?.saved"
         :breakpoint="breakpoint"
         :root-locked="!!focus && !layer.parent"
         :layer="inspectorLayer ?? layer"
@@ -2301,58 +1558,11 @@ const projectActions = computed(() => {
         @parent="parent"
         @browse="library = true"
       />
-      <template v-if="! (multiple) && ! (layer?.source && child) && ! (focus?.saved && layer) && ! (layer)">
-        <section>
-          <div class="row justify-between">
-            <h4>{{ $t('canvas2') }}</h4>
-            <span class="muted">{{ layers.length }} {{ layers.length === 1 ? 'layer' : 'layers' }}</span>
-          </div>
-          <div
-            v-if="localCatalog"
-            class="row"
-          >
-            <FolderOpen /><span class="truncate">{{ localCatalog.name }}</span><span class="muted ml-auto">{{
-              localCatalog.writable ? 'Local Vite' : 'Read only'
-            }}</span>
-          </div>
-        </section>
-        <section class="tool-guide">
-          <h4>{{ $t('insert') }}</h4>
-          <ToolButton
-            v-for="kind in options"
-            :key="kind"
-            variant="item"
-            @click="addCentered(kind)"
-          >
-            <component :is="icons[kind]" />{{ names[kind]
-            }}<kbd class="ml-auto">{{ shortcuts[kind] }}</kbd>
-          </ToolButton>
-        </section>
-        <section>
-          <h4>{{ $t('shortcuts') }}</h4>
-          <div
-            v-for="(key, name) in {
-              Pan: 'Space',
-              Select: 'V',
-              'Select multiple': 'Shift + click',
-              'Measure gaps': 'Option / Alt',
-              'Ignore snapping': '⌘ / Ctrl',
-              Commands: shortcut('⌘K'),
-              Group: shortcut('⌘G'),
-              'Frame selection': shortcut('⇧F'),
-              'Wrap in flex': shortcut('⇧A'),
-              'Rename layer': 'F2',
-              Duplicate: '⌘ D',
-              'Next / previous sibling': shortcut('Tab / ⇧Tab'),
-              'Fit all': '1',
-            }"
-            :key="key"
-            class="row justify-between muted"
-          >
-            {{ name }}<kbd>{{ key }}</kbd>
-          </div>
-        </section>
-      </template>
+      <CanvasOverview
+        v-if="!multiple && !layer"
+        :layer-count="layers.length"
+        @insert="addCentered"
+      />
     </aside>
     <SavedConflicts
       v-if="modal === 'archive'"
@@ -2388,7 +1598,7 @@ const projectActions = computed(() => {
       @done="updatesRecovered"
     />
     <NewFiles
-      v-if="! (modal === 'create' && localCatalog?.interrupted) && (modal === 'create' && localCatalog)"
+      v-if="modal === 'create' && localCatalog && !localCatalog.interrupted"
       :react="reactActive"
       :catalog="localCatalog"
       :page="basePage"

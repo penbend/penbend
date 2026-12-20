@@ -7,58 +7,87 @@ import { MetricField, SelectControl, ToolButton } from '../../ui';
 import { vOptionPreview } from '../review/optionPreview';
 
 import type { PropValue } from '../../core/model';
+
 const p = defineProps<{
-    values: Record<string, PropValue>
-    styleValues: ElementStyle
-    container: boolean
+    values: Record<string, PropValue>;
+    styleValues: ElementStyle;
+    container: boolean;
 }>();
-type Changes = Record<string, string | undefined>
+
+type Changes = Record<string, string | undefined>;
+
 const emit = defineEmits<{ edit: [changes: Changes]; preview: [changes?: Changes] }>();
 const sizes = ['width', 'height'] as const;
 const sides = ['top', 'right', 'bottom', 'left'] as const;
 const names = ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
 const ratio = ref<number>();
 const split = ref(false);
-function display(key: keyof ElementStyle) {
+
+function display(key: keyof ElementStyle): string {
     return String(p.values[key] ?? p.styleValues[key] ?? '');
 }
-function pixels(key: keyof ElementStyle) {
+
+function pixels(key: keyof ElementStyle): number {
     const value = display(key);
+
     return parseFloat(value.endsWith('px') ? value : (p.styleValues[key] ?? '')) || 0;
 }
+
 function size(key: 'width' | 'height', value?: number): Changes | undefined {
-    if (value === undefined) return;
+    if (value === undefined) {
+        return;
+    }
+
     const patch: Changes = { [key]: value + 'px' };
+
     if (ratio.value) {
         const other = key === 'width' ? 'height' : 'width';
         const linked = key === 'width' ? value / ratio.value : value * ratio.value;
         patch[other] = Math.max(1, Math.min(9999, Math.round(linked))) + 'px';
     }
+
     return patch;
 }
-function mode(key: 'width' | 'height', e: Event) {
+
+function mode(key: 'width' | 'height', event: Event): void {
     ratio.value = undefined;
-    const value = (e.target as HTMLSelectElement).value;
+    const value = (event.target as HTMLSelectElement).value;
     emit('edit', { [key]: value || undefined });
 }
+
 const radius = computed(() => display('border-radius'));
 const quad = computed(() => {
     const parts = radius.value.split(/\s+/);
-    if (! validStyle('border-radius', radius.value)) return;
-    const [a, b = a, c = a, d = b] = parts.map((s) => parseFloat(s));
-    return [a, b, c, d];
+
+    if (! validStyle('border-radius', radius.value)) {
+        return;
+    }
+
+    const [top, right = top, bottom = top, left = right] = parts.map((part) => parseFloat(part));
+
+    return [top, right, bottom, left];
 });
 const independent = computed(() => quad.value && (split.value || radius.value.includes(' ')));
-function corner(i: number, n?: number): Changes | undefined {
-    if (n === undefined) return;
-    const parts = quad.value!.map((v, index) => (index === i ? n : v) + 'px');
+
+function corner(currentIndex: number, currentRadius?: number): Changes | undefined {
+    if (currentRadius === undefined) {
+        return;
+    }
+
+    const parts = quad.value!.map(
+        (value, index) => (index === currentIndex ? currentRadius : value) + 'px',
+    );
+
     return { 'border-radius': parts.join(' ') };
 }
-function toggleCorners() {
+
+function toggleCorners(): void {
     if (independent.value) {
         split.value = false;
         emit('edit', { 'border-radius': quad.value![0] + 'px' });
-    } else split.value = true;
+    } else {
+        split.value = true;
+    }
 }
 </script>
 <template>

@@ -7,8 +7,10 @@ import { reactSandbox } from './src/frameworks/react/sandboxPlugin.ts';
 export default defineConfig({
     publicDir: 'public',
     experimental: {
-        renderBuiltUrl(filename, { type }) {
-            if (type === 'public' && filename.startsWith('photos/')) return '/' + filename;
+        renderBuiltUrl(filename, { type }): string | undefined {
+            if (type === 'public' && filename.startsWith('photos/')) {
+                return '/' + filename;
+            }
         },
     },
     plugins: [reactSandbox(), vue(), tailwind()],

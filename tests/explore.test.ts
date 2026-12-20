@@ -1,35 +1,50 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { add, copy, empty, linkViews, setSource } from '../src/core/model.ts';
-import { alternatives, explore, resolveDraft } from '../src/editor/interactions/explore.ts';
+import {
+    add,
+    copy,
+    empty,
+    type Layer,
+    linkViews,
+    type Page,
+    setSource,
+} from '../src/core/model.ts';
+import {
+    alternatives,
+    createExploration,
+    resolveDraft,
+} from '../src/editor/interactions/explore.ts';
 import { activate, previews } from '../src/editor/preview/session.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-function setup() {
-    const page = empty(),
-        first = add(page, 'vue', 60, 50);
+
+function setup(): { page: Page; phone: Layer; first: Layer } {
+    const page = empty();
+    const first = add(page, 'vue', 60, 50);
     first.name = 'Board';
     first.source = { vite: 'alpha', path: 'atlas/src/Board.vue', values: { title: 'Original' } };
     const other = add(page, 'vue', 60, 1200);
     other.source = { ...first.source, vite: 'different' };
     linkViews(page, first.id);
-    const phone = page.nodes.at(- 1)!;
+    const phone = page.nodes.at(-1)!;
+
     return { page, phone, first };
 }
+
 test('a named exploration keeps the selected size and its own overrides after reload', () => {
     const { page, phone, first } = setup();
-    const view = explore(page, phone.id, '  Evening  ');
+    const view = createExploration(page, phone.id, '  Evening  ');
     assert.equal(view.name, 'Evening');
     assert.equal(view.w, 390);
     assert.ok(! view.linked);
     assert.ok(view.x >= phone.x + phone.w);
-    assert.throws(() => explore(page, phone.id, 'evening'));
-    assert.throws(() => explore(page, phone.id, '  '));
+    assert.throws(() => createExploration(page, phone.id, 'evening'));
+    assert.throws(() => createExploration(page, phone.id, '  '));
     setSource(page, phone, { ...phone.source!, values: { title: 'Updated' } });
     const restored = copy(page);
     const items = alternatives(restored, phone);
     assert.deepEqual(
-        items.map((n) => n.name),
+        items.map((layer) => layer.name),
         ['Board', 'Evening'],
     );
     assert.equal(items[0].id, first.id);

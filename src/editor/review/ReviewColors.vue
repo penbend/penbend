@@ -7,16 +7,25 @@ import { ColorSwatch, InputControl, ToolButton } from '../../ui';
 import { type Preview, previews } from '../preview/session';
 import { applyColors } from '../preview/vite';
 import ReviewDialog from './ReviewDialog.vue';
+
 const props = defineProps<{ project: string; overrides: Record<string, string> }>();
-const emit = defineEmits<{ close: []; export: []; applied: [updates: Preview[], names: string[]] }>();
-const active = [...previews.values()].filter((p) => p.source.vite === props.project);
+const emit = defineEmits<{
+    close: [];
+    export: [];
+    applied: [updates: Preview[], names: string[]];
+}>();
+const active = [...previews.values()].filter((preview) => preview.source.vite === props.project);
 const { theme: connected, reason } = projectTheme(active);
 const theme = connected ?? { tokens: {}, path: 'Draft colors', version: '' };
 const projectName = active[0]?.source.path.split('/')[0];
 const fields = reviewColors(theme, props.overrides);
-const selected = ref(fields.filter((f) => ! f.reason).map((f) => f.name));
-async function apply() {
-    if (reason || ! connected) return;
+const selected = ref(fields.filter((field) => ! field.reason).map((field) => field.name));
+
+async function apply(): Promise<void> {
+    if (reason || ! connected) {
+        return;
+    }
+
     const edits = Object.fromEntries(selected.value.map((name) => [name, props.overrides[name]]));
     const updates = await applyColors(active, edits);
     emit('applied', updates, selected.value);

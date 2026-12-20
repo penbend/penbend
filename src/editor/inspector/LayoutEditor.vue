@@ -20,29 +20,41 @@ import type { PropValue } from '../../core/model';
 import type { Utility } from '../../core/utilities';
 
 const props = defineProps<{
-    values: Record<string, PropValue>
-    styleValues: ElementStyle
-    fields?: Utility[]
+    values: Record<string, PropValue>;
+    styleValues: ElementStyle;
+    fields?: Utility[];
 }>();
 const emit = defineEmits<{
-    preview: [changes?: Record<string, string | undefined>]
-    change: [changes: Record<string, string | undefined>]
+    preview: [changes?: Record<string, string | undefined>];
+    change: [changes: Record<string, string | undefined>];
 }>();
 const controls = computed(() =>
     layoutFields.flatMap((field) => {
-        const tw = props.fields?.find((u) => u.key === 'tw-' + field.key);
-        if (props.fields && ! tw) return [];
+        const tw = props.fields?.find((utility) => utility.key === 'tw-' + field.key);
+
+        if (props.fields && ! tw) {
+            return [];
+        }
+
         const key = tw?.key ?? field.property;
-        const raw = String(props.values[key] ?? tw?.current ?? props.styleValues[field.property] ?? '');
+        const raw = String(
+            props.values[key] ?? tw?.current ?? props.styleValues[field.property] ?? '',
+        );
         const options = field.options
             .map(([css, utility, label]) => ({ value: tw ? utility : css, label, css }))
-            .filter((o) => ! tw || tw.choices.includes(o.value));
-        const current = options.find((o) => o.value === raw);
+            .filter((option) => ! tw || tw.choices.includes(option.value));
+        const current = options.find((option) => option.value === raw);
+
         return [{ ...field, tw, key, options, current, raw, changed: key in props.values }];
     }),
 );
-type Control = (typeof controls.value)[number]
-const field = (name: string) => controls.value.find((f) => f.property === name);
+
+type Control = (typeof controls.value)[number];
+
+function field(name: string): (typeof controls.value)[number] | undefined {
+    return controls.value.find((field) => field.property === name);
+}
+
 const display = computed(() => field('display'));
 const direction = computed(() => field('flex-direction'));
 const align = computed(() => field('align-items'));
@@ -50,7 +62,11 @@ const justify = computed(() => field('justify-content'));
 const mode = computed(() => display.value?.current?.css || props.styleValues.display || 'block');
 const flex = computed(() => mode.value.endsWith('flex'));
 const grid = computed(() => mode.value.endsWith('grid'));
-const displayIcons: Record<string, typeof Square> = { block: Square, flex: Columns2, grid: Grid2X2 };
+const displayIcons: Record<string, typeof Square> = {
+    block: Square,
+    flex: Columns2,
+    grid: Grid2X2,
+};
 const arrowIcons: Record<string, typeof ArrowRight> = {
     row: ArrowRight,
     column: ArrowDown,
@@ -63,8 +79,9 @@ const points = computed(() =>
         props.styleValues['flex-wrap'] ?? 'nowrap',
         props.styleValues.direction === 'rtl',
     ).map(({ items, justify: mainAxis }) => {
-        const main = justify.value?.options.find((o) => o.css === mainAxis);
-        const cross = align.value?.options.find((o) => o.css === items);
+        const main = justify.value?.options.find((option) => option.css === mainAxis);
+        const cross = align.value?.options.find((option) => option.css === items);
+
         return {
             main,
             cross,
@@ -76,49 +93,78 @@ const points = computed(() =>
         };
     }),
 );
-function edit(f: Control, value?: string) {
-    return { [f.key]: value === f.tw?.current ? undefined : value };
+
+function edit(field: Control, value?: string): { [x: string]: string | undefined } {
+    return { [field.key]: value === field.tw?.current ? undefined : value };
 }
-function select(f: Control, event: Event) {
-    emit('change', edit(f, (event.target as HTMLSelectElement).value || undefined));
+
+function select(field: Control, event: Event): void {
+    emit('change', edit(field, (event.target as HTMLSelectElement).value || undefined));
 }
-function place(point: (typeof points.value)[number]) {
-    if (align.value && justify.value && point.main && point.cross)
+
+function place(point: (typeof points.value)[number]): void {
+    if (align.value && justify.value && point.main && point.cross) {
         emit('change', {
             ...edit(align.value, point.cross.value),
             ...edit(justify.value, point.main.value),
         });
+    }
 }
+
 const selects = computed(() =>
-    controls.value.filter((f) => {
-        if (f === display.value || f === direction.value) return false;
-        return (
-            f.changed ||
-            (f.property === 'flex-wrap'
-                ? flex.value
-                : f.property === 'grid-template-columns'
-                  ? grid.value
-                  : flex.value || grid.value)
-        );
+    controls.value.filter((field) => {
+        if (field === display.value || field === direction.value) {
+            return false;
+        }
+
+        if (field.changed) {
+            return true;
+        }
+
+        if (field.property === 'flex-wrap') {
+            return flex.value;
+        }
+
+        if (field.property === 'grid-template-columns') {
+            return grid.value;
+        }
+
+        return flex.value || grid.value;
     }),
 );
 const columnCount = computed(() => {
     const value = props.styleValues['grid-template-columns'];
-    if (! value || value === 'none') return '';
+
+    if (! value || value === 'none') {
+        return '';
+    }
+
     const sizes = value.split(/\s+/);
-    return sizes.every((s) => s.endsWith('px')) ? sizes.length : '';
+
+    return sizes.every((size) => size.endsWith('px')) ? sizes.length : '';
 });
-function defaultText(f: Control) {
-    if (f.tw) return 'Default';
-    if (f.property === 'grid-template-columns')
+
+function defaultText(field: Control): string {
+    if (field.tw) {
+        return 'Default';
+    }
+
+    if (field.property === 'grid-template-columns') {
         return columnCount.value ? 'Auto · ' + columnCount.value : 'Auto';
-    return f.raw || 'Default';
+    }
+
+    return field.raw || 'Default';
 }
-const placement = computed(() => selects.value.filter((f) => f === align.value || f === justify.value));
-const options = computed(() => selects.value.filter((f) => ! placement.value.includes(f)));
+
+const placement = computed(() =>
+    selects.value.filter((field) => field === align.value || field === justify.value),
+);
+const options = computed(() => selects.value.filter((field) => ! placement.value.includes(field)));
 const showPoints = computed(() => flex.value && align.value && justify.value);
 const shadowed = computed(() =>
-    controls.value.some((f) => f.tw && (f.tw.shadowed || f.property in props.values)),
+    controls.value.some(
+        (field) => field.tw && (field.tw.shadowed || field.property in props.values),
+    ),
 );
 </script>
 <template>

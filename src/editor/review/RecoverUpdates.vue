@@ -4,39 +4,54 @@ import { ref } from 'vue';
 
 import { DialogSurface, ToolButton } from '../../ui';
 import { type Catalog, restoreChanges } from '../preview/vite';
+
 const props = defineProps<{ catalog: Catalog }>();
 const emit = defineEmits<{ close: []; done: [restored: boolean] }>();
 const record = props.catalog.interrupted!;
 const states = { original: 'Original', updated: 'Updated', conflict: 'Changed or unavailable' };
-const blocked = record.files.some((f) => f.state === 'conflict');
-const busy = ref(false),
-    error = ref(''),
-    release = ref(false);
-function close() {
-    if (! busy.value) emit('close');
+const blocked = record.files.some((file) => file.state === 'conflict');
+const busy = ref(false);
+const error = ref('');
+const release = ref(false);
+
+function close(): void {
+    if (! busy.value) {
+        emit('close');
+    }
 }
-async function resolve(operation: 'release' | 'restore') {
-    if (busy.value || ! props.catalog.writable) return;
+
+async function resolve(operation: 'release' | 'restore'): Promise<void> {
+    if (busy.value || ! props.catalog.writable) {
+        return;
+    }
+
     busy.value = true;
+
     try {
         const result = await restoreChanges(props.catalog, operation);
         emit('done', result.restored);
-    } catch (e) {
-        error.value = String(e);
+    } catch (currentError) {
+        error.value = String(currentError);
     } finally {
         busy.value = false;
     }
 }
-function download(f: (typeof record.files)[number]) {
-    if (f.before === null) return;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([f.before], { type: 'text/plain;charset=utf-8' }));
-    a.download = f.path
+
+function download(file: (typeof record.files)[number]): void {
+    if (file.before === null) {
+        return;
+    }
+
+    const element = document.createElement('a');
+    element.href = URL.createObjectURL(
+        new Blob([file.before], { type: 'text/plain;charset=utf-8' }),
+    );
+    element.download = file.path
         .split('/')
-        .at(- 1)!
+        .at(-1)!
         .replace(/\.(vue|jsx|tsx)$/, 'Original.$1');
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    element.click();
+    setTimeout(() => URL.revokeObjectURL(element.href), 2000);
 }
 </script>
 <template>

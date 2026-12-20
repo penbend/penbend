@@ -7,30 +7,31 @@ import { copy, type Instance, type Layer, type Variant } from '../../core/model'
 import { DialogSurface, InputControl, ToolButton } from '../../ui';
 import LiveView from '../preview/LiveView.vue';
 import { type ChildView, childViews, type Field } from '../preview/session';
+
 const p = defineProps<{
-    mode: 'extract' | 'variants'
-    layer: Layer
-    source: Instance
-    child?: ChildView
-    fields: Field[]
-    colors?: Record<string, string>
-    definitions?: Layer[]
-    suggestion: string
-    folder: string
-    presets?: Variant[]
-    canPromote: boolean
-    details: string[]
+    mode: 'extract' | 'variants';
+    layer: Layer;
+    source: Instance;
+    child?: ChildView;
+    fields: Field[];
+    colors?: Record<string, string>;
+    definitions?: Layer[];
+    suggestion: string;
+    folder: string;
+    presets?: Variant[];
+    canPromote: boolean;
+    details: string[];
 }>();
 const emit = defineEmits<{
-    close: []
-    extract: [name: string]
-    use: [variant: Variant]
-    promote: [variant: Variant]
-    save: [variants: Variant[]]
+    close: [];
+    extract: [name: string];
+    use: [variant: Variant];
+    promote: [variant: Variant];
+    save: [variants: Variant[]];
 }>();
 const name = ref(p.suggestion);
 const initial = p.child ? (p.source.nested?.[p.child.id] ?? {}) : p.source.values;
-const toggle = p.fields.find((f) => f.kind === 'boolean');
+const toggle = p.fields.find((field) => field.kind === 'boolean');
 const options = ref<Variant[]>(
     p.presets?.length
         ? copy(p.presets)
@@ -45,32 +46,60 @@ const options = ref<Variant[]>(
 );
 const active = ref(0);
 const current = computed(() => options.value[active.value]);
-function removeVariant() {
+
+function removeVariant(): void {
     options.value.splice(active.value, 1);
     active.value = Math.max(0, active.value - 1);
 }
-function add() {
+
+function add(): void {
     options.value.push({
         name: 'Variant ' + (options.value.length + 1),
         values: copy(current.value?.values ?? {}),
     });
     active.value = options.value.length - 1;
 }
-function edit(f: Field, e: Event) {
-    const el = e.target as HTMLInputElement;
-    if (f.kind === 'number' && ! Number.isFinite(el.valueAsNumber)) return;
-    const value = f.kind === 'boolean' ? el.checked : f.kind === 'number' ? el.valueAsNumber : el.value;
-    if (value === (initial[f.key] ?? f.initial)) delete current.value.values[f.key];
-    else current.value.values[f.key] = value;
+
+function edit(field: Field, event: Event): void {
+    const element = event.target as HTMLInputElement;
+
+    if (field.kind === 'number' && ! Number.isFinite(element.valueAsNumber)) {
+        return;
+    }
+
+    let value;
+
+    if (field.kind === 'boolean') {
+        value = element.checked;
+    } else if (field.kind === 'number') {
+        value = element.valueAsNumber;
+    } else {
+        value = element.value;
+    }
+
+    if (value === (initial[field.key] ?? field.initial)) {
+        delete current.value.values[field.key];
+    } else {
+        current.value.values[field.key] = value;
+    }
 }
+
 const items = computed(() =>
-    [{ name: 'Current', values: {} }, ...options.value].map((v, i) => {
-        const id = 'variant-preview-' + i;
+    [{ name: 'Current', values: {} }, ...options.value].map((value, index) => {
+        const id = 'variant-preview-' + index;
         const area = p.child
-            ? (childViews.get(id)?.find((c) => c.id === p.child?.id) ?? p.child)
+            ? (childViews.get(id)?.find((currentChild) => currentChild.id === p.child?.id) ??
+              p.child)
             : { x: 0, y: 0, w: p.layer.w, h: p.layer.h };
         const zoom = area ? Math.min(1, 282 / area.w, 168 / area.h) : 1;
-        return { name: v.name, id, area, zoom, source: editInstance(p.source, p.child?.id, v.values) };
+
+        return {
+            name: value.name,
+            id,
+            area,
+            zoom,
+            source: editInstance(p.source, p.child?.id, value.values),
+        };
     }),
 );
 </script>

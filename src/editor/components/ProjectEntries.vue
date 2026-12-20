@@ -9,15 +9,15 @@ import { type Catalog, localCatalog, renderVite } from '../preview/vite';
 import type { Instance } from '../../core/model';
 
 const props = defineProps<{
-    catalog: Catalog
-    filter: string
-    placement?: string
-    busy: boolean
-    focused: boolean
+    catalog: Catalog;
+    filter: string;
+    placement?: string;
+    busy: boolean;
+    focused: boolean;
 }>();
 const emit = defineEmits<{
-    place: [source: Instance, e?: PointerEvent]
-    insert: [source: Instance, page: boolean]
+    place: [source: Instance, e?: PointerEvent];
+    insert: [source: Instance, page: boolean];
 }>();
 const pending = ref('');
 const error = ref('');
@@ -28,16 +28,20 @@ onUnmounted(() => {
 const section = ref<'components' | 'stories'>('components');
 const folder = ref('');
 const offset = ref(0);
-const files = computed(() => props.catalog.entries.filter((f) => f.type === 'component'));
-const story = (path: string) => /\/stories\/|\.stories\.vue$/i.test(path);
+const files = computed(() => props.catalog.entries.filter((entry) => entry.type === 'component'));
+
+function story(path: string): boolean {
+    return /\/stories\/|\.stories\.vue$/i.test(path);
+}
+
 const folders = computed(() =>
     [
         ...new Set(
-            files.value.map((f) =>
-                f.path
+            files.value.map((entry) =>
+                entry.path
                     .split('/')
-                    .slice(1, - 1)
-                    .filter((s) => s !== 'Stories')
+                    .slice(1, -1)
+                    .filter((segment) => segment !== 'Stories')
                     .join('/'),
             ),
         ),
@@ -46,60 +50,92 @@ const folders = computed(() =>
         .sort(),
 );
 const sections = computed(() => {
-    const stories = files.value.filter((f) => story(f.path)).length;
+    const stories = files.value.filter((entry) => story(entry.path)).length;
+
     return [
         { key: 'components' as const, label: 'Components', count: files.value.length - stories },
         { key: 'stories' as const, label: 'Stories', count: stories },
-    ].filter((s) => s.count);
+    ].filter((field) => field.count);
 });
 watch([section, folder, () => props.filter], () => {
     offset.value = 0;
 });
 const limit = 40;
-function instance(path: string) {
-    return { vite: props.catalog.id, path, exportName: props.catalog.entries.find(e => e.path === path)?.exportName, stylesheet: props.catalog.css, values: {} };
+
+function instance(path: string): Instance {
+    return {
+        vite: props.catalog.id,
+        path,
+        exportName: props.catalog.entries.find((entry) => entry.path === path)?.exportName,
+        stylesheet: props.catalog.css,
+        values: {},
+    };
 }
+
 const groups = computed(() => {
     const term = props.filter.toLowerCase().trim();
     const matches = props.catalog.entries.filter(
-        (f) => f.type !== 'css' && (f.path + ' ' + f.uses.join(' ')).toLowerCase().includes(term),
+        (entry) =>
+            entry.type !== 'css' &&
+            (entry.path + ' ' + entry.uses.join(' ')).toLowerCase().includes(term),
     );
     const components = matches.filter(
-        (f) =>
-            f.type === 'component' &&
-            (! folder.value || f.path.startsWith(props.catalog.name + '/' + folder.value + '/')),
+        (entry) =>
+            entry.type === 'component' &&
+            (! folder.value || entry.path.startsWith(props.catalog.name + '/' + folder.value + '/')),
     );
-    const list = components.filter((f) => story(f.path) === (section.value === 'stories'));
+    const list = components.filter((entry) => story(entry.path) === (section.value === 'stories'));
+
     return (['page', 'component'] as const)
         .map((type) => ({
             type,
-            files: (type === 'page' ? matches.filter((f) => f.type === 'page') : list).map((f) => {
-                const base = f.name.slice(0, - 4);
-                return {
-                    name:
-                        base === 'Page' || base === 'Index'
-                            ? f.path.split('/').at(- 2) + ' / ' + base
-                            : base,
-                    source: instance(f.path),
-                };
-            }),
+            files: (type === 'page' ? matches.filter((entry) => entry.type === 'page') : list).map(
+                (entry) => {
+                    const base = entry.name.slice(0, -4);
+
+                    return {
+                        name:
+                            base === 'Page' || base === 'Index'
+                                ? entry.path.split('/').at(-2) + ' / ' + base
+                                : base,
+                        source: instance(entry.path),
+                    };
+                },
+            ),
         }))
         .filter((group) => group.files.length && (! props.focused || group.type === 'component'));
 });
-async function add(source: Instance, page: boolean) {
-    if (pending.value || props.busy || props.focused) return;
+
+async function add(source: Instance, page: boolean): Promise<void> {
+    if (pending.value || props.busy || props.focused) {
+        return;
+    }
+
     pending.value = source.path;
     error.value = '';
-    const current = () => ! closed && localCatalog.value?.id === source.vite;
+
+    function current(): boolean {
+        return ! closed && localCatalog.value?.id === source.vite;
+    }
+
     try {
         if (! previews.has(keyFor(source))) {
             const result = await renderVite(source, page);
-            if (! current()) return;
+
+            if (! current()) {
+                return;
+            }
+
             activate(result);
         }
-        if (current() && ! props.busy && ! props.focused) emit('insert', source, page);
-    } catch (e) {
-        if (current()) error.value = String(e).slice(0, 200);
+
+        if (current() && ! props.busy && ! props.focused) {
+            emit('insert', source, page);
+        }
+    } catch (currentError) {
+        if (current()) {
+            error.value = String(currentError).slice(0, 200);
+        }
     } finally {
         pending.value = '';
     }

@@ -20,22 +20,23 @@ import {
 import ElementEditor from './ElementEditor.vue';
 
 import type { Instance, PropValue } from '../../core/model';
+
 const props = defineProps<{
-    owner?: string
-    filledSlots?: string[]
-    source: Instance
-    overrides?: Record<string, string>
-    child?: ChildView
-    scope?: string
-    shared?: boolean
-    responsive?: boolean
+    owner?: string;
+    filledSlots?: string[];
+    source: Instance;
+    overrides?: Record<string, string>;
+    child?: ChildView;
+    scope?: string;
+    shared?: boolean;
+    responsive?: boolean;
 }>();
 const emit = defineEmits<{
-    resetSlot: [name: string]
-    scope: [name: string]
-    update: [source: Instance]
-    preview: [source?: Instance]
-    browse: []
+    resetSlot: [name: string];
+    scope: [name: string];
+    update: [source: Instance];
+    preview: [source?: Instance];
+    browse: [];
 }>();
 const key = computed(() => keyFor(props.source));
 const definitions = computed(() => props.child?.fields ?? fields.get(key.value));
@@ -46,80 +47,134 @@ const entry = computed(() => previewFor(props.source)?.entry);
 // A component instance has two editing targets. Its props belong to the
 // instance, while styles belong to the single, rendered template root.
 const styleTarget = computed(() => {
-    if (props.child) return props.child;
-    if (! props.owner || previewFor(props.source)?.isPage) return undefined;
-    const roots = childViews.get(props.owner)?.filter((site) => site.element?.depth === 0 && ! site.slot);
+    if (props.child) {
+        return props.child;
+    }
+
+    if (! props.owner || previewFor(props.source)?.isPage) {
+        return undefined;
+    }
+
+    const roots = childViews
+        .get(props.owner)
+        ?.filter((site) => site.element?.depth === 0 && ! site.slot);
+
     return roots?.length === 1 ? roots[0] : undefined;
 });
 const rootScope = ref<string>();
-const styleScope = computed(() => props.child ? props.scope : rootScope.value ??
-    (props.responsive ? activeBreakpoint(styleTarget.value?.element?.utilities ?? []) : ''));
-function changeScope(scope: string) {
-    if (props.child) emit('scope', scope);
-    else rootScope.value = scope;
-}
-const outlets = computed(() => {
-    if (props.child || props.shared || ! entry.value?.slots) return;
-    const slots = { ...entry.value.slots };
-    for (const name of props.filledSlots ?? []) {
-        if (Object.hasOwn(slots, name)) slots[name] = slotInitial(entry.value, name, true)!;
+const styleScope = computed(() =>
+    props.child
+        ? props.scope
+        : (rootScope.value ??
+          (props.responsive ? activeBreakpoint(styleTarget.value?.element?.utilities ?? []) : '')),
+);
+
+function changeScope(scope: string): void {
+    if (props.child) {
+        emit('scope', scope);
+    } else {
+        rootScope.value = scope;
     }
+}
+
+const outlets = computed(() => {
+    if (props.child || props.shared || ! entry.value?.slots) {
+        return;
+    }
+
+    const slots = { ...entry.value.slots };
+
+    for (const name of props.filledSlots ?? []) {
+        if (Object.hasOwn(slots, name)) {
+            slots[name] = slotInitial(entry.value, name, true)!;
+        }
+    }
+
     return slots;
 });
-function cancelSlot(event: KeyboardEvent, value: string) {
+
+function cancelSlot(event: KeyboardEvent, value: string): void {
     const input = event.target as HTMLInputElement;
     input.value = value;
     input.blur();
 }
-function setSlot(name: string, initial: string, input?: HTMLInputElement) {
+
+function setSlot(name: string, initial: string, input?: HTMLInputElement): void {
     const next = editSlot(props.source, name, input?.value ?? '', initial);
-    if (input) input.value = next.slots?.[name] ?? initial;
+
+    if (input) {
+        input.value = next.slots?.[name] ?? initial;
+    }
+
     emit('update', next);
 }
-const namedLabels = computed(() => entry.value?.sites.find((s) => s.id === props.child?.id)?.namedTexts);
+
+const namedLabels = computed(
+    () => entry.value?.sites.find((site) => site.id === props.child?.id)?.namedTexts,
+);
 const literal = computed(() => {
-    const slot = entry.value?.sites.find((s) => s.id === props.child?.id)?.slotText;
-    if (slot) return slot.value;
-    const text = entry.value?.elements.find((s) => s.id === props.child?.id)?.element?.text;
+    const slot = entry.value?.sites.find((site) => site.id === props.child?.id)?.slotText;
+
+    if (slot) {
+        return slot.value;
+    }
+
+    const text = entry.value?.elements.find((site) => site.id === props.child?.id)?.element?.text;
+
     return text?.kind === 'literal' ? text.value : undefined;
 });
-function changeLiteral(e: Event, key = '$text', initial = literal.value) {
-    const input = e.target as HTMLInputElement;
+
+function changeLiteral(event: Event, key = '$text', initial = literal.value): void {
+    const input = event.target as HTMLInputElement;
     const value = input.value.trim();
     input.value = value || String(values.value[key] ?? initial);
-    if (value) update(key, value === initial ? undefined : value);
+
+    if (value) {
+        update(key, value === initial ? undefined : value);
+    }
 }
+
 const stale = computed(
     () =>
         entry.value &&
         Object.keys(props.source.nested ?? {}).some(
-            (id) => ! targets(entry.value!).some((s) => s.id === id),
+            (id) => ! targets(entry.value!).some((site) => site.id === id),
         ),
 );
-function update(name: string, value?: PropValue) {
+
+function update(name: string, value?: PropValue): void {
     emit('update', editInstance(props.source, props.child?.id, { [name]: value }));
 }
-function preview(key: string, value?: string) {
+
+function preview(key: string, value?: string): void {
     emit('preview', value === undefined ? undefined : withChanges({ [key]: value }));
 }
-function updateMany(changes: Record<string, PropValue | undefined>) {
+
+function updateMany(changes: Record<string, PropValue | undefined>): void {
     emit('update', withChanges(changes));
 }
-function withChanges(changes: Record<string, PropValue | undefined>) {
+
+function withChanges(changes: Record<string, PropValue | undefined>): Instance {
     const target = styleTarget.value;
+
     return target ? editInstance(props.source, target.id, changes) : props.source;
 }
-function resetTemplate() {
+
+function resetTemplate(): void {
     const nested = Object.fromEntries(
         Object.entries(props.source.nested ?? {}).filter(([id]) => ! id.startsWith('n')),
     );
     emit('update', { ...props.source, structure: undefined, nested });
 }
-function edit(f: Field, e: Event) {
-    const input = e.target as HTMLInputElement;
-    if (f.kind === 'number')
-        update(f.key, Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : undefined);
-    else update(f.key, f.kind === 'boolean' ? input.checked : input.value);
+
+function edit(field: Field, event: Event): void {
+    const input = event.target as HTMLInputElement;
+
+    if (field.kind === 'number') {
+        update(field.key, Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : undefined);
+    } else {
+        update(field.key, field.kind === 'boolean' ? input.checked : input.value);
+    }
 }
 </script>
 <template>

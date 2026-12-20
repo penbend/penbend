@@ -1,0 +1,426 @@
+import { computed, type ComputedRef, type Ref, ref, watch } from 'vue';
+
+import { creationName, projectFolders } from '../../core/creation';
+import { copy, type Instance, node, type Variant } from '../../core/model';
+import { type NestedValues, type Site, targets } from '../../frameworks/vue/nested';
+import { createdComponents, drawnComponents, type Step } from '../../frameworks/vue/structure';
+import {
+    activate,
+    type ChildView,
+    type Field,
+    fields,
+    keyFor,
+    previewFor,
+    previews,
+} from '../preview/session';
+import { buildVariant, localCatalog, renderVite } from '../preview/vite';
+
+import type { Canvas } from '../canvas/useCanvas';
+import type { useProjectFiles } from '../catalog/useProjectFiles';
+import type { useTemplateEditing } from '../interactions/useTemplateEditing';
+
+interface Extraction {
+    folder: string;
+    name: string;
+    extension: string;
+    details: string[];
+    edits: NestedValues;
+    id: string;
+}
+
+interface ComponentEditing {
+    opening: Ref<boolean>;
+    extracted: ComputedRef<Step | undefined>;
+    draftComponent: ComputedRef<ReturnType<typeof drawnComponents>[number] | undefined>;
+    variantFields: ComputedRef<Field[]>;
+    availablePresets: ComputedRef<Variant[] | undefined>;
+    extractInfo: ComputedRef<Extraction | undefined>;
+    editDefinition(): Promise<void>;
+    openComponent(): Promise<void>;
+    extract(name: string): void;
+    saveVariants(variants: Variant[]): void;
+    promote(variant: Variant): Promise<void>;
+}
+
+function extractionDetails(sites: Site[]): string[] {
+    const details = new Set(
+        sites.flatMap((site) =>
+            site.element?.text?.kind === 'prop' ? [site.element.text.key] : [],
+        ),
+    );
+
+    for (const site of sites) {
+        if (site.element?.text?.kind !== 'literal') {
+            continue;
+        }
+
+        let stem = 'label';
+
+        if (/^h[1-6]$/.test(site.name)) {
+            stem = 'title';
+        } else if (site.name === 'p') {
+            stem = 'description';
+        }
+
+        let key = stem;
+
+        for (let suffix = 2; details.has(key); suffix++) {
+            key = stem + suffix;
+        }
+
+        details.add(key);
+    }
+
+    return [...details];
+}
+
+export function useComponentEditing(
+    canvas: Canvas,
+    editing: ReturnType<typeof useTemplateEditing>,
+    child: ComputedRef<ChildView | undefined>,
+    openTab: (name: string) => void,
+    insertVue: ReturnType<typeof useProjectFiles>['insertVue'],
+): ComponentEditing {
+    const {
+        layer,
+        selected,
+        h: history,
+        focus,
+        box,
+        childId,
+        pick,
+        fit,
+        toast,
+        enterFocus,
+        change,
+        modal,
+        page,
+        multiple,
+    } = canvas;
+    const { busy, site, options: destinations, failure, run } = editing;
+
+    const opening = ref(false);
+    // Hidden definitions have no mounted LiveView to rebuild their template drafts.
+
+    watch(
+        () => [history.value.current.definitions, ...previews.values()],
+        () => {
+            for (const layer of history.value.current.definitions ?? []) {
+                const source = layer.source;
+
+                if (! source?.vite || ! source.structure || previewFor(source)) {
+                    continue;
+                }
+
+                const base = previews.get(keyFor(source));
+
+                if (base) {
+                    void buildVariant(base, source.structure).catch(() =>
+                        toast('Could not reconnect ' + layer.name + '. Check the source file.'),
+                    );
+                }
+            }
+        },
+        { immediate: true },
+    );
+
+    const draftComponent = computed(() =>
+        drawnComponents(layer.value?.source?.structure).find(
+            (component) => component.path === child.value?.componentPath,
+        ),
+    );
+
+    const extracted = computed(() =>
+        layer.value?.source?.structure?.steps.find(
+            (step) => step.kind === 'extract' && step.path === child.value?.componentPath,
+        ),
+    );
+
+    async function editDefinition(): Promise<void> {
+        const parent = layer.value;
+        const site = child.value;
+        const source = parent?.source;
+
+        if (
+            ! parent ||
+            ! source?.vite ||
+            ! site?.componentPath ||
+            ! box.value ||
+            focus.value ||
+            busy.value ||
+            opening.value
+        ) {
+            return;
+        }
+
+        const path = site.componentPath;
+        const target = {
+            owner: parent.id,
+            site: site.id,
+            project: source.vite,
+            path,
+            name: site.name,
+            x: Math.round(box.value.x + site.x),
+            y: Math.round(box.value.y + site.y),
+            w: Math.ceil(site.w),
+            h: Math.ceil(site.h),
+        };
+
+        if (extracted.value) {
+            return toast('Edit props here. Apply the changes before opening the new file.');
+        }
+
+        if (draftComponent.value) {
+            return enterFocus(target);
+        }
+
+        const saved: Instance = {
+            vite: source.vite,
+            stylesheet: source.stylesheet,
+            path: source.path.split('/')[0] + '/' + path,
+            exportName: site.importName,
+            values: {},
+        };
+        opening.value = true;
+
+        try {
+            const base = previews.get(keyFor(saved)) ?? (await renderVite(saved, false));
+
+            if (layer.value !== parent || child.value?.id !== site.id) {
+                return;
+            }
+
+            const prior = history.value.current.definitions?.find(
+                (candidate) =>
+                    candidate.source?.path === saved.path && candidate.source?.vite === saved.vite,
+            );
+
+            if (prior && prior.definitionVersion !== base.version) {
+                throw new Error('Component changed on disk. Review your draft first.');
+            }
+
+            activate(base);
+            enterFocus({ ...target, saved, version: base.version });
+        } catch (error) {
+            toast(String(error));
+        } finally {
+            opening.value = false;
+        }
+    }
+
+    async function openComponent(): Promise<void> {
+        const parent = layer.value?.source;
+        const site = child.value;
+
+        if (! parent?.vite || ! site?.componentPath || opening.value) {
+            return;
+        }
+
+        const source: Instance = {
+            vite: parent.vite,
+            stylesheet: parent.stylesheet,
+            exportName: site.importName,
+            path: parent.path.split('/')[0] + '/' + site.componentPath,
+            values: {},
+        };
+        const existing = page.value.nodes.find(
+            (candidate) => candidate.source && keyFor(candidate.source) === keyFor(source),
+        );
+        opening.value = true;
+
+        try {
+            const key = keyFor(source);
+
+            if (! previews.has(key)) {
+                const result = await renderVite(source, false);
+
+                if (childId.value !== site.id || layer.value?.source !== parent) {
+                    return;
+                }
+
+                activate(result);
+            }
+
+            if (existing) {
+                pick(existing.id);
+                openTab('Design');
+                fit();
+            } else {
+                insertVue(source, false);
+            }
+        } catch (error) {
+            toast(error instanceof Error ? error.message : String(error));
+        } finally {
+            opening.value = false;
+        }
+    }
+
+    const extractInfo = computed(() => {
+        const source = layer.value?.source;
+        const catalog = localCatalog.value;
+        const selection = site.value;
+
+        if (
+            ! source?.vite ||
+            catalog?.id !== source.vite ||
+            ! selection?.element ||
+            ! selection.tree ||
+            ! destinations.value?.parent ||
+            focus.value ||
+            selection.tree.duplicateBlocked ||
+            selection.slot
+        ) {
+            return;
+        }
+
+        const folder = projectFolders(catalog.folders, 'component')[0];
+        const entry = previewFor(source)?.entry;
+
+        if (! entry || ! folder) {
+            return;
+        }
+
+        const sites = targets(entry).filter(
+            (target) => target.start >= selection.start && target.start < selection.tree!.end,
+        );
+
+        if (sites.some((target) => ! target.element)) {
+            return;
+        }
+
+        const paths = [
+            ...catalog.entries.map((entry) => entry.path.slice(catalog.name.length + 1)),
+            ...page.value.nodes.flatMap((candidate) =>
+                createdComponents(candidate.source?.structure).map((component) => component.path),
+            ),
+        ];
+        const extension = source.path.slice(-4);
+        const name = creationName(
+            (selection.element.text?.kind === 'prop'
+                ? layer.value!.name + ' ' + selection.element.text.key
+                : child.value?.element?.label?.slice(0, 30)) ||
+                layer.value!.name + ' ' + selection.name,
+            folder,
+            paths,
+            extension,
+        );
+        const edits = Object.fromEntries(
+            Object.entries(source.nested ?? {}).filter(([id]) =>
+                sites.some((target) => target.id === id),
+            ),
+        );
+
+        return {
+            folder,
+            name,
+            extension,
+            details: extractionDetails(sites),
+            edits,
+            id: selection.id,
+        };
+    });
+
+    function extract(name: string): void {
+        const info = extractInfo.value;
+
+        if (! info) {
+            return;
+        }
+
+        modal.value = false;
+        void run({
+            kind: 'extract',
+            path: info.folder + '/' + name + info.extension,
+            edits: info.edits,
+            id: info.id,
+        });
+    }
+
+    const variantFields = computed(() => {
+        const candidate = layer.value;
+
+        if (
+            ! candidate?.source?.vite ||
+            focus.value ||
+            multiple.value ||
+            ! previewFor(candidate.source)
+        ) {
+            return [];
+        }
+
+        if (child.value) {
+            return child.value.componentPath ? child.value.fields : [];
+        }
+
+        return previewFor(candidate.source)?.isPage
+            ? []
+            : (fields.get(keyFor(candidate.source)) ?? []);
+    });
+
+    const variantKey = computed(
+        () => child.value?.componentPath ?? layer.value?.source?.path ?? '',
+    );
+
+    const availablePresets = computed(() =>
+        layer.value?.variations?.[variantKey.value]?.filter((variant) =>
+            Object.entries(variant.values).every(([key, value]) =>
+                variantFields.value.some(
+                    (field) => field.key === key && field.kind === typeof value,
+                ),
+            ),
+        ),
+    );
+
+    function saveVariants(variants: Variant[]): void {
+        modal.value = false;
+        change((draft) => {
+            const current = node(draft, selected.value)!;
+
+            for (const candidate of draft.nodes) {
+                if (
+                    candidate === current ||
+                    (current.linked && current.linked === candidate.linked)
+                ) {
+                    candidate.variations = {
+                        ...candidate.variations,
+                        [variantKey.value]: copy(variants),
+                    };
+                }
+            }
+        });
+    }
+
+    async function promote(variant: Variant): Promise<void> {
+        modal.value = false;
+
+        if (child.value) {
+            await editDefinition();
+
+            if (! focus.value?.saved) {
+                return;
+            }
+        }
+
+        await run({ kind: 'defaults', id: 'defaults', changes: variant.values });
+
+        if (failure.value) {
+            toast(failure.value.slice(0, 180));
+        } else {
+            toast('Shared defaults updated in draft. Explicit props stay unchanged.');
+        }
+    }
+
+    return {
+        opening,
+        extracted,
+        draftComponent,
+        variantFields,
+        availablePresets,
+        extractInfo,
+        editDefinition,
+        openComponent,
+        extract,
+        saveVariants,
+        promote,
+    };
+}

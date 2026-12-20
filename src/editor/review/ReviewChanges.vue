@@ -24,17 +24,26 @@ const steps = source.structure?.steps ?? [];
 const [first] = steps;
 const templateLabel =
     steps.length === 1 && first.kind === 'duplicate'
-        ? 'Duplicate ' + (targets(preview.entry!).find((s) => s.id === first.id)?.name ?? 'layer')
+        ? 'Duplicate ' +
+          (targets(preview.entry!).find((site) => site.id === first.id)?.name ?? 'layer')
         : steps.length + ' ' + (steps.length === 1 ? 'operation' : 'operations');
 const conflict = templateConflict(props.page, props.layer, entry);
 const groups = targets(entry).flatMap((site) => {
     const values = source.nested?.[site.id];
-    if (! values) return [];
+
+    if (! values) {
+        return [];
+    }
+
     const fields = Object.entries(values).map(([key, value]) => {
         const supported =
-            !! site.element || (key === '$text' && !! site.slotText) || site.props?.[key] === typeof value;
+            !! site.element ||
+            (key === '$text' && !! site.slotText) ||
+            site.props?.[key] === typeof value;
+        const unsupportedReason = supported ? '' : 'Export only';
         const changed = patchEntry(entry, { [site.id]: { [key]: value } }).changes.length > 0;
-        const utility = site.element?.classes?.fields.find((f) => f.key === key);
+        const utility = site.element?.classes?.fields.find((utility) => utility.key === key);
+
         return {
             key,
             label: key === '$text' ? 'Text' : (utility?.label ?? key),
@@ -43,21 +52,33 @@ const groups = targets(entry).flatMap((site) => {
                 : JSON.stringify(value),
             value,
             id: site.id + '.' + key,
-            reason: ! changed ? 'Unchanged' : ! supported ? 'Export only' : '',
+            reason: changed ? unsupportedReason : 'Unchanged',
         };
     });
+
     return [{ site, fields }];
 });
-const selected = ref(groups.flatMap((g) => g.fields.filter((f) => ! f.reason).map((f) => f.id)));
+const selected = ref(
+    groups.flatMap((group) =>
+        group.fields.filter((field) => ! field.reason).map((field) => field.id),
+    ),
+);
 const edits = computed(() => {
     const result: NestedValues = {};
-    for (const { site, fields } of groups)
-        for (const f of fields)
-            if (selected.value.includes(f.id)) (result[site.id] ??= {})[f.key] = f.value;
+
+    for (const { site, fields } of groups) {
+        for (const field of fields) {
+            if (selected.value.includes(field.id)) {
+                (result[site.id] ??= {})[field.key] = field.value;
+            }
+        }
+    }
+
     return result;
 });
 const changes = computed(() => {
     const patch = patchEntry(entry, edits.value);
+
     return source.structure ? templateDiff(preview.entry!.source, patch.code) : patch.changes;
 });
 const disk = ref<string>();
@@ -79,16 +100,29 @@ watch([show, proposal], ([enabled, input], _, cleanup) => {
     ready.value = false;
     visual.value = undefined;
     error.value = '';
-    if (! enabled || ! changes.value.length) return;
+
+    if (! enabled || ! changes.value.length) {
+        return;
+    }
+
     let stale = false;
     const timer = window.setTimeout(async () => {
         try {
             const result = await reviewVite(preview, input, patchEntry(entry, input.edits).code);
-            if (! stale) visual.value = result;
-        } catch (e) {
-            if (stale) return;
-            if (e instanceof StaleFile) disk.value = e.disk;
-            else error.value = String(e);
+
+            if (! stale) {
+                visual.value = result;
+            }
+        } catch (currentError) {
+            if (stale) {
+                return;
+            }
+
+            if (currentError instanceof StaleFile) {
+                disk.value = currentError.disk;
+            } else {
+                error.value = String(currentError);
+            }
         }
     }, 180);
     cleanup(() => {
@@ -96,17 +130,24 @@ watch([show, proposal], ([enabled, input], _, cleanup) => {
         window.clearTimeout(timer);
     });
 });
-async function apply() {
-    if (show.value && (! ready.value || ! visual.value)) return;
+
+async function apply(): Promise<void> {
+    if (show.value && (! ready.value || ! visual.value)) {
+        return;
+    }
+
     try {
         const result = await renderVite(preview.source, preview.isPage, {
             ...proposal.value,
             fingerprint: visual.value?.fingerprint,
         });
         emit('applied', result, edits.value);
-    } catch (e) {
-        if (e instanceof StaleFile) disk.value = e.disk;
-        else throw e;
+    } catch (error) {
+        if (error instanceof StaleFile) {
+            disk.value = error.disk;
+        } else {
+            throw error;
+        }
     }
 }
 </script>

@@ -5,11 +5,7 @@ import { parse } from '@vue/compiler-sfc';
 import postcss from 'postcss';
 
 import { snap } from '../src/core/geometry.ts';
-import {
-    activeBreakpoint,
-    inheritedUtility,
-    replaceUtilities,
-} from '../src/core/utilities.ts';
+import { activeBreakpoint, inheritedUtility, replaceUtilities } from '../src/core/utilities.ts';
 import { capturePaint, pastePaint } from '../src/editor/preview/styleClipboard.ts';
 import { patchTheme, readTheme, tokenUsage } from '../src/frameworks/shared/theme.ts';
 import { extractComponent } from '../src/frameworks/vue/extract.ts';
@@ -114,10 +110,15 @@ test('non-color token writes are restricted to unique project literals of a comp
     };
     assert.deepEqual(Object.keys(readTheme(css, true)), Object.keys(edits));
     const patched = patchTheme(css, edits);
-    for (const [key, val] of Object.entries(edits))
-        assert.equal(readTheme(patched, true)[key].value, val);
-    for (const other of ['#001122', '14px; color:red', 'var(--other)', 'url(abc)', '12px'])
+
+    for (const [key, currentValue] of Object.entries(edits)) {
+        assert.equal(readTheme(patched, true)[key].value, currentValue);
+    }
+
+    for (const other of ['#001122', '14px; color:red', 'var(--other)', 'url(abc)', '12px']) {
         assert.throws(() => patchTheme(css, { '--space-card': other }));
+    }
+
     assert.throws(() => patchTheme(css, { '--space-x': '2px' }));
 });
 test('token counts use classes in loaded files and literal var references', () => {
@@ -142,24 +143,35 @@ test('style transfer keeps utility tokens and leaves dimensions and content alon
         choices: ['text-shell', 'text-ink'],
         shadowed: false,
     };
-    const el = {
+    const element = {
         style: { color: '#ffffff', width: '100px' },
         label: 'A',
         depth: 1,
         utilities: [field],
         links: {},
     };
-    const paint = capturePaint(el);
-    const destination = { ...el, utilities: [{ ...field, current: 'text-ink' }] };
+    const paint = capturePaint(element);
+    const destination = { ...element, utilities: [{ ...field, current: 'text-ink' }] };
     assert.deepEqual(pastePaint(paint, destination, ''), { 'tw-color': 'text-shell' });
-    assert.deepEqual(pastePaint(paint, { ...el, utilities: [], style: { color: '#222222' } }, 'md'), {});
+    assert.deepEqual(
+        pastePaint(paint, { ...element, utilities: [], style: { color: '#222222' } }, 'md'),
+        {},
+    );
 });
 test('snap shows an entire run of equally spaced neighbors', () => {
-    const tile = (x: number) => ({ x, y: 0, w: 40, h: 40 });
-    const res = snap(tile(203), [0, 50, 100, 150].map(tile), 1);
-    assert.equal(res.dx, - 3);
+    function tile(x: number): { x: number; y: number; w: number; h: number } {
+        return {
+            x,
+            y: 0,
+            w: 40,
+            h: 40,
+        };
+    }
+
+    const response = snap(tile(203), [0, 50, 100, 150].map(tile), 1);
+    assert.equal(response.dx, -3);
     assert.deepEqual(
-        res.spacing.map((g) => g.to - g.from),
+        response.spacing.map((guide) => guide.to - guide.from),
         [10, 10, 10, 10],
     );
 });

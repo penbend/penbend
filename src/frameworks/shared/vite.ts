@@ -10,18 +10,21 @@ import { planReactImports } from '../react/imports.ts';
 import { inspectReact, reactComponent, usageFields } from '../react/inspect.ts';
 import { instrumentReact, markReactPropText } from '../react/instrument.ts';
 import { reactPreview } from '../react/preview.ts';
+import { reactSetup } from '../react/setup.ts';
 import { planImports } from '../vue/componentImports.ts';
 import { instrumentEntry, markPropText } from '../vue/instrument.ts';
 import { type EntrySource, type NestedValues, patchEntry, targets } from '../vue/nested.ts';
 import { vuePreview } from '../vue/preview.ts';
 import { declaredProps } from '../vue/props.ts';
-import { publicImages } from '../vue/publicAssets.ts';
+import { vueSetup } from '../vue/setup.ts';
 import { createdComponents } from '../vue/structure.ts';
 import { restructure } from '../vue/transform.ts';
 import { frameFiles } from './creation.ts';
 import { previewTheme } from './previewTheme.ts';
 import { fileAt, hash, indexable, type Project } from './project.ts';
+import { publicImages } from './publicAssets.ts';
 import { canPreview } from './scan.ts';
+import { readStartupFile, startup } from './setup.ts';
 import { classFields, utilityFamilies, verifyUtilities } from './tailwind.ts';
 import { patchTheme } from './theme.ts';
 
@@ -160,6 +163,7 @@ async function sourceDigest(project: Project, path: string): Promise<string> {
         if (
             file === project.config ||
             path === project.setup ||
+            path === 'package.json' ||
             (canPreview(path) && /\.[jt]s$/i.test(path) && ! /[\\?#\0]/.test(path))
         ) {
             if ((await realpath(file)) !== file || ! (await lstat(file)).isFile()) {
@@ -348,12 +352,28 @@ export async function buildPreview(
             new URL(react ? '../react/boot.js' : '../vue/boot.js', import.meta.url),
             'utf8',
         ));
+    const preferences = await readFile(new URL('./preferences.js', import.meta.url), 'utf8');
+    const setupPath = join(root, 'src/__penbend_preview_setup__.js');
+
+    async function read(path: string): Promise<string | undefined> {
+        const source = await readStartupFile(root, path);
+
+        if (virtual && source !== undefined && ! virtual.has(join(root, path))) {
+            inputs.set(path, hash(source));
+        }
+
+        return source;
+    }
+
+    const main = project.setup ? undefined : await startup(read, react);
+    const unresolved = new Set<string>();
+    const setup = project.setup ? join(root, project.setup) : setupPath;
     const previewEntry = adapter.entry({
         component,
         style,
         boot,
         path,
-        setup: project.setup ? join(root, project.setup) : undefined,
+        setup,
         source: reactSource,
     });
     let original: EntrySource | undefined;
@@ -444,6 +464,10 @@ export async function buildPreview(
                         }
                     }
 
+                    if (main && id === setupPath) {
+                        return setupPath;
+                    }
+
                     if (id === entry) {
                         return entry;
                     }
@@ -458,6 +482,7 @@ export async function buildPreview(
                         ! virtual.has(id) &&
                         ! (stylesheet !== undefined && id === style) &&
                         id !== entry &&
+                        id !== setupPath &&
                         isAbsolute(id) &&
                         ! /[?#\0]/.test(id)
                     ) {
@@ -761,7 +786,28 @@ export async function buildPreview(
                         }
                     }
                 },
-                load(id): string | undefined {
+                async load(id): Promise<string | undefined> {
+                    if (main && id === setupPath) {
+                        const resolveImport = async (
+                            source: string,
+                            importer = setupPath,
+                        ): Promise<string | undefined> => {
+                            const resolved = await this.resolve(source, importer);
+
+                            if (
+                                resolved &&
+                                ! /^src\/main\.[jt]sx?$/.test(relative(root, resolved.id))
+                            ) {
+                                return resolved.id;
+                            }
+                        };
+
+                        const context = { root, component, main, read, resolveImport, unresolved };
+                        const code = react ? await reactSetup(context) : await vueSetup(context);
+
+                        return code ?? 'export default undefined';
+                    }
+
                     if (virtual?.has(id)) {
                         return virtual.get(id);
                     }
@@ -837,9 +883,15 @@ export async function buildPreview(
         relation: usage.relation,
         diagnostics,
         js:
+            preferences +
+            '\n' +
+            (unresolved.size
+                ? 'window.$canvasMissing=' + JSON.stringify([...unresolved]) + ';\n'
+                : '') +
             (react
                 ? 'window.$canvasFields=' + JSON.stringify(Object.fromEntries(canvasFields)) + ';\n'
-                : '') + chunks[0].code,
+                : '') +
+            chunks[0].code,
         css: sheet,
         colors,
         entry: original,

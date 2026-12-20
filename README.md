@@ -45,6 +45,16 @@ Switch sources in the logo menu. Each layer remembers its source. Penbend rememb
 
 Open **Components** and insert a component or page. Edit a draft, use **Check impact** to compare pages that use the component, then open **Vue** or **React** to inspect changes. Saving a design never applies a source patch.
 
+### Automatic previews
+
+Connect a trusted Vite project with its dependencies installed and insert a page or component. Penbend reads common `src/main.*` and `src/App.*` patterns and uses the project's Vite aliases. The canvas and **Check impact** share the same setup.
+
+- Vue supports memory routing, Pinia, literal Vue I18n options, imported global components and common theme and sidebar providers.
+- React supports memory routing, Helmet, common providers that need only children, and a matching static page under a layout route.
+- Root-relative image paths in Vue templates and literal JSX image sources use the project's public directory. Each sandbox starts with empty, temporary browser preferences.
+
+Dynamic routes, authentication, API data and providers requiring application-specific props can need manual setup. A root `penbend.preview.ts` or `penbend.preview.js` takes precedence over automatic setup. Export a default function receiving `(app, context)` for Vue or `(React, context)` for React. Use local sample data. Assign `context.wrap` a function receiving the render callback to supply wrappers.
+
 ### Editing React projects
 
 Use a React Vite project with React 18 or 19 and React DOM installed. Penbend uses the project's JSX transform and runtime. It recognizes `.jsx` and `.tsx` files with a default export or a single named component export. Files in pages and views folders appear as pages. For components, edit string, number and boolean props inferred from literal destructuring defaults, inline TypeScript props or local prop interfaces and type literals. MCP can also inspect and insert these entries.
@@ -54,7 +64,7 @@ Use a React Vite project with React 18 or 19 and React DOM installed. Penbend us
 3. Choose **React** for a visual review and a downloadable patch. A writable connection also offers **Apply** and a confirmation step. If a reviewed file changes on disk, refresh and review it again.
 4. Create pages and components from **New React files** in the project menu. Use existing Pages or Views and Components folders. Export a canvas or frame to JSX or TSX, or call the MCP tool `export_react`.
 
-Dynamic expressions, repeated callback bodies and spreads can limit editing. Imported types and complex wrappers may render without prop controls. React children use the default slot. Keep Vue and React components in separate exports. The optional project file `penbend.preview.ts` can export a setup function receiving `(React, context)`. Assign `context.wrap` a function that receives a render callback to supply a provider.
+Dynamic expressions, repeated callback bodies and spreads can limit editing. Imported types and complex wrappers may render without prop controls. React children use the default slot. Keep Vue and React components in separate exports.
 
 ### Optional connections
 

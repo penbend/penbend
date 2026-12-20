@@ -18,6 +18,8 @@ Penbend is a single TypeScript package. A browser host mounts the Vue editor. A 
 
 The host provides file identity and storage through `fileKey`. Changes go into the canvas history. Local saves serialize a versioned design and check the previous revision. Project connections are stored separately. A project ID associates layers with a trusted checkout. Relinking preserves that ID.
 
+For connected Vite previews, the setup modules in `src/frameworks` inspect the manifest and startup syntax without running the application entry. Vite resolves providers through the project's plugins and aliases. The generated module runs inside the same sandbox as the preview, with memory routing and fresh per-frame storage. A project preview file replaces inference. Vite configuration and plugins still run locally and require trust.
+
 The server builds previews through the connected project's Vite config. The adapter in `src/frameworks/adapter.ts` declares each framework's capabilities. Vue SFCs and React JSX and TSX share draft structure operations, the review pipeline and recovery journals. The framework adapters interpret and patch their own syntax. A design save and a reviewed source write are separate actions.
 
 ## Embedding

@@ -2,7 +2,11 @@
 // same edit gestures. Only rendering and resolving live refs are framework-specific.
 window.startCanvas = function startCanvas(createRenderer) {
     const report = (message) => parent.postMessage({ preview: true, ...message }, '*')
-    const fail = (error) => report({ error: String(error?.message || error).slice(0, 250) })
+    const fail = (error) => {
+        const missing = window.$canvasMissing?.join(', ')
+        const hint = missing ? ' Check ' + missing.slice(0, 75) + ' in penbend.preview.ts.' : ''
+        report({ error: String(error?.message || error).slice(0, 250 - hint.length) + hint })
+    }
     window.addEventListener('error', (e) => fail(e.message))
     window.addEventListener('unhandledrejection', (e) => fail(e.reason))
     try {

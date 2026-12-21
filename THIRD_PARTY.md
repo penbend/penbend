@@ -8,6 +8,14 @@ The [Penbend license](LICENSE) applies to Penbend's own work. Third-party compon
 
 The editor uses Lucide and the examples use the earlier Vue package. Their notices are included below. The travel scenes in `public/photos` are original SVG illustrations drawn for the Penbend examples. Their editable source is included in this repository under the project license.
 
+## Google Fonts
+
+The catalogue includes family names and styles from [Google Fonts metadata](https://fonts.google.com/metadata/fonts). Penbend does not bundle font files. To refresh the catalogue from the editor directory, run the following command and review the diff.
+
+```sh
+curl -fsSL https://fonts.google.com/metadata/fonts | node scripts/fonts.mjs
+```
+
 ## Lucide notices
 
 ### @lucide/vue

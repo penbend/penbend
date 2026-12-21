@@ -17,6 +17,16 @@ export function reviewFrame(layer: Layer, element?: HTMLElement | null): ReviewF
     const source = layer.source!;
     let background = 'var(--worktop, transparent)';
 
+    const frame = element?.querySelector(':scope > iframe');
+
+    if (! layer.parent && frame) {
+        const color = getComputedStyle(frame).backgroundColor;
+
+        if (color !== 'rgba(0, 0, 0, 0)') {
+            background = color;
+        }
+    }
+
     for (
         let parent = element?.parentElement;
         parent?.hasAttribute('data-layer');

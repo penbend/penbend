@@ -116,6 +116,7 @@ const {
     saveWarning,
     manageCanvas,
     h: history,
+    transparentBackdrop,
     stage,
     page,
     basePage,
@@ -931,6 +932,7 @@ const {
         :style="{
           transform: 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')',
           '--z': scale,
+          '--preview-backdrop': transparentBackdrop ? 'transparent' : undefined,
         }"
       >
         <div

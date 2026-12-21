@@ -79,6 +79,7 @@ export interface Canvas
     backFocus: () => void;
     clearBreakpoint: (key?: (typeof layoutKeys)[number]) => void;
     documentPage: ComputedRef<Page>;
+    transparentBackdrop: Ref<boolean>;
     previewWidth: (id: string, width?: number) => void;
     left: Ref<boolean>;
     right: Ref<boolean>;
@@ -96,6 +97,7 @@ export function useCanvas(
 ): Canvas {
     const canvasHistory = ref<History>(history());
     const stage = ref<HTMLElement>();
+    const transparentBackdrop = ref(false);
     const live = ref<Page>();
     const focus = ref<ComponentFocus>();
     const working = computed(() =>
@@ -482,6 +484,7 @@ export function useCanvas(
         currentPath: targets.currentPath,
         documentPage,
         previewWidth,
+        transparentBackdrop,
         resizing: drag.resizing,
         hug: edits.hug,
         cycleSize: edits.cycleSize,

@@ -5,6 +5,7 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import { readTextHits, type TextHit, textTarget } from '../../core/directText';
 import { previewEdits } from '../../core/utilities';
 import { Skeleton } from '../../ui';
+import { hexColor } from '../../ui/composables/color';
 import { inspectionFrames } from './boxModel';
 import {
     childViews,
@@ -29,6 +30,7 @@ import type { Instance, Layer } from '../../core/model';
 const props = defineProps<{
     candidate?: import('./session').Preview;
     layerId: string;
+    standalone?: boolean;
     slotColor?: string;
     hugWidth?: boolean;
     fillWidth?: boolean;
@@ -73,6 +75,39 @@ const loading = computed(() => {
         (!! props.source.structure && previews.has(key.value))
     );
 });
+// The iframe backdrop is editor chrome. Do not change project styles, nested
+// components, rounded opaque roots, or the placeholder while a view loads.
+const backdrop = computed(() => {
+    if (! props.standalone || loading.value || failure.value || preview.value?.isPage !== false) {
+        return;
+    }
+
+    const style = childViews.get(props.layerId)?.[0]?.element?.style;
+
+    if (style?.['background-color'] !== 'transparent') {
+        return;
+    }
+
+    const colors = { ...preview.value.colors, ...props.colors };
+    const surface =
+        colors['--color-surface'] ??
+        colors['--color-background'] ??
+        colors['--surface'] ??
+        colors['--background'];
+    const ink = hexColor(style.color ?? '');
+    const fallback = ink && isDark(ink) ? '#f7f7f8' : '#242528';
+
+    return 'var(--preview-backdrop, ' + (hexColor(surface ?? '') ?? fallback) + ')';
+});
+
+function isDark(color: string): boolean {
+    const [red, green, blue] = [1, 3, 5].map((index) =>
+        parseInt(color.slice(index, index + 2), 16),
+    );
+
+    return red * 0.299 + green * 0.587 + blue * 0.114 < 128;
+}
+
 // Use saved text only to estimate geometry. No component code runs in the editor.
 const label = computed(() => props.source.values.label);
 const skeletonWidth = computed(() => {
@@ -354,6 +389,7 @@ watch(
     sandbox="allow-scripts"
     referrerpolicy="no-referrer"
     :srcdoc="doc"
+    :style="{ backgroundColor: backdrop }"
     :title="source.path"
     tabindex="-1"
   />

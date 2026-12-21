@@ -107,6 +107,7 @@ function textKey(event: KeyboardEvent): void {
     <LiveView
       v-if="! (layer.kind === 'text') && (layer.source)"
       :layer-id="layer.id"
+      :standalone="!layer.parent"
       :slot-color="slotBox?.color"
       :hug-width="layer.widthMode === 'hug'"
       :fill-width="layer.widthMode === 'fill'"

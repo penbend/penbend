@@ -632,6 +632,21 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                 ! currentCanvas.h.value.future.length,
             );
             add('Fit all', Maximize2, currentCanvas.fit, '1', 'Canvas');
+
+            if (currentPage.nodes.some((item) => item.source && ! item.parent)) {
+                const backdrop = currentCanvas.transparentBackdrop;
+                add(
+                    backdrop.value
+                        ? 'Use automatic preview backdrop'
+                        : 'Use transparent preview backdrop',
+                    PaintBucket,
+                    () => {
+                        backdrop.value = ! backdrop.value;
+                    },
+                    undefined,
+                    'Canvas',
+                );
+            }
         }
 
         if (! menu.value?.palette) {

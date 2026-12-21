@@ -36,6 +36,21 @@ export function readOptions(raw: string | null): CreationOption[] {
     }
 }
 
+export function writeOptions(
+    storage: Pick<Storage, 'getItem' | 'setItem'>,
+    key: string,
+    previous: CreationOption[],
+    next: CreationOption[],
+): void {
+    const latest = readOptions(storage.getItem(key));
+
+    if (JSON.stringify(latest) !== JSON.stringify(previous)) {
+        throw new Error('Saved versions changed in another window. Reopen New files.');
+    }
+
+    storage.setItem(key, JSON.stringify(next));
+}
+
 export function saveOption(
     list: CreationOption[],
     label: string,

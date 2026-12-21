@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readOptions, saveOption, unusedNames } from '../src/core/creationDrafts.ts';
+import { readOptions, saveOption, unusedNames, writeOptions } from '../src/core/creationDrafts.ts';
 
 const design = {
     page: 'src/pages/Show.vue',
@@ -37,4 +37,20 @@ test('restoring an already used proposal keeps its dependency, renames only conf
         unusedNames({ ...design, page: undefined }, [design.component]).component,
         'src/components/Ticket2.vue',
     );
+});
+
+test('a stale window cannot save over or remove a newer version', () => {
+    const values = new Map<string, string>();
+    const storage = {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+    };
+    const first = saveOption([], 'Blue', design);
+    const newer = saveOption(first, 'Orange', design);
+
+    writeOptions(storage, 'versions', [], first);
+    writeOptions(storage, 'versions', first, newer);
+    assert.throws(() => writeOptions(storage, 'versions', first, []), /another window/);
+    assert.throws(() => writeOptions(storage, 'versions', [], first), /another window/);
+    assert.deepEqual(readOptions(storage.getItem('versions')), newer);
 });

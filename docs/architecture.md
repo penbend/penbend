@@ -4,30 +4,56 @@ Penbend is a single TypeScript package. A browser host mounts the Vue editor. A 
 
 | Path | Responsibility |
 | --- | --- |
-| `src/app` | Local home, file picker, recovery and autosave |
 | `src/cli` | Process options and startup |
 | `src/core` | Design documents, layers, layout, history and edits |
-| `src/editor` | Canvas, interactions, tools, inspector, previews and change review |
+| `src/editor` | All browser UI, including the local app and shared controls |
 | `src/frameworks` | Shared project inspection and framework-specific preview and source adapters |
 | `src/mcp` | File-scoped tools over stdio |
 | `src/server` | Loopback API, file storage, project connections, change validation and recovery |
-| `src/ui` | Shared controls and CSS |
 | `examples` | Vue Atlas and Weekend projects and the React Studio project |
+
+## Finding editor code
+
+Start with [Editor.vue](../src/editor/Editor.vue) for the layout. [useEditor](../src/editor/useEditor.ts) creates one session per mounted editor and connects actions that cross panels. Each panel keeps its own controls and event handlers. For example, the sidebar owns layer renaming. The command menu opens the Design panel and asks the sidebar to rename the selected layer.
+
+| Inside `src/editor` | What belongs here |
+| --- | --- |
+| `local` | Local startup, home, file picker, recovery and autosave |
+| `controls` | Reusable fields, buttons, dialogs, icons and theme |
+| `canvas` | Drawing, selection, gestures, text editing, pan and zoom |
+| `sidebar` | Canvases, layer tree, component library and theme |
+| `inspector` | Properties, layout, spacing and style editing |
+| `toolbar` | Drawing tools and tool definitions |
+| `preview` | Live rendering, source changes, preview state and the sample poster |
+| `review` | Comparing drafts, reviewing changes, export and recovery |
+| `locales` | Editor translations |
+
+Keep a panel’s private Vue partials next to it, such as `sidebar/_Layers.vue`. Import shared controls from the `controls` entry point. A control that only the editor uses can stay with its feature. The editor must run independently of the local app and server.
 
 ## From a design to code
 
 The host provides file identity and storage through `fileKey`. Changes go into the canvas history. Local saves serialize a versioned design and check the previous revision. Project connections are stored separately. A project ID associates layers with a trusted checkout. Relinking preserves that ID.
 
-For connected Vite previews, the setup modules in `src/frameworks` inspect the manifest and startup syntax without running the application entry. Vite resolves providers through the project's plugins and aliases. The generated module runs inside the same sandbox as the preview, with memory routing and fresh per-frame storage. A project preview file replaces inference. Vite configuration and plugins still run locally and require trust.
+For connected Vite previews, the setup modules in `src/frameworks` inspect startup syntax without running the application entry. Vite resolves providers through the project's plugins and aliases. The generated module runs inside the same sandbox as the preview, with fresh per-frame storage. A project preview file replaces inference. Vite configuration and plugins still run locally and require trust.
 
 Hosts can register read-only source folders in the local connection’s `links` array. Each entry supplies a simple `name`, a canonical absolute `root` and an optional project-relative `folder`. Vite resolves Vue imports and explicit re-exports within the connected roots. Drafts refer to `linked/<name>/<package-relative path>`. The server validates those paths against the registered folder and generates a separate patch relative to the package root. The host’s write permission never extends to linked sources.
 
 The server builds previews through the connected project's Vite config. The adapter in `src/frameworks/adapter.ts` declares each framework's capabilities. Vue SFCs and React JSX and TSX share draft structure operations, the review pipeline and recovery journals. The framework adapters interpret and patch their own syntax. A design save and a reviewed source write are separate actions.
 
+## Keeping the editor reusable
+
+- Keep document and preview data types in `src/core`. The editor owns the live preview session. Shared controls in `src/editor/controls` receive values and emit events. Hosts own their panels and keyboard handling.
+- Put operations that work for both frameworks in `src/frameworks/shared`. The shared code can dispatch to syntax-specific adapters. Neither adapter imports the other.
+- Use `styleKeys` in `core/elementStyle.ts` for preview measurements. Both preview hosts pass that list to the sandbox. Include a property in `paintKeys` when Copy style should transfer it. Layout and placement stay with the destination.
+- Use `MetricField` for draggable numeric inputs. The caller supplies the unit, range and step. Preview changes are temporary. Commit a single edit when the drag finishes.
+- Add examples as ordinary project components. The built-in card renderer and Vue export preserve existing documents and MCP clients.
+
+`tests/architecture.test.ts` checks direct local imports and verifies that the preview measures each copyable paint property. Run it with `node --test tests/architecture.test.ts`.
+
 ## Embedding
 
 For a working example, see `tests/installed/vite.config.mjs` and `tests/installed/entry.ts` in the repository. CI builds this standalone host against the installed tarball and renders Vue and React pages in Chromium.
 
-A Vue host imports `Editor`, `fileKey` and the `EditorHost` type from `penbend/editor`. Provide a store, status refs and file actions before mounting the editor. Optional tools and review components belong to the host. See `src/app/App.vue` for the working local integration. Import shared controls from `penbend/ui`, styles from `penbend/ui/styles/editor.css` and document helpers from `penbend/core`.
+A Vue host imports `Editor`, `fileKey` and the `EditorHost` type from `penbend/editor`. Provide a store, status refs and file actions before mounting the editor. Optional tools and review components belong to the host. See `src/editor/local/App.vue` for the working local integration. Import shared controls from `penbend/ui`, styles from `penbend/editor.css` after the host’s Tailwind import and document helpers from `penbend/core`.
 
 Use Vite with Vue, TypeScript and Tailwind CSS for the source entries. Deduplicate Vue and Vue I18n when linking a checkout. Include the Vite plugin `reactSandbox()` from `penbend/react-sandbox` in the host. This bundles a separate React runtime for browser-only folder and GitHub previews. Connected projects keep using their installed runtime. The private development tarball includes compiled Node commands and the source entries consumed by Vue. Deeper module imports are implementation details.

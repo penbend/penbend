@@ -7,7 +7,7 @@ Read the [TypeScript and Vue coding standards](docs/coding-standards.md). Run `n
 ## Before submitting
 
 1. Reproduce the issue with a small test or a project in `examples/`. Exclude personal designs, credentials and generated files.
-2. Keep changes focused. Use the existing controls and tokens in `src/ui`. Keep file and project access in the host or server. See [Architecture](docs/architecture.md).
+2. Keep changes focused. Use the existing controls and tokens in `src/editor/controls`. Keep file and project access in the host or server. See [Architecture](docs/architecture.md).
 3. Run `npm run check`. It checks formatting, lint rules, TypeScript, the production build and the Node tests.
 4. For changes to the editor or project connection, run `npm run test:browser` after building. Set `PLAYWRIGHT_CORE` to an installed Playwright Core directory and `CHROMIUM_PATH` to a compatible Chromium executable. Tests use disposable designs.
 5. For package changes, stage new files first. The package uses the Git file list. Run `npm run pack:local` and test the tarball in a fresh directory.

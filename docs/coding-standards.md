@@ -4,7 +4,7 @@ Write for the next person tracing a user action from the interface to a saved do
 
 ## A small example
 
-The editor [finds alternative previews](../src/editor/interactions/explore.ts) by comparing the source of each top-level layer. A guard handles the case where there is nothing to compare.
+The editor [finds alternative previews](../src/editor/review/explore.ts) by comparing the source of each top-level layer. A guard handles the case where there is nothing to compare.
 
 ```ts
 export function alternatives(page: Page, layer: Layer): Layer[] {
@@ -38,9 +38,11 @@ The function name describes what the caller gets. The source key is computed onc
 
 Keep state and the operations that own it together. Extract a helper when it names a meaningful operation, especially when it can be tested independently. Keep a short calculation local if extracting it would force the reader to jump between files.
 
-In Vue, use a component for an independently understandable part of the interface. Use a composable for a related set of reactive state, handlers and cleanup. For example, [canvas storage](../src/editor/canvas/useCanvasStorage.ts) owns persistence while [the viewport](../src/editor/canvas/useCanvasViewport.ts) owns pan and zoom. Pass only the dependencies a unit needs.
+In Vue, use a component for an independently understandable part of the interface. Use a composable for a related set of reactive state, handlers and cleanup. For example, [canvas storage](../src/editor/canvas/useStorage.ts) owns persistence while [the viewport](../src/editor/canvas/useViewport.ts) owns pan and zoom. Pass only the dependencies a unit needs.
 
 ### Vue partials
+
+Keep panel components and their behavior together in the [owning feature](architecture.md#finding-editor-code). Import reusable controls through the `controls` entry point inside the editor and `penbend/ui` in other packages.
 
 When splitting a Vue component, keep each private partial in the same directory as the main component. Prefix its PascalCase filename with one underscore. Keep the import binding and template tag in PascalCase.
 

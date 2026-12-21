@@ -23,6 +23,7 @@ import {
     recoverCreation,
     reviewFiles,
 } from './newFiles.ts';
+import { sourceStatus } from './sourceStatus.ts';
 
 interface ProjectLocation {
     links?: SourceLink[];
@@ -132,6 +133,9 @@ try {
         }
 
         switch (action) {
+            case 'status':
+                result = { revisions: await sourceStatus(project, input.paths) };
+                break;
             case 'batch':
                 result = await applyChanges(
                     project,

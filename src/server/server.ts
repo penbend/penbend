@@ -5,7 +5,9 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { viteProject } from '../frameworks/shared/project.ts';
 import { createLibrary, limit, RevisionConflict } from './library.ts';
+import { sourceStatus } from './sourceStatus.ts';
 
 import type { Connected, connections } from './connections.ts';
 
@@ -15,6 +17,7 @@ interface LocalRequest {
     document?: unknown;
     revision?: string | null;
     stamp?: string;
+    paths?: string[];
     id?: string;
 }
 
@@ -29,6 +32,7 @@ interface Options {
 
 const allowed = new Set([
     'preview',
+    'status',
     'review',
     'theme',
     'apply',
@@ -260,6 +264,19 @@ export async function launch({
 
             if (writes.has(action) && ! project?.writable) {
                 return reply(403, { error: 'Restart with --write for this trusted source.' });
+            }
+
+            // The local host can check inputs without starting Vite or a child process.
+            if (action === 'status' && project.root && data.id === project.id) {
+                const connected = await viteProject(project.root, project.css);
+
+                if (connected.root !== project.root) {
+                    return reply(409, { error: 'The project path changed. Reconnect the folder.' });
+                }
+
+                const revisions = await sourceStatus(connected, data.paths!);
+
+                return reply(200, { revisions });
             }
 
             const result = await command({ ...data, action }, project.config);

@@ -61,6 +61,7 @@ export interface CompiledPreview {
     theme?: Theme;
     exportName?: string;
     inputs: Inputs;
+    watched?: Inputs;
     dependencies: string[];
     relation: 'direct' | 'indirect' | 'dynamic' | 'none';
     diagnostics: { aliases: string[]; plugins: string[]; tailwind: boolean };
@@ -169,7 +170,7 @@ function proposedEntry(
 // also detect edits that compile to identical JS and CSS.
 type Inputs = [string, string][];
 
-async function sourceDigest(project: Project, path: string): Promise<string> {
+export async function sourceDigest(project: Project, path: string): Promise<string> {
     try {
         const location = sourceLocation(project, path);
         const file = join(location.root, location.path);
@@ -297,12 +298,24 @@ export async function buildPreview(
     const styleText = style ? (stylesheet ?? (await readFile(style, 'utf8'))) : undefined;
     const inputs = new Map<string, string>();
 
+    const watched = new Map<string, string>();
+
+    const configName = basename(config);
+    watched.set(configName, await sourceDigest(project, configName));
+
+    if (project.setup) {
+        watched.set(project.setup, await sourceDigest(project, project.setup));
+    }
+
+    if (css && styleText !== undefined) {
+        watched.set(css, hash(styleText));
+    }
+
     if (virtual) {
-        const name = basename(config);
-        inputs.set(name, await sourceDigest(project, name));
+        inputs.set(configName, watched.get(configName)!);
 
         if (project.setup) {
-            inputs.set(project.setup, await sourceDigest(project, project.setup));
+            inputs.set(project.setup, watched.get(project.setup)!);
         }
 
         if (css && styleText !== undefined && stylesheet === undefined) {
@@ -507,6 +520,26 @@ export async function buildPreview(
 
                         if (canPreview(path) && ! inputs.has(path)) {
                             inputs.set(path, await sourceDigest(project, path));
+                        }
+                    }
+
+                    if (id !== entry && id !== setupPath && isAbsolute(id) && ! /[?#\0]/.test(id)) {
+                        const local = sourcePath(project, id);
+
+                        if (canPreview(local) && ! watched.has(local)) {
+                            const replacement = virtual?.get(id);
+
+                            if (replacement !== undefined) {
+                                watched.set(local, hash(replacement));
+                            } else {
+                                const revision =
+                                    inputs.get(local) ??
+                                    (await sourceDigest(project, local).catch(() => undefined));
+
+                                if (revision) {
+                                    watched.set(local, revision);
+                                }
+                            }
                         }
                     }
 
@@ -921,9 +954,14 @@ export async function buildPreview(
 
     const { colors, theme } = previewTheme(compiled, references, css, styleText);
 
+    if (original) {
+        watched.set(path, hash(original.source));
+    }
+
     return {
         theme,
         exportName: react ? reactComponent(reactSource)?.name : undefined,
+        watched: [...watched.entries()],
         inputs: [...inputs.entries()].sort(([first], [second]) => first.localeCompare(second)),
         dependencies: [...dependencies].sort(),
         relation: usage.relation,
@@ -946,7 +984,9 @@ export async function buildPreview(
 }
 
 function fingerprint(preview: Awaited<ReturnType<typeof buildPreview>>): string {
-    return hash(JSON.stringify([preview.version, preview.js, preview.css]));
+    const revisions = preview.watched?.slice().sort(([left], [right]) => left.localeCompare(right));
+
+    return hash(JSON.stringify([preview.version, preview.js, preview.css, revisions]));
 }
 
 export async function reviewPreview(

@@ -103,7 +103,7 @@ export function loadCatalog(id = selectedRoot.value): Promise<Catalog> {
 
 type ViteResult = Pick<
     Preview,
-    'entry' | 'colors' | 'version' | 'theme' | 'dependencies' | 'diagnostics'
+    'entry' | 'colors' | 'version' | 'theme' | 'dependencies' | 'watched' | 'diagnostics'
 > & { js: string; css: string; exportName?: string };
 
 function projectPath(source: Instance): string {
@@ -129,6 +129,7 @@ function makePreview(
 
     return {
         dependencies: result.dependencies,
+        watched: result.watched,
         diagnostics: result.diagnostics,
         source: result.exportName ? { ...source, exportName: result.exportName } : source,
         document: previewDocument(result),
@@ -275,6 +276,20 @@ export async function reviewVite(
         doc: makePreview(source, preview.isPage, result, false).document,
         fingerprint: result.fingerprint,
     };
+}
+
+export async function sourceRevisions(
+    id: string,
+    paths: string[],
+    signal: AbortSignal,
+): Promise<(string | null)[]> {
+    const { revisions } = await request<{ revisions: (string | null)[] }>(
+        '/vite-status',
+        { id, paths },
+        signal,
+    );
+
+    return revisions;
 }
 
 export async function renderVite(

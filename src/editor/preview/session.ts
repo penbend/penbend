@@ -39,6 +39,7 @@ export function keyFor(source: Instance): string {
 
 export interface Preview {
     dependencies?: string[];
+    watched?: [string, string][];
     diagnostics?: { aliases: string[]; plugins: string[]; tailwind: boolean };
     theme?: Theme;
     writable?: boolean;
@@ -273,6 +274,14 @@ export function readChildren(
     return result;
 }
 
+export interface SourceChange {
+    base: Preview;
+    files: string[];
+    revision: string;
+    failure?: boolean;
+}
+
+export const sourceChanges = shallowReactive(new Map<string, SourceChange>());
 export const previews = shallowReactive(new Map<string, Preview>());
 export const fields = shallowReactive(new Map<string, Field[]>());
 // Clear is an explicit disconnect. Only remember that choice, never the compiled code.
@@ -308,6 +317,7 @@ export function activate(preview: Preview): void {
         fields.delete(key);
     }
 
+    sourceChanges.delete(key);
     previews.set(key, preview);
     restoreFailures.delete(key);
 
@@ -318,6 +328,7 @@ export function activate(preview: Preview): void {
 
 export function disconnect(): void {
     pauseRestore(true);
+    sourceChanges.clear();
     previews.clear();
     fields.clear();
 }

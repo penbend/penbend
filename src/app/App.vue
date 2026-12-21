@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 
 import { add } from '../core/model';
 import { fileKey } from '../editor/host';
-import { fields, previews } from '../editor/preview/session';
+import { fields, previews, sourceChanges } from '../editor/preview/session';
 import { localCatalog, selectedRoot, selectRoot } from '../editor/preview/vite';
 import { blank, type Info, localFile, type Opened, records, request } from './files';
 import Home from './Home.vue';
@@ -78,6 +78,7 @@ const browseProject = ref(false);
 function updated(data: Info): void {
     info.value = data;
     localCatalog.value = undefined;
+    sourceChanges.clear();
     previews.clear();
     fields.clear();
 

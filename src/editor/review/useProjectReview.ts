@@ -11,6 +11,7 @@ import { rebaseDrafts } from '../interactions/rebase';
 import { refreshConsumers } from '../preview/refreshConsumers';
 import { activate, type Preview, previewFor } from '../preview/session';
 import { usePreviewRestore } from '../preview/usePreviewRestore';
+import { useSourceRefresh } from '../preview/useSourceRefresh';
 import { loadCatalog, localCatalog } from '../preview/vite';
 import { savedConflicts } from './conflictStore';
 
@@ -82,6 +83,14 @@ export function useProjectReview(
     const baseLayer = computed(() => node(basePage.value, selected.value));
 
     const completePage = computed(() => reviewPage(history.value.current));
+
+    useSourceRefresh(
+        () =>
+            focus.value
+                ? [...completePage.value.nodes, ...page.value.nodes]
+                : completePage.value.nodes,
+        toast,
+    );
 
     const changeDrafts = computed(() =>
         forExport(completePage.value).nodes.filter(

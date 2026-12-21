@@ -30,7 +30,10 @@ const emit = defineEmits<{ insert: [kind: Kind] }>();
       }}</span>
     </div>
   </section>
-  <section class="tool-guide">
+  <section
+    v-if="layerCount"
+    class="tool-guide"
+  >
     <h4>{{ $t('insert') }}</h4>
     <ToolButton
       v-for="kind in options"

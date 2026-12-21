@@ -50,7 +50,7 @@ const exportTooltip = computed(() => {
         :disabled="busy"
         @click="emit('review')"
       >
-        {{ $t('review') }}
+        {{ $t('reviewSelection') }}
       </ToolButton>
       <ToolButton
         variant="primary"
@@ -58,7 +58,7 @@ const exportTooltip = computed(() => {
         :tooltip="exportTooltip"
         @click="emit('export')"
       >
-        <Code2 />{{ react ? 'React' : $t('vue2') }}<span
+        <Code2 />{{ hasProjectChanges ? $t('review') : $t('exportAction') }}<span
           v-if="hasProjectChanges"
           class="draft-dot"
           aria-hidden="true"

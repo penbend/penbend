@@ -141,7 +141,7 @@ async function editNestedTitle(t, { compiler }) {
         assert.ok(await originalCard.evaluate(el => el.isConnected));
         await page.frameLocator('iframe').first().getByText('Colour studies').waitFor();
         await shot('react-page');
-        await button('React').click();
+        await button('Review').click();
         const review = page.locator('.project-changes');
         await review.frameLocator('iframe').first().getByText('Design workshop').waitFor();
         await shot('react-review');

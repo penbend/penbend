@@ -5,6 +5,33 @@ export function templateId(id: string): string {
     return id.split('~', 1)[0];
 }
 
+// Draft insertions have no source revision. All other edits must agree before merging.
+export function sameSourceRevision(sources: readonly Instance[]): boolean {
+    let revision: string | undefined;
+
+    for (const source of sources) {
+        const ids = [...Object.keys(source.nested ?? {}), ...Object.keys(source.itemLabels ?? {})];
+
+        for (const id of ids) {
+            const template = templateId(id);
+
+            if (/^n\d+(?:_\d+)?$/.test(template)) {
+                continue;
+            }
+
+            const [, version] = template.split('_');
+
+            if (! version || (revision && revision !== version)) {
+                return false;
+            }
+
+            revision = version;
+        }
+    }
+
+    return true;
+}
+
 export function editItemLabel(source: Instance, id: string, value: string): Instance {
     const itemLabels = { ...source.itemLabels };
     const label = value.trim();

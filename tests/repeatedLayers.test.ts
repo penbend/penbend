@@ -4,6 +4,7 @@ import test from 'node:test';
 import { parse } from '@babel/parser';
 
 import { editText, textTarget } from '../src/core/directText.ts';
+import { sameSourceRevision } from '../src/core/index.ts';
 import { editInstance } from '../src/core/instanceChanges.ts';
 import { readChildren } from '../src/editor/preview/session.ts';
 import { instrumentReact } from '../src/frameworks/react/instrument.ts';
@@ -80,4 +81,17 @@ test('repeated elements share a style patch and retain their keyed hierarchy', (
     const edit = editInstance({ path: 'cards', values: {} }, views[3].id, { color: '#ff0000' });
     const patch = patchEntry(entry, edit.nested!);
     assert.equal(patch.code, source.replace('<strong>', '<strong style="color: #ff0000;">'));
+});
+
+test('source revisions include row labels and ignore inserted layers and row keys', () => {
+    const page = { path: 'Menu.vue', values: {} };
+    const edits = { ...page, nested: { e0_abc: { color: 'red' }, n0: {}, n0_1: {} } };
+    const labels = { ...page, itemLabels: { 'c1_abc~row_2': 'Home' } };
+
+    assert.equal(sameSourceRevision([page, edits, labels]), true);
+    assert.equal(sameSourceRevision([{ ...page, nested: { unversioned: {} } }]), false);
+    assert.equal(
+        sameSourceRevision([edits, { ...page, itemLabels: { 'c1_def~row_2': 'Home' } }]),
+        false,
+    );
 });

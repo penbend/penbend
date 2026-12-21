@@ -128,3 +128,37 @@ test('a late disk response cannot replace a draft created while the request was 
     await page.keyboard.press('Control+s');
     await page.getByLabel('File name').waitFor();
 });
+
+test('mixed selection explains constraints and preserves token links through undo and reopen', async t => {
+    const { page, row, field, read, edit } = await openDesign(t);
+    await row('Badge').click({ modifiers: ['Shift'] });
+    const explanation = page.getByText('Unavailable properties', { exact: true });
+    await explanation.click();
+    await page.getByText(/Badge.*proportions/).waitFor();
+    await page.getByText(/Badge.*ellipse/).waitFor();
+    assert.equal(await field('Radius').count(), 0);
+    assert.equal(await field('W').count(), 0);
+    await edit('Opacity', 72);
+    await row('Card').click();
+    await row('Panel').click({ modifiers: ['Shift'] });
+    assert.equal(await explanation.count(), 0);
+    assert.equal(await field('Radius').getAttribute('placeholder'), 'Mixed');
+    const saved = () => page.waitForResponse(response => response.url().endsWith('/local/save') && response.ok());
+    await Promise.all([saved(), edit('Radius', 13)]);
+    await Promise.all([saved(), page.keyboard.press('Control+z')]);
+    const original = await read();
+    assert.equal(original[0].metricLinks.radius, 'radius-card');
+    assert.equal(original[0].radius, 8);
+    assert.equal(original[2].radius, 21);
+    await Promise.all([saved(), page.keyboard.press('Control+Shift+z')]);
+    await page.reload();
+    await row('Card').click();
+    assert.equal(await field('Radius').inputValue(), '13');
+    const nodes = await read();
+    assert.equal(nodes[2].radius, 13);
+    assert.equal(nodes[2].responsive.mobile.h, 100);
+    assert.equal(nodes[1].parent, nodes[0].id);
+    assert.equal(nodes[4].radius, 30);
+    assert.equal(nodes[0].opacity, 72);
+    assert.equal(nodes[3].opacity, 72);
+});

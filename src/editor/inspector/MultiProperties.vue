@@ -10,6 +10,7 @@ import {
     Trash2,
 } from '@lucide/vue';
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { constrained, type Layer } from '../../core/model';
 import { MetricField, ToolButton } from '../../ui';
@@ -23,27 +24,55 @@ const emit = defineEmits<{
     remove: [];
 }>();
 const axes = ['w', 'h'] as const;
-const fixed = computed(() =>
-    props.layers.every(
-        (layer) =>
-            ! layer.source &&
-            ! layer.proportional &&
-            ! constrained(layer) &&
-            (layer.widthMode ?? 'fixed') === 'fixed' &&
-            (layer.heightMode ?? 'fixed') === 'fixed',
-    ),
-);
+const { t } = useI18n();
+
+function sizeRestriction(layer: Layer): string | undefined {
+    if (layer.source) {
+        return 'sourceControlsSize';
+    }
+
+    if (layer.proportional) {
+        return 'linkedProportions';
+    }
+
+    if (constrained(layer)) {
+        return 'constrainedSize';
+    }
+
+    if ((layer.widthMode ?? 'fixed') !== 'fixed' || (layer.heightMode ?? 'fixed') !== 'fixed') {
+        return 'automaticSize';
+    }
+}
+
+function radiusRestriction(layer: Layer): string | undefined {
+    if (layer.source) {
+        return 'sourceControlsRadius';
+    }
+
+    if (layer.kind === 'circle') {
+        return 'ellipseRadius';
+    }
+
+    if (layer.kind === 'text') {
+        return 'textRadius';
+    }
+}
+
+function restrictions(reasonFor: (layer: Layer) => string | undefined): string[] {
+    return props.layers.flatMap((layer) => {
+        const reason = reasonFor(layer);
+
+        return reason ? [t(reason, { name: layer.name })] : [];
+    });
+}
+
+const sizeRestrictions = computed(() => restrictions(sizeRestriction));
+const radiusRestrictions = computed(() => restrictions(radiusRestriction));
 const fields = computed(() => {
     const keys = ['radius', 'opacity'] as const;
 
     return keys
-        .filter(
-            (key) =>
-                key === 'opacity' ||
-                props.layers.every(
-                    (layer) => ! layer.source && layer.kind !== 'circle' && layer.kind !== 'text',
-                ),
-        )
+        .filter((key) => key === 'opacity' || ! radiusRestrictions.value.length)
         .map((key) => {
             const first = props.layers[0][key];
             const mixed = props.layers.some(
@@ -99,7 +128,7 @@ const actions = [
     </div>
   </section>
   <section
-    v-if="fixed"
+    v-if="!sizeRestrictions.length"
     class="grid grid-cols-2 gap-2"
   >
     <MetricField
@@ -125,6 +154,39 @@ const actions = [
       @preview="emit('preview', $event === undefined ? undefined : style(field.key, $event))"
       @edit="emit('edit', style(field.key, $event))"
     />
+  </section>
+  <section v-if="sizeRestrictions.length || radiusRestrictions.length">
+    <details>
+      <summary class="cursor-pointer text-muted">
+        {{ $t('unavailableProperties') }}
+      </summary>
+      <div
+        v-if="sizeRestrictions.length"
+        class="mt-2"
+      >
+        <strong>{{ $t('size') }}</strong>
+        <p
+          v-for="(reason, index) in sizeRestrictions"
+          :key="index"
+          class="text-muted break-words"
+        >
+          {{ reason }}
+        </p>
+      </div>
+      <div
+        v-if="radiusRestrictions.length"
+        class="mt-2"
+      >
+        <strong>{{ $t('radius') }}</strong>
+        <p
+          v-for="(reason, index) in radiusRestrictions"
+          :key="index"
+          class="text-muted break-words"
+        >
+          {{ reason }}
+        </p>
+      </div>
+    </details>
   </section>
 </template>
 <style scoped>

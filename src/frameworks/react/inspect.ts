@@ -36,6 +36,7 @@ export interface ReactInspection {
     fields: Field[];
     children: boolean;
     body: Statement[];
+    annotations: TSType[];
     fn: Node | undefined;
     render: Node | undefined;
     owner: string | undefined;
@@ -158,6 +159,7 @@ export function inspectReact(source: string, exportName?: string): ReactInspecti
     }
 
     const props = new Map<string, Field>();
+    const annotations: TSType[] = [];
     let currentNode: Node | undefined = name === 'default' ? primary : locals.get(named.get(name)!);
     // Follow only known React wrappers and local references. An arbitrary HOC
     // can replace or transform the component's props.
@@ -247,6 +249,7 @@ export function inspectReact(source: string, exportName?: string): ReactInspecti
             return;
         }
 
+        annotations.push(type);
         let members: TSTypeElement[] | undefined;
 
         if (type.type === 'TSTypeLiteral') {
@@ -388,6 +391,7 @@ export function inspectReact(source: string, exportName?: string): ReactInspecti
         fields: [...props.values()].filter((field) => editableProp(field.key)),
         children: outlet(render),
         body,
+        annotations,
         fn: currentNode,
         render,
         owner,
@@ -419,7 +423,18 @@ export function usageFields(
     path: string,
 ): Field[] {
     if (! path.endsWith('.jsx')) {
-        return child.fields;
+        // Include imported prop types so the iframe can report explicit caller values.
+        const fields = new Map(child.fields.map((field) => [field.key, field]));
+
+        for (const [key, field] of Object.entries(site.schema ?? {})) {
+            const { kind, required } = field;
+
+            if (kind === 'string' || kind === 'boolean' || kind === 'number') {
+                fields.set(key, { ...fields.get(key), key, kind, required });
+            }
+        }
+
+        return [...fields.values()];
     }
 
     const keys = new Set(child.bindings.values());

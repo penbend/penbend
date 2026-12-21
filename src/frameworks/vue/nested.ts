@@ -4,6 +4,7 @@ import { type ClassList, replaceUtilities, splitEdits } from '../../core/utiliti
 import { type JSXSite, reactEdits } from '../react/patch.ts';
 
 import type { PropValue } from '../../core/model';
+import type { PropSchema } from '../../core/propShape.ts';
 
 export type NestedValues = Record<string, Record<string, PropValue>>;
 
@@ -12,6 +13,7 @@ export type TextSource =
     | { kind: 'prop'; key: string };
 
 export interface Site {
+    schema?: PropSchema;
     repeated?: boolean;
     itemLabel?: boolean;
     jsx?: JSXSite;
@@ -49,6 +51,7 @@ export interface Site {
 }
 
 export interface EntrySource {
+    schema?: PropSchema;
     framework?: 'react' | 'vue';
     slots?: Record<string, string>;
     source: string;

@@ -66,7 +66,7 @@ Use a React Vite project with React 18 or 19 and React DOM installed. Penbend us
 3. Choose **React** for a visual review and a downloadable patch. A writable connection also offers **Apply** and a confirmation step. If a reviewed file changes on disk, review it again.
 4. Create pages and components from **New React files** in the project menu. Use existing Pages or Views and Components folders. Export a canvas or frame to JSX or TSX, or call the MCP tool `export_react`.
 
-Dynamic expressions, repeated callback bodies and spreads can limit editing. Imported types and complex wrappers may render without prop controls. React children use the default slot. Keep Vue and React components in separate exports.
+Dynamic expressions, repeated callback bodies and spreads can limit editing. Package types and unrecognized wrappers may render without prop controls. React children use the default slot. Keep Vue and React components in separate exports.
 
 ### Optional connections
 

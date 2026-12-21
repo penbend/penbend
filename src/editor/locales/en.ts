@@ -463,6 +463,7 @@ export default {
     tablet6401023Px: 'Tablet · 640–1023 px',
     mobile639Px: 'Mobile · ≤639 px',
     reset: 'Reset',
+    unknownInputs: 'Unresolved prop types',
     inheritedFromBase: '↳ Inherited from Base',
     fixed: 'Fixed',
     hug: 'Hug',

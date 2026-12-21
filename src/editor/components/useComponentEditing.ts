@@ -410,7 +410,19 @@ export function useComponentEditing(
             }
         }
 
-        await run({ kind: 'defaults', id: 'defaults', changes: variant.values });
+        const changes: Record<string, string | number | boolean> = {};
+
+        for (const [key, value] of Object.entries(variant.values)) {
+            if (typeof value === 'object') {
+                toast('Lists and objects stay on the instance.');
+
+                return;
+            }
+
+            changes[key] = value;
+        }
+
+        await run({ kind: 'defaults', id: 'defaults', changes });
 
         if (failure.value) {
             toast(failure.value.slice(0, 180));

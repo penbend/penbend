@@ -14,6 +14,7 @@ import {
     type LayoutValues,
     limits,
     type Page,
+    type PropValue,
 } from '../../core/model.ts';
 import { isReact } from '../adapter.ts';
 import { exportReact } from '../react/export.ts';
@@ -56,7 +57,7 @@ export async function componentInputs(
 
 function checkInputs(
     inputs: ComponentInputs,
-    values: Creation['values'] = {},
+    values: Record<string, PropValue> = {},
     slots: Creation['slots'] = {},
 ): void {
     for (const name of inputs.required) {

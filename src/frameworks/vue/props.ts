@@ -1,7 +1,8 @@
 import { babelParse, compileScript, parse } from '@vue/compiler-sfc';
 
+import type { PropSchema } from '../../core/propShape.ts';
 import type { Site } from './nested.ts';
-import type { Node } from '@babel/types';
+import type { Node, Statement, TSType } from '@babel/types';
 
 function members(node?: Node): { name: string; value: Node }[] {
     if (node?.type !== 'ObjectExpression') {
@@ -25,6 +26,14 @@ function members(node?: Node): { name: string; value: Node }[] {
 
         return [{ name, value: item.value }];
     });
+}
+
+export function editableVueProp(name: string): boolean {
+    return (
+        /^[a-zA-Z][\w]{0,80}$/.test(name) &&
+        ! (name in Object.prototype) &&
+        ! /^(?:on|key$|ref(?:For|Key)?$|is$|class$|style$|innerHTML$|textContent$)/i.test(name)
+    );
 }
 
 // Inspect compiler-generated runtime prop declarations without executing the component.
@@ -53,11 +62,7 @@ export function declaredProps(
     const result: NonNullable<Site['props']> = {};
 
     for (const { name, value } of members(props)) {
-        if (
-            ! /^[a-zA-Z][\w]{0,80}$/.test(name) ||
-            name in Object.prototype ||
-            /^(?:on|key$|ref(?:For|Key)?$|is$|class$|style$|innerHTML$|textContent$)/i.test(name)
-        ) {
+        if (! editableVueProp(name)) {
             continue;
         }
 
@@ -97,70 +102,142 @@ export function declaredProps(
     return result;
 }
 
-// Restrict promotion to direct literal defaults in Vue's withDefaults macro.
-export function promoteDefaults(
-    source: string,
-    changes: Record<string, string | number | boolean>,
-): string {
+interface VueDeclaration {
+    body: Statement[];
+    annotation?: TSType;
+    defaults: Map<string, Node>;
+}
+
+export function vueDeclaration(source: string): VueDeclaration {
     const script = parse(source).descriptor.scriptSetup;
+    const defaults = new Map<string, Node>();
 
     if (! script) {
-        throw new Error('Choose a component using withDefaults.');
+        return { body: [], defaults };
     }
 
-    const ast = babelParse(script.content, {
+    const { body } = babelParse(script.content, {
         sourceType: 'module',
         plugins: ['typescript', 'jsx'],
-    });
-    const types = declaredProps(source);
-    const known = new Map<string, Node>();
+    }).program;
 
-    for (const statement of ast.program.body) {
-        let expressions: (Node | null | undefined)[];
-
-        if (statement.type === 'ExpressionStatement') {
-            expressions = [statement.expression];
-        } else if (statement.type === 'VariableDeclaration') {
-            expressions = statement.declarations.map((declaration) => declaration.init);
-        } else {
-            expressions = [];
+    function remember(name: string, node: Node): void {
+        if (defaults.has(name)) {
+            throw new Error('Ambiguous default for ' + name);
         }
 
-        for (const call of expressions) {
-            if (
-                call?.type !== 'CallExpression' ||
-                call.callee.type !== 'Identifier' ||
-                call.callee.name !== 'withDefaults'
-            ) {
+        defaults.set(name, node);
+    }
+
+    for (const statement of body) {
+        const declarations = statement.type === 'VariableDeclaration' ? statement.declarations : [];
+        const expressions = declarations.map((declaration) => ({
+            expression: declaration.init,
+            pattern: declaration.id as Node | undefined,
+        }));
+
+        if (statement.type === 'ExpressionStatement') {
+            expressions.push({ expression: statement.expression, pattern: undefined });
+        }
+
+        for (const { expression, pattern } of expressions) {
+            if (expression?.type !== 'CallExpression' || expression.callee.type !== 'Identifier') {
                 continue;
             }
 
-            const props = call.arguments[0];
-            const defaults = call.arguments[1];
+            const wrapped = expression.callee.name === 'withDefaults';
+            const props = wrapped ? expression.arguments[0] : expression;
 
             if (
                 props?.type !== 'CallExpression' ||
                 props.callee.type !== 'Identifier' ||
-                props.callee.name !== 'defineProps' ||
-                defaults?.type !== 'ObjectExpression' ||
-                members(defaults).length !== defaults.properties.length
+                props.callee.name !== 'defineProps'
             ) {
                 continue;
             }
 
-            for (const { name, value } of members(defaults)) {
-                if (['StringLiteral', 'NumericLiteral', 'BooleanLiteral'].includes(value.type)) {
-                    known.set(name, value);
+            if (wrapped) {
+                const values = expression.arguments[1];
+
+                if (
+                    values?.type === 'ObjectExpression' &&
+                    members(values).length === values.properties.length
+                ) {
+                    for (const { name, value } of members(values)) {
+                        remember(name, value);
+                    }
                 }
             }
+
+            if (pattern?.type === 'ObjectPattern') {
+                for (const item of pattern.properties) {
+                    if (
+                        item.type === 'ObjectProperty' &&
+                        ! item.computed &&
+                        item.key.type === 'Identifier' &&
+                        item.value.type === 'AssignmentPattern'
+                    ) {
+                        remember(item.key.name, item.value.right);
+                    }
+                }
+            }
+
+            const runtime = props.arguments[0];
+
+            if (
+                runtime?.type === 'ObjectExpression' &&
+                members(runtime).length === runtime.properties.length
+            ) {
+                for (const { name, value } of members(runtime)) {
+                    if (
+                        value.type !== 'ObjectExpression' ||
+                        members(value).length !== value.properties.length
+                    ) {
+                        continue;
+                    }
+
+                    for (const member of members(value)) {
+                        if (member.name === 'default') {
+                            remember(name, member.value);
+                        }
+                    }
+                }
+            }
+
+            const annotation =
+                props.typeParameters?.type === 'TSTypeParameterInstantiation'
+                    ? props.typeParameters.params[0]
+                    : undefined;
+
+            return { body, defaults, annotation };
         }
     }
 
+    return { body, defaults };
+}
+
+export function promoteDefaults(
+    source: string,
+    changes: Record<string, string | number | boolean>,
+    schema?: PropSchema,
+): string {
+    const script = parse(source).descriptor.scriptSetup;
+
+    if (! script) {
+        throw new Error('Choose a component with literal defaults.');
+    }
+
+    const known = vueDeclaration(source).defaults;
+    const types = schema
+        ? Object.fromEntries(Object.entries(schema).map(([name, field]) => [name, field.kind]))
+        : declaredProps(source);
     const edits = Object.entries(changes).map(([key, value]) => {
         const node = known.get(key);
 
         if (
             ! node ||
+            ! ['StringLiteral', 'NumericLiteral', 'BooleanLiteral'].includes(node.type) ||
+            (schema?.[key]?.options && ! schema[key].options!.includes(String(value))) ||
             ! Object.hasOwn(types, key) ||
             types[key] !== typeof value ||
             (typeof value === 'number' && ! Number.isFinite(value)) ||

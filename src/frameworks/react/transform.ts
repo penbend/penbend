@@ -1,5 +1,6 @@
 import { parseExpression } from '@babel/parser';
 
+import { accepts, type PropSchema } from '../../core/propShape.ts';
 import {
     type EntrySource,
     type NestedValues,
@@ -14,6 +15,7 @@ import type { Node } from '@babel/types';
 export function promoteReactDefaults(
     source: string,
     changes: Record<string, string | number | boolean>,
+    schema?: PropSchema,
 ): string {
     const component = inspectReact(source);
     const currentNode = component?.fn;
@@ -35,6 +37,7 @@ export function promoteReactDefaults(
 
         if (
             ! field ||
+            (schema?.[key] && ! accepts(schema[key], value)) ||
             field.initial === undefined ||
             field.kind !== typeof value ||
             property?.type !== 'ObjectProperty' ||

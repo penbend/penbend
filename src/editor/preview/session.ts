@@ -11,6 +11,7 @@ import {
 import { type EntrySource, type Site, targets } from '../../frameworks/vue/nested.ts';
 
 import type { Box, Instance, PropValue } from '../../core/model';
+import type { PropSchema } from '../../core/propShape.ts';
 import type { Theme } from '../../core/theme.ts';
 import type { Utility } from '../../core/utilities.ts';
 
@@ -209,7 +210,9 @@ export function readChildren(
         const locked = site.attrs
             .filter((attribute) => attribute.locked)
             .map((attribute) => attribute.key);
-        const fields = readFields(hit.fields).filter((field) => ! locked.includes(field.key));
+        const fields = schemaFields(readFields(hit.fields), site.schema).filter(
+            (field) => ! locked.includes(field.key),
+        );
         const view: ChildView = {
             ...(site.repeated ? { repeated: true } : {}),
             ...(! site.element && typeof hit.label === 'string' && hit.label
@@ -331,6 +334,29 @@ export function disconnect(): void {
     sourceChanges.clear();
     previews.clear();
     fields.clear();
+}
+
+export function schemaFields(runtime: Field[], schema?: PropSchema): Field[] {
+    const merged = new Map(runtime.map((field) => [field.key, field]));
+
+    for (const [key, field] of Object.entries(schema ?? {})) {
+        if (field.kind !== 'string' && field.kind !== 'number' && field.kind !== 'boolean') {
+            merged.delete(key);
+
+            continue;
+        }
+
+        const current = merged.get(key);
+        merged.set(key, {
+            key,
+            kind: field.kind,
+            required: field.required,
+            initial: current?.initial ?? field.initial,
+            options: field.options ?? current?.options,
+        });
+    }
+
+    return [...merged.values()];
 }
 
 export function readFields(value: unknown): Field[] {

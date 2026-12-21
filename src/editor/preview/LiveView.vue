@@ -20,6 +20,7 @@ import {
     readFields,
     restoreFailures,
     restoring,
+    schemaFields,
     type SlotBox,
     slotPositions,
 } from './session';
@@ -153,7 +154,7 @@ function send(): void {
                     ),
                 ),
             ],
-            values: { ...props.source.values },
+            values: JSON.parse(JSON.stringify(props.source.values)),
             itemLabels: { ...props.source.itemLabels },
             slotColor: props.slotColor,
             fillWidth: props.fillWidth,
@@ -275,7 +276,10 @@ function receive(event: MessageEvent): void {
         return;
     }
 
-    fields.set(key.value, readFields(event.data.fields));
+    fields.set(
+        key.value,
+        schemaFields(readFields(event.data.fields), preview.value?.entry?.schema),
+    );
     ready.value = true;
     emit('ready');
     send();

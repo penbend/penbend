@@ -8,6 +8,7 @@ import { type EntrySource, type Site, targets } from './nested.ts';
 import { promoteDefaults } from './props.ts';
 import { destinations, duplicateId, type Step, tags } from './structure.ts';
 
+import type { PropSchema } from '../../core/propShape.ts';
 import type { ComponentImports } from './componentImports.ts';
 
 function transform(
@@ -17,6 +18,7 @@ function transform(
     imports?: ComponentImports,
     generate?: (path: string, code: string) => void,
     tailwind = false,
+    schema?: PropSchema,
 ): { code: string; ids: { name: string; id: string }[] } {
     const { source } = entry;
     const react = entry.framework === 'react';
@@ -26,7 +28,9 @@ function transform(
 
     if (step.kind === 'defaults') {
         return {
-            code: (react ? promoteReactDefaults : promoteDefaults)(source, step.changes),
+            code: react
+                ? promoteReactDefaults(source, step.changes, schema)
+                : promoteDefaults(source, step.changes, schema),
             ids,
         };
     }
@@ -434,6 +438,7 @@ export function restructure(
     generate?: (path: string, code: string) => void,
     react = false,
     resolved?: ReadonlyMap<string, string>,
+    schema?: PropSchema,
 ): { entry: EntrySource; code: string; imports: Map<string, string> } {
     if (! Array.isArray(steps) || ! steps.length || steps.length > 60) {
         throw new Error('Review up to 60 template operations at once.');
@@ -455,6 +460,7 @@ export function restructure(
             imports,
             generate,
             !! utilities,
+            schema,
         );
         const next = imports ? imports.sync(code, ids) : code;
         parsed = instrument(

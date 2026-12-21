@@ -168,6 +168,22 @@ function changeLiteral(event: Event, key = '$text', initial = literal.value): vo
     }
 }
 
+const targetSite = computed(() =>
+    entry.value?.sites.find((site) => site.id === templateId(props.child?.id ?? '')),
+);
+const schema = computed(() => (props.child ? targetSite.value?.schema : entry.value?.schema));
+
+const unresolved = computed(() =>
+    Object.entries(schema.value ?? {})
+        .filter(
+            ([name, shape]) =>
+                shape.kind === 'unknown' &&
+                name !== 'children' &&
+                ! definitions.value?.some((field) => field.key === name),
+        )
+        .map(([name]) => name),
+);
+
 const stale = computed(
     () =>
         entry.value &&
@@ -214,7 +230,8 @@ function edit(field: Field, event: Event): void {
     const input = event.target as HTMLInputElement;
 
     if (field.kind === 'number') {
-        update(field.key, Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : undefined);
+        const value = field.options ? Number(input.value) : input.valueAsNumber;
+        update(field.key, Number.isFinite(value) ? value : undefined);
     } else {
         update(field.key, field.kind === 'boolean' ? input.checked : input.value);
     }
@@ -386,7 +403,7 @@ function edit(field: Field, event: Event): void {
       <div
         v-for="f in child && stale ? [] : definitions"
         :key="f.key"
-        v-memo="[key, f.key, f.kind, f.required, f.initial, values[f.key]]"
+        v-memo="[key, f.key, f.kind, f.required, f.initial, f.options, values[f.key]]"
         class="row"
       >
         <MetricField
@@ -453,6 +470,14 @@ function edit(field: Field, event: Event): void {
           <RotateCcw />
         </ToolButton>
       </div>
+      <template v-if="!stale">
+        <p
+          v-if="unresolved.length"
+          class="muted break-words"
+        >
+          {{ $t('unknownInputs') }} {{ $t('dot') }} {{ unresolved.join(', ') }}
+        </p>
+      </template>
       <h4 v-if="!child && styleTarget?.element && !stale">
         {{ $t('rootStyles') }}
       </h4>

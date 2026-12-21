@@ -3,7 +3,13 @@ import type { Links } from './metrics.ts';
 
 export type Kind = 'frame' | 'rect' | 'circle' | 'text' | 'image' | 'card' | 'vue';
 
-export type PropValue = string | number | boolean;
+export type Scalar = string | number | boolean;
+
+export interface PropObject {
+    [name: string]: PropValue;
+}
+
+export type PropValue = Scalar | PropObject | PropValue[];
 
 export interface Instance {
     itemLabels?: Record<string, string>;

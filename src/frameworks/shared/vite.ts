@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 
 import postcss from 'postcss';
 
+import { accepts, type PropSchema } from '../../core/propShape.ts';
 import { normalizedToken, type Theme } from '../../core/theme.ts';
 import { capabilities, isReact } from '../adapter.ts';
 import { planReactImports } from '../react/imports.ts';
@@ -32,6 +33,7 @@ import {
     sourceLocation,
     sourcePath,
 } from './project.ts';
+import { readPropSchema } from './propSchema.ts';
 import { publicImages } from './publicAssets.ts';
 import { canPreview } from './scan.ts';
 import { readStartupFile, startup } from './setup.ts';
@@ -121,8 +123,11 @@ function proposedEntry(
             } // Validated by patchEntry against the literal range.
 
             if (
-                ! Object.hasOwn(site.props ?? {}, key) ||
-                site.props?.[key] !== typeof value ||
+                typeof value === 'object' ||
+                (site.schema?.[key]
+                    ? ! accepts(site.schema[key], value)
+                    : ! Object.hasOwn(site.props ?? {}, key) ||
+                      site.props?.[key] !== typeof value) ||
                 (typeof value === 'number' && ! Number.isFinite(value)) ||
                 (typeof value === 'string' && (value.length > 10000 || value.includes('\0'))) ||
                 site.attrs.filter((attribute) => attribute.key === key).length > 1
@@ -158,6 +163,7 @@ function proposedEntry(
 
     for (const [currentIndex, site] of next.entry.sites.entries()) {
         site.props = entry.sites[currentIndex].props;
+        site.schema = entry.sites[currentIndex].schema;
         site.componentPath = entry.sites[currentIndex].componentPath;
         site.emptySlots = entry.sites[currentIndex].emptySlots;
     }
@@ -582,6 +588,51 @@ export async function buildPreview(
                         return (await this.resolve(specifier, importer, { skipSelf: false }))?.id;
                     };
 
+                    async function parameters(
+                        code: string,
+                        file: string,
+                        exportName?: string,
+                    ): Promise<PropSchema> {
+                        try {
+                            return await readPropSchema(
+                                code,
+                                file,
+                                async (specifier, importer) => {
+                                    const resolved = await resolveModule(specifier, importer);
+
+                                    if (! resolved || ! /\.[jt]sx?$/.test(resolved)) {
+                                        return;
+                                    }
+
+                                    const local = sourcePath(project, resolved);
+
+                                    if (! canPreview(local)) {
+                                        return;
+                                    }
+
+                                    const revision = await sourceDigest(project, local);
+                                    const source = await sourceOf(resolved);
+
+                                    if (hash(source) !== revision) {
+                                        return;
+                                    }
+
+                                    watched.set(local, revision);
+
+                                    if (virtual && ! virtual.has(resolved)) {
+                                        inputs.set(local, revision);
+                                    }
+
+                                    return { source, file: resolved };
+                                },
+                                exportName,
+                            );
+                        } catch {
+                            return {};
+                        }
+                    }
+
+                    const schema = await parameters(text, id);
                     const resolvedVue = react
                         ? undefined
                         : await vueImports(project, text, id, resolveModule);
@@ -622,6 +673,7 @@ export async function buildPreview(
                               },
                               react,
                               resolvedVue,
+                              schema,
                           )
                         : (react ? instrumentReact : instrumentEntry)(
                               text,
@@ -658,6 +710,7 @@ export async function buildPreview(
                         string,
                         {
                             props: ReturnType<typeof declaredProps>;
+                            schema?: PropSchema;
                             componentPath?: string;
                             outlets?: string[];
                         }
@@ -667,6 +720,7 @@ export async function buildPreview(
                         if (! declarations.has(site.name)) {
                             let outlets: string[] | undefined;
                             let props = {};
+                            let childSchema: PropSchema | undefined;
                             let componentPath: string | undefined;
 
                             try {
@@ -680,6 +734,11 @@ export async function buildPreview(
                                 if (react && resolved && isReact(resolved.id)) {
                                     const file = await locate(relative(root, resolved.id));
                                     const childSource = await sourceOf(file);
+                                    childSchema = await parameters(
+                                        childSource,
+                                        file,
+                                        site.importName,
+                                    );
                                     const child = inspectReact(childSource, site.importName);
 
                                     if (child) {
@@ -713,6 +772,7 @@ export async function buildPreview(
                                             file,
                                             resolveModule,
                                         )) ?? componentPath;
+                                    childSchema = await parameters(childSource, file);
                                     props = declaredProps(childSource, undefined, file);
 
                                     if (childSource.includes('<slot')) {
@@ -725,7 +785,12 @@ export async function buildPreview(
                                 /* Leave unresolved imports export-only. */
                             }
 
-                            declarations.set(site.name, { props, componentPath, outlets });
+                            declarations.set(site.name, {
+                                props,
+                                componentPath,
+                                outlets,
+                                schema: childSchema,
+                            });
                         }
 
                         const { outlets, ...declaration } = declarations.get(site.name)!;
@@ -737,6 +802,17 @@ export async function buildPreview(
                             site.props = Object.fromEntries(
                                 fields.map((field) => [field.key, field.kind]),
                             );
+                        }
+
+                        for (const [name, field] of Object.entries(site.schema ?? {})) {
+                            if (
+                                field.kind === 'string' ||
+                                field.kind === 'number' ||
+                                field.kind === 'boolean'
+                            ) {
+                                site.props ??= {};
+                                site.props[name] = field.kind;
+                            }
                         }
 
                         if (site.slotTemplates && outlets?.length) {
@@ -768,6 +844,10 @@ export async function buildPreview(
                         }
                     }
 
+                    result.entry.schema =
+                        result.entry.source === text
+                            ? schema
+                            : await parameters(result.entry.source, id);
                     references.set(path, result.entry.source);
                     original = result.entry;
 

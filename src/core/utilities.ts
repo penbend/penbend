@@ -200,6 +200,8 @@ export function inheritedUtility(
             )
             .sort((first, second) => minWidth(second) - minWidth(first))
             .map((utility) => values[utility.key] ?? utility.current)
-            .find(Boolean) || ''
+            .find(
+                (value): value is string | number | true => typeof value !== 'object' && !! value,
+            ) || ''
     );
 }

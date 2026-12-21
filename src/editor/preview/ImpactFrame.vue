@@ -64,7 +64,7 @@ function send(): void {
             action: 'props',
             compare: true,
             ...props.overrides,
-            values: { ...(props.instance?.values ?? props.values) },
+            values: JSON.parse(JSON.stringify(props.instance?.values ?? props.values ?? {})),
             slots: { ...(props.instance?.slots ?? props.slots) },
             measureComponent: natural.value,
             fillWidth: props.instance?.fillWidth,

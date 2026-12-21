@@ -71,6 +71,8 @@ export default {
     fitAll1: 'Fit all (1)',
     local: 'Local',
     review: 'Review',
+    selectedLayers: 'Selection ({count})',
+    selectionExport: 'Export the selected layers together, preserving their positions.',
     baseScope: 'Base · all widths',
     independentSides: 'Independent {group}',
     uniformSides: 'Show one {group} value',

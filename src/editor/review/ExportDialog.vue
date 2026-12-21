@@ -4,6 +4,7 @@ import { computed, ref } from 'vue';
 
 import { creationName, reactExtension } from '../../core/creation';
 import { forExport, type Layer, type Page } from '../../core/model';
+import { exportSelection } from '../../core/selectionEdits';
 import { isReact } from '../../frameworks/adapter.ts';
 import { exportReact } from '../../frameworks/react/export.ts';
 import { exportPath, exportVue, isolate } from '../../frameworks/vue/export';
@@ -19,11 +20,17 @@ const props = defineProps<{
     page: Page;
     frame?: Layer;
     active: string;
+    selection: string[];
 }>();
 const emit = defineEmits<{ close: []; review: [id: string] }>();
-const component = ref(!! props.frame);
-const target = computed(() => (component.value ? props.frame?.id : undefined));
-const data = computed(() => isolate(forExport(props.page), target.value));
+const multiple = props.selection.length > 1;
+const component = ref(multiple || !! props.frame);
+const exportingSelection = computed(() => multiple && component.value);
+const page = computed(() =>
+    exportingSelection.value ? exportSelection(props.page, props.selection) : props.page,
+);
+const target = computed(() => (component.value && ! multiple ? props.frame?.id : undefined));
+const data = computed(() => isolate(forExport(page.value), target.value));
 const group = props.page.nodes.find((layer) => layer.id === props.active)?.linked;
 const selected = ref(
     group ? props.page.nodes.find((layer) => layer.linked === group)!.id : props.active,
@@ -73,7 +80,7 @@ const drafts = computed(() =>
 const current = computed(
     () => drafts.value.find((draft) => draft.id === selected.value) ?? drafts.value[0],
 );
-const wrapper = ref(false);
+const wrapper = ref(multiple);
 const showDraft = computed(() => ! wrapper.value && current.value);
 const extension = computed(() => {
     const paths = data.value.nodes.flatMap((layer) => (layer.source ? [layer.source.path] : []));
@@ -110,8 +117,8 @@ const output = computed(() => {
 
         const code =
             extension.value === '.vue'
-                ? exportVue(props.page, target.value)
-                : exportReact(props.page, target.value, { path: filename.value, exports });
+                ? exportVue(page.value, target.value)
+                : exportReact(page.value, target.value, { path: filename.value, exports });
 
         return { code, error: drafts.value.find((draft) => draft.error)?.error };
     } catch (currentError) {
@@ -130,6 +137,10 @@ function choose(id: string): void {
 const filename = computed(() => {
     if (showDraft.value) {
         return showDraft.value.name;
+    }
+
+    if (exportingSelection.value) {
+        return 'Selection' + extension.value;
     }
 
     if (! component.value) {
@@ -191,14 +202,14 @@ function download(): void {
         </ToolButton>
       </div>
       <SegmentedControl
-        v-if="frame"
+        v-if="frame || multiple"
         class="mt-3"
       >
         <ToolButton
           :active="component"
           @click="component = true"
         >
-          {{ $t('selectedComponent') }}
+          {{ multiple ? $t('selectedLayers', {count: props.selection.length}) : $t('selectedComponent') }}
         </ToolButton><ToolButton
           :active="!component"
           @click="component = false"
@@ -275,7 +286,16 @@ function download(): void {
         >
           {{ $t('downloadEachDraftAboveAsWellThisWrapper') }}
         </p>
-        <p class="muted mt-2">
+        <p
+          v-if="exportingSelection"
+          class="muted mt-2"
+        >
+          {{ $t('selectionExport') }}
+        </p>
+        <p
+          v-if="!exportingSelection"
+          class="muted mt-2"
+        >
           {{
             component
               ? 'Each text layer becomes a prop with its current text as the default.'

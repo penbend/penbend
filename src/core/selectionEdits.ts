@@ -269,6 +269,25 @@ export function copyLayers(page: Page, ids: string[], measure?: Measure): Clip {
     };
 }
 
+export function exportSelection(page: Page, ids: string[]): Page {
+    const selected = new Set(ids);
+    const roots = ids.filter((id) => {
+        let layer = node(page, id);
+
+        while (layer?.parent) {
+            if (selected.has(layer.parent)) {
+                return false;
+            }
+
+            layer = node(page, layer.parent);
+        }
+
+        return !! layer;
+    });
+
+    return { ...page, nodes: copyLayers(page, roots).nodes };
+}
+
 // Preserve the appearance across canvases without changing existing token definitions.
 function importColor(page: Page, tokens: Page['tokens'], color: string): string {
     const name = /^var\(--([\w-]+)\)$/.exec(color)?.[1];

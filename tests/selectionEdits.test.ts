@@ -15,13 +15,38 @@ import {
 } from '../src/core/model.ts';
 import {
     copyLayers,
+    exportSelection,
     pasteLayers,
     pasteStyle,
     unwrapSelection,
     wrapFlexSelection,
     wrapSelection,
 } from '../src/core/selectionEdits.ts';
+import { exportReact } from '../src/frameworks/react/export.ts';
 import { exportVue, styleFor } from '../src/frameworks/vue/export.ts';
+
+test('selection export preserves nested positions without siblings or duplicate descendants', () => {
+    const page = empty();
+    const parent = add(page, 'frame', 150, 300);
+    const first = add(page, 'frame', 10, 25, parent.id);
+    const child = add(page, 'text', 1, 2, first.id);
+    child.text = 'Inside';
+    const second = add(page, 'frame', 710, 25, parent.id);
+    add(page, 'text', 0, 0, parent.id).text = 'Excluded';
+    const selected = exportSelection(page, [second.id, child.id, first.id]);
+
+    assert.deepEqual(
+        selected.nodes.map((item) => item.id),
+        [first.id, child.id, second.id],
+    );
+    assert.equal(first.parent, parent.id);
+
+    for (const code of [exportReact(selected), exportVue(selected)]) {
+        assert.match(code, /Inside/);
+        assert.doesNotMatch(code, /Excluded/);
+        assert.match(code, /left: 700px/);
+    }
+});
 
 test('grouping nested siblings keeps document order and world positions at both sizes', () => {
     const page = empty();

@@ -39,7 +39,7 @@ import {
 import type { CanvasModal, CanvasSelection, CanvasSession, CanvasTools } from './canvasSession';
 
 interface StylePreview {
-    id: string;
+    ids: string[];
     style: Partial<Layer>;
 }
 
@@ -113,7 +113,7 @@ export function useCanvas(
         return {
             ...projected,
             nodes: projected.nodes.map((item) =>
-                item.id === active.id
+                active.ids.includes(item.id)
                     ? componentHeight({ ...item, ...active.style }, componentHeights)
                     : item,
             ),
@@ -250,7 +250,7 @@ export function useCanvas(
     }
 
     function previewStyle(style?: Partial<Layer>): void {
-        preview.value = style ? { id: selected.value, style } : undefined;
+        preview.value = style ? { ids: selection.value, style } : undefined;
     }
 
     function enterFocus(target: ComponentFocus): void {

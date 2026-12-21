@@ -28,7 +28,7 @@ import { canvasSnapshot } from '../core/canvasFiles';
 import { sizeDescription } from '../core/canvasSizing';
 import { editInstance } from '../core/instanceChanges';
 import { bindMetric, type MetricKey, updateMetric } from '../core/metrics';
-import { children, empty, forExport, node, viewports } from '../core/model';
+import { children, empty, forExport, type Layer, node, viewports } from '../core/model';
 import { capabilities } from '../frameworks/adapter.ts';
 import { createdComponents, type Step } from '../frameworks/vue/structure';
 import { CommandMenu, type DropdownItem, DropdownMenu, SegmentedControl, ToolButton } from '../ui';
@@ -63,6 +63,7 @@ import { frameDropAt, frameStep } from './interactions/frameDrop';
 import { useInlineText } from './interactions/useInlineText';
 import { useTemplateEditing } from './interactions/useTemplateEditing';
 import LayerTree from './layers/LayerTree.vue';
+import { setGeometry } from './layers/useSelection';
 import ImpactDialog from './preview/ImpactDialog.vue';
 import { childViews, horizontalOverflow, keyFor, previewFor, previews } from './preview/session';
 import StructureEditor from './preview/StructureEditor.vue';
@@ -283,6 +284,22 @@ function duplicateChild(): void {
     }
 
     void run({ kind: 'duplicate', id: site.value.id });
+}
+
+const selectedLayers = computed(() => selection.value.map((id) => node(page.value, id)!));
+
+function editSelection(style: Partial<Layer>): void {
+    change((draft) => {
+        for (const id of selection.value) {
+            const item = node(draft, id)!;
+
+            if (style.opacity !== undefined) {
+                item.opacity = style.opacity;
+            } else {
+                setGeometry(item, breakpoint.value, style);
+            }
+        }
+    });
 }
 
 const baseLayer = computed(() => node(basePage.value, selected.value));
@@ -1413,7 +1430,9 @@ const {
       </section>
       <MultiProperties
         v-if="multiple"
-        :count="selection.length"
+        :layers="selectedLayers"
+        @edit="editSelection"
+        @preview="previewStyle"
         @align="align"
         @duplicate="duplicate"
         @remove="remove"
@@ -1600,6 +1619,7 @@ const {
       :react="reactActive"
       :canvas-name="activeCanvas.name"
       :active="selected"
+      :selection="selection"
       :page="basePage"
       :frame="baseLayer?.kind === 'frame' ? baseLayer : undefined"
       @review="review"

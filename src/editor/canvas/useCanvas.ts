@@ -328,10 +328,27 @@ export function useCanvas(
         }
     }
 
+    // Only structural edits that change the selection need a history bookmark.
+    // Keep these local to the session, outside the serialized design.
+    interface Bookmark {
+        before: string[];
+        after: string[];
+    }
+
+    const bookmarks = new WeakMap<Page, Bookmark>();
+
     function change(edit: (draft: Page) => void): void {
+        const before = selection.value;
+        const previous = canvasHistory.value.current;
         const draft = copy(basePage.value);
         edit(draft);
         saveEdit(draft);
+        const after = selection.value;
+        const current = canvasHistory.value.current;
+
+        if (previous !== current && before.join('/') !== after.join('/')) {
+            bookmarks.set(current, { before, after });
+        }
     }
 
     function undo(step: -1 | 1): void {
@@ -339,10 +356,18 @@ export function useCanvas(
         const before = layer.value;
         const primary =
             before?.linked && page.value.nodes.find((item) => item.linked === before.linked);
+        const history = canvasHistory.value;
+        const target = step === -1 ? history.current : history.future.at(-1);
+        const bookmark = target && bookmarks.get(target);
+        const from = step === -1 ? bookmark?.after : bookmark?.before;
+        const to = step === -1 ? bookmark?.before : bookmark?.after;
+        const restore = to && selection.value.join('/') === from?.join('/');
         const group = selectionState.multiple.value;
-        travel(canvasHistory.value, step);
+        travel(history, step);
 
-        if (group) {
+        if (restore) {
+            selectionState.pickMany(to.filter((id) => node(page.value, id)));
+        } else if (group) {
             selectionState.pickMany(selection.value);
         }
 

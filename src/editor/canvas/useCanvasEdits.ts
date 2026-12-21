@@ -245,8 +245,10 @@ export function useCanvasEdits(
             return;
         }
 
-        change((draft) => selection.value.forEach((id) => removeTree(draft, id)));
-        pick('');
+        change((draft) => {
+            selection.value.forEach((id) => removeTree(draft, id));
+            pick('');
+        });
     }
 
     function order(step: -1 | 1): void {

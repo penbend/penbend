@@ -1,5 +1,6 @@
 import { browserKey } from '../../core/browserStorage.ts';
 import { layoutFields } from '../../core/layout.ts';
+import { utilityStops } from '../preview/vueSpacing.ts';
 
 import type { PropValue } from '../../core/model.ts';
 import type { Utility } from '../../core/utilities.ts';
@@ -79,7 +80,7 @@ function exactUtility(
             return value === 'var(--color-' + name.slice(name.indexOf('-') + 1) + ')';
         }
 
-        if (! /^(gap|padding-.+|height|width)$/.test(property)) {
+        if (! /^(gap|padding(?:-.+)?|height|width)$/.test(property)) {
             return false;
         }
 
@@ -105,12 +106,98 @@ function relatedProperties(property: string): string[] {
     return [property, horizontal ? 'padding-inline' : 'padding-block', 'padding'];
 }
 
+export function metricStops(context: Context, property: string): number[] {
+    const field = context.utilities?.find(
+        (candidate) =>
+            candidate.property === property &&
+            (candidate.breakpoint ?? '') === (context.scope ?? ''),
+    );
+
+    if (! field || ! context.spacing || field.shadowed || property in context.values) {
+        return [];
+    }
+
+    const current = String(context.values[field.key] ?? field.current);
+    const important = current.endsWith('!');
+
+    if (! context.scope && ! current && context.preference !== 'tailwind') {
+        const related = relatedProperties(property);
+        const existing = context.utilities?.some(
+            (candidate) =>
+                related.includes(candidate.property) &&
+                (context.values[candidate.key] ?? candidate.current),
+        );
+
+        if (! existing) {
+            return [];
+        }
+    }
+
+    const minimum = property === 'width' || property === 'height' ? 1 : 0;
+    const stops = utilityStops(field, context.spacing).filter(
+        ({ value, size }) => value.endsWith('!') === important && size >= minimum && size <= 9999,
+    );
+    const first = stops[0];
+
+    if (! first || planStyles(context, { [property]: first.size + 'px' }).conflict) {
+        return [];
+    }
+
+    return stops.map(({ size }) => size);
+}
+
 // A gesture may update several properties. Either the whole gesture is safe,
 // or the user chooses the destination before any part enters the draft.
 export function planStyles(context: Context, edits: StyleChanges): Plan {
     const changes: StyleChanges = {};
     const fields = context.utilities ?? [];
     const scope = context.scope ?? '';
+
+    // Change the existing shorthand when all edges are linked. A single
+    // side must still use its own utility so its siblings stay untouched.
+    const sides = ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'];
+    const uniform = sides.every((side) => side in edits && edits[side] === edits['padding-top']);
+    const shorthand = fields.find(
+        (candidate) => candidate.property === 'padding' && (candidate.breakpoint ?? '') === scope,
+    );
+    const narrow = fields.some(
+        (candidate) =>
+            candidate.property.startsWith('padding-') &&
+            (candidate.breakpoint ?? '') === scope &&
+            (context.values[candidate.key] ?? candidate.current),
+    );
+
+    if (uniform && edits['padding-top'] === undefined) {
+        for (const field of fields) {
+            if (
+                /^padding(?:-|$)/.test(field.property) &&
+                (field.breakpoint ?? '') === scope &&
+                field.key in context.values
+            ) {
+                changes[field.key] = undefined;
+            }
+        }
+    } else if (
+        uniform &&
+        shorthand &&
+        ! narrow &&
+        ! shorthand.shadowed &&
+        ! sides.some((side) => side in context.values) &&
+        (scope ||
+            context.values[shorthand.key] ||
+            shorthand.current ||
+            context.preference === 'tailwind')
+    ) {
+        const value = edits['padding-top'];
+        const result = planStyles(context, { padding: value });
+
+        if (result.conflict) {
+            return { ...result, conflict: 'padding-top' };
+        }
+
+        Object.assign(changes, result.changes);
+        edits = Object.fromEntries(Object.entries(edits).filter(([key]) => ! sides.includes(key)));
+    }
 
     for (const [property, value] of Object.entries(edits)) {
         const field = fields.find(

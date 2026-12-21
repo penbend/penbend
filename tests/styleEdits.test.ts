@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { planStyles } from '../src/editor/inspector/styleEdits.ts';
+import { metricStops, planStyles } from '../src/editor/inspector/styleEdits.ts';
 
 const gap = {
     key: 'tw-gap',
@@ -81,10 +81,36 @@ test('base edits protect active variants and never propose an ineffective inline
     );
 });
 
+test('gesture stops preserve CSS priority and the project scale', () => {
+    assert.deepEqual(metricStops(context, 'gap'), [3.25, 6.5]);
+    assert.deepEqual(metricStops({ ...context, values: { gap: '7px' } }, 'gap'), []);
+    assert.deepEqual(metricStops({ ...context, values: { 'tw-gap': 'gap-2!' } }, 'gap'), [6.5]);
+    assert.deepEqual(metricStops({ ...context, stylesheetProperties: ['gap'] }, 'gap'), []);
+    const width = { ...gap, property: 'width', current: 'w-1', choices: ['w-0', 'w-1', 'w-2'] };
+    assert.deepEqual(metricStops({ ...context, utilities: [width] }, 'width'), [3.25, 6.5]);
+});
+
 test('one padding side never rewrites the three others', () => {
     const padding = { ...gap, property: 'padding', key: 'tw-p', current: 'p-1' };
     const side = { ...gap, property: 'padding-left', key: 'tw-pl', current: '', choices: ['pl-2'] };
     const options = { ...context, utilities: [padding, side] };
     assert.deepEqual(planStyles(options, { 'padding-left': '6.5px' }).changes, { 'tw-pl': 'pl-2' });
     assert.equal(planStyles(options, { 'padding-left': '7px' }).conflict, 'padding-left');
+});
+
+test('resetting linked padding clears shorthand and edge edits only at this width', () => {
+    const padding = { ...gap, property: 'padding', key: 'tw-p', current: 'p-1' };
+    const side = { ...gap, property: 'padding-left', key: 'tw-pl', current: '' };
+    const md = { ...padding, breakpoint: 'md', key: 'tw-md-p' };
+    const overrides = { 'tw-p': 'p-6', 'tw-pl': 'pl-2', 'tw-md-p': 'md:p-4' };
+    const options = { ...context, values: overrides, utilities: [padding, side, md] };
+    const changes = planStyles(options, {
+        'padding-left': undefined,
+        'padding-top': undefined,
+        'padding-right': undefined,
+        'padding-bottom': undefined,
+    }).changes!;
+    assert.ok('tw-p' in changes && changes['tw-p'] === undefined);
+    assert.ok('tw-pl' in changes && changes['tw-pl'] === undefined);
+    assert.ok(! ('tw-md-p' in changes));
 });

@@ -331,6 +331,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     assert.equal(await label('Gap').inputValue(), '3');
     assert.equal(await label('Padding left').inputValue(), '12');
 
+    await button('Independent margin').click();
     const marginInput = label('Margin left');
     const marginLabel = marginInput.locator('..').locator('span');
     const marginBox = await marginLabel.boundingBox();
@@ -451,6 +452,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     await inspector.getByText(/overrides gap-6/).waitFor();
     await button('Design properties').click();
     await button('Layout and spacing').click();
+    await button('Independent padding').click();
     await label('Padding left').fill('8');
     await label('Padding left').press('Enter');
     await nav.locator('div.p-4.pl-2').waitFor();

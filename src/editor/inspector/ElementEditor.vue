@@ -5,12 +5,14 @@ import { computed, ref, watch } from 'vue';
 import { typeKeys } from '../../core/appearance';
 import { type ElementStyle } from '../../core/elementStyle';
 import { layoutFields } from '../../core/layout';
-import { type Utility, utilityForCascade } from '../../core/utilities';
+import { minWidth, type Utility, utilityForCascade } from '../../core/utilities';
 import { ColorField, SegmentedControl, SelectControl, ToolButton } from '../../ui';
+import StyleConflict from './_StyleConflict.vue';
 import InlineMetrics from './InlineMetrics.vue';
 import LayoutEditor from './LayoutEditor.vue';
 import {
     loadPreference,
+    metricStops,
     planStyles,
     type Preference,
     savePreference,
@@ -80,6 +82,45 @@ const breakpoints = computed(() => [
 const currentScope = computed(() =>
     props.scope && breakpoints.value.includes(props.scope) ? props.scope : '',
 );
+const styleContext = computed(() => ({
+    ...props,
+    scope: currentScope.value,
+    preference: preference.value,
+}));
+
+const conflict = computed(() => {
+    const plan = pending.value;
+
+    if (! plan) {
+        return;
+    }
+
+    return {
+        property: plan.property,
+        requested: plan.edits[plan.property],
+        applied: props.styleValues[plan.property as keyof ElementStyle],
+        canOverride: plan.canOverride,
+    };
+});
+const metricConflict = computed(
+    () =>
+        conflict.value &&
+        /^(width|height|gap|margin-.+|padding-.+|border-radius|opacity)$/.test(
+            conflict.value.property,
+        ),
+);
+
+function stops(property: string): number[] {
+    return props.inspect ? [] : metricStops(styleContext.value, property);
+}
+
+function scopeLabel(name: string): string {
+    const field = props.utilities?.find((utility) => utility.breakpoint === name);
+    const width = field && minWidth(field);
+
+    return width && width > 0 ? name + ' · ≥ ' + width + ' px' : name;
+}
+
 const visualValues = computed(() => {
     const values = { ...props.values };
 
@@ -106,16 +147,7 @@ function applyStyles(edits?: StyleChanges, preview = false): void {
         return;
     }
 
-    const plan = props.inspect
-        ? { changes: edits }
-        : planStyles(
-              {
-                  ...props,
-                  scope: currentScope.value,
-                  preference: preference.value,
-              },
-              edits,
-          );
+    const plan = props.inspect ? { changes: edits } : planStyles(styleContext.value, edits);
 
     if (preview) {
         emit('previewMetrics', plan.changes);
@@ -239,7 +271,7 @@ function display(key: keyof ElementStyle): string {
     </ToolButton>
   </SegmentedControl>
   <label
-    v-if="(tailwind || (!inspect && currentScope)) && breakpoints.length"
+    v-if="(tailwind || !inspect) && breakpoints.length"
     class="row breakpoint"
     :title="
       currentScope
@@ -254,12 +286,12 @@ function display(key: keyof ElementStyle): string {
       :value="currentScope"
       @change="emit('scope', ($event.target as HTMLSelectElement).value)"
     >
-      <option value="">{{ $t('base') }}</option>
+      <option value="">{{ inspect ? $t('base') : $t('baseScope') }}</option>
       <option
         v-for="name in breakpoints"
         :key="name"
         :value="name"
-      >{{ name }}</option>
+      >{{ inspect ? name : scopeLabel(name) }}</option>
     </SelectControl>
   </label>
   <div
@@ -282,22 +314,12 @@ function display(key: keyof ElementStyle): string {
       {{ $t('useInlineCSS') }}
     </ToolButton>
   </div>
-  <div
-    v-if="pending"
-    class="cascade-note pending"
-    role="status"
-  >
-    {{ $t(pending.canOverride ? 'styleConflict' : 'styleProtected', { property: pending.property }) }}
-    <ToolButton
-      v-if="pending.canOverride"
-      @click="useInline"
-    >
-      {{ $t('useInlineCSS') }}
-    </ToolButton>
-    <ToolButton @click="pending = undefined">
-      {{ $t('cancelChange') }}
-    </ToolButton>
-  </div>
+  <StyleConflict
+    v-if="conflict && (!metricConflict || !expanded)"
+    v-bind="conflict"
+    @apply="useInline"
+    @dismiss="pending = undefined"
+  />
   <LayoutEditor
     v-if="tailwind && !currentScope"
     :fields="tailwind ? utilities : undefined"
@@ -354,9 +376,18 @@ function display(key: keyof ElementStyle): string {
           :values="visualValues"
           :style-values="styleValues"
           :container="!!layout"
+          :stops="stops"
+          :conflict="conflict?.property"
           @preview="applyStyles($event, true)"
           @edit="applyStyles($event)"
-        />
+        >
+          <StyleConflict
+            v-if="conflict"
+            v-bind="conflict"
+            @apply="useInline"
+            @dismiss="pending = undefined"
+          />
+        </InlineMetrics>
       </template>
     </div>
     <TypeControls
@@ -401,9 +432,7 @@ function display(key: keyof ElementStyle): string {
     font-size: 11px;
 }
 .pending {
-    position: sticky;
-    top: 0;
-    z-index: 2;
+    border: 1px solid var(--edge);
     padding: 8px;
     background: var(--surface);
     border-radius: 6px;

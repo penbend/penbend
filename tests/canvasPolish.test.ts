@@ -57,6 +57,9 @@ test('spacing prefers existing axis utilities, handles active breakpoints and re
     assert.equal(spacingField([{ ...padding, shadowed: true }], {}, 'bottom'), undefined);
     assert.equal(spacingChange('top', 38, md, 5).value, 'md:p-8');
     assert.equal(spacingChange('top', 22, md, 5).value, undefined);
+    const fractional = { ...padding, choices: ['p-1', 'p-2'] };
+    assert.equal(spacingChange('top', 4.8, fractional, 3.25).value, 'p-1');
+    assert.equal(spacingChange('top', 4.9, fractional, 3.25).value, 'p-2');
     assert.equal(spacingChange('right', -1).value, '0px');
     assert.equal(spacingChange('gap-y', 32).key, 'gap');
 });

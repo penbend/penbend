@@ -13,15 +13,19 @@ const p = withDefaults(
         min?: number;
         max?: number;
         disabled?: boolean;
+        mixed?: boolean;
+        stops?: number[];
         slider?: boolean;
         precision?: number;
         variant?: 'field' | 'property';
     }>(),
     { min: 0, max: 9999, precision: 0 },
 );
-const emit = defineEmits<{ preview: [value?: number]; edit: [value: number] }>();
+const emit = defineEmits<{ reset: []; preview: [value?: number]; edit: [value: number] }>();
 const { drag, onLabelClick } = useFieldDrag();
 const live = ref<number>();
+// A remeasurement in the iframe may arrive between a keystroke and blur.
+const typing = ref<string>();
 
 function clamp(value: number): number {
     const rounded = p.precision ? Number(value.toFixed(p.precision)) : Math.round(value);
@@ -31,7 +35,8 @@ function clamp(value: number): number {
 
 function cancel(event: KeyboardEvent): void {
     const input = event.target as HTMLInputElement;
-    input.value = String(p.value);
+    typing.value = undefined;
+    input.value = p.mixed ? '' : String(p.value);
     input.blur();
 }
 
@@ -39,11 +44,35 @@ function change(event: Event): void {
     const input = event.target as HTMLInputElement;
     const numericValue = input.valueAsNumber;
 
+    if (! input.value && ! input.validity.badInput) {
+        emit('reset');
+    }
+
     if (Number.isFinite(numericValue)) {
         emit('edit', clamp(numericValue));
     }
 
     input.value = String(Number.isFinite(numericValue) ? clamp(numericValue) : p.value);
+}
+
+function nudge(event: KeyboardEvent): void {
+    if (! p.stops?.length || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) {
+        return;
+    }
+
+    event.preventDefault();
+    const input = event.target as HTMLInputElement;
+    const value = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : p.value;
+    const next =
+        event.key === 'ArrowUp'
+            ? p.stops.find((stop) => stop > value)
+            : p.stops.findLast((stop) => stop < value);
+
+    if (next !== undefined) {
+        typing.value = String(next);
+        input.value = String(next);
+        emit('edit', next);
+    }
 }
 
 function start(event: PointerEvent, slider = false): void {
@@ -68,6 +97,13 @@ function start(event: PointerEvent, slider = false): void {
 
         // A numeric prop can be signed or fractional and has no pixel limits.
         live.value = p.variant === 'property' ? value : clamp(value);
+
+        if (p.stops?.length) {
+            live.value = p.stops.reduce((nearest, stop) =>
+                Math.abs(stop - value) < Math.abs(nearest - value) ? stop : nearest,
+            );
+        }
+
         emit('preview', live.value);
     }
 
@@ -80,7 +116,7 @@ function start(event: PointerEvent, slider = false): void {
         live.value = undefined;
         emit('preview');
 
-        if (! abort && value !== undefined && value !== initial) {
+        if (! abort && value !== undefined && (value !== initial || p.mixed)) {
             emit('edit', value);
         }
     });
@@ -104,10 +140,15 @@ function start(event: PointerEvent, slider = false): void {
         :disabled="disabled"
         :max="max"
         :min="min"
-        :value="live ?? value"
+        :placeholder="mixed ? 'Mixed' : undefined"
+        :value="live ?? typing ?? (mixed ? '' : value)"
         type="number"
         variant="bare"
+        @blur="typing = undefined"
         @change="change"
+        @input="typing = ($event.target as HTMLInputElement).value"
+        @keydown="nudge"
+        @keydown.enter="($event.target as HTMLInputElement).blur()"
         @keydown.esc.stop="cancel"
       />
     </slot>

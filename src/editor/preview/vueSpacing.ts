@@ -128,24 +128,29 @@ export function spacingField(
     }
 }
 
+export function utilityStops(field: Utility, unit = 4): { size: number; value: string }[] {
+    return field.choices
+        .flatMap((value) => {
+            const token = value.replace(/!$/, '').split('-').at(-1);
+            const size = token === 'px' ? 1 : Number(token) * unit;
+
+            return Number.isFinite(size) ? [{ size, value }] : [];
+        })
+        .sort((first, second) => first.size - second.size);
+}
+
 export function spacingChange(
     side: Side,
     desired: number,
     field?: Utility,
     unit = 4,
 ): { key: string; value: string | undefined; label: string } {
-    const px = Math.max(0, Math.min(9999, Math.round(desired)));
-    const stops =
-        field?.choices.flatMap((value) => {
-            const token = value.replace(/!$/, '').split('-').at(-1);
-            const size = token === 'px' ? 1 : Number(token) * unit;
-
-            return Number.isFinite(size) ? [{ size, value }] : [];
-        }) ?? [];
+    const position = Math.max(0, Math.min(9999, desired));
+    const stops = field ? utilityStops(field, unit) : [];
 
     if (field && stops.length) {
         const choice = stops.reduce((first, second) =>
-            Math.abs(first.size - px) <= Math.abs(second.size - px) ? first : second,
+            Math.abs(first.size - position) <= Math.abs(second.size - position) ? first : second,
         );
 
         return {
@@ -154,6 +159,8 @@ export function spacingChange(
             label: choice.value + ' · ' + Number(choice.size.toFixed(2)) + ' px',
         };
     }
+
+    const px = Math.round(position);
 
     return {
         key: side.startsWith('gap') ? 'gap' : 'padding-' + side,

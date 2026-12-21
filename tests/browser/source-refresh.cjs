@@ -5,7 +5,7 @@ const { join, resolve } = require('node:path');
 const test = require('node:test');
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
-async function workspace(t, framework, dirty) {
+async function workspace(t, framework, draft) {
     const { launch, command } = await import('../../src/server/server.ts');
     const { connections } = await import('../../src/server/connections.ts');
     const { createLibrary } = await import('../../src/server/library.ts');
@@ -32,7 +32,8 @@ async function workspace(t, framework, dirty) {
             : '<template><small>' + text + '</small></template>';
     const imports = "import Stamp from '../Stamp." + ext + "'; import '../message.css';";
     const caption = react ? '{caption}' : '{{ caption }}';
-    const body = '<main><h1>Welcome</h1><p>First</p><Stamp /><aside>' + caption + '</aside></main>';
+    const action = draft === 'button' ? '<button id="save">Save</button>' : '';
+    const body = '<main><h1>Welcome</h1>' + action + '<p>First</p><Stamp /><aside>' + caption + '</aside></main>';
     const code = react
         ? imports + 'export default function Message({caption = "Default"}){return ' + body + '}'
         : '<script setup>' +
@@ -60,11 +61,14 @@ async function workspace(t, framework, dirty) {
         path: 'Demo/' + sourcePath,
         values: { caption: 'Instance caption' },
     };
-    if (dirty) {
+    if (draft) {
+        const styleButton = draft === 'button';
         const preview = await command({ action: 'preview', id, path: sourcePath }, config);
         assert.ok(preview.entry, preview.error);
-        const title = preview.entry.elements.find((site) => site.name === 'h1');
-        message.source.nested = { [title.id]: { $text: 'Hello' } };
+        const tag = styleButton ? 'button' : 'h1';
+        const target = preview.entry.elements.find((site) => site.name === tag);
+        const edits = styleButton ? { color: '#ff0000' } : { $text: 'Hello' };
+        message.source.nested = { [target.id]: edits };
     } else {
         setViewport(canvas, message.id, 'all');
         const other = add(canvas, 'vue', 20, 1200);
@@ -92,18 +96,54 @@ async function workspace(t, framework, dirty) {
     });
     await page.goto(host.url + '#file=Demo.penbend');
     await frame(0)
-        .getByText(dirty ? 'Hello' : 'Welcome')
+        .getByText(draft === 'heading' ? 'Hello' : 'Welcome')
         .waitFor();
     await page.locator('.layer-tree').getByText('Message', { exact: true }).first().click();
     return { page, frame, button, builds, source, css, child, code, stamp, sourcePath };
 }
 
 for (const framework of ['Vue', 'React']) {
+    test(framework + ' blocks a style draft when Save is replaced by Delete', async (t) => {
+        const { page, frame, button, source, code } = await workspace(t, framework, 'button');
+        const save = frame(0).locator('button#save');
+        const color = () => save.evaluate(node => getComputedStyle(node).color);
+        assert.equal(await color(), 'rgb(255, 0, 0)');
+        await button('Review').click();
+        const project = page.locator('dialog.project-changes');
+        await project.locator('iframe').first().waitFor();
+        const replacement = code.replace('id="save">Save', 'id="delete">Delete');
+        await fs.writeFile(source, replacement);
+        const latest = project.getByRole('button', { name: 'Review latest source' });
+        await latest.click();
+        const dialog = page.locator('dialog.review');
+        await dialog.locator('p.error, .updated-preview iframe').first().waitFor();
+        assert.equal(await dialog.getByRole('button', { name: /^Apply/ }).count(), 0);
+        assert.match(await dialog.locator('p.error').innerText(), /Save.*changed on disk/);
+        assert.equal(await dialog.locator('.updated-preview').count(), 0);
+        await button('Download proposal').waitFor();
+        await button('Close').click();
+        assert.equal(await color(), 'rgb(255, 0, 0)');
+        assert.equal(await fs.readFile(source, 'utf8'), replacement);
+
+        // When Save returns at another position, follow it and leave Delete alone.
+        const restored = replacement.replace('<p>First</p>', '<button id="save">Save</button>');
+        await fs.writeFile(source, restored);
+        await button('Review latest source').click();
+        const visual = dialog.frameLocator('.updated-preview iframe');
+        await visual.locator('#save[style]').waitFor();
+        assert.equal(await visual.locator('#delete[style]').count(), 0);
+        await dialog.getByRole('button', { name: /^Apply 1 change/ }).click();
+        await dialog.waitFor({ state: 'detached' });
+        const saved = await fs.readFile(source, 'utf8');
+        assert.ok(saved.includes('<button id="delete">Delete</button>'));
+        assert.match(saved, /<button id="save" [^>]*#ff0000[^>]*>Save/);
+    });
+
     test(
         framework +
             ' follows shared source and CSS across linked widths and recovers from build errors',
         async (t) => {
-            const { page, frame, builds, child, css, stamp } = await workspace(t, framework, false);
+            const { page, frame, builds, child, css, stamp } = await workspace(t, framework);
             const other = await frame(3).getByText('Independent').elementHandle();
             const layout = () =>
                 page.locator('.world').evaluate((element) => element.style.transform);
@@ -166,7 +206,7 @@ for (const framework of ['Vue', 'React']) {
             const { page, frame, button, builds, source, sourcePath, code } = await workspace(
                 t,
                 framework,
-                true,
+                'heading',
             );
             const dialog = page.locator('dialog.review');
             const apply = button('Apply 1 change to ' + sourcePath.split('/').pop());

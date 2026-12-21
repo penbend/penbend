@@ -38,21 +38,66 @@ test('status checks only local source inputs and detects replacement, removal an
 });
 
 for (const framework of ['vue', 'react']) {
+    function entry(body: string): ReturnType<typeof instrumentEntry>['entry'] {
+        const markup = '<main>' + body + '</main>';
+
+        if (framework === 'vue') {
+            return instrumentEntry('<template>' + markup + '</template>').entry;
+        }
+
+        return instrumentReact('export default function Info() {return ' + markup + '}').entry;
+    }
+
+    test(framework + ' never transfers a style to a replacement or a different parent', () => {
+        const save = '<button id="save">Save</button>';
+        const base = entry('<section id="files">' + save + '</section>');
+        const button = base.elements.find((site) => site.name === 'button')!;
+        const edits = { [button.id]: { color: '#ff0000' } };
+
+        for (const replacement of [
+            '<button id="delete">Delete</button>',
+            '<button id="save">Delete</button>',
+            '<button id="delete">Save</button>',
+            save + save,
+        ]) {
+            const latest = entry('<section id="files">' + replacement + '</section>');
+            assert.throws(() => reconcile(base, latest, edits), /Save/, replacement);
+        }
+
+        const moved = entry('<section id="trash">' + save + '</section>');
+        assert.throws(() => reconcile(base, moved, edits), /Save/);
+    });
+
+    test(framework + ' refuses a move between indistinguishable parents', () => {
+        const save = '<section><button>Save</button></section>';
+        const empty = '<section></section>';
+        const base = entry(save + empty);
+        const button = base.elements.find((site) => site.name === 'button')!;
+        const edits = { [button.id]: { color: '#ff0000' } };
+        assert.throws(() => reconcile(base, entry(empty + save), edits), /Save/);
+    });
+
+    test(
+        framework + ' matches a reordered button by its full contents, including nested labels',
+        () => {
+            const save = '<button><span>Save</span></button>';
+            const remove = '<button><span>Delete</span></button>';
+            const base = entry(save + remove);
+            const first = base.elements.find((site) => site.name === 'button')!;
+            const edits = { [first.id]: { color: '#ff0000' } };
+            const latest = entry(remove + save);
+            const plan = reconcile(base, latest, edits);
+            const written = patchEntry(latest, plan.edits).code;
+            assert.ok(written.includes(remove));
+            assert.match(written, /<button [^>]*#ff0000[^>]*><span>Save/);
+            assert.throws(() => reconcile(base, entry(remove + remove), edits), /button/);
+        },
+    );
+
     test(
         framework +
             ' reapplies a disjoint edit and refuses overlapping, missing or ambiguous targets',
         () => {
-            function entry(body: string): ReturnType<typeof instrumentEntry>['entry'] {
-                const markup = '<main>' + body + '</main>';
-
-                if (framework === 'vue') {
-                    return instrumentEntry('<template>' + markup + '</template>').entry;
-                }
-
-                return instrumentReact('export default function Info() {return ' + markup + '}')
-                    .entry;
-            }
-
             const base = entry('<h1>Welcome</h1><p>First</p>');
             const title = base.elements.find((site) => site.name === 'h1')!;
             const edits = { [title.id]: { $text: 'Hello' } };

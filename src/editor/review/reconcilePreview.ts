@@ -5,6 +5,7 @@ import {
     targets,
 } from '../../frameworks/shared/nested';
 import { type Structure, templateDiff } from '../../frameworks/shared/structure';
+import { matchSites } from '../preview/componentUsage';
 import { keyFor, type Preview } from '../preview/session';
 import { buildVariant, type Proposal, reviewVite } from '../preview/vite';
 import { reconcile } from './reconcile';
@@ -25,40 +26,23 @@ function updateStructure(structure: Structure, base: Preview, latest: Preview): 
 
     const before = targets(base.entry!);
     const after = targets(latest.entry!);
-    const ids = new Map<string, string>();
+    const positions = matchSites(base.entry!, latest.entry!);
 
-    function region(entry: EntrySource, site: ReturnType<typeof targets>[number]): string {
-        const literal = site.element?.text ?? site.slotText;
-        const end =
-            site.tree?.close ??
-            site.componentEnd ??
-            (literal?.kind === 'literal' ? literal.end : site.insert);
-
-        return entry.source.slice(site.start, end);
-    }
-
-    for (const [index, site] of before.entries()) {
-        const next = after[index];
+    // A structural operation also depends on the surrounding order. A unique
+    // element that moved may now have a different neighbour or destination.
+    function match(id: string): string {
+        const position = positions.get(id);
 
         if (
-            next &&
-            site.name === next.name &&
-            site.tree?.parent === next.tree?.parent &&
-            region(base.entry!, site) === region(latest.entry!, next) &&
-            before.length === after.length
+            position === undefined ||
+            before.length !== after.length ||
+            before[position].id !== id ||
+            before[position].tree?.parent !== after[position].tree?.parent
         ) {
-            ids.set(site.id, next.id);
-        }
-    }
-
-    function match(id: string): string {
-        const target = ids.get(id);
-
-        if (! target) {
             throw new Error('The template target changed. Keep the draft or download a copy.');
         }
 
-        return target;
+        return after[position].id;
     }
 
     return {

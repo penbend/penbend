@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n';
 import { paddingReading } from '../../core/elementStyle';
 import { layoutFields } from '../../core/layout';
 import { inheritedUtility, type Utility } from '../../core/utilities';
-import { ColorSwatch, SelectControl, ToolButton } from '../../ui';
+import { ColorSwatch, SelectControl, ToolButton } from '../controls';
 import { vOptionPreview } from '../review/optionPreview';
 
 import type { ElementStyle } from '../../core/elementStyle';
@@ -24,7 +24,7 @@ const emit = defineEmits<{
     edit: [key: string, value?: string];
 }>();
 // Assign known CSS properties once and keep any future utilities reachable.
-const folded = ref<Record<string, boolean>>({});
+const folded = ref<Record<string, boolean>>({ Other: true });
 const groups = computed(() => {
     const sections = new Map<string, Utility[]>();
 
@@ -134,7 +134,7 @@ function currentClass(field: Utility): string {
 // The empty option removes a draft or inherits the cascade. Its label is
 // informational. Never pass measured pixels back as a class name.
 function emptyLabel(field: Utility): string {
-    if (field.breakpoint) {
+    if (field.breakpoint || field.state) {
         const inherited = inheritedUtility(field, props.all ?? [], props.values);
 
         return inherited ? '↳ ' + inherited : t('inherited');
@@ -170,7 +170,7 @@ function emptyLabel(field: Utility): string {
       role="group"
       :aria-label="group.name"
     >
-      <h4>
+      <h4 v-if="group.name !== 'Other'">
         <ToolButton
           class="fold"
           :aria-expanded="!folded[group.name]"
@@ -179,9 +179,16 @@ function emptyLabel(field: Utility): string {
           {{ group.name }}<ChevronRight />
         </ToolButton>
       </h4>
+      <ToolButton
+        v-if="group.name === 'Other'"
+        class="fold"
+        :aria-expanded="!folded.Other"
+        @click="folded.Other = !folded.Other"
+      >
+        {{ $t('detailedStyles') }}<ChevronRight />
+      </ToolButton>
       <div
-        v-for="field in group.items"
-        v-show="!folded[group.name]"
+        v-for="field in folded[group.name] ? [] : group.items"
         :key="field.key"
         class="utility"
       >
@@ -191,7 +198,7 @@ function emptyLabel(field: Utility): string {
         >
           <span :title="field.label">{{ field.label.split(' · ').at(-1) }}</span>
           <ToolButton
-            v-if="field.key in values || (field.breakpoint && field.current)"
+            v-if="field.key in values || ((field.breakpoint || field.state) && field.current)"
             variant="icon"
             :tooltip="'Reset ' + (field.current || field.label)"
             @click="emit('edit', field.key, field.key in values ? undefined : '')"
@@ -214,7 +221,7 @@ function emptyLabel(field: Utility): string {
             @change="select(field, $event)"
           >
             <option
-              v-if="field.breakpoint || !field.current"
+              v-if="field.breakpoint || field.state || !field.current"
               value=""
             >
               {{ emptyLabel(field) }}
@@ -237,7 +244,7 @@ function emptyLabel(field: Utility): string {
               "
               :value="name"
             >
-              {{ name }}
+              {{ field.state ? name.split(':').at(-1) : name }}
             </option>
           </SelectControl>
         </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { templateDiff } from '../../frameworks/vue/structure';
+import type { templateDiff } from '../../frameworks/shared/structure';
 
 defineProps<{ changes: ReturnType<typeof templateDiff> }>();
 </script>

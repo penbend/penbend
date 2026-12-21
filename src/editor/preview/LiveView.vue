@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { CircleAlert, Unlink } from '@lucide/vue';
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, inject, onUnmounted, ref, watch } from 'vue';
 
 import { readTextHits, type TextHit, textTarget } from '../../core/directText';
 import { previewEdits } from '../../core/utilities';
-import { Skeleton } from '../../ui';
-import { hexColor } from '../../ui/composables/color';
-import { inspectionFrames } from './boxModel';
+import { hexColor, Skeleton } from '../controls';
+import { chosenFonts, usePreviewFonts } from '../fonts/preview';
+import { inspectionFrames } from '../inspector/boxModel';
 import {
     childViews,
     componentHeights,
@@ -24,6 +24,7 @@ import {
     type SlotBox,
     slotPositions,
 } from './session';
+import { componentPreview, filterDrafts, markers } from './useComponentPreview';
 import { buildVariant, sharedDocument } from './vite';
 
 import type { Instance, Layer } from '../../core/model';
@@ -45,20 +46,58 @@ const props = defineProps<{
 const key = computed(() => keyFor(props.source));
 const emit = defineEmits<{ ready: []; error: [message: string] }>();
 const preview = computed(() => props.candidate ?? previewFor(props.source));
-const composed = ref('');
-const dependencies = computed(
+const controller = inject(componentPreview, null);
+const shared = controller?.active;
+const scope = computed(() => (shared?.value?.owner === props.layerId ? shared.value : undefined));
+const scopedLayer = computed(() => scope.value?.definition.id);
+const occurrence = computed(
     () =>
-        props.definitions?.filter(
-            (layer) =>
-                (layer.source?.structure || Object.keys(layer.source?.nested ?? {}).length) &&
-                layer.source?.vite === props.source.vite &&
-                preview.value?.dependencies?.includes(
-                    layer.source!.path.split('/').slice(1).join('/'),
-                ),
-        ) ?? [],
+        scope.value &&
+        childViews.get(props.layerId)?.find((child) => child.id === scope.value?.site),
+);
+const overlay = computed(() => {
+    const use = occurrence.value;
+
+    if (! use) {
+        return scopedLayer.value ? { display: 'none' } : undefined;
+    }
+
+    return { left: use.x + 'px', top: use.y + 'px', width: use.w + 'px', height: use.h + 'px' };
+});
+
+// A positioned icon can precede the field it covers in source order. Keep
+// the layer tree in template order and put floating hit areas on top.
+const hitAreas = computed(() => {
+    if (shared?.value && ! scope.value) {
+        return [];
+    }
+
+    const children = childViews.get(scopedLayer.value ?? props.layerId) ?? [];
+    const floating = children.filter((child) => child.element?.floating);
+
+    if (! floating.length) {
+        return children;
+    }
+
+    return children.filter((child) => ! child.element?.floating).concat(floating);
+});
+const composed = ref('');
+const drafts = computed(() => filterDrafts(preview.value, props.source, props.definitions));
+const dependencies = computed(() => drafts.value.compatible);
+const request = computed(() => scope.value && markers(scope.value, dependencies.value));
+watch(
+    () => drafts.value.blocked.join(', '),
+    (names) => {
+        if (names) {
+            controller?.toast(names + ' changed on disk. Your draft is still in Review.');
+        }
+    },
+    { immediate: true },
 );
 const doc = computed(() => composed.value || preview.value?.document);
 const frame = ref<HTMLIFrameElement>();
+const fonts = inject(chosenFonts);
+const updateFonts = usePreviewFonts(frame);
 const slotHits = ref<TextHit[]>([]);
 const error = ref('');
 const ready = ref(false);
@@ -123,6 +162,35 @@ watch(error, (value) => {
 });
 let timer = 0;
 
+function sendScope(): void {
+    if (ready.value) {
+        frame.value?.contentWindow?.postMessage(
+            { action: 'scope', scope: request.value, styles: drafts.value.styles },
+            '*',
+        );
+    }
+}
+
+// A recompiled definition gets its new markers on ready. Sending them to the
+// previous document would clear the selection while Vite is still working.
+watch(
+    [
+        () => scope.value?.site,
+        () => request.value?.token,
+        () => JSON.stringify(drafts.value.styles),
+    ],
+    ([site, token], [previousSite, previousToken]) => {
+        if (site !== previousSite || token === previousToken) {
+            sendScope();
+        }
+    },
+);
+watch(scopedLayer, (current, _previous, cleanup) => {
+    if (current) {
+        cleanup(() => childViews.delete(current));
+    }
+});
+
 function send(): void {
     if (! ready.value) {
         return;
@@ -144,6 +212,7 @@ function send(): void {
     frame.value?.contentWindow?.postMessage(
         {
             action: 'props',
+            fonts: Array.from(fonts ?? []),
             media: [
                 ...new Set(
                     preview.value?.entry?.elements.flatMap(
@@ -180,6 +249,7 @@ function receive(event: MessageEvent): void {
         return;
     }
 
+    updateFonts(event.data);
     clearTimeout(timer);
 
     if (typeof event.data.error === 'string') {
@@ -269,6 +339,34 @@ function receive(event: MessageEvent): void {
 
         childViews.set(props.layerId, children);
 
+        const active = scope.value;
+        const use = occurrence.value;
+        const source = active?.definition.source;
+        const definition = source && previewFor(source)?.entry;
+
+        if (
+            active &&
+            use &&
+            definition &&
+            event.data.scope === request.value?.token &&
+            Array.isArray(event.data.definition)
+        ) {
+            const local = readChildren(definition, event.data.definition, event.data.media);
+
+            for (const child of local) {
+                inspectionFrames.set(child, frame.value);
+                child.x -= use.x;
+                child.y -= use.y;
+
+                for (const hit of child.texts) {
+                    hit.x -= use.x;
+                    hit.y -= use.y;
+                }
+            }
+
+            childViews.set(active.definition.id, local);
+        }
+
         return;
     }
 
@@ -283,6 +381,10 @@ function receive(event: MessageEvent): void {
     ready.value = true;
     emit('ready');
     send();
+
+    if (scope.value || Object.keys(drafts.value.styles).length) {
+        sendScope();
+    }
 }
 
 watch(
@@ -310,11 +412,20 @@ watch(
     { immediate: true },
 );
 watch(
-    [preview, () => JSON.stringify(dependencies.value)],
+    [
+        preview,
+        () =>
+            JSON.stringify(
+                dependencies.value.map(({ source, definitionVersion }) => [
+                    source,
+                    definitionVersion,
+                ]),
+            ),
+    ],
     ([base], _, cleanup) => {
-        composed.value = '';
-
         if (! base || ! dependencies.value.length) {
+            composed.value = '';
+
             return;
         }
 
@@ -398,36 +509,42 @@ watch(
     tabindex="-1"
   />
   <div
-    v-for="c in childViews.get(layerId)"
-    :key="c.id"
-    :data-child="c.id"
-    class="site"
-    :class="{ targeted: hoverChild === c.id }"
-    :data-site-name="c.name"
-    :title="hoverChild === c.id ? c.name : undefined"
-    :style="{ left: c.x + 'px', top: c.y + 'px', width: c.w + 'px', height: c.h + 'px' }"
+    :class="scopedLayer ? 'shared-use' : 'contents'"
+    :style="overlay"
+    :data-layer="scopedLayer"
   >
-    <template
-      v-for="(hit, i) in c.texts"
-      :key="i"
+    <div
+      v-for="c in hitAreas"
+      :key="c.id"
+      :data-child="c.id"
+      class="site"
+      :class="{ targeted: hoverChild === c.id }"
+      :data-site-name="c.name"
+      :title="hoverChild === c.id ? c.name : undefined"
+      :style="{ left: c.x + 'px', top: c.y + 'px', width: c.w + 'px', height: c.h + 'px' }"
     >
-      <span
-        v-if="textTarget(c, hit, fields.get(key) ?? [])"
-        :data-text-index="i"
-        :data-page-slot="!c.element && hit.key.startsWith('$') ? hit.key : undefined"
-        :title="hoverChild === c.id ? 'Double-click to edit text' : undefined"
-        class="text-hit"
-        :style="{
-          left: hit.x - c.x + 'px',
-          top: hit.y - c.y + 'px',
-          width: hit.w + 'px',
-          height: hit.h + 'px',
-        }"
-      />
-    </template>
+      <template
+        v-for="(hit, i) in c.texts"
+        :key="i"
+      >
+        <span
+          v-if="textTarget(c, hit, fields.get(key) ?? [])"
+          :data-text-index="i"
+          :data-page-slot="!c.element && hit.key.startsWith('$') ? hit.key : undefined"
+          :title="hoverChild === c.id ? 'Double-click to edit text' : undefined"
+          class="text-hit"
+          :style="{
+            left: hit.x - c.x + 'px',
+            top: hit.y - c.y + 'px',
+            width: hit.w + 'px',
+            height: hit.h + 'px',
+          }"
+        />
+      </template>
+    </div>
   </div>
   <span
-    v-for="hit in slotHits"
+    v-for="hit in shared ? [] : slotHits"
     :key="hit.key"
     :data-slot-name="hit.key"
     :data-font-size="hit.size"
@@ -481,10 +598,12 @@ watch(
 iframe.editing-text {
     pointer-events: auto;
 }
-iframe.editing-text ~ .site,
+iframe.editing-text ~ .shared-use,
+iframe.editing-text ~ .contents,
 iframe.editing-text ~ .text-hit {
     pointer-events: none;
 }
+.shared-use,
 .site {
     position: absolute;
 }

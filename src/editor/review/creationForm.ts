@@ -1,5 +1,5 @@
 import { type Creation, creationName } from '../../core/creation';
-import { insertionFields } from '../interactions/usePageInsertion';
+import { insertionFields } from './usePageInsertion';
 
 import type { Layer } from '../../core/model';
 

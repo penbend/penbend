@@ -23,7 +23,8 @@ import {
     wrapSelection,
 } from '../src/core/selectionEdits.ts';
 import { exportReact } from '../src/frameworks/react/export.ts';
-import { exportVue, styleFor } from '../src/frameworks/vue/export.ts';
+import { styleFor } from '../src/frameworks/shared/export.ts';
+import { exportVue } from '../src/frameworks/vue/export.ts';
 
 test('selection export preserves nested positions without siblings or duplicate descendants', () => {
     const page = empty();

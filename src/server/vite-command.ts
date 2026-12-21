@@ -6,9 +6,11 @@ import { componentInputs } from '../frameworks/shared/creation.ts';
 import { linkedSource, type SourceLink } from '../frameworks/shared/project.ts';
 import { renderShared } from '../frameworks/shared/vite.ts';
 import {
+    applyDeclaration,
     applyPreview,
     applyTheme,
     indexProject,
+    reviewDeclaration,
     reviewPreview,
     SourceConflict,
     viteProject,
@@ -118,7 +120,7 @@ try {
         let result;
 
         if (
-            ['create', 'apply', 'theme', 'batch'].includes(action) &&
+            ['create', 'apply', 'theme', 'batch', 'rule-apply'].includes(action) &&
             (await pendingChanges(project, storage))
         ) {
             throw new SourceConflict(
@@ -133,6 +135,23 @@ try {
         }
 
         switch (action) {
+            case 'rule':
+                {
+                    const { baseline, preview, fingerprint } = await reviewDeclaration(
+                        project,
+                        input,
+                    );
+                    result = {
+                        baseline,
+                        preview: { css: preview.css, js: preview.js },
+                        fingerprint,
+                    };
+                }
+
+                break;
+            case 'rule-apply':
+                result = await applyDeclaration(project, input, fingerprint, canWrite);
+                break;
             case 'status':
                 result = { revisions: await sourceStatus(project, input.paths) };
                 break;

@@ -25,7 +25,8 @@ import {
 } from '../core/model.ts';
 import { isReact } from '../frameworks/adapter.ts';
 import { exportReact } from '../frameworks/react/export.ts';
-import { exportVue, styleFor, variables } from '../frameworks/vue/export.ts';
+import { styleFor, variables } from '../frameworks/shared/export.ts';
+import { exportVue } from '../frameworks/vue/export.ts';
 import { registry, validate } from './tools.ts';
 
 import type { DesignDoc } from '../core/document.ts';

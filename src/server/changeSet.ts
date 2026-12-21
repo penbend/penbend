@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { relative } from 'node:path';
 
+import { googleImport } from '../core/googleFonts.ts';
 import { normalizedToken } from '../core/theme.ts';
+import { family } from '../core/typography.ts';
 import { frameFiles } from '../frameworks/shared/creation.ts';
 import { componentFile, linkedSource, sourceLocation } from '../frameworks/shared/project.ts';
 import { patchTheme } from '../frameworks/shared/theme.ts';
@@ -15,9 +17,9 @@ import {
     SourceConflict,
 } from '../frameworks/shared/vite.ts';
 
+import type { NestedValues } from '../frameworks/shared/nested.ts';
+import type { Structure } from '../frameworks/shared/structure.ts';
 import type { CompiledPreview } from '../frameworks/shared/vite.ts';
-import type { NestedValues } from '../frameworks/vue/nested.ts';
-import type { Structure } from '../frameworks/vue/structure.ts';
 
 export interface Proposal {
     path: string;
@@ -163,6 +165,7 @@ export function patchFile(path: string, before: string | null, after: string): s
 }
 
 export interface ThemeProposal {
+    fonts?: string[];
     path: string;
     version: string;
     edits: Record<string, string>;
@@ -295,7 +298,37 @@ export async function reviewChanges(
             throw new SourceConflict('Stylesheet changed. Refresh and review again.');
         }
 
-        const code = patchTheme(before, theme.edits);
+        let code = before;
+
+        if (Object.keys(theme.edits).length || ! theme.fonts?.length) {
+            code = patchTheme(before, theme.edits);
+        }
+
+        if (theme.fonts?.length) {
+            const selected = new Set(
+                proposals.flatMap(({ edits }) =>
+                    Object.values(edits).map((edit) => {
+                        const font = edit['font-family'];
+
+                        return typeof font === 'string' ? family(font) : undefined;
+                    }),
+                ),
+            );
+
+            if (
+                ! Array.isArray(theme.fonts) ||
+                theme.fonts.length > 100 ||
+                theme.fonts.some((font) => ! selected.has(font))
+            ) {
+                throw new Error('Choose a font from the reviewed changes.');
+            }
+
+            const imports = [...new Set(theme.fonts)].map(googleImport);
+            const newline = before.includes('\r\n') ? '\r\n' : '\n';
+            const header = /^(?:\uFEFF)?(?:@charset "[^"]+";\s*)?/i.exec(code)![0];
+            code = header + imports.join(newline) + newline + code.slice(header.length);
+        }
+
         stylesheet = {
             path,
             originalVersion: theme.version,

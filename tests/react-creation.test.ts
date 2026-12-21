@@ -12,8 +12,8 @@ import { add, empty } from '../src/core/model.ts';
 import { exportReact } from '../src/frameworks/react/export.ts';
 import { reactComponent } from '../src/frameworks/react/inspect.ts';
 import { componentInputs, frameFiles } from '../src/frameworks/shared/creation.ts';
+import { exportPath } from '../src/frameworks/shared/export.ts';
 import { buildPreview, SourceConflict, viteProject } from '../src/frameworks/shared/vite.ts';
-import { exportPath } from '../src/frameworks/vue/export.ts';
 import { read } from '../src/mcp/canvas.ts';
 import {
     createFiles,

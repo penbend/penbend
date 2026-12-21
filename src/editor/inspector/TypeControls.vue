@@ -11,15 +11,17 @@ import {
     Strikethrough,
     Underline,
 } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 
-import { fonts, type TypeKey, typeKeys } from '../../core/appearance';
-import { ControlGroup, InputControl, SegmentedControl, SelectControl, ToolButton } from '../../ui';
-import { useFieldDrag } from '../../ui/composables/useInspectorDrag';
+import { type TypeKey, typeKeys } from '../../core/typography';
+import { MetricField, SegmentedControl, SelectControl, ToolButton } from '../controls';
+import FontPicker from '../fonts/FontPicker.vue';
 import { vOptionPreview } from '../review/optionPreview';
+import { type DesignValues, metricLabel } from './designValues';
 
 const p = defineProps<{
     values: Partial<Record<TypeKey, string>>;
+    design?: DesignValues;
     overrides?: Record<string, unknown>;
 }>();
 const emit = defineEmits<{
@@ -28,12 +30,6 @@ const emit = defineEmits<{
     preview: [key: TypeKey, value?: string];
 }>();
 const changed = computed(() => typeKeys.filter((key) => p.overrides && key in p.overrides));
-const family = computed(() => {
-    const raw = p.values['font-family'] || 'Inherited';
-    const first = raw.split(',')[0].trim().replaceAll('"', '');
-
-    return fonts.includes(first) ? first : raw;
-});
 const weights = [
     'Thin',
     'Extra light',
@@ -61,87 +57,50 @@ const measures = [
     ['letter-spacing', 'Letter spacing', MoveHorizontal, -100, 100, 0.1],
 ] as const;
 
-type Metric = (typeof measures)[number];
+function unitless(key: TypeKey): boolean {
+    const source = p.design?.source[key];
 
-const active = ref<{ key: TypeKey; value: string }>();
-// A preview can remeasure the previous edit while the next field is still focused.
-const typing = ref<{ key: TypeKey; value: string }>();
-
-function recordInput(key: TypeKey, event: Event): void {
-    typing.value = { key, value: (event.target as HTMLInputElement).value };
+    return key === 'line-height' && !! source && /^\d+(?:\.\d+)?$/.test(source);
 }
 
-function pixels(key: TypeKey): number | '' {
-    const value = active.value?.key === key ? active.value.value : p.values[key];
+function expression(key: TypeKey): string | undefined {
+    const raw = p.design?.source[key];
 
-    return value?.endsWith('px') ? Number(parseFloat(value).toFixed(2)) : '';
+    return unitless(key) || raw === 'inherit' ? undefined : metricLabel(raw);
 }
 
-function bounded(amount: number, metric: Metric): string {
-    return Number(Math.max(metric[3], Math.min(metric[4], amount)).toFixed(2)) + 'px';
+function inherited(key: TypeKey): boolean {
+    return !! p.design?.inherited.has(key) || p.design?.source[key] === 'inherit';
 }
 
-function enter(metric: Metric, event: Event): void {
-    const key = metric[0];
-    const input = event.target as HTMLInputElement;
-
-    if (! input.value) {
-        if (p.overrides) {
-            emit('reset', [key]);
-        } else if (key !== 'font-size') {
-            emit('edit', key, '');
-        } else {
-            input.value = String(pixels(key));
-        }
-
-        return;
+function amount(key: TypeKey): number | undefined {
+    if (unitless(key)) {
+        return Number(p.design?.source[key]);
     }
 
-    const value = bounded(input.valueAsNumber, metric);
-    input.value = String(parseFloat(value));
-    emit('edit', key, value);
+    const value = p.values[key];
+
+    return value?.endsWith('px') ? Number(parseFloat(value).toFixed(2)) : undefined;
+}
+
+function defaultAmount(key: TypeKey): number {
+    return key === 'line-height' ? (amount('font-size') ?? 0) * 1.2 : 0;
+}
+
+function formatMetric(key: TypeKey, value: number): string {
+    return unitless(key) ? String(value) : value + 'px';
+}
+
+function resetMetric(key: TypeKey): void {
+    if (p.overrides) {
+        emit('reset', [key]);
+    } else if (key !== 'font-size') {
+        emit('edit', key, '');
+    }
 }
 
 function select(key: TypeKey, event: Event): void {
     emit('edit', key, (event.target as HTMLSelectElement).value);
-}
-
-const { drag, onLabelClick } = useFieldDrag();
-
-function scrub(event: PointerEvent, metric: Metric): void {
-    const key = metric[0];
-    const initial = pixels(key) || (key === 'line-height' ? Number(pixels('font-size')) * 1.2 : 0);
-
-    function move(ev: PointerEvent): void {
-        if (ev.pointerId !== event.pointerId) {
-            return;
-        }
-
-        const deltaX = ev.clientX - event.clientX;
-
-        if (! active.value && Math.abs(deltaX) < 2) {
-            return;
-        }
-
-        const value = bounded(initial + Math.round(deltaX / 2) * metric[5], metric);
-        active.value = { key, value };
-        emit('preview', key, value);
-    }
-
-    drag(event, move, (abort) => {
-        const final = active.value;
-        active.value = undefined;
-
-        if (! final) {
-            return;
-        }
-
-        emit('preview', key);
-
-        if (! abort && parseFloat(final.value) !== initial) {
-            emit('edit', key, final.value);
-        }
-    });
 }
 </script>
 <template>
@@ -159,34 +118,18 @@ function scrub(event: PointerEvent, metric: Metric): void {
         <RotateCcw />
       </ToolButton>
     </div>
-    <SelectControl
-      v-option-preview="(v) => emit('preview', 'font-family', v)"
-      :aria-label="$t('font')"
-      :title="family"
-      :value="family"
-      @change="select('font-family', $event)"
-    >
-      <option
-        v-if="!fonts.includes(family)"
-        disabled
-        :value="family"
-      >
-        {{ family.split(',')[0].replaceAll('"', '') }}
-      </option>
-      <option
-        v-for="name in fonts"
-        :key="name"
-        :data-divider="name === 'system-ui' || name === 'Courier New' ? '' : undefined"
-        :style="{ fontFamily: name }"
-        :value="name"
-      >
-        {{ name }}
-      </option>
-    </SelectControl>
+    <FontPicker
+      :label="$t('font')"
+      :value="values['font-family']"
+      :inherited="inherited('font-family')"
+      @select="emit('edit', 'font-family', $event)"
+      @preview="emit('preview', 'font-family', $event)"
+    />
     <div class="type-grid">
       <SelectControl
         v-option-preview="(v) => emit('preview', 'font-weight', v)"
         :aria-label="$t('fontWeight')"
+        :class="{ inherited: inherited('font-weight') }"
         :value="values['font-weight']"
         @change="select('font-weight', $event)"
       >
@@ -205,36 +148,35 @@ function scrub(event: PointerEvent, metric: Metric): void {
           {{ w }}
         </option>
       </SelectControl>
-      <ControlGroup
-        v-for="metric in measures"
-        :key="metric[0]"
-        v-memo="[pixels(metric[0]), changed.includes(metric[0]), active?.key]"
-        :class="{ changed: changed.includes(metric[0]) || active?.key === metric[0] }"
+      <MetricField
+        v-for="[key, label, icon, min, max, step] in measures"
+        :key="key"
+        :label="label"
+        :changed="changed.includes(key)"
+        :inherited="inherited(key)"
+        :expression="expression(key)"
+        :empty="amount(key) === undefined"
+        :value="amount(key) ?? defaultAmount(key)"
+        :placeholder="key === 'letter-spacing' ? '0' : 'Auto'"
+        :min="unitless(key) ? 0.01 : min"
+        :max="unitless(key) ? 99 : max"
+        :step="unitless(key) ? 0.01 : step"
+        :precision="unitless(key) ? 3 : 2"
+        :pixels-per-step="2"
+        :unit="unitless(key) ? '×' : $t('px')"
+        @edit="emit('edit', key, formatMetric(key, $event))"
+        @preview="emit('preview', key, $event === undefined ? undefined : formatMetric(key, $event))"
+        @reset="resetMetric(key)"
       >
-        <i
-          class="type-drag"
-          :title="metric[1] + ' · Drag to adjust'"
-          @pointerdown.left.prevent="scrub($event, metric)"
-          @click="onLabelClick"
-        >
-          <component :is="metric[2]" />
-        </i>
-        <InputControl
-          variant="bare"
-          type="number"
-          :aria-label="metric[1]"
-          :title="metric[1]"
-          :min="metric[3]"
-          :max="metric[4]"
-          :step="metric[5]"
-          :value="typing?.key === metric[0] ? typing.value : pixels(metric[0])"
-          :placeholder="metric[0] === 'letter-spacing' ? '0' : 'Auto'"
-          @input="recordInput(metric[0], $event)"
-          @change="enter(metric, $event)"
-          @blur="typing = undefined"
-        />
-        <small>{{ $t('px') }}</small>
-      </ControlGroup>
+        <template #label>
+          <i
+            class="type-drag"
+            :title="label + ' · Drag to adjust'"
+          >
+            <component :is="icon" />
+          </i>
+        </template>
+      </MetricField>
     </div>
     <div class="type-grid">
       <SegmentedControl>
@@ -282,6 +224,10 @@ function scrub(event: PointerEvent, metric: Metric): void {
 .type-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.type-grid :deep(.metric:has(strong):not(:focus-within) input),
+.type-grid :deep(.metric:has(strong):not(:focus-within) small:last-child) {
+    opacity: 0;
+}
 .type-grid .type-drag {
     display: flex;
     cursor: ew-resize;
@@ -289,20 +235,8 @@ function scrub(event: PointerEvent, metric: Metric): void {
     padding: 4px;
     margin-left: -4px;
 }
-.type-grid .type-drag:hover,
-.type-grid .changed {
-    color: var(--signal);
-}
-.type-grid small {
-    font-size: 10px;
-    opacity: 0.8;
-}
-.type-grid input {
-    font-variant-numeric: tabular-nums;
-    appearance: textfield;
-}
-.type-grid input::-webkit-inner-spin-button {
-    appearance: none;
+.type-controls .inherited {
+    color: var(--subtle-ui);
 }
 .type-grid .tabs {
     margin: 0;

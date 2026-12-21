@@ -3,8 +3,9 @@ import { babelParse, compileScript, parse } from '@vue/compiler-sfc';
 import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
 import { encode } from '../../core/encode.ts';
 import { type LiteralRange, literalValue } from '../shared/literal.ts';
+import { type EntrySource, type Site, targets } from '../shared/nested.ts';
 import { itemProperty, repetition, type Repetition } from '../shared/repetition.ts';
-import { type EntrySource, type Site, targets } from './nested.ts';
+import { signature } from '../shared/signature.ts';
 import { slotOutlets } from './slotOutlets.ts';
 
 import type { ClassList, Utility } from '../../core/utilities.ts';
@@ -25,16 +26,6 @@ function keyedLoop(node: ElementNode, expression: string): Repetition | undefine
     if (item && key?.type === 7 && key.exp?.type === 4) {
         return repetition(item, key.exp.content.trim());
     }
-}
-
-function signature(text: string): string {
-    let hash = 2166136261;
-
-    for (let index = 0; index < text.length; index++) {
-        hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
-    }
-
-    return (hash >>> 0).toString(36);
 }
 
 function camel(value: string): string {
@@ -93,14 +84,16 @@ export function instrumentEntry(
     ) => Utility[],
     identities?: { name: string; id: string }[],
     resolved?: ReadonlyMap<string, string>,
+    definition = false,
 ): { entry: EntrySource; code: string; imports: Map<string, string> } {
     const entry: EntrySource = { source, sites: [], elements: [] };
     const imports = new Map(resolved);
+    const importedTags = new Set<string>();
     const { descriptor } = parse(source);
     const template = descriptor.template;
     const script = descriptor.scriptSetup;
 
-    if (! template?.ast || template.lang || /\$canvas(?:Ref|Props|Class|Slot)/.test(source)) {
+    if (! template?.ast || template.lang || /\$canvas(?:Ref|Root|Props|Class|Slot)/.test(source)) {
         return { entry, code: source, imports };
     }
 
@@ -126,17 +119,21 @@ export function instrumentEntry(
     }
 
     for (const stmt of ast.program.body) {
-        if (
-            stmt.type !== 'ImportDeclaration' ||
-            stmt.importKind === 'type' ||
-            ! stmt.source.value.endsWith('.vue')
-        ) {
+        if (stmt.type !== 'ImportDeclaration' || stmt.importKind === 'type') {
             continue;
         }
 
         for (const spec of stmt.specifiers) {
-            if (spec.type === 'ImportDefaultSpecifier') {
+            if (spec.type === 'ImportDefaultSpecifier' && stmt.source.value.endsWith('.vue')) {
                 imports.set(spec.local.name, stmt.source.value);
+            }
+
+            if (
+                stmt.source.value !== 'vue' &&
+                (spec.type === 'ImportDefaultSpecifier' ||
+                    (spec.type === 'ImportSpecifier' && spec.importKind !== 'type'))
+            ) {
+                importedTags.add(spec.local.name);
             }
         }
     }
@@ -251,11 +248,28 @@ export function instrumentEntry(
         if (key && bindings[key] === 'props' && ! (key in Object.prototype)) {
             return { kind: 'prop', key };
         }
+
+        // A setup binding can supply a preview label without a writable source range.
+        if (
+            ! definition &&
+            ! slotContent &&
+            ! owner &&
+            node.children.length === 1 &&
+            ! loops.has(node.loc.start.offset) &&
+            typeof bindings[name] === 'string' &&
+            bindings[name].startsWith('setup-')
+        ) {
+            labelsByStart.set(node.loc.start.offset, {
+                start: part.content.loc.start.offset,
+                end: part.content.loc.end.offset,
+                value: name,
+            });
+        }
     }
 
     // Slot content belongs to this file but is projected by another component.
     // Separate counters preserve existing IDs outside slots on reconnect.
-    const counts = { loop: 0, e: 0, c: 0, se: 0, sc: 0, re: 0, rc: 0, imported: 0 };
+    const counts = { leaf: 0, loop: 0, e: 0, c: 0, se: 0, sc: 0, re: 0, rc: 0, imported: 0 };
     const existingRefs = new Set<number>();
 
     function nextId(key: keyof typeof counts): string {
@@ -266,6 +280,9 @@ export function instrumentEntry(
 
     const loops = new Map<number, Repetition>();
     const labelsByStart = new Map<number, { start: number; end: number; value: string }>();
+
+    // Assign existing site IDs before walking newly supported native switch children.
+    const switchChildren: (() => void)[] = [];
 
     function visit(
         nodes: TemplateChildNode[],
@@ -352,7 +369,17 @@ export function instrumentEntry(
                 continue;
             }
 
-            if (! wrapper && node.tagType === 1 && imports.has(name)) {
+            // Imported controls can render a single native element without exposing
+            // an editable SFC. Keep model bindings out of the prop editor.
+            const leaf =
+                node.tagType === 1 &&
+                ! wrapper &&
+                ! node.children.length &&
+                importedTags.has(name) &&
+                (! imports.has(name) ||
+                    node.props.some((prop) => prop.type === 7 && prop.name === 'model'));
+
+            if (! wrapper && ! leaf && node.tagType === 1 && imports.has(name)) {
                 const start = node.loc.start.offset;
                 const insert = node.props.at(-1)?.loc.end.offset ?? start + node.tag.length + 1;
                 const site: Site = {
@@ -588,9 +615,12 @@ export function instrumentEntry(
                 continue;
             }
 
+            const native = nativeSwitch(node);
+
             if (
                 wrapper ||
-                ((node.tagType === 0 || nativeSwitch(node)) &&
+                leaf ||
+                ((node.tagType === 0 || native) &&
                     node.ns === 0 &&
                     /^[a-z][a-z0-9]*$/.test(node.tag) &&
                     ! ['script', 'style', 'template'].includes(node.tag))
@@ -600,7 +630,7 @@ export function instrumentEntry(
 
                 for (const p of node.props) {
                     if (p.type === 6) {
-                        if (p.name === 'ref' && (! hasRef || wrapper)) {
+                        if (p.name === 'ref' && (! hasRef || wrapper || leaf)) {
                             skip = true;
                         }
 
@@ -692,7 +722,10 @@ export function instrumentEntry(
 
                     let id: string;
 
-                    if (loop) {
+                    if (leaf) {
+                        // New imports must not renumber stored native or repeated edits.
+                        id = nextId('leaf');
+                    } else if (loop) {
                         id = nextId('loop');
                     } else if (hasRef) {
                         id = nextId('re');
@@ -708,20 +741,28 @@ export function instrumentEntry(
                         start,
                         insert,
                         attrs: [],
-                        element: wrapper
-                            ? { depth, style, classes, forwarded: true }
-                            : { depth, style, classes, text: textSource(node) },
+                        element:
+                            wrapper || leaf
+                                ? { depth, style, classes, forwarded: leaf ? 'leaf' : 'container' }
+                                : { depth, style, classes, text: textSource(node) },
                     });
                 }
             }
 
-            if (node.tagType !== 1) {
+            if (native) {
+                switchChildren.push(() => visit(node.children, depth + 1, slot, loop));
+            } else if (node.tagType !== 1) {
                 visit(node.children, depth + 1, slot, loop);
             }
         }
     }
 
     visit(template.ast.children);
+
+    for (const visitChildren of switchChildren) {
+        visitChildren();
+    }
+
     const ordered = targets(entry);
 
     if (identities) {
@@ -738,7 +779,10 @@ export function instrumentEntry(
     for (const site of ordered) {
         if (loops.has(site.start)) {
             site.repeated = true;
-            site.itemLabel = labelsByStart.has(site.start);
+        }
+
+        if (labelsByStart.has(site.start)) {
+            site.itemLabel = true;
         }
     }
 
@@ -813,6 +857,7 @@ export function instrumentEntry(
 
             if (
                 ! site ||
+                site.element?.forwarded === 'leaf' ||
                 site.repeated ||
                 node.props.some(
                     (attribute) =>
@@ -849,10 +894,27 @@ export function instrumentEntry(
 
     mark(template.ast.children);
     const edits: { start: number; end: number; text: string }[] = [];
+    const scope = definition ? signature(source) : '';
 
-    for (const { start, insert, id, element, slotText: plain, namedTexts } of targets(
-        entry,
-    ).reverse()) {
+    for (let index = ordered.length - 1; index >= 0; index--) {
+        const { start, insert, id, element, slotText: plain, namedTexts } = ordered[index];
+        const loop = loops.get(start);
+
+        if (definition) {
+            // Observe the actual vnode without taking over refs or passing extra props to controls.
+            const marker = scope + ':' + index;
+            const key = loop ? `$canvasItem('${marker}', ${loop.key})` : `'${marker}'`;
+            const track = `$canvasMark($event, ${key})`;
+            let text = ` @vue:mounted="${track}" @vue:updated="${track}"`;
+
+            if (element?.text?.kind === 'prop') {
+                text += ' data-canvas-prop="' + element.text.key + '"';
+            }
+
+            edits.push({ start: insert, end: insert, text });
+            continue;
+        }
+
         const labels = Object.entries(namedTexts ?? {}).map(([name, label]) => ({ name, label }));
 
         if (plain) {
@@ -873,7 +935,6 @@ export function instrumentEntry(
             });
         }
 
-        const loop = loops.get(start);
         const address = loop ? `$canvasItem('${id}', ${loop.key})` : `'${id}'`;
         const itemLabel = labelsByStart.get(start);
 
@@ -885,13 +946,18 @@ export function instrumentEntry(
             });
         }
 
-        const reference = existingRefs.has(start)
+        let reference = existingRefs.has(start)
             ? ` @vue:mounted="$canvasRef('${id}')($event.component?.proxy ?? $event.el)" @vue:before-unmount="$canvasRef('${id}')(null)"`
             : ` :ref="$canvasRef(${address})"`;
+
+        if (element?.forwarded === 'leaf') {
+            reference = ` :ref="$canvasRoot(${address})" :data-canvas-root="${address}"`;
+        }
+
         const marker =
             reference +
             (element ? ` :style="$canvasProps('${id}')"` : ` v-bind="$canvasProps('${id}')"`);
-        const forwarding = element?.forwarded ? ` data-canvas-root="${id}"` : '';
+        const forwarding = element?.forwarded === 'container' ? ` data-canvas-root="${id}"` : '';
         edits.push({ start: insert, end: insert, text: marker + forwarding });
 
         if (element?.classes) {

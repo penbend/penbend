@@ -6,9 +6,9 @@ import test from 'node:test';
 
 import { reconcile } from '../src/editor/review/reconcile.ts';
 import { instrumentReact } from '../src/frameworks/react/instrument.ts';
+import { patchEntry } from '../src/frameworks/shared/nested.ts';
 import { hash } from '../src/frameworks/shared/project.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { patchEntry } from '../src/frameworks/vue/nested.ts';
 import { sourceStatus } from '../src/server/sourceStatus.ts';
 
 test('status checks only local source inputs and detects replacement, removal and repair', async (context) => {

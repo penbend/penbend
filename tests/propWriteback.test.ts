@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 
 import { instrumentReact } from '../src/frameworks/react/instrument.ts';
+import { patchEntry } from '../src/frameworks/shared/nested.ts';
 import {
     applyPreview,
     buildPreview,
@@ -12,7 +13,6 @@ import {
     viteProject,
 } from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { patchEntry } from '../src/frameworks/vue/nested.ts';
 
 for (const react of [false, true]) {
     const extension = react ? 'tsx' : 'vue';

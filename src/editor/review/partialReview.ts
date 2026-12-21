@@ -3,8 +3,8 @@ import {
     type NestedValues,
     patchEntry,
     targets,
-} from '../../frameworks/vue/nested';
-import { type Step, templateDiff } from '../../frameworks/vue/structure';
+} from '../../frameworks/shared/nested';
+import { type Step, templateDiff } from '../../frameworks/shared/structure';
 import { buildVariant, type Proposal, reviewVite } from '../preview/vite';
 import { type OperationPlan, splitOperations } from './operations';
 

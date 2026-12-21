@@ -3,17 +3,17 @@ import { Eye } from '@lucide/vue';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { type NestedValues, patchEntry, targets } from '../../frameworks/vue/nested';
-import { templateDiff } from '../../frameworks/vue/structure';
-import { InputControl, ToolButton } from '../../ui';
-import { templateConflict } from '../interactions/rebase';
-import ImpactFrame from '../preview/ImpactFrame.vue';
+import { type NestedValues, patchEntry, targets } from '../../frameworks/shared/nested';
+import { templateDiff } from '../../frameworks/shared/structure';
+import { InputControl, ToolButton } from '../controls';
 import { keyFor, type Preview, previewFor, previews, sourceChanges } from '../preview/session';
 import { renderVite, reviewVite, StaleFile } from '../preview/vite';
 import ReviewDiff from './_ReviewDiff.vue';
 import ConflictView from './ConflictView.vue';
+import ImpactFrame from './ImpactFrame.vue';
 import { type PendingOperations, rebaseOperations } from './operations';
 import { type PartialReview, reviewOperations } from './partialReview';
+import { templateConflict } from './rebase';
 import { reconcilePreview, type UpdatedReview } from './reconcilePreview';
 import ReviewDialog from './ReviewDialog.vue';
 

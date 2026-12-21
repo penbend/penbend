@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue';
 
-import { ToolButton } from '../../ui';
+import { ToolButton } from '../controls';
 
 defineProps<{
     property: string;

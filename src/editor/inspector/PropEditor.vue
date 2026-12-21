@@ -1,13 +1,29 @@
 <script setup lang="ts">
-import { FolderOpen, RotateCcw } from '@lucide/vue';
-import { computed, ref, shallowRef } from 'vue';
+import {
+    Box,
+    Braces,
+    Code2,
+    CornerDownRight,
+    FileCode,
+    FolderOpen,
+    RotateCcw,
+    Wind,
+    X,
+} from '@lucide/vue';
+import { computed, nextTick, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { editInstance, editItemLabel, editSlot, templateId } from '../../core/instanceChanges';
 import { accepts, type PropShape } from '../../core/propShape';
 import { activeBreakpoint } from '../../core/utilities';
-import { targets } from '../../frameworks/vue/nested';
-import { InputControl, MetricField, SelectControl, ToolButton } from '../../ui';
-import { useBoxModel } from '../preview/boxModel';
+import { targets } from '../../frameworks/shared/nested';
+import {
+    type DropdownItem,
+    InputControl,
+    MetricField,
+    SelectControl,
+    ToolButton,
+} from '../controls';
 import {
     type ChildView,
     childViews,
@@ -20,13 +36,14 @@ import {
     slotInitial,
 } from '../preview/session';
 import BoxModel from './_BoxModel.vue';
+import SourceView from './_SourceView.vue';
 import StructuredProp from './_StructuredProp.vue';
+import { inspectionFrames, useBoxModel } from './boxModel';
 import ElementEditor from './ElementEditor.vue';
 
 import type { Instance, PropValue } from '../../core/model';
 
 const props = defineProps<{
-    inspect?: boolean;
     owner?: string;
     filledSlots?: string[];
     source: Instance;
@@ -91,6 +108,44 @@ const styleTarget = computed(() => {
     return target;
 });
 
+const { t } = useI18n();
+
+type Tool =
+    'viewCss' | 'viewSource' | 'inspectBox' | 'inheritedStyles' | 'editClasses' | 'editInline';
+
+const activeTool = ref<Tool>();
+const heading = useTemplateRef('heading');
+const previewState = ref('');
+
+watch([key, () => props.owner, () => props.child?.id], () => {
+    activeTool.value = undefined;
+});
+watch(
+    () => [props.owner, styleTarget.value?.id, activeTool.value],
+    (current, previous) => {
+        if (current.some((item, index) => item !== previous[index])) {
+            previewState.value = '';
+        }
+    },
+);
+
+watch(
+    [
+        previewState,
+        () => styleTarget.value && inspectionFrames.get(toRaw(styleTarget.value)),
+        () => styleTarget.value?.id,
+    ],
+    ([state, frame, id], _previous, cleanup) => {
+        if (state && frame && id) {
+            frame.contentWindow?.postMessage({ action: 'preview-state', state, id }, '*');
+            cleanup(() =>
+                frame.contentWindow?.postMessage({ action: 'preview-state', state: '' }, '*'),
+            );
+        }
+    },
+    { flush: 'post' },
+);
+
 function previewMetrics(changes?: Record<string, string | undefined>): void {
     const previewsUtility = changes && Object.keys(changes).some((key) => key.startsWith('tw-'));
     pickerTarget.value = previewsUtility ? styleTarget.value : undefined;
@@ -126,7 +181,7 @@ const outlets = computed(() => {
         }
     }
 
-    return slots;
+    return Object.keys(slots).length ? slots : undefined;
 });
 
 function cancelSlot(event: KeyboardEvent, value: string): void {
@@ -189,29 +244,55 @@ function supported(shape: PropShape): boolean {
     return shape.kind !== 'unknown';
 }
 
-const structured = computed(() =>
-    Object.entries(schema.value ?? {}).flatMap(([name, shape]) => {
+interface StructuredField {
+    name: string;
+    shape: PropShape;
+    initial?: PropValue;
+}
+
+const propGroups = computed(() => {
+    const editable: StructuredField[] = [];
+    const controlled = new Set(props.child?.locked);
+    const unsupported: string[] = [];
+    const unresolved: string[] = [];
+
+    for (const [name, shape] of Object.entries(schema.value ?? {})) {
+        if (controlled.has(name)) {
+            continue;
+        }
+
+        if (
+            shape.kind === 'unknown' &&
+            name !== 'children' &&
+            ! definitions.value?.some((field) => field.key === name)
+        ) {
+            unresolved.push(name);
+        }
+
         if (shape.kind !== 'object' && shape.kind !== 'array') {
-            return [];
+            continue;
         }
 
         const attribute = targetSite.value?.attrs.find((item) => item.key === name);
-        const initial = attribute?.literal ?? shape.initial;
-        const locked = !! attribute?.locked || (!! attribute && ! accepts(shape, attribute.literal));
 
-        return [{ name, shape, initial, locked, supported: supported(shape) }];
-    }),
-);
-const unresolved = computed(() =>
-    Object.entries(schema.value ?? {})
-        .filter(
-            ([name, shape]) =>
-                shape.kind === 'unknown' &&
-                name !== 'children' &&
-                ! definitions.value?.some((field) => field.key === name),
-        )
-        .map(([name]) => name),
-);
+        if (attribute && (attribute.locked || ! accepts(shape, attribute.literal))) {
+            controlled.add(name);
+        } else if (! supported(shape)) {
+            unsupported.push(name);
+        } else {
+            editable.push({ name, shape, initial: attribute?.literal ?? shape.initial });
+        }
+    }
+
+    return {
+        editable,
+        readOnly: [
+            { label: 'dynamicInputs', names: [...controlled] },
+            { label: 'unsupportedShape', names: unsupported },
+            { label: 'unknownInputs', names: unresolved },
+        ].filter((group) => group.names.length),
+    };
+});
 
 const stale = computed(
     () =>
@@ -237,6 +318,66 @@ function previewNumber(name: string, value?: number): void {
 
     emit('preview', source);
 }
+
+const canStyle = computed(
+    () => !! styleTarget.value?.element && ! stale.value && previews.has(key.value),
+);
+const tools = computed<DropdownItem[]>(() => {
+    const items: DropdownItem[] = [];
+
+    function add(name: Tool, icon: DropdownItem['icon'], separator = false): void {
+        items.push({
+            label: t(name),
+            icon,
+            separator: separator || ! items.length,
+            action: () => {
+                activeTool.value = name;
+                void nextTick(() => heading.value?.scrollIntoView({ block: 'nearest' }));
+            },
+        });
+    }
+
+    if (
+        entry.value ||
+        propGroups.value.readOnly.length ||
+        props.source.structure ||
+        props.source.nested
+    ) {
+        add('viewSource', FileCode);
+    }
+
+    if (box.value) {
+        if (box.value.rules.length) {
+            add('viewCss', Braces);
+        }
+
+        add('inspectBox', Box);
+
+        if (box.value.rules.some((rule) => rule.fromParent && ! rule.spacing && ! rule.overridden)) {
+            add('inheritedStyles', CornerDownRight);
+        }
+    }
+
+    if (canStyle.value) {
+        add('editInline', Code2, true);
+
+        if (styleTarget.value?.element?.utilities?.length) {
+            add('editClasses', Wind);
+        }
+    }
+
+    return items;
+});
+
+const method = computed(() => {
+    if (activeTool.value === 'editClasses') {
+        return 'tailwind';
+    }
+
+    return activeTool.value === 'editInline' ? 'inline' : undefined;
+});
+
+defineExpose({ tools, activeTool });
 
 function updateMany(changes: Record<string, PropValue | undefined>): void {
     emit('update', withChanges(changes));
@@ -268,67 +409,83 @@ function edit(field: Field, event: Event): void {
 </script>
 <template>
   <section class="instance">
-    <div class="row">
-      <h4 class="grow truncate">
-        {{ child?.classLabel ?? child?.name ?? 'Properties' }}
-      </h4>
-      <span
-        v-if="!child?.element && definitions?.length && !shared"
-        class="muted"
-        :title="$t('overridesStayWithThisDraftAndItsLinked')"
-      >{{ $t('instance') }}</span>
-      <span
-        v-if="shared"
-        class="muted"
-        :title="$t('editsAffectAllUsesOfThisComponentIn')"
-      >{{ $t('shared') }}</span>
-      <ToolButton
-        variant="icon"
-        :tooltip="source.path + (child ? ' · line ' + child.line : '')"
-        :aria-label="$t('browseSourceInProjectLibrary')"
-        @click="emit('browse')"
+    <div
+      ref="heading"
+      class="row scroll-mt-12"
+    >
+      <h4
+        v-if="activeTool"
+        class="grow"
       >
-        <FolderOpen />
+        {{ $t(activeTool) }}
+      </h4>
+      <ToolButton
+        v-if="activeTool"
+        variant="icon"
+        :tooltip="$t('closeDetails')"
+        @click="activeTool = undefined"
+      >
+        <X />
       </ToolButton>
+      <template v-if="!activeTool">
+        <h4 class="grow truncate">
+          {{ child?.classLabel ?? child?.name ?? 'Properties' }}
+        </h4>
+        <span
+          v-if="!child?.element && definitions?.length && !shared"
+          class="muted"
+          :title="$t('overridesStayWithThisDraftAndItsLinked')"
+        >{{ $t('instance') }}</span>
+        <span
+          v-if="shared"
+          class="muted"
+          :title="$t('editsAffectAllUsesOfThisComponentIn')"
+        >{{ $t('shared') }}</span>
+        <ToolButton
+          variant="icon"
+          :tooltip="source.path + (child ? ' · line ' + child.line : '')"
+          :aria-label="$t('browseSourceInProjectLibrary')"
+          @click="emit('browse')"
+        >
+          <FolderOpen />
+        </ToolButton>
+      </template>
     </div>
     <BoxModel
-      v-if="inspect && box"
+      v-if="box && (activeTool === 'inspectBox' || activeTool === 'viewCss' || activeTool === 'inheritedStyles')"
+      :tool="activeTool"
       :box="box"
+      :source="source"
       :component="!styleTarget?.element"
     />
-    <template v-if="!inspect">
+    <template v-if="!activeTool">
       <span
         v-if="child?.slot"
         class="muted truncate"
         :title="source.path"
       >{{ $t('slot') }} {{ child.slot }}</span>
-      <template v-if="child?.repeated">
-        <div
-          v-if="itemLabel"
-          class="row"
+      <div
+        v-if="child && itemLabel"
+        class="row"
+      >
+        <label class="prop grow min-w-0">
+          <span>{{ $t('itemLabel') }}</span>
+          <InputControl
+            type="text"
+            maxlength="2000"
+            :value="itemLabel.value"
+            @change="changeItemLabel"
+          />
+        </label>
+        <ToolButton
+          variant="icon"
+          :tooltip="$t('resetText')"
+          :disabled="!source.itemLabels?.[child.id]"
+          @click="changeItemLabel()"
         >
-          <label class="prop grow min-w-0">
-            <span>{{ $t('itemLabel') }}</span>
-            <InputControl
-              type="text"
-              maxlength="2000"
-              :value="itemLabel.value"
-              @change="changeItemLabel"
-            />
-          </label>
-          <ToolButton
-            variant="icon"
-            :tooltip="$t('resetText')"
-            :disabled="!source.itemLabels?.[child.id]"
-            @click="changeItemLabel()"
-          >
-            <RotateCcw />
-          </ToolButton>
-        </div>
-        <p class="muted">
-          {{ itemLabel ? $t('repeatLabelScope') : $t('repeatScope') }}
-        </p>
-      </template>
+          <RotateCcw />
+        </ToolButton>
+      </div>
       <template v-if="outlets">
         <h4>{{ $t('slots') }}</h4>
         <div
@@ -368,7 +525,7 @@ function edit(field: Field, event: Event): void {
             <RotateCcw />
           </ToolButton>
         </div>
-        <h4 v-if="definitions?.length">
+        <h4 v-if="definitions?.length || propGroups.editable.length">
           {{ $t('props') }}
         </h4>
       </template>
@@ -501,83 +658,87 @@ function edit(field: Field, event: Event): void {
       </div>
       <template v-if="!stale">
         <details
-          v-for="field in structured"
+          v-for="field in propGroups.editable"
           :key="field.name"
           class="min-w-0"
         >
           <summary class="cursor-pointer py-1">
             {{ field.name }}{{ field.shape.required ? ' *' : '' }}
           </summary>
-          <p
-            v-if="field.locked || !field.supported"
-            class="muted"
-          >
-            {{ field.locked ? $t('dynamicInputs') : $t('unsupportedShape') }}
-          </p>
-          <template v-if="!field.locked && field.supported">
-            <div class="row justify-end">
-              <span
-                v-if="!child"
-                class="muted grow"
-              >{{ $t('instanceSample') }}</span>
-              <ToolButton
-                variant="icon"
-                :tooltip="$t('reset') + ' ' + field.name"
-                :disabled="!(field.name in values)"
-                @click="update(field.name)"
-              >
-                <RotateCcw />
-              </ToolButton>
-            </div>
-            <StructuredProp
-              :shape="field.shape"
-              :value="values[field.name] ?? field.initial"
-              :label="field.name"
-              @edit="update(field.name,$event)"
-            />
-          </template>
+          <div class="row justify-end">
+            <span
+              v-if="!child"
+              class="muted grow"
+            >{{ $t('instanceSample') }}</span>
+            <ToolButton
+              variant="icon"
+              :tooltip="$t('reset') + ' ' + field.name"
+              :disabled="!(field.name in values)"
+              @click="update(field.name)"
+            >
+              <RotateCcw />
+            </ToolButton>
+          </div>
+          <StructuredProp
+            :shape="field.shape"
+            :value="values[field.name] ?? field.initial"
+            :label="field.name"
+            @edit="update(field.name, $event)"
+          />
         </details>
-        <p
-          v-if="unresolved.length"
-          class="muted break-words"
-        >
-          {{ $t('unknownInputs') }} {{ $t('dot') }} {{ unresolved.join(', ') }}
-        </p>
       </template>
       <h4 v-if="!child && styleTarget?.element && !stale">
         {{ $t('rootStyles') }}
       </h4>
     </template>
     <ElementEditor
-      v-if="styleTarget?.element && !stale && previews.has(key)"
+      v-if="styleTarget?.element && canStyle && (!activeTool || method)"
       :key="styleTarget.id"
-      :inspect="inspect"
+      :method="method"
       :project="source.vite"
       :spacing="styleTarget.element.spacing"
       :values="source.nested?.[templateId(styleTarget.id)] ?? {}"
-      :text-layer="!!styleTarget.texts.length || !!styleTarget.element.label"
       :scope="styleScope"
       :utilities="styleTarget.element.utilities"
+      :box="box"
       :overridden-classes="box?.overriddenClasses"
       :important-properties="box?.importantProperties"
       :stylesheet-properties="box?.stylesheetProperties"
-      :container="entry?.elements.some((s) => s.id === styleTarget?.id && (s.tree?.close !== undefined || s.element?.forwarded))"
       :style-values="styleTarget.element.style"
       :links="styleTarget.element.links"
       :tokens="{ ...previews.get(key)?.colors, ...overrides }"
+      :authored="entry?.elements.find((site) => site.id === templateId(styleTarget!.id))?.element?.style?.value"
+      :state="previewState"
+      @inline="activeTool = 'editInline'"
+      @state="previewState = $event"
       @scope="changeScope"
       @preview-metrics="previewMetrics"
       @edit="(name, value) => updateMany({ [name]: value })"
       @layout="updateMany"
     />
+    <SourceView
+      v-if="activeTool === 'viewSource'"
+      :path="source.path"
+      :line="child?.line"
+      :source="entry?.source"
+    />
     <p
-      v-if="inspect && child?.locked.length"
+      v-if="activeTool === 'viewSource' && child?.repeated"
       class="muted"
     >
-      {{ $t('controlledByCode') }} {{ child.locked.join(', ') }}
+      {{ itemLabel ? $t('repeatLabelScope') : $t('repeatScope') }}
     </p>
+    <template v-if="activeTool === 'viewSource' && !stale">
+      <p
+        v-for="group in propGroups.readOnly"
+        :key="group.label"
+        class="muted break-words"
+      >
+        {{ $t(group.label) }} {{ $t('dot') }} {{ group.names.join(', ') }}
+      </p>
+    </template>
     <ToolButton
-      v-if="inspect && !child && source.structure"
+      v-if="activeTool === 'viewSource' && !child && source.structure"
       @click="resetTemplate"
     >
       {{ $t('resetTemplateChanges') }}
@@ -589,7 +750,7 @@ function edit(field: Field, event: Event): void {
       {{ $t('sourceChangedPreviousNestedEditsArePaused') }}
     </p>
     <ToolButton
-      v-if="inspect && !child && Object.keys(source.nested ?? {}).length"
+      v-if="activeTool === 'viewSource' && !child && Object.keys(source.nested ?? {}).length"
       @click="emit('update', { ...source, nested: {} })"
     >
       {{ $t('resetNestedEdits') }}

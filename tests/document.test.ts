@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import { reconnectProject } from '../src/core/document.ts';
 import { add, createDocument } from '../src/core/index.ts';
-import { focusPage, mergeFocus } from '../src/editor/interactions/componentFocus.ts';
+import { focusPage, mergeFocus } from '../src/editor/componentFocus.ts';
 import { exampleAliases } from '../src/server/connections.ts';
 
 test('older Atlas designs keep previews, definitions and token edits when the example moves', () => {

@@ -2,7 +2,7 @@
 import { Monitor, PanelsTopLeft, Smartphone, Tablet } from '@lucide/vue';
 
 import { type Viewport, viewports } from '../../core/model';
-import { InputControl, Toolbar, ToolButton } from '../../ui';
+import { InputControl, Toolbar, ToolButton } from '../controls';
 
 const props = defineProps<{ width: number; all: boolean; single?: boolean; busy: boolean }>();
 const emit = defineEmits<{ select: [size: Viewport, explicit?: boolean] }>();

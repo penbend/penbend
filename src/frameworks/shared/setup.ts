@@ -11,7 +11,6 @@ export interface Binding {
 }
 
 export interface Startup {
-    dependencies: Set<string>;
     statements: Statement[];
     imports: Map<string, Binding>;
 }
@@ -75,17 +74,6 @@ export function bindings(body: Statement[]): Map<string, Binding> {
 
 export async function startup(read: ReadStartup, react: boolean): Promise<Startup> {
     const extensions = react ? ['tsx', 'jsx', 'ts', 'js'] : ['ts', 'js', 'tsx', 'jsx'];
-    const manifest = await read('package.json');
-    let dependencies = new Set<string>();
-
-    if (manifest) {
-        try {
-            const pkg = JSON.parse(manifest);
-            dependencies = new Set(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }));
-        } catch {
-            // Imports still work for projects with a non-standard manifest.
-        }
-    }
 
     for (const extension of extensions) {
         const main = await read('src/main.' + extension);
@@ -93,11 +81,11 @@ export async function startup(read: ReadStartup, react: boolean): Promise<Startu
         if (main) {
             const body = statements(main);
 
-            return { dependencies, statements: body, imports: bindings(body) };
+            return { statements: body, imports: bindings(body) };
         }
     }
 
-    return { dependencies, statements: [], imports: new Map() };
+    return { statements: [], imports: new Map() };
 }
 
 export function importBinding(binding: Binding, alias: string): string {
@@ -106,24 +94,15 @@ export function importBinding(binding: Binding, alias: string): string {
     );
 }
 
-export const providerNames = new Set([
-    'ThemeProvider',
-    'LayoutProvider',
-    'SidebarProvider',
-    'TooltipProvider',
-    'StoreProvider',
-    'I18nProvider',
-]);
+export function provider(local: string, binding?: Binding): boolean {
+    return local.endsWith('Provider') || !! binding?.name.endsWith('Provider');
+}
 
-export type ReadStartup = (path: string) => Promise<string | undefined>;
-
-export type ResolveImport = (source: string, importer?: string) => Promise<string | undefined>;
+type ReadStartup = (path: string) => Promise<string | undefined>;
 
 export interface SetupContext {
-    root: string;
-    component: string;
     main: Startup;
     read: ReadStartup;
-    resolveImport: ResolveImport;
+    local: (source: string) => Promise<boolean>;
     unresolved: Set<string>;
 }

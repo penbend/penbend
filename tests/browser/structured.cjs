@@ -50,10 +50,74 @@ async function workspace(t, react, review) {
     let base = react
         ? 'export default function Message(){return ' + row + '}'
         : '<template>' + row + '</template>';
+    if (review === 'heading') {
+        base = react
+            ? `export default function Message() {
+                   const query = '';
+                   const title = query ? 'Search results' : 'All files';
+                   const count = 3;
+                   return <main><h1>{title}</h1><p>short</p><span>{count}</span></main>;
+               }`
+            : `<script setup>
+                   import { computed, ref } from 'vue';
+                   const query = ref('');
+                   const title = computed(() => query.value ? 'Search results' : 'All files');
+                   const count = 3;
+               </script>
+               <template><main><h1>{{ title }}</h1><p>short</p><span>{{ count }}</span></main></template>`;
+    }
+    if (review === 'fonts') {
+        const css = join(root, react ? 'src/theme.css' : 'src/style.css');
+        await fs.appendFile(css, "\n:root { --font-brand: 'Brand Face', serif }\n@font-face { font-family: 'Brand Face'; src: local('serif') }\n@font-face { font-family: Lobster; src: local('serif') }");
+    }
+    if (review === 'styles' || review === 'fonts') {
+        const content = '<main><span>short</span><span>long</span></main>';
+        base = react
+            ? 'export default function Message(){return <div style={{fontSize:17}}>{true && ' + content + '}</div>}'
+            : '<template><div style="font-size:17px"><template v-if="true">' + content + '</template></div></template>';
+    }
+    if (review === 'scope' || review === 'structure') {
+        const tag = review === 'scope' ? 'button' : 'article';
+        const content = '<' + tag + ' style=' + (react ? '{{display:"flex",gap:4}}' : '"display:flex;gap:4px"') +
+            '><span>short</span>' + (react ? '{children}' : '<slot/>') + '</' + tag + '>';
+        const definition = react
+            ? 'export default function Info({children}){return ' + content + '}'
+            : '<template>' + content + '</template>';
+        await fs.writeFile(join(root, childPath), definition);
+        const markup = '<main><h1>Heading</h1><Info><i>First</i></Info><Info><b>Second</b></Info></main>';
+        base = react
+            ? "import Info from '../components/Info';export default function Message(){return " + markup + "}"
+            : "<script setup>import Info from '../components/Info.vue';</script><template>" + markup + "</template>";
+    }
     if (review === 'usage') {
         base = react
             ? `import Info from '../components/Info';export default function Message(){return <Info options={{ title: 'First' }} links={[{label:'Studio'}]} />}`
             : `<script setup>import Info from '../components/Info.vue';</script><template><Info :options="{ title: 'First' }" :links="[{label:'Studio'}]" /></template>`;
+    }
+    if (review === 'layers') {
+        await fs.writeFile(join(root, 'src/controls.ts'), `
+            import { h } from 'vue'
+            export const Glyph = props => h('svg', { ...props, width: 16, height: 16 })
+            export const Query = props => h('input', props)
+        `);
+        base = `<script setup>
+            import Info from '../components/Info.vue'
+            import { Glyph, Query } from '../controls'
+        </script>
+        <template><main><Glyph /><Query /><Info /></main></template>`;
+    }
+    if (review === 'bound') {
+        base = react
+            ? `import Info from '../components/Info';
+               export default function Message() {
+                   const options = { title: 'Dashboard' };
+                   return <Info options={options} links={[{label:'Studio'}]} />;
+               }`
+            : `<script setup>
+                   import Info from '../components/Info.vue';
+                   const options = { title: 'Dashboard' };
+               </script>
+               <template><Info :options="options" :links="[{label:'Studio'}]" /></template>`;
     }
     await fs.writeFile(source, base);
     const folders = await connections(dir, [{ dir: root, writable: true }], dir, dir);
@@ -108,10 +172,210 @@ async function workspace(t, react, review) {
     await page.goto(host.url + '#file=Demo.penbend');
     await frame(0).getByText(/short/).first().waitFor();
     await select();
-    return { page, frame, button, select, source, base, shot };
+    return { page, frame, button, select, source, base, shot, definition: join(root, childPath) };
 }
 
+test('a shared Tailwind preview keeps the inline gap and selection through cancellation', async t => {
+    const { page, frame, button } = await workspace(t, false, 'scope');
+    const rows = page.locator('.layer-tree button.item');
+    await rows.filter({ hasText: 'Info' }).last().dblclick();
+    const root = rows.filter({ hasText: 'button' }).first();
+    await root.click();
+    const gap = page.locator('aside.right input[aria-label="Gap"]');
+    await gap.fill('18');
+    await gap.press('Enter');
+    const styled = frame(0).locator('button[style*="18px"]');
+    await styled.nth(1).waitFor();
+
+    await button('Component actions').click();
+    await page.getByRole('menuitem', { name: 'Edit Tailwind classes' }).click();
+    const radius = page.getByLabel('Tailwind Radius', { exact: true });
+    await radius.click();
+    await radius.locator('option[value="rounded-4xl"]').hover();
+    await styled.and(frame(0).locator('.rounded-4xl')).nth(1).waitFor();
+    await page.keyboard.press('Escape');
+    await styled.and(frame(0).locator(':not(.rounded-4xl)')).nth(1).waitFor();
+    assert.equal(await root.getAttribute('aria-current'), 'true');
+});
+
+test('layer diamonds identify components that open on double-click', async t => {
+    const { page } = await workspace(t, false, 'layers');
+    const row = name => page.locator('.layer-tree button.item').filter({ hasText: name });
+    const path = page.locator('.component-path');
+    await row('Info').locator('svg.pink').waitFor();
+    assert.match(await row('Info').getAttribute('title'), /Double-click to edit component/);
+
+    for (const [name, icon] of [['Glyph', 'spline'], ['Query', 'text-cursor-input']]) {
+        const control = row(name);
+        await control.locator('svg.lucide-' + icon).waitFor();
+        await control.dblclick();
+        assert.equal(await control.getAttribute('aria-current'), 'true');
+        assert.equal(await path.count(), 0);
+        assert.equal(await page.locator('.trail .lucide-diamond').count(), 0);
+    }
+
+    await row('Info').dblclick();
+    await path.getByText('Done', { exact: true }).waitFor();
+});
+
 for (const framework of ['Vue', 'React']) {
+    test(framework + ' double-click edits a computed heading only in the preview', async t => {
+        const { page, frame, button, source, base, shot } = await workspace(t, framework === 'React', 'heading');
+        const preview = frame(0);
+        const heading = preview.locator('h1');
+        const hit = page.locator('.world .site[data-site-name="h1"] .text-hit').first();
+        const editor = heading.getByRole('textbox', { name: 'Edit Label · Preview only' });
+        const original = preview.getByRole('heading', { name: 'All files', exact: true });
+        const changed = preview.getByRole('heading', { name: 'My files', exact: true });
+        await page.locator('.layer-tree').getByText('h1', { exact: true }).first().click();
+        await original.waitFor();
+        await page.getByText('Label · Preview only', { exact: true }).waitFor();
+        await hit.hover();
+        assert.equal(await page.locator('.vue-spacing .fit, .quick-type').count(), 0);
+        await page.getByRole('button', { name: 'Font', exact: true }).waitFor();
+        await hit.dblclick();
+        await editor.fill('Discard me');
+        await page.keyboard.press('Escape');
+        await original.waitFor();
+        await hit.dblclick();
+        await editor.fill('My files');
+        await page.keyboard.press('Enter');
+        await changed.waitFor();
+        await page.keyboard.press('ControlOrMeta+z');
+        await original.waitFor();
+        await page.keyboard.press('ControlOrMeta+Shift+z');
+        await changed.waitFor();
+        await shot('heading');
+        await button('Reset text').click();
+        await original.waitFor();
+        assert.equal(await page.locator('.world .site[data-site-name="span"] .text-hit').count(), 0);
+        assert.equal(await fs.readFile(source, 'utf8'), base);
+    });
+
+    test(framework + ' font picker discovers project families and applies a Google font through review', async t => {
+        const { page, frame, button, source, base, shot } = await workspace(t, framework === 'React', 'fonts');
+        const requests = [];
+        const headers = { 'Access-Control-Allow-Origin': '*' };
+        await page.route('https://fonts.googleapis.com/**', route => {
+            requests.push(route.request().url());
+            return route.fulfill({ contentType: 'text/css', headers,
+                body: "@font-face {font-family: 'DM Sans'; font-weight: 400; font-style: normal; src: url(https://fonts.gstatic.com/s/test.ttf)}" });
+        });
+        await page.route('https://fonts.gstatic.com/**', route => process.env.PB_FONT
+            ? route.fulfill({ path: process.env.PB_FONT, headers })
+            : route.abort());
+        await page.locator('.layer-tree').getByText('main', { exact: true }).first().click();
+        const picker = page.getByRole('button', { name: 'Font', exact: true });
+        const option = name => page.getByRole('option', { name, exact: true });
+        const search = page.getByRole('combobox', { name: 'Search fonts' });
+        const request = page.waitForRequest(request => request.url().includes('DM+Sans:wght@400'));
+        await picker.click();
+        await option('Brand Face').waitFor();
+        await search.fill('Lobster');
+        await option('Lobster').click();
+        await frame(0).locator('main[style*="Lobster"]').waitFor();
+        await picker.click();
+        await option('--font-brand').click();
+        const main = frame(0).locator('main');
+        await frame(0).locator('main[style*="--font-brand"]').waitFor();
+        assert.match(await main.evaluate(node => getComputedStyle(node).fontFamily), /Brand Face/);
+        await picker.click();
+        await search.fill('dm sans');
+        await option('DM Sans').waitFor();
+        await search.press('ArrowDown');
+        await request;
+        await frame(0).locator('main[style*="DM Sans"]').waitFor();
+        await search.press('Escape');
+        await frame(0).locator('main[style*="--font-brand"]').waitFor();
+        await picker.click();
+        await search.fill('dm sans');
+        await option('DM Sans').click();
+        await frame(0).locator('main[style*="DM Sans"]').waitFor();
+        assert.ok(!requests.some(url => url.includes('Lobster')));
+        if (process.env.PB_FONT) {
+            const preview = await (await page.locator('.world iframe').first().elementHandle()).contentFrame();
+            await preview.waitForFunction(() => [...document.fonts].some(face => face.family.includes('DM Sans') && face.status === 'loaded'));
+            await picker.click();
+            await search.fill('DM Sans');
+            await page.waitForFunction(() => [...document.fonts].some(face => face.family.includes('DM Sans') && face.status === 'loaded'));
+            await shot('font-menu');
+            await search.press('Escape');
+        }
+        assert.equal(await fs.readFile(source, 'utf8'), base);
+        await button('Review layer').click();
+        const dialog = page.locator('dialog.project-changes');
+        const include = dialog.getByRole('checkbox', { name: 'Import from Google Fonts' });
+        await include.uncheck();
+        await button('Apply 1 file').waitFor();
+        await include.check();
+        await dialog.frameLocator('iframe').first().locator('main[style*="DM Sans"]').waitFor();
+        await button('Apply 2 files').click();
+        await button('Confirm update').click();
+        await dialog.waitFor({ state: 'detached' });
+        const css = join(source, '../..', framework === 'React' ? 'theme.css' : 'style.css');
+        assert.match(await fs.readFile(css, 'utf8'), /^@import url\("https:\/\/fonts.googleapis.com\/css2\?family=DM[+]Sans:/);
+        assert.match(await fs.readFile(source, 'utf8'), /font(?:-family|Family).*DM Sans/);
+        await page.reload();
+        await frame(0).locator('main[style*="DM Sans"]').waitFor();
+        if (process.env.PB_FONT) {
+            const preview = await (await page.locator('.world iframe').first().elementHandle()).contentFrame();
+            await preview.waitForFunction(() => [...document.fonts].some(face => face.family.includes('DM Sans') && face.status === 'loaded'));
+        }
+    });
+
+    test(framework + ' styles a conditional child like its parent and saves only explicit edits', async t => {
+        const { page, frame, button, source, base } = await workspace(t, framework === 'React', 'styles');
+        const inspector = page.locator('aside.right');
+        const field = name => inspector.getByLabel(name, { exact: true });
+        const main = frame(0).locator('main');
+        await button('Desktop').click();
+        await page.waitForFunction(() => document.querySelector('.world iframe')?.offsetWidth === 1440);
+        for (const name of ['div', 'main']) {
+            await page.locator('.layer-tree').getByText(name, { exact: true }).first().click();
+            await inspector.getByRole('group', { name: 'Layout' }).waitFor();
+            assert.equal(await field('Font size').inputValue(), '17');
+            assert.equal(await field('Gap').count(), 0);
+            assert.equal(await field('Tailwind breakpoint').count(), 0);
+        }
+        await inspector.locator('.layout').getByText('Flex', { exact: true }).click();
+        const points = inspector.locator('.points button');
+        const positions = () => points.evaluateAll(buttons => buttons.map(button => {
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return [x, y, width, height];
+        }));
+        await points.first().waitFor();
+        const initial = await positions();
+        for (const point of await points.all()) {
+            await point.hover();
+            assert.deepEqual(await positions(), initial);
+        }
+        await field('Gap').fill('12');
+        await field('Gap').press('Enter');
+        await field('Font size').fill('21');
+        await field('Font size').press('Enter');
+        await frame(0).locator('main[style*="21px"]').waitFor();
+        assert.deepEqual(await main.evaluate(node => {
+            const style = getComputedStyle(node);
+            return [style.display, style.gap, style.fontSize];
+        }), ['flex', '12px', '21px']);
+        await button('Reset typography').click();
+        await frame(0).locator('main[style*="21px"]').waitFor({ state: 'detached' });
+        assert.equal(await main.evaluate(node => getComputedStyle(node).fontSize), '17px');
+        assert.equal(await fs.readFile(source, 'utf8'), base);
+        await button('Review layer').click();
+        const dialog = page.locator('dialog.review');
+        await button('Preview selection').click();
+        await dialog.frameLocator('iframe').locator('main[style*="12px"]').waitFor();
+        await dialog.getByRole('button', { name: /Apply \d+ change/ }).click();
+        await dialog.waitFor({ state: 'detached' });
+        const saved = await fs.readFile(source, 'utf8');
+        assert.equal(saved.replace(/<main .*?>/, '<main>'), base);
+        const edited = saved.match(/<main .*?>/)[0];
+        assert.match(edited, /flex/);
+        assert.match(edited, /gap.*12/);
+        assert.doesNotMatch(edited, /font|width|height/);
+    });
+
     test(
         framework + ' edits structured instance props and keeps history through reload',
         async (t) => {
@@ -166,6 +430,167 @@ for (const framework of ['Vue', 'React']) {
                 .waitFor();
         },
     );
+
+    test(framework + ' edits the selected use in place without replacing its caller', async (t) => {
+        const { page, frame, button, source, base, definition } = await workspace(
+            t,
+            framework === 'React',
+            'scope',
+        );
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await button('Tablet').click();
+        const preview = page.locator('.world iframe');
+        await page.waitForFunction(() => document.querySelector('.world iframe')?.offsetWidth === 768);
+        const second = frame(0).locator('button').nth(1);
+        const before = await second.boundingBox();
+        await second.evaluate(node => { window.originalButton = node; });
+        const rows = page.locator('.layer-tree button.item');
+        await rows.filter({ hasText: 'Info' }).last().dblclick();
+        const done = page.locator('.component-path').getByText('Done', { exact: true });
+        await done.waitFor();
+        assert.equal(await preview.count(), 1);
+        assert.equal(await second.evaluate(node => node === window.originalButton), true);
+        assert.deepEqual(await second.boundingBox(), before);
+        const root = rows.filter({ hasText: 'button' }).first();
+        await root.click();
+        const overlay = await page.locator('.world .site[data-site-name="button"]').boundingBox();
+        assert.ok(Math.abs(overlay.y - before.y) < 2);
+        await done.click();
+        assert.equal(await second.evaluate(node => node === window.originalButton), true);
+        assert.equal(await rows.filter({ hasText: 'Info' }).last().getAttribute('aria-current'), 'true');
+        await rows.filter({ hasText: 'Info' }).last().dblclick();
+        await root.click();
+        const gap = page.locator('aside.right input[aria-label="Gap"]');
+        async function expectGap(value) {
+            const gaps = await frame(0).locator('button').evaluateAll((buttons) =>
+                buttons.map((node) => getComputedStyle(node).gap),
+            );
+            assert.deepEqual(gaps, [value, value]);
+        }
+        const label = page.locator('aside.right .metric > span').filter({ hasText: /^Gap$/ });
+        await label.scrollIntoViewIfNeeded();
+        const box = await label.boundingBox();
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 10, y, { steps: 5 });
+        await frame(0).locator('button[style*="14px"]').first().waitFor({ timeout: 2500 });
+        await expectGap('14px');
+        assert.equal(await second.evaluate(node => node === window.originalButton), true);
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+        await frame(0).locator('button[style*=": 4px"]').first().waitFor();
+        await expectGap('4px');
+        await gap.fill('18');
+        await gap.press('Enter');
+        await frame(0).locator('button[style*="18px"]').first().waitFor();
+        await expectGap('18px');
+        assert.equal(await second.evaluate(node => node === window.originalButton), true);
+        await fs.writeFile(source, base.replace('Heading', 'Changed'));
+        await frame(0).getByText('Changed').waitFor();
+        await expectGap('18px');
+        await root.waitFor({ timeout: 3500 });
+        const updated = await page.locator('.world .site[data-site-name="button"]').boundingBox();
+        assert.ok(Math.abs(updated.y - (await second.boundingBox()).y) < 2);
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('ControlOrMeta+z');
+        await frame(0).locator('button[style*=": 4px"]').first().waitFor();
+        await expectGap('4px');
+        await page.keyboard.press('ControlOrMeta+Shift+z');
+        await frame(0).locator('button[style*="18px"]').first().waitFor();
+        await page.getByText('Saved', { exact: true }).first().waitFor();
+        await page.reload();
+        await frame(0).locator('button[style*="18px"]').first().waitFor();
+        assert.equal(await fs.readFile(source, 'utf8'), base.replace('Heading', 'Changed'));
+
+        const original = await fs.readFile(definition, 'utf8');
+        await fs.writeFile(definition, original.replace('short', 'Replacement'));
+        const replacement = frame(0).getByText('Replacement').first();
+        await replacement.waitFor({ timeout: 10000 });
+        await expectGap('4px');
+        await page.reload();
+        await replacement.waitFor({ timeout: 10000 });
+        await expectGap('4px');
+        await fs.writeFile(definition, original);
+        await frame(0).locator('button[style*="18px"]').first().waitFor({ timeout: 10000 });
+        await expectGap('18px');
+    });
+
+    test(framework + ' keeps inserted layers selectable in a shared component', async (t) => {
+        const { page, frame, button } = await workspace(t, framework === 'React', 'structure');
+        const rows = page.locator('.layer-tree button.item');
+        const component = rows.filter({ hasText: 'Info' }).last();
+        const spans = rows.filter({ hasText: 'span' });
+        await component.dblclick();
+        await spans.first().click();
+        await page.locator('.structure-toggle').click();
+        await page.locator('.structure .duplicate').click();
+        const duplicates = frame(0).locator('article > span:nth-child(2)');
+        await duplicates.last().waitFor();
+        assert.equal(await duplicates.count(), 2);
+        await spans.nth(1).click();
+        const selected = await frame(0).locator('article').last().locator('span').nth(1).boundingBox();
+        const overlay = await page.locator('.world .site[data-site-name="span"]').nth(1).boundingBox();
+        assert.ok(Math.abs(overlay.x - selected.x) < 2);
+        await button('Done').click();
+        await component.dblclick();
+        await spans.nth(1).click();
+        assert.equal(await page.locator('.world iframe').count(), 1);
+        await page.keyboard.press('ControlOrMeta+z');
+        await duplicates.first().waitFor({ state: 'detached' });
+        await frame(0).getByText('Second').waitFor();
+    });
+
+    test(framework + ' keeps component focus aligned with the preview width', async (t) => {
+        const { page, button } = await workspace(t, framework === 'React', 'usage');
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await button('Tablet').click();
+
+        const card = page.locator('.world .site[data-site-name="Info"]');
+        const preview = page.locator('.world iframe');
+        await page.waitForFunction(() => document.querySelector('.world iframe')?.offsetWidth === 768);
+        await page.locator('.layer-tree').getByText('Info', { exact: true }).click();
+        const original = await card.boundingBox();
+        await card.dblclick({ position: { x: 5, y: 5 } });
+        await page.locator('.component-path').waitFor();
+        await preview.contentFrame().getByText(/short First Studio/).waitFor();
+        assert.equal(await preview.count(), 1);
+        assert.equal(await preview.evaluate((element) => element.offsetWidth), 768);
+        const focused = await page.locator('.world .site[data-site-name="div"]').boundingBox();
+        for (const key of ['x', 'y', 'width']) {
+            assert.ok(Math.abs(original[key] - focused[key]) < 2, key + ' shifted during focus');
+        }
+
+        await page.locator('.component-path').getByText('Done', { exact: true }).click();
+        await card.waitFor();
+        assert.equal(await preview.evaluate((element) => element.offsetWidth), 768);
+    });
+
+    test(framework + ' keeps bound props in source details and editable props in the inspector', async (t) => {
+        const { page, shot } = await workspace(t, framework === 'React', 'bound');
+        await page.locator('.layer-tree').getByText('Info', { exact: true }).first().click();
+
+        const inspector = page.locator('aside.right');
+        const fields = inspector.locator('.instance');
+        const links = fields.getByText('links', { exact: true });
+        await links.waitFor();
+        assert.doesNotMatch(await fields.innerText(), /options|Controlled by code/i);
+        await shot('design-props');
+
+        assert.equal(await inspector.getByRole('button', { name: 'Inspect', exact: true }).count(), 0);
+        assert.equal(await inspector.getByRole('button', { name: 'Design properties' }).count(), 0);
+        await inspector.getByRole('button', { name: 'Component actions' }).click();
+        await page.getByRole('menuitem', { name: 'View source' }).click();
+        await fields.locator('.source-view pre').waitFor();
+        await fields.getByText('Controlled by code · options', { exact: true }).waitFor();
+        await shot('inspect-props');
+
+        await inspector.getByRole('button', { name: 'Close details', exact: true }).click();
+        await links.click();
+        assert.equal(await fields.getByRole('textbox', { name: 'label' }).inputValue(), 'Studio');
+        assert.doesNotMatch(await fields.innerText(), /options|Controlled by code/i);
+    });
 
     test(framework + ' previews and applies only a nested literal at its usage', async (t) => {
         const { page, frame, button, source, base, shot } = await workspace(t, framework === 'React', 'usage');

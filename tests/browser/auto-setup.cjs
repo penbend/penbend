@@ -1,23 +1,25 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { tmpdir } = require('node:os');
-const { join, resolve } = require('node:path');
+const { dirname, join, resolve } = require('node:path');
 const test = require('node:test');
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
-async function project(t, framework, dependencies, files) {
+async function project(t, framework, files) {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-setup-'));
     t.after(() => fs.rm(dir, { recursive: true, force: true }));
     await fs.symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
     await fs.mkdir(join(dir, 'src'));
-    await fs.writeFile(join(dir, 'package.json'), JSON.stringify({ dependencies }));
+    await fs.writeFile(join(dir, 'package.json'), '{}');
     await fs.writeFile(join(dir, 'vite.config.ts'), `
         import plugin from '@vitejs/plugin-${framework}';
         export default { plugins: [plugin()], resolve: { alias: { '@': ${JSON.stringify(join(dir, 'src'))} } } };
     `);
 
     for (const [file, contents] of Object.entries(files)) {
-        await fs.writeFile(join(dir, 'src', file), contents);
+        const path = join(dir, 'src', file);
+        await fs.mkdir(dirname(path), { recursive: true });
+        await fs.writeFile(path, contents);
     }
 
     return dir;
@@ -49,75 +51,62 @@ async function render(t, dir, file) {
     return page;
 }
 
-test('Vue installs memory routing, store, translations, global components and shell providers', async t => {
-    const dir = await project(t, 'vue', { 'vue-router': '4', pinia: '3', 'vue-i18n': '11' }, {
+test('Vue uses project wrappers and global components without executing startup or plugins', async t => {
+    const dir = await project(t, 'vue', {
         'main.ts': `
             import { createApp } from 'vue'
-            import { createPinia } from 'pinia'
-            import { createI18n } from 'vue-i18n'
             import App from './App.vue'
             import Tag from '@/Tag.vue'
-            import router from './router'
-            other.component('ProjectTag', App)
-            const app = createApp(App).use(router).use(createPinia())
-            const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: { hello: 'Hello' } } })
-            app.use(i18n)
+            import plugin from './plugin'
+            const app = createApp(App).use(plugin)
             app.component('ProjectTag', Tag)
             throw Error('production startup')
         `,
-        'router.ts': `
-            import { createRouter } from 'vue-router'
-            export default createRouter({routes: [
-                {path: '/design', component: () => import('./Page.vue')}
-            ]})
-            throw Error('production startup')
-        `,
-        'App.vue': `<script setup>import ThemeProvider from './ThemeProvider.vue'</script>
-            <template><ThemeProvider><RouterView /></ThemeProvider></template>`,
-        'ThemeProvider.vue': `<script setup>
+        'plugin.ts': "throw Error('production plugin')",
+        'App.vue': `<script setup>import ColorProvider from './ColorProvider.vue'</script>
+            <template><ColorProvider><Page /></ColorProvider></template>`,
+        'ColorProvider.vue': `<script setup>
             import { provide } from 'vue'
             provide('mode', localStorage.getItem('theme') || 'light')
         </script><template><slot /></template>`,
         'Tag.vue': '<template><b>Tag</b></template>',
         'Page.vue': `<script setup>
             import { inject } from 'vue'
-            import { useRoute } from 'vue-router'
-            import { defineStore } from 'pinia'
             const mode = inject('mode')
-            const route = useRoute()
-            const store = defineStore('sample', {state: () => ({count: 4})})()
-        </script><template><div><ProjectTag /> {{ $t('hello') }} {{ mode }} {{ route.path }} {{ store.count }}</div></template>`,
+        </script><template><div><ProjectTag /> {{ mode }}</div></template>`,
     });
     const page = await render(t, dir, 'Page.vue');
     assert.equal(await page.evaluate(() => window.failure), undefined);
-    await page.frameLocator('iframe').getByText('Tag Hello light /design 4').waitFor();
+    await page.frameLocator('iframe').getByText('Tag light').waitFor();
 });
 
 test('React reconstructs root wrappers with aliases and isolated preferences before module evaluation', async t => {
-    const dir = await project(t, 'react', { 'react-router': '8', 'react-helmet-async': '3' }, {
+    const dir = await project(t, 'react', {
         'main.tsx': `
-            import { BrowserRouter as Router } from 'react-router';
-            import { HelmetProvider } from 'react-helmet-async';
-            import { LayoutProvider } from '@/shell';
+            import { PreferenceProvider } from '@/shell';
+            import { ExternalProvider } from 'example';
             import App from './App';
-            createRoot(root).render(<Router><HelmetProvider><LayoutProvider><App /></LayoutProvider></HelmetProvider></Router>);
+            createRoot(root).render(<ExternalProvider><PreferenceProvider><App /></PreferenceProvider></ExternalProvider>);
             throw Error('production startup');
+        `,
+        'node_modules/example/package.json': '{"type":"module","exports":"./index.js"}',
+        'node_modules/example/index.js': `
+            throw Error('A package provider needs explicit setup');
+            export function ExternalProvider() {}
         `,
         'shell.tsx': `
             import { createContext } from 'react';
             export const Layout = createContext('missing');
             const mode = sessionStorage.getItem('layout') || 'compact';
-            export function LayoutProvider({ children }) {
+            export function PreferenceProvider({ children }) {
                 return <Layout.Provider value={mode}>{children}</Layout.Provider>
             }
         `,
         'Page.tsx': `
             import { useContext } from 'react';
-            import { Link } from 'react-router';
-            import { Helmet } from 'react-helmet-async';
             import { Layout } from './shell';
             export default function Page() {
-                return <main><Helmet><title>Title</title></Helmet><Link to="/next">{useContext(Layout)}</Link></main>
+                return <main><a href="/next">{useContext(Layout)}</a></main>
             }
         `,
     });
@@ -132,48 +121,8 @@ test('React reconstructs root wrappers with aliases and isolated preferences bef
     }), ['null', '', 'one', null]);
 });
 
-test('React restores the matching static route layout and public images only for that page', async t => {
-    const dir = await project(t, 'react', { 'react-router': '8' }, {
-        'main.tsx': `
-            import { BrowserRouter } from 'react-router';
-            import App from './App';
-            createRoot(root).render(<BrowserRouter><App /></BrowserRouter>);
-        `,
-        'App.tsx': `
-            import { Route, Routes } from 'react-router';
-            import Layout from '@/Layout';
-            import Page from '@/Page';
-            import Other from './Other';
-            export default function App() {
-                throw Error('production startup');
-                return <Routes><Route element={<Layout />}>
-                    <Route path="/page" element={<Page />} />
-                </Route><Route path="/other" element={<Other />} /></Routes>
-            }
-        `,
-        'Layout.tsx': `
-            import { Outlet, useLocation } from 'react-router';
-            export default function Layout() {
-                return <><nav>{useLocation().pathname}<img src="/brand.svg" /></nav><Outlet /></>
-            }
-        `,
-        'Page.tsx': 'export default function Page() { return <article>Content</article> }',
-        'Card.tsx': 'export default function Card() { return <article>Card</article> }',
-    });
-    await fs.mkdir(join(dir, 'public'));
-    await fs.writeFile(join(dir, 'public/brand.svg'), '<svg width="20" height="10" xmlns="http://www.w3.org/2000/svg"/>');
-    const page = await render(t, dir, 'Page.tsx');
-    const frame = page.frameLocator('iframe');
-    await frame.getByText('Content').waitFor();
-    await frame.getByText('/page').waitFor();
-    assert.equal(await frame.locator('img').evaluate(img => img.naturalWidth), 20);
-    const card = await render(t, dir, 'Card.tsx');
-    await card.frameLocator('iframe').getByText('Card').waitFor();
-    assert.equal(await card.frameLocator('iframe').locator('nav').count(), 0);
-});
-
 test('unsupported providers only add a hint to failures, and explicit setup replaces inference', async t => {
-    const dir = await project(t, 'react', {}, {
+    const dir = await project(t, 'react', {
         'main.tsx': `
             import { AuthProvider } from './account';
             import { ThemeProvider } from './missing';
@@ -203,7 +152,7 @@ for (const framework of ['vue', 'react']) {
         const logo = vue ? 'Brand.vue' : 'Brand.tsx';
         const markup = '<article><img alt="Logo" src="/brand.svg" /></article>';
         const original = vue ? '<template>' + markup + '</template>' : 'export default function Brand() { return ' + markup + ' }';
-        const root = await project(t, framework, {}, { [logo]: original });
+        const root = await project(t, framework, { [logo]: original });
         await fs.mkdir(join(root, 'public'));
         await fs.mkdir(join(root, 'src/pages'));
         await fs.writeFile(join(root, 'public/brand.svg'), '<svg width="44" height="24" xmlns="http://www.w3.org/2000/svg"/>');
@@ -264,7 +213,7 @@ for (const framework of ['vue', 'react']) {
 }
 
 test('linked Vue layers keep native refs and measure both roots of a named component', async t => {
-    const dir = await project(t, 'vue', {}, {
+    const dir = await project(t, 'vue', {
         'ui.ts': "export { default as Panel } from './Panel.vue'",
         'Panel.vue': '<template><div style="height:25px">One</div><div style="height:45px">Two</div></template>',
         'Page.vue': `<script setup>
@@ -296,7 +245,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     const file = join(root, 'src/components/Sidebar.vue');
     await fs.writeFile(file, source);
     await fs.appendFile(join(root, 'src/style.css'),
-        '\nbody nav {display:flex; flex-direction:column; gap:3px; padding:0 12px; width:215px; height:180px;} body nav > div {gap:8px; width:120px; height:36px;}');
+        '\nbody nav {display:flex; flex-direction:column; gap:3px; padding:0 12px; width:50%; height:180px;} body nav > div {gap:8px; width:120px; height:36px;}');
     const folders = await connections(dir, [{dir: root, writable: false}], dir, dir);
     const server = await launch({dir, dist: 'dist', port: 0, projects: folders.projects, folders});
     t.after(() => server.close());
@@ -330,6 +279,21 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     assert.equal(await inspector.locator('.box-model').count(), 0);
     assert.equal(await label('Gap').inputValue(), '3');
     assert.equal(await label('Padding left').inputValue(), '12');
+
+    const widthMode = label('CSS width');
+    const percentage = widthMode.locator('option:checked').filter({ hasText: '50%' });
+    await percentage.waitFor({state: 'attached'});
+    const originalWidth = await nav.evaluate(el => parseFloat(getComputedStyle(el).width));
+    assert.equal(Number(await label('Width').inputValue()), originalWidth);
+    await label('Width').focus();
+    await label('Width').blur();
+    assert.equal(await button('Reset width').count(), 0);
+    await label('Width').fill('240');
+    await label('Width').press('Enter');
+    await widthMode.locator('option:checked').filter({hasText: 'Fixed'}).waitFor({state: 'attached'});
+    await button('Reset width').click();
+    await percentage.waitFor({state: 'attached'});
+    assert.equal(await nav.evaluate(el => parseFloat(getComputedStyle(el).width)), originalWidth);
 
     await button('Independent margin').click();
     const marginInput = label('Margin left');
@@ -399,8 +363,19 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     await page.frameLocator('iframe').first().locator('nav[style*="17px"]').waitFor();
     assert.equal(await nav.evaluate(el => getComputedStyle(el).gap), '17px');
     await button('Reset gap').click();
-    await button('Inspect').click();
+    const tool = async name => {
+        await button('Component actions').click();
+        await page.getByRole('menuitem', {name, exact:true}).click();
+    };
+    const actions = button('Component actions');
+    await actions.press('ArrowDown');
+    await page.locator('[role="menuitem"]:focus').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
+    assert.ok(await actions.evaluate(el => el === document.activeElement));
+    await tool('Inspect box model');
     await page.locator('.box-model .metrics').getByText('3px').waitFor();
+    await tool('Edit Tailwind classes');
     assert.equal(await selected('Tailwind Gap'), '3px');
     assert.equal(await selected('Tailwind Padding'), '0px 12px');
     assert.equal(await selected('Tailwind Wrap'), 'No wrap');
@@ -423,10 +398,12 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     assert.equal(await button('Reset Gap').count(), 0);
     await gap.click();
     await zero.click();
-    await page.locator('.box-model .metrics').getByText('0px', {exact:true}).waitFor();
+    await preview.waitFor();
+    assert.equal(await preview.evaluate(el => getComputedStyle(el).gap), '0px');
     assert.equal(await selected('Tailwind Gap'), 'gap-0!');
     await button('Reset Gap').click();
-    await page.locator('.box-model .metrics').getByText('3px').waitFor();
+    await preview.waitFor({state: 'detached'});
+    assert.equal(await nav.evaluate(el => getComputedStyle(el).gap), '3px');
 
     for (const [field, token] of [['Gap', 'gap-6!'], ['Padding', 'p-4!'], ['Width', 'w-48!'], ['Height', 'h-24!']]) {
         await label('Tailwind ' + field).selectOption(token, {timeout: 3000});
@@ -438,20 +415,25 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     });
     assert.deepEqual(measurements, ['24px', '16px', '192px', '96px']);
     await button('Reset Gap').click();
+    await tool('Inspect box model');
     await page.locator('.box-model .metrics').getByText('3px').waitFor();
     await page.locator('.layer-tree').getByText('div', {exact:true}).first().click();
+    await inspector.locator('.inline-metrics').waitFor();
+    assert.equal(await inspector.locator('.box-model').count(), 0);
+    await tool('Edit Tailwind classes');
     await inspector.getByText(/overrides gap-6/).waitFor();
     // A base override would suppress the responsive width or inline height.
     for (const axis of ['Width', 'Height']) {
         assert.equal(await label('Tailwind ' + axis).locator('option[value$="!"]').count(), 0);
     }
     await button('Apply overrides').click();
-    await page.locator('.box-model .metrics').getByText('24px').waitFor();
+    const overridden = nav.locator('div[class~="gap-6!"]');
+    await overridden.waitFor();
+    assert.equal(await overridden.evaluate(el => getComputedStyle(el).gap), '24px');
     assert.equal(await selected('Tailwind Gap'), 'gap-6!');
     await page.keyboard.press('Control+z');
     await inspector.getByText(/overrides gap-6/).waitFor();
-    await button('Design properties').click();
-    await button('Layout and spacing').click();
+    await button('Close details').click();
     await button('Independent padding').click();
     await label('Padding left').fill('8');
     await label('Padding left').press('Enter');
@@ -469,9 +451,59 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     await button('Use Inline CSS').click();
     await nav.locator('div[style*="13px"]').waitFor();
     await button('Reset gap').click();
-    await button('Inspect').click();
+    await tool('Edit Tailwind classes');
     await label('Tailwind Padding').selectOption('p-2');
     await nav.locator('.p-2').waitFor();
     assert.equal(await nav.locator('div').evaluate(el => getComputedStyle(el).padding), '8px');
     assert.equal(await fs.readFile(file, 'utf8'), source);
+});
+
+test('Vue exposes imported form controls and SVG icons only when their roots receive styles', async t => {
+    const { buildPreview, viteProject } = await import('../../src/frameworks/shared/vite.ts');
+    const { readChildren } = await import('../../src/editor/preview/session.ts');
+    const { patchEntry } = await import('../../src/frameworks/shared/nested.ts');
+    const source = `<script setup>
+        import { ref } from 'vue'
+        import { Icon as Lens, Field, Hidden } from './controls'
+        const term = ref('coffee')
+    </script><template>
+        <div class="lookup">
+            <Lens /><Field v-model="term" placeholder="Find" /><Hidden />
+        </div><footer>End</footer>
+    </template>`;
+    const dir = await project(t, 'vue', {
+        'Page.vue': source,
+        'controls.ts': `
+            import { h } from 'vue'
+            export const Icon = props => h('svg', { ...props, width: 18, height: 18, style: [props.style, { position: 'absolute' }] })
+            export const Field = props => h('input', { ...props, value: props.modelValue })
+            export const Hidden = () => h('input')
+            Hidden.inheritAttrs = false
+        `,
+    });
+    const page = await render(t, dir, 'Page.vue');
+    const { entry } = await buildPreview(await viteProject(dir), 'src/Page.vue');
+    const hits = await page.evaluate(() => window.mounted);
+    const views = readChildren(entry, hits);
+    assert.deepEqual(views.map(view => view.name), ['div', 'Lens', 'Field', 'footer']);
+    const [container, icon, field, footer] = views;
+    assert.equal(icon.parentId, container.id);
+    assert.equal(field.parentId, container.id);
+    assert.equal(icon.w, 18);
+    assert.equal(icon.element.floating, true);
+    assert.equal(icon.element.tag, 'svg');
+    assert.equal(field.element.tag, 'input');
+    assert.equal(field.element.label, 'Find');
+    assert.match(footer.id, /^e1_/);
+    const edits = { [field.id]: { 'padding-left': '32px' }, [icon.id]: { color: '#123456' } };
+    const patched = patchEntry(entry, edits).code;
+    assert.equal(patched, source.replace('<Lens ', '<Lens style="color: #123456;" ')
+        .replace('placeholder="Find"', 'placeholder="Find" style="padding-left: 32px;"'));
+    await page.evaluate(nested => {
+        document.querySelector('iframe').contentWindow.postMessage({ action: 'props', values: {}, nested }, '*');
+    }, edits);
+    const frame = page.frames()[1];
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('svg')).color === 'rgb(18, 52, 86)');
+    assert.equal(await frame.locator('input').first().evaluate(el => getComputedStyle(el).paddingLeft), '32px');
+    assert.equal(await frame.locator('input').first().inputValue(), 'coffee');
 });

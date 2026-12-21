@@ -2,7 +2,7 @@
 import { Download, FileWarning } from '@lucide/vue';
 import { ref } from 'vue';
 
-import { DialogSurface, ToolButton } from '../../ui';
+import { DialogSurface, ToolButton } from '../controls';
 import { type Catalog, restoreChanges } from '../preview/vite';
 
 const props = defineProps<{ catalog: Catalog }>();

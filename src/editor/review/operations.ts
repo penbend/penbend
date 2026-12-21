@@ -1,6 +1,6 @@
-import { type EntrySource, targets } from '../../frameworks/vue/nested.ts';
+import { type EntrySource, targets } from '../../frameworks/shared/nested.ts';
 
-import type { Step } from '../../frameworks/vue/structure.ts';
+import type { Step } from '../../frameworks/shared/structure.ts';
 
 export interface OperationPlan {
     selected: Step[];

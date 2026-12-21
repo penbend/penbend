@@ -9,6 +9,7 @@ import {
     saveCanvas,
 } from '../src/core/canvasFiles.ts';
 import { add, copy, history, travel } from '../src/core/model.ts';
+import { exportVue } from '../src/frameworks/vue/export.ts';
 
 interface Fixture {
     store: {
@@ -92,4 +93,19 @@ test('bad names, failed saves, damaged data and stale writes cannot replace a ca
     assert.deepEqual(readIndex(store), other);
     assert.throws(() => saveCanvas(store, 'playground', currentHistory.history, raw));
     assert.equal(store.getItem('penbend.playground.v1'), 'damaged');
+});
+
+test('existing sample cards can be edited, saved, reopened and exported', () => {
+    const { store } = fixture();
+    const id = 'playground';
+    const original = readCanvas(store, id);
+    add(original.history.current, 'card', 0, 0);
+    saveCanvas(store, id, original.history, original.raw);
+
+    const opened = readCanvas(store, id);
+    const card = opened.history.current.nodes.find((layer) => layer.kind === 'card')!;
+    assert.equal(card.country, 'Italy');
+    card.country = 'Portugal';
+    saveCanvas(store, id, opened.history, opened.raw);
+    assert.match(exportVue(readCanvas(store, id).history.current), /country="Portugal"/);
 });

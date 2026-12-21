@@ -2,7 +2,7 @@
 import { Download, FileWarning } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
-import { ToolButton } from '../../ui';
+import { ToolButton } from '../controls';
 import { type ConflictCopy, saveConflict } from './conflictStore';
 import { conflictRegion } from './recovery';
 

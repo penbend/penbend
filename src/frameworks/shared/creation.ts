@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 
-import { alignments, decorations, fonts, projectSans } from '../../core/appearance.ts';
 import {
     type ComponentInputs,
     type Creation,
@@ -16,14 +15,15 @@ import {
     type Page,
     type PropValue,
 } from '../../core/model.ts';
+import { alignments, decorations, validFont } from '../../core/typography.ts';
 import { isReact } from '../adapter.ts';
 import { exportReact } from '../react/export.ts';
 import { reactInputs, reactNote, reactPage } from '../react/generate.ts';
 import { exportVue } from '../vue/export.ts';
 import { vueInputs, vueNote, vuePage } from '../vue/generateVue.ts';
-import { drawnComponents, type Structure } from '../vue/structure.ts';
 import { destination } from './destination.ts';
 import { fileAt, type Project } from './project.ts';
+import { drawnComponents, type Structure } from './structure.ts';
 
 // Generate files only from the structured design. Never accept SFC, CSS, import
 // specifier or JavaScript strings from a client as a file body.
@@ -102,7 +102,7 @@ function validateLayout(value: Partial<LayoutValues>): void {
     }
 
     if (
-        (value.font !== undefined && ! fonts.includes(value.font)) ||
+        (value.font !== undefined && ! validFont(value.font)) ||
         (value.align !== undefined && ! alignments.includes(value.align)) ||
         (value.italic !== undefined && typeof value.italic !== 'boolean') ||
         (value.decoration !== undefined && ! decorations.includes(value.decoration)) ||
@@ -290,7 +290,7 @@ async function validateFrame(
             ! ['free', 'column', 'row', 'grid'].includes(layer.layout) ||
             (layer.tag !== undefined &&
                 (layer.kind !== 'frame' || ! frameTags.includes(layer.tag))) ||
-            (layer.font !== projectSans && ! fonts.includes(layer.font)) ||
+            ! validFont(layer.font) ||
             ! alignments.includes(layer.align) ||
             typeof layer.fill !== 'string' ||
             ! color.test(layer.fill) ||

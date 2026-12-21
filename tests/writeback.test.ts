@@ -5,10 +5,10 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 import { add, empty } from '../src/core/model.ts';
-import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
+import { rebaseDrafts } from '../src/editor/review/rebase.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
 
-import type { NestedValues } from '../src/frameworks/vue/nested.ts';
+import type { NestedValues } from '../src/frameworks/shared/nested.ts';
 
 test('reviewed writes rebuild an isolated project and keep other props and variants in draft', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-write-'));

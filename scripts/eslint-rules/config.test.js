@@ -11,7 +11,7 @@ async function violations(filePath, source) {
     return result.messages.map(({ ruleId }) => ruleId);
 }
 
-for (const directory of ['app', 'ui/components']) {
+for (const directory of ['editor/local', 'editor/controls']) {
     test('Icon-only buttons need an accessible name in ' + directory, async () => {
         const ids = await violations(
             'src/' + directory + '/Example.vue',
@@ -23,7 +23,7 @@ for (const directory of ['app', 'ui/components']) {
 
 test('Page templates require translated copy and explicit conditions', async () => {
     const ids = await violations(
-        'src/app/Example.vue',
+        'src/editor/local/Example.vue',
         '<template><p v-if="ready">Ready</p><p v-else>Loading</p></template>',
     );
     assert.ok(ids.includes('vue/no-bare-strings-in-template'));
@@ -33,8 +33,8 @@ test('Page templates require translated copy and explicit conditions', async () 
 test('Native date formatting belongs in the shared formatter', async () => {
     const source = "export const format = new Intl.DateTimeFormat('en');\n";
     const rule = 'no-restricted-syntax';
-    const page = await violations('src/app/example.ts', source);
-    const formatter = await violations('src/ui/composables/useFormat.ts', source);
+    const page = await violations('src/editor/local/example.ts', source);
+    const formatter = await violations('src/editor/controls/useFormat.ts', source);
     assert.ok(page.includes(rule));
     assert.ok(!formatter.includes(rule));
 });
@@ -77,4 +77,18 @@ test('Vue scripts use the same spacing and allow inline callbacks', async () => 
     assert.ok(ids.includes('penbend/separate-declarations'));
     assert.ok(!ids.includes('func-style'));
     assert.ok(!ids.includes('@typescript-eslint/explicit-function-return-type'));
+});
+
+test('Editor features use public controls and keep partials local', async () => {
+    const file = 'src/editor/sidebar/example.ts';
+    const rule = 'no-restricted-imports';
+    const shared = await violations(file, "import { Button } from '../controls';");
+    const direct = await violations(file, "import Button from '../controls/Button.vue';");
+    const local = await violations(file, "import Header from './_Header.vue';");
+    const internal = await violations(file, "import Header from '../inspector/_Header.vue';");
+
+    assert.ok(!shared.includes(rule));
+    assert.ok(direct.includes(rule));
+    assert.ok(!local.includes(rule));
+    assert.ok(internal.includes(rule));
 });

@@ -10,12 +10,8 @@ import {
     type Page,
     setSource,
 } from '../src/core/model.ts';
-import {
-    alternatives,
-    createExploration,
-    resolveDraft,
-} from '../src/editor/interactions/explore.ts';
 import { activate, previews } from '../src/editor/preview/session.ts';
+import { alternatives, createExploration, resolveDraft } from '../src/editor/review/explore.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
 
 function setup(): { page: Page; phone: Layer; first: Layer } {

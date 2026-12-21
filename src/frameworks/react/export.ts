@@ -13,7 +13,14 @@ import {
     textTags,
 } from '../../core/model.ts';
 import { isReact } from '../adapter.ts';
-import { exportPath, isolate, styleFor, textProps, variables } from '../vue/export.ts';
+import {
+    exportPath,
+    fontImports,
+    isolate,
+    styleFor,
+    textProps,
+    variables,
+} from '../shared/export.ts';
 import { editableProp } from './patch.ts';
 
 export function literal(value: PropValue): string {
@@ -278,7 +285,7 @@ export function exportReact(page: Page, frameId?: string, options: Options = {})
         return rules;
     }
 
-    const rules: string[] = [];
+    const rules = fontImports(currentPage);
     const base = styles(currentPage);
 
     function write(page: Page, responsive = false): void {

@@ -13,18 +13,20 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { alignmentPoints, layoutFields } from '../../core/layout';
-import { AlignmentGrid, SegmentedControl, SelectControl, ToolButton } from '../../ui';
+import { AlignmentGrid, SegmentedControl, SelectControl, ToolButton } from '../controls';
 import { vOptionPreview } from '../review/optionPreview';
 
 import type { ElementStyle } from '../../core/elementStyle';
 import type { PropValue } from '../../core/model';
 import type { Utility } from '../../core/utilities';
+import type { DesignValues } from './designValues';
 
 const { t } = useI18n();
 const props = defineProps<{
     values: Record<string, PropValue>;
     styleValues: ElementStyle;
     fields?: Utility[];
+    design?: DesignValues;
 }>();
 const emit = defineEmits<{
     preview: [changes?: Record<string, string | undefined>];
@@ -152,13 +154,20 @@ function defaultText(field: Control): string {
     }
 
     if (field.property === 'grid-template-columns') {
+        if (props.design) {
+            const tracks = props.design.source['grid-template-columns'];
+            const repeat = tracks?.match(/^repeat\((auto-fill|auto-fit),/);
+
+            return repeat ? repeat[1].replace('auto', 'Auto') : tracks || t('actualValue');
+        }
+
         return columnCount.value ? 'Auto · ' + columnCount.value : 'Auto';
     }
 
     const actual = props.styleValues[field.property];
     const option = field.options.find((item) => item.css === actual);
 
-    return option?.label || actual || t('fromCSS');
+    return option?.label || actual || (props.design ? t('actualValue') : t('fromCSS'));
 }
 
 const placement = computed(() =>
@@ -181,11 +190,9 @@ const shadowed = computed(() =>
     :aria-label="$t('layout')"
   >
     <div
-      v-if="fields || (grid && columnCount)"
       class="row layout-heading"
     >
       <h4
-        v-if="fields"
         class="grow"
       >
         {{ $t('layout') }}
@@ -283,7 +290,7 @@ const shadowed = computed(() =>
           <label
             class="muted"
             :for="f.key"
-            :title="f.label"
+            :title="design?.source[f.property] ?? f.label"
           >{{
             f === align ? 'Align' : f.label
           }}</label>
@@ -294,6 +301,7 @@ const shadowed = computed(() =>
             "
             class="grow"
             :class="{ changed: f.changed }"
+            :title="design?.source[f.property]"
             :aria-label="(fields ? 'Tailwind ' : '') + f.label"
             :value="f.current?.value ?? ''"
             @change="select(f, $event)"

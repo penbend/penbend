@@ -38,7 +38,7 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
         document.head.append(style)
         const component = load()
         function nodeOf(vm) {
-            if (vm instanceof HTMLElement) {
+            if (vm instanceof Element) {
                 return vm
             }
             const element = vm?.$el
@@ -63,6 +63,12 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
             range.setStartAfter(vm.$el)
             range.setEndBefore(anchor)
             return range.getBoundingClientRect()
+        }
+        const definitions = new WeakMap()
+        function mark(vnode, address) {
+            const vm = vnode.component?.proxy ?? vnode.el
+            const element = nodeOf(vm)
+            if (element instanceof Element) definitions.set(element, { vm, address })
         }
         const nested = Vue.shallowRef({})
         const classes = Vue.shallowRef({})
@@ -115,9 +121,10 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
             fields: describe(component.props, undefined, component.__name),
             nodeOf,
             boundsFor,
+            definitionAt: (element) => definitions.get(element),
             isFragment: (vm) => !(vm instanceof Element) && !(vm?.$el instanceof Element),
             fieldsFor(vm, id) {
-                if (vm instanceof HTMLElement || nodeOf(vm).getAttribute('data-canvas-root') === id) return
+                if (vm instanceof Element || nodeOf(vm).getAttribute('data-canvas-root') === id) return
                 return describe(vm.$options.props, vm.$props, vm.$options.__name)
             },
             beforeMeasure(refs) {
@@ -164,8 +171,15 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
                 }
                 app.config.globalProperties.$canvasItem = window.$canvasItem
                 app.config.globalProperties.$canvasLabel = (id, value) =>
-                    typeof value === 'string' ? itemLabels.value[id] ?? value : value
+                    window.$canvasLabel(id, value, itemLabels.value)
                 app.config.globalProperties.$canvasRef = canvasRef
+                app.config.globalProperties.$canvasMark = mark
+                // Functional components can return a DOM node directly, including SVG.
+                // Expose only roots that actually forwarded the instance attributes.
+                app.config.globalProperties.$canvasRoot = id => vm => {
+                    const el = nodeOf(vm)
+                    canvasRef(id)(el instanceof Element && el.getAttribute('data-canvas-root') === id ? el : null)
+                }
                 app.config.globalProperties.$canvasClass = (id, initial) => classes.value[id] ?? initial
                 app.config.errorHandler = fail
                 const mount = () => {

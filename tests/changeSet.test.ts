@@ -114,7 +114,7 @@ test('drawn components stay virtual until a reviewed page and its dependencies a
     );
     const draft = await buildPreview(project, path, { draft: structure });
     assert.match(draft.js, /Poster club/);
-    const edits: import('../src/frameworks/vue/nested.ts').NestedValues = {
+    const edits: import('../src/frameworks/shared/nested.ts').NestedValues = {
         n0: { eventTitle: 'Film night' },
         [id]: { title: 'Studio visit' },
     };

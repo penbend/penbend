@@ -3,7 +3,7 @@ import { ArrowRight } from '@lucide/vue';
 import { ref } from 'vue';
 
 import { projectTheme, reviewColors } from '../../core/theme';
-import { ColorSwatch, InputControl, ToolButton } from '../../ui';
+import { ColorSwatch, InputControl, ToolButton } from '../controls';
 import { type Preview, previews } from '../preview/session';
 import { applyColors } from '../preview/vite';
 import ReviewDialog from './ReviewDialog.vue';

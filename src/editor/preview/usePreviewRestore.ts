@@ -12,7 +12,7 @@ import {
 import { type Catalog, loadCatalog, localCatalog, renderVite, selectedRoot } from './vite';
 
 import type { Instance, Page } from '../../core/model';
-import type { GitHubAccess } from '../catalog/github';
+import type { GitHubAccess } from '../sidebar/github';
 
 // Linked widths and explorations share a base preview. LiveView applies each
 // draft's props and template edits separately once the base becomes available.
@@ -138,7 +138,7 @@ export function usePreviewRestore(
                         source.github.repo === repository &&
                         source.github.repositoryId === access?.repositoryId
                     ) {
-                        const { githubFile } = await import('../catalog/github');
+                        const { githubFile } = await import('../sidebar/github');
                         const { catalogFile } = await import('../../frameworks/shared/scan');
                         const { repo, sha } = source.github;
                         const text = await githubFile(repo, sha, path, access);
@@ -152,7 +152,7 @@ export function usePreviewRestore(
                         );
                     } else {
                         const { weekendEntries, weekendSources } =
-                            await import('../catalog/weekend');
+                            await import('../sidebar/weekend');
                         const file = weekendEntries.find(
                             (entry) => entry.path === path && entry.type !== 'css',
                         );

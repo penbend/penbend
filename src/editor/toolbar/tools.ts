@@ -1,4 +1,14 @@
-import { Circle, Diamond, Image, Scan, Square, Type } from '@lucide/vue';
+import {
+    Circle,
+    Diamond,
+    Image,
+    Monitor,
+    Scan,
+    Smartphone,
+    Square,
+    Tablet,
+    Type,
+} from '@lucide/vue';
 
 export const icons = {
     frame: Scan,
@@ -11,3 +21,11 @@ export const icons = {
 };
 export const shortcuts = { frame: 'F', rect: 'R', circle: 'O', text: 'T', image: 'I' };
 export const options = Object.keys(shortcuts) as (keyof typeof shortcuts)[];
+
+export function viewportIcon(width: number): typeof Monitor {
+    if (width >= 1024) {
+        return Monitor;
+    }
+
+    return width >= 600 ? Tablet : Smartphone;
+}

@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 
 import { compatible, keys, type MetricKey, metrics } from '../../core/metrics';
-import { SelectControl } from '../../ui';
+import { SelectControl } from '../controls';
 import { previewFor } from '../preview/session';
 
 import type { Layer, Page } from '../../core/model';

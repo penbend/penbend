@@ -1,6 +1,6 @@
-import { alignments, decorations, fonts, typeKeys } from './appearance.ts';
 import { encode } from './encode.ts';
 import { layoutFields } from './layout.ts';
+import { alignments, decorations, typeKeys, validFont } from './typography.ts';
 
 import type { PropValue } from './model.ts';
 
@@ -13,19 +13,49 @@ export const dimensions = [
 ] as const;
 const margins = ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'] as const;
 
-export const styleKeys = [
-    ...dimensions,
-    ...margins,
-    'opacity',
-    ...layoutFields.map((layoutField) => layoutField.property),
-    'direction',
-    'gap',
-    'width',
-    'height',
-    'color',
+export const borderKeys = ['border-width', 'border-style', 'border-color'] as const;
+export const effectKeys = ['box-shadow', 'filter'] as const;
+export const paintKeys = [
     'background-color',
+    'border-radius',
+    'opacity',
+    'color',
     ...typeKeys,
+    ...borderKeys,
+    ...effectKeys,
 ] as const;
+
+export const detailedStyles = [
+    'min-width',
+    'max-width',
+    'min-height',
+    'max-height',
+    'grid-template-columns',
+    'grid-template-rows',
+    ...borderKeys,
+    ...effectKeys,
+    'overflow',
+] as const;
+
+// Layout choices and free-form fields can edit the same CSS property.
+export const styleKeys = [
+    ...new Set([
+        ...detailedStyles,
+        ...dimensions,
+        ...margins,
+        'opacity',
+        ...layoutFields.map((layoutField) => layoutField.property),
+        'direction',
+        'gap',
+        'row-gap',
+        'column-gap',
+        'width',
+        'height',
+        'color',
+        'background-color',
+        ...typeKeys,
+    ] as const),
+];
 
 export type ElementStyle = Partial<Record<(typeof styleKeys)[number], string>>;
 
@@ -79,8 +109,57 @@ export function validStyle(key: string, value: unknown): value is string {
         return /^(?:#[\da-fA-F]{6}|transparent|var\(--[\w-]{1,120}\))$/.test(value);
     }
 
-    if (key === 'width' || key === 'height') {
-        return /^(?:fit-content|max-content|100%|auto|\d{1,4}(?:\.\d{1,2})?px)$/.test(value);
+    if (/^(min-|max-)?(width|height)$/.test(key)) {
+        return (
+            /^(?:fit-content|max-content|min-content|100%|auto|0|\d{1,4}(?:\.\d{1,3})?(?:px|em|rem|%|vw|vh|dvh|svh|ch))$/.test(
+                value,
+            ) ||
+            (key.startsWith('max-') && value === 'none')
+        );
+    }
+
+    if (key === 'overflow') {
+        return /^(auto|visible|hidden|clip|scroll)$/.test(value);
+    }
+
+    if (key === 'border-style') {
+        return /^(none|solid|dashed|dotted|double|hidden)$/.test(value);
+    }
+
+    if (key === 'border-width') {
+        return /^(?:0|\d{1,3}(?:\.\d+)?(?:px|rem|em))$/.test(value);
+    }
+
+    if (key === 'border-color') {
+        return /^(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|transparent|currentColor|var\(--[\w-]+\))$/i.test(
+            value,
+        );
+    }
+
+    if (key === 'filter') {
+        return /^(?:none|blur\(\d{1,3}(?:\.\d{1,2})?px\))$/.test(value);
+    }
+
+    if (key === 'box-shadow') {
+        return (
+            value.length <= 256 &&
+            (value === 'none' ||
+                /^(?:inset )?(?:-?(?:\d+(?:\.\d+)?(?:px|em|rem)|0) ){2,4}(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|rgba?\([\d., %/]+\)|var\(--[\w-]+\)|currentColor)$/i.test(
+                    value,
+                ))
+        );
+    }
+
+    if (key === 'grid-template-columns' || key === 'grid-template-rows') {
+        if (value.length > 180 || /repeat\(\s*\d{3,}/.test(value)) {
+            return false;
+        }
+
+        const tokens = value.match(
+            /(?:\d+(?:\.\d+)?(?:fr|px|em|rem|%|vh|vw)?|auto-fit|auto-fill|auto|min-content|max-content|minmax\(|repeat\(|[ ,)])/g,
+        );
+
+        return value === 'none' || value === 'subgrid' || tokens?.join('') === value;
     }
 
     if (key === 'opacity') {
@@ -92,7 +171,7 @@ export function validStyle(key: string, value: unknown): value is string {
     }
 
     if (key === 'font-family') {
-        return fonts.includes(value);
+        return validFont(value);
     }
 
     if (key === 'font-style') {
@@ -112,6 +191,10 @@ export function validStyle(key: string, value: unknown): value is string {
     }
 
     if (key === 'line-height') {
+        if (/^\d{1,2}(?:\.\d{1,3})?$/.test(value)) {
+            return Number(value) > 0;
+        }
+
         return /^\d{1,4}(?:\.\d{1,2})?px$/.test(value) && parseFloat(value) > 0;
     }
 
@@ -123,7 +206,11 @@ export function validStyle(key: string, value: unknown): value is string {
         return /^(?:auto|-?\d{1,4}(?:\.\d{1,2})?px)$/.test(value);
     }
 
-    if (key === 'gap' || key === 'font-size' || dimensions.some((dimension) => dimension === key)) {
+    if (key === 'gap' || key === 'row-gap' || key === 'column-gap') {
+        return /^\d{1,4}(?:\.\d{1,2})?px$/.test(value);
+    }
+
+    if (key === 'font-size' || dimensions.some((dimension) => dimension === key)) {
         return /^\d{1,4}(?:\.\d{1,2})?px$/.test(value);
     }
 
@@ -139,6 +226,13 @@ export function simpleStyle(text: string): boolean {
 
     for (const part of text.split(';')) {
         if (! part.trim()) {
+            continue;
+        }
+
+        const font = /^\s*font-family\s*:\s*(.+)$/i.exec(part);
+
+        if (font && validFont(font[1]) && ! seen.has('font-family') && ! seen.has('font')) {
+            seen.add('font-family');
             continue;
         }
 

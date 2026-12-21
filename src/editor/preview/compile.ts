@@ -5,9 +5,9 @@ import { isReact } from '../../frameworks/adapter.ts';
 import { inspectReact, reactComponent, usageFields } from '../../frameworks/react/inspect.ts';
 import { instrumentReact, markReactPropText } from '../../frameworks/react/instrument.ts';
 import { instrumentEntry, markPropText } from '../../frameworks/vue/instrument.ts';
-import { sandboxDocument } from './document.ts';
+import { sandboxDocument, sandboxStyles } from './document.ts';
 
-import type { EntrySource } from '../../frameworks/vue/nested.ts';
+import type { EntrySource } from '../../frameworks/shared/nested.ts';
 
 type Component = NonNullable<ReturnType<typeof reactComponent>>;
 
@@ -360,7 +360,7 @@ export function previewDocument(bundle: Bundle, runtime: string, boot: string): 
             boot,
             'window.$canvasFields=' + JSON.stringify(fields) + ';',
             'document.head.appendChild(document.createElement("style")).textContent=' +
-                JSON.stringify(bundle.css),
+                JSON.stringify(sandboxStyles(bundle.css)),
             'mountReact(' +
                 bundle.factory +
                 ',PreviewReact.React,PreviewReact.createRoot,' +
@@ -374,6 +374,10 @@ export function previewDocument(bundle: Bundle, runtime: string, boot: string): 
     return sandboxDocument(
         runtime,
         boot,
-        'mountPreview(()=>' + bundle.factory + ',' + JSON.stringify(bundle.css) + ')',
+        'mountPreview(()=>' +
+            bundle.factory +
+            ',' +
+            JSON.stringify(sandboxStyles(bundle.css)) +
+            ')',
     );
 }

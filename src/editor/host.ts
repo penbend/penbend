@@ -1,4 +1,4 @@
-import type { DropdownItem } from '../ui';
+import type { DropdownItem } from './controls';
 import type { Component, InjectionKey, Ref } from 'vue';
 
 export interface EditorHost {

@@ -2,27 +2,25 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmod, lstat, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
-import postcss from 'postcss';
-
 import { accepts, type PropSchema } from '../../core/propShape.ts';
 import { normalizedToken, type Theme } from '../../core/theme.ts';
-import { capabilities, isReact } from '../adapter.ts';
+import { capabilities, isReact, sandboxBoot } from '../adapter.ts';
 import { planReactImports } from '../react/imports.ts';
-import { inspectReact, reactComponent, usageFields } from '../react/inspect.ts';
+import { inspectReact, reactComponent, selectable, usageFields } from '../react/inspect.ts';
 import { instrumentReact, markReactPropText } from '../react/instrument.ts';
 import { reactPreview } from '../react/preview.ts';
 import { reactSetup } from '../react/setup.ts';
 import { planImports } from '../vue/componentImports.ts';
 import { linkedDefinition, vueImports } from '../vue/componentSources.ts';
-import { instrumentEntry, markPropText } from '../vue/instrument.ts';
-import { type EntrySource, type NestedValues, patchEntry, targets } from '../vue/nested.ts';
+import { instrumentEntry } from '../vue/instrument.ts';
 import { vuePreview } from '../vue/preview.ts';
 import { declaredProps } from '../vue/props.ts';
 import { vueSetup } from '../vue/setup.ts';
-import { createdComponents } from '../vue/structure.ts';
-import { restructure } from '../vue/transform.ts';
 import { frameFiles } from './creation.ts';
-import { previewTheme } from './previewTheme.ts';
+import { type EntrySource, type NestedValues, patchEntry, targets } from './nested.ts';
+import { previewBundle } from './previewBundle.ts';
+import { previewGraph } from './previewGraph.ts';
+import { previewStyles } from './previewStyles.ts';
 import {
     componentFile,
     fileAt,
@@ -37,12 +35,16 @@ import { readPropSchema } from './propSchema.ts';
 import { publicImages } from './publicAssets.ts';
 import { canPreview } from './scan.ts';
 import { readStartupFile, startup } from './setup.ts';
-import { classFields, utilityFamilies, verifyUtilities } from './tailwind.ts';
+import { createdComponents } from './structure.ts';
+import { patchDeclaration } from './styleSources.ts';
+import { classFields, utilityFamilies } from './tailwind.ts';
 import { patchTheme } from './theme.ts';
+import { restructure } from './transform.ts';
 
 import type { StaticStyle } from '../../core/elementStyle.ts';
+import type { StyleSource } from '../../core/styleSource.ts';
 import type { Proposal as SharedProposal } from '../../server/changeSet.ts';
-import type { Structure } from '../vue/structure.ts';
+import type { Structure } from './structure.ts';
 
 export { fileAt, indexProject, previewFile, type Project, viteProject } from './project.ts';
 
@@ -60,6 +62,7 @@ export class SourceConflict extends Error {
 }
 
 export interface CompiledPreview {
+    styleSources?: StyleSource[];
     theme?: Theme;
     exportName?: string;
     inputs: Inputs;
@@ -380,13 +383,13 @@ export async function buildPreview(
         : stylesheet;
     const entry = join(root, '__canvas_preview__.js');
     const reactSource = react ? await sourceOf(component) : '';
-    const boot =
-        (await readFile(new URL('./boot.js', import.meta.url), 'utf8')) +
-        '\n' +
-        (await readFile(
+    const boot = sandboxBoot(
+        await readFile(new URL('./boot.js', import.meta.url), 'utf8'),
+        await readFile(
             new URL(react ? '../react/boot.js' : '../vue/boot.js', import.meta.url),
             'utf8',
-        ));
+        ),
+    );
     const preferences = await readFile(new URL('./preferences.js', import.meta.url), 'utf8');
     const setupPath = join(root, 'src/__penbend_preview_setup__.js');
 
@@ -412,7 +415,7 @@ export async function buildPreview(
         source: reactSource,
     });
     let original: EntrySource | undefined;
-    const inserted = new Set<string>();
+    const graph = previewGraph(project, component, !! virtual?.has(component), observation?.file);
     const directChildren = new Set<string>();
     const reactChildren = new Map<string, Set<string>>();
     const canvasFields = new Map<string, ReturnType<typeof usageFields>>();
@@ -421,20 +424,7 @@ export async function buildPreview(
         { child: NonNullable<ReturnType<typeof inspectReact>>; file: string }
     >();
 
-    function markChild(id: string, text: string): string {
-        return reactChildren.has(id)
-            ? markReactPropText(text, reactChildren.get(id))
-            : markPropText(text);
-    }
-
-    const references = new Map<string, string>();
-
-    if (css && styleText) {
-        references.set(css, styleText);
-    }
-
-    const dependencies = new Set<string>();
-    const usage: { relation: 'direct' | 'indirect' | 'dynamic' | 'none' } = { relation: 'none' };
+    const styles = previewStyles({ project, style, styleText, virtual, sourceOf });
     const diagnostics = { aliases: [] as string[], plugins: [] as string[], tailwind: !! tailwind };
     // Rolldown wraps plugin exceptions. Retain the typed cause for HTTP 409.
     let conflict: SourceConflict | undefined;
@@ -509,7 +499,7 @@ export async function buildPreview(
                 },
                 async transform(text, id): Promise<string | undefined> {
                     if (capabilities(id) && indexable(relative(root, id))) {
-                        references.set(relative(root, id), text);
+                        styles.references.set(relative(root, id), text);
                     }
 
                     if (
@@ -548,18 +538,35 @@ export async function buildPreview(
                         }
                     }
 
+                    const resolveModule = async (
+                        specifier: string,
+                        importer: string,
+                    ): Promise<string | undefined> => {
+                        return (await this.resolve(specifier, importer, { skipSelf: false }))?.id;
+                    };
+
+                    async function markChild(source: string): Promise<string> {
+                        if (reactChildren.has(id)) {
+                            return markReactPropText(source, reactChildren.get(id));
+                        }
+
+                        const imports = await vueImports(project, source, id, resolveModule);
+
+                        return instrumentEntry(source, undefined, undefined, imports, true).code;
+                    }
+
                     if (id === observation?.file) {
                         if (text !== observation.original) {
                             changed('Shared component changed during preview. Refresh and retry.');
                         }
 
                         return directChildren.has(id)
-                            ? markChild(id, observation.replacement)
+                            ? markChild(observation.replacement)
                             : observation.replacement;
                     }
 
                     if (id !== component) {
-                        return directChildren.has(id) ? markChild(id, text) : undefined;
+                        return directChildren.has(id) ? markChild(text) : undefined;
                     }
 
                     if (proposal && 'before' in proposal && proposal.before !== text) {
@@ -579,13 +586,6 @@ export async function buildPreview(
                             'Source changed on disk. Reset the template draft or reconnect the original file.',
                         );
                     }
-
-                    const resolveModule = async (
-                        specifier: string,
-                        importer: string,
-                    ): Promise<string | undefined> => {
-                        return (await this.resolve(specifier, importer, { skipSelf: false }))?.id;
-                    };
 
                     async function parameters(
                         code: string,
@@ -700,7 +700,7 @@ export async function buildPreview(
                                         site.name === name,
                                 )
                             ) {
-                                inserted.add(join(root, path));
+                                graph.inserted.add(join(root, path));
                             }
                         }
                     }
@@ -741,11 +741,7 @@ export async function buildPreview(
                                     const child = inspectReact(childSource, site.importName);
 
                                     if (child) {
-                                        // Only open a shared file when its selectable export is this exact usage.
-                                        if (
-                                            child.name === 'default' ||
-                                            reactComponent(childSource)?.name === child.name
-                                        ) {
+                                        if (selectable(childSource, child)) {
                                             componentPath = relative(root, file);
                                         }
 
@@ -847,120 +843,27 @@ export async function buildPreview(
                         result.entry.source === text
                             ? schema
                             : await parameters(result.entry.source, id);
-                    references.set(path, result.entry.source);
+                    styles.references.set(path, result.entry.source);
                     original = result.entry;
 
                     return result.code;
                 },
-                buildEnd(error): void {
-                    if (error) {
-                        return;
-                    }
-
-                    // Walk from the page only. A preview provider may import unrelated components.
-                    const visited = new Set<string>();
-                    const deferred: string[] = [];
-                    // Vue may compile a TypeScript script block to a virtual submodule.
-                    // Its imports are still direct imports of the page.
-                    const direct = new Set(this.getModuleInfo(component)?.importedIds);
-
-                    for (const id of direct) {
-                        if (! id.startsWith(component + '?vue&')) {
-                            continue;
-                        }
-
-                        for (const dependency of this.getModuleInfo(id)?.importedIds ?? []) {
-                            direct.add(dependency);
-                        }
-                    }
-
-                    // Visit static paths first so they take precedence over a lazy path to the same module.
-                    for (const stack of [[component], deferred]) {
-                        while (stack.length) {
-                            const id = stack.pop()!;
-
-                            if (visited.has(id)) {
-                                continue;
-                            }
-
-                            visited.add(id);
-                            const rel = sourcePath(project, id);
-
-                            if (
-                                id !== component &&
-                                (rel.endsWith('.vue') || isReact(rel)) &&
-                                indexable(rel)
-                            ) {
-                                dependencies.add(rel);
-                            }
-
-                            if (id === observation?.file) {
-                                if (stack === deferred) {
-                                    usage.relation = 'dynamic';
-                                } else {
-                                    usage.relation = direct.has(id) ? 'direct' : 'indirect';
-                                }
-                            }
-
-                            const info = this.getModuleInfo(id);
-
-                            if (info) {
-                                stack.push(...info.importedIds);
-                                deferred.push(...info.dynamicallyImportedIds);
-                            }
-                        }
-                    }
-
-                    if (virtual?.has(component)) {
-                        // Also check generated imports, which have no template edit step.
-                        for (const id of this.getModuleInfo(component)?.importedIds ?? []) {
-                            inserted.add(id);
-                        }
-                    }
-
-                    if (! inserted.size) {
-                        return;
-                    }
-
-                    const pending = [...inserted];
-                    const seen = new Set<string>();
-
-                    while (pending.length) {
-                        const id = pending.pop()!;
-
-                        if (id === component) {
-                            throw new Error('This component would create a circular import.');
-                        }
-
-                        if (seen.has(id)) {
-                            continue;
-                        }
-
-                        seen.add(id);
-                        const info = this.getModuleInfo(id);
-
-                        if (info) {
-                            pending.push(...info.importedIds);
-                        }
-                    }
-                },
                 async load(id): Promise<string | undefined> {
                     if (main && id === setupPath) {
-                        const resolveImport = async (
-                            source: string,
-                            importer = setupPath,
-                        ): Promise<string | undefined> => {
-                            const resolved = await this.resolve(source, importer);
+                        // Infer only project-local wrappers. Package setup belongs in the preview hook.
+                        const local = async (source: string): Promise<boolean> => {
+                            const resolved = await this.resolve(source, setupPath);
 
-                            if (
-                                resolved &&
-                                ! /^src\/main\.[jt]sx?$/.test(relative(root, resolved.id))
-                            ) {
-                                return resolved.id;
+                            if (! resolved || ! isAbsolute(resolved.id)) {
+                                return false;
                             }
+
+                            const file = relative(root, resolved.id);
+
+                            return canPreview(file) && ! /^src[/\\]main\.[jt]sx?$/.test(file);
                         };
 
-                        const context = { root, component, main, read, resolveImport, unresolved };
+                        const context = { main, read, local, unresolved };
                         const code = react ? await reactSetup(context) : await vueSetup(context);
 
                         return code ?? 'export default undefined';
@@ -981,6 +884,8 @@ export async function buildPreview(
                     return previewEntry;
                 },
             },
+            graph.plugin,
+            styles.plugin,
             publicImages(root, loaded.config.publicDir),
             ...(loaded.config.plugins || []),
         ],
@@ -1005,33 +910,8 @@ export async function buildPreview(
     }).catch((error) => {
         throw conflict ?? error;
     });
-    const output = Array.isArray(built) ? built[0] : built;
-
-    if (! output || ! ('output' in output)) {
-        throw new Error('Expected one preview bundle.');
-    }
-
-    const chunks = output.output.filter((currentChunk) => currentChunk.type === 'chunk');
-
-    if (chunks.length !== 1 || chunks[0].facadeModuleId !== entry) {
-        throw new Error(
-            'A project plugin changed the canvas entry or created extra JavaScript chunks.',
-        );
-    }
-
-    const styles = output.output.filter(
-        (currentAsset) => currentAsset.type === 'asset' && currentAsset.fileName.endsWith('.css'),
-    );
-    const sheet = styles
-        .map((currentAsset) => (currentAsset.type === 'asset' ? String(currentAsset.source) : ''))
-        .join('\n');
-    const compiled = postcss.parse(sheet);
-
-    if (tailwind && original) {
-        verifyUtilities(compiled, original, requested);
-    }
-
-    const { colors, theme } = previewTheme(compiled, references, css, styleText);
+    const { script, sheet } = previewBundle(built, entry);
+    const { colors, theme } = styles.analyze(sheet, tailwind ? original : undefined, requested);
 
     if (original) {
         watched.set(path, hash(original.source));
@@ -1039,11 +919,12 @@ export async function buildPreview(
 
     return {
         theme,
+        styleSources: styles.sources,
         exportName: react ? reactComponent(reactSource)?.name : undefined,
         watched: [...watched.entries()],
         inputs: [...inputs.entries()].sort(([first], [second]) => first.localeCompare(second)),
-        dependencies: [...dependencies].sort(),
-        relation: usage.relation,
+        dependencies: [...graph.dependencies].sort(),
+        relation: graph.relation,
         diagnostics,
         js:
             preferences +
@@ -1054,7 +935,7 @@ export async function buildPreview(
             (react
                 ? 'window.$canvasFields=' + JSON.stringify(Object.fromEntries(canvasFields)) + ';\n'
                 : '') +
-            chunks[0].code,
+            script,
         css: sheet,
         colors,
         entry: original,
@@ -1196,6 +1077,89 @@ export async function applyTheme(
         }
 
         return { code: stylesheet, result };
+    });
+}
+
+interface DeclarationChange {
+    entry: string;
+    path: string;
+    version: string;
+    origin: string;
+    property: string;
+    value: string;
+}
+
+export async function reviewDeclaration(
+    project: Project,
+    change: DeclarationChange,
+): Promise<{
+    before: string;
+    after: string;
+    preview: CompiledPreview;
+    baseline: Pick<CompiledPreview, 'js' | 'css'>;
+    fingerprint: string;
+}> {
+    const { entry, path, version, origin, property, value } = change;
+
+    if (! canPreview(path) || linkedSource(project, path) || ! /\.(css|vue)$/.test(path)) {
+        throw new Error('Expected a local stylesheet or Vue component.');
+    }
+
+    const file = await fileAt(project.root, path);
+    const before = await readFile(file, 'utf8');
+
+    if (hash(before) !== version) {
+        throw new SourceConflict('Styles changed. Refresh the preview before editing.');
+    }
+
+    const baseline = await buildPreview(project, entry);
+    const target = baseline.styleSources?.find(
+        (item) => item.path === path && item.origin === origin && item.property === property,
+    );
+
+    if (! target || target.version !== version) {
+        throw new SourceConflict('This declaration is no longer in the preview.');
+    }
+
+    const after = patchDeclaration(target, before, value);
+    const preview =
+        path === project.css
+            ? await buildPreview(project, entry, { stylesheet: after })
+            : await buildPreview(project, entry, undefined, undefined, new Map([[file, after]]));
+
+    if (
+        ! preview.styleSources?.some(
+            (item) => item.origin === origin && item.property === property && item.value === value,
+        )
+    ) {
+        throw new Error('The preview could not verify the edited declaration.');
+    }
+
+    return {
+        before,
+        after,
+        preview,
+        baseline: { js: baseline.js, css: baseline.css },
+        fingerprint: hash(
+            JSON.stringify([entry, path, version, hash(after), fingerprint(preview)]),
+        ),
+    };
+}
+
+export async function applyDeclaration(
+    project: Project,
+    change: DeclarationChange,
+    approval: string,
+    canWrite: () => boolean,
+): Promise<CompiledPreview> {
+    return reviewedWrite(project, change.path, change.version, canWrite, async () => {
+        const review = await reviewDeclaration(project, change);
+
+        if (approval !== review.fingerprint) {
+            throw new SourceConflict('The reviewed preview changed. Check impact again.');
+        }
+
+        return { code: review.after, result: review.preview };
     });
 }
 

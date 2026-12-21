@@ -3,7 +3,7 @@ import { Monitor, Plus, Scan, Smartphone, Tablet } from '@lucide/vue';
 import { ref } from 'vue';
 
 import { viewports } from '../../core/model';
-import { InputControl, Toolbar, ToolButton } from '../../ui';
+import { InputControl, Toolbar, ToolButton } from '../controls';
 
 const emit = defineEmits<{ create: [name: string, w: number, h: number] }>();
 const icons = [Monitor, Tablet, Smartphone];

@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from '@lucide/vue';
 import { computed, ref, resolveComponent } from 'vue';
 
 import { accepts, emptyValue, type PropShape } from '../../core/propShape';
-import { InputControl, SelectControl, ToolButton } from '../../ui';
+import { InputControl, SelectControl, ToolButton } from '../controls';
 
 import type { PropObject, PropValue } from '../../core/model';
 

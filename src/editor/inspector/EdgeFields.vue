@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Scan, SquareDashed } from '@lucide/vue';
 
-import { MetricField, ToolButton } from '../../ui';
+import { MetricField, ToolButton } from '../controls';
 
 import type { Layer, Quad } from '../../core/model';
 

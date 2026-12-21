@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc';
@@ -21,6 +22,24 @@ import {
     travel,
 } from '../src/core/model.ts';
 import { exportVue } from '../src/frameworks/vue/export.ts';
+
+test('the legacy Vue card can still be copied beside an export without editor imports', () => {
+    const file = new URL('../src/editor/canvas/LegacyCard.vue', import.meta.url);
+    const { descriptor, errors } = parse(readFileSync(file, 'utf8'));
+    assert.deepEqual(errors, []);
+    const script = compileScript(descriptor, { id: 'legacy-card', inlineTemplate: true });
+    assert.doesNotMatch(script.content, /from ['"]\./);
+});
+
+test('legacy card defaults stay on cards', () => {
+    const page = empty();
+
+    for (const kind of ['rect', 'text', 'frame', 'vue'] as const) {
+        assert.equal('country' in add(page, kind, 0, 0), false);
+    }
+
+    assert.equal(add(page, 'card', 0, 0).country, 'Italy');
+});
 
 test('a standalone frame exports only its own layers and exposes safe editable text props', () => {
     const page = empty();

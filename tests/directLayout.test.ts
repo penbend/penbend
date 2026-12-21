@@ -3,7 +3,8 @@ import { test } from 'node:test';
 
 import { adjustedValue, flowSlot, insertAtSlot, spacingPatch } from '../src/core/directLayout.ts';
 import { add, children, empty, ordered } from '../src/core/model.ts';
-import { exportVue, styleFor } from '../src/frameworks/vue/export.ts';
+import { styleFor } from '../src/frameworks/shared/export.ts';
+import { exportVue } from '../src/frameworks/vue/export.ts';
 
 const frame = { x: 10, y: 15, w: 420, h: 210 };
 const cells = [0, 1, 2].map((index) => ({

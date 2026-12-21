@@ -3,9 +3,9 @@ import test from 'node:test';
 
 import { rebaseOperations, splitOperations } from '../src/editor/review/operations.ts';
 import { instrumentReact } from '../src/frameworks/react/instrument.ts';
+import { targets } from '../src/frameworks/shared/nested.ts';
+import { restructure } from '../src/frameworks/shared/transform.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { targets } from '../src/frameworks/vue/nested.ts';
-import { restructure } from '../src/frameworks/vue/transform.ts';
 
 for (const react of [false, true]) {
     test(

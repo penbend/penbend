@@ -5,13 +5,10 @@ import { parse } from '@vue/compiler-sfc';
 import { instrumentEntry } from './instrument.ts';
 import { declaredProps } from './props.ts';
 
-import type { Step } from './structure.ts';
+import type { ComponentImports } from '../shared/componentImports.ts';
+import type { Step } from '../shared/structure.ts';
 
-export interface ComponentImports {
-    declarations?: Map<string, { props: ReturnType<typeof declaredProps>; required: string[] }>;
-    names: Map<string, string>;
-    sync: (source: string, ids: { name: string }[]) => string;
-}
+export type { ComponentImports } from '../shared/componentImports.ts';
 
 // Only the project resolver supplies file paths. Clients never supply import text or identifiers.
 export async function planImports(

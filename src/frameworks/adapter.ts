@@ -1,3 +1,18 @@
+import { styleKeys } from '../core/elementStyle.ts';
+
+// Both hosts load the sandbox as raw JavaScript. Supply the same measurement
+// contract that the editor uses to read the resulting messages.
+export function sandboxBoot(shared: string, renderer: string): string {
+    return (
+        '(function(measuredProperties) {\n' +
+        shared +
+        '\n})(' +
+        JSON.stringify(styleKeys) +
+        ');\n' +
+        renderer
+    );
+}
+
 export type Framework = 'vue' | 'react';
 
 export type Capabilities = Readonly<{

@@ -1,0 +1,352 @@
+import { reactive, ref, type Ref } from 'vue';
+
+import { historyKey, indexKey, readCanvas, readIndex } from '../../core/canvasFiles';
+import { createDocument, type DesignDoc, reconnectProject } from '../../core/document';
+import { history, type Page } from '../../core/model';
+
+export interface Info {
+    root: string;
+    cloud?: string;
+    projects: {
+        id: string;
+        name: string;
+        writable: boolean;
+        root?: string;
+        css?: string;
+        stack?: string;
+        example?: boolean;
+        aliases?: string[];
+    }[];
+    missing?: { id: string; name: string; root: string }[];
+}
+
+export interface Opened {
+    path: string;
+    revision: string | null;
+    document: DesignDoc;
+}
+
+interface FileChanges {
+    stamp: string;
+    opened?: Opened;
+}
+
+class RevisionConflict extends Error {}
+
+export interface Entry {
+    name: string;
+    folder: boolean;
+}
+
+export interface Recent {
+    path: string;
+    time: number;
+}
+
+export function blank(): Opened {
+    return {
+        path: '',
+        revision: null,
+        document: createDocument(),
+    };
+}
+
+export async function request<T>(action: string, data: object = {}): Promise<T> {
+    const response = await fetch('/local/' + action, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN':
+                document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')!.content,
+        },
+        body: JSON.stringify(data),
+    });
+    const result = await response.json();
+
+    if (! response.ok && result.conflict) {
+        throw new RevisionConflict(result.error);
+    }
+
+    if (! response.ok) {
+        throw new Error(result.error || 'Restart Penbend and reload this tab.');
+    }
+
+    return result;
+}
+
+export function records(root: string): {
+    list: () => Recent[];
+    recovery: string;
+    drafts: () => string[];
+    touch(path: string): void;
+} {
+    const prefix = 'penbend.files.' + JSON.stringify(root) + '.';
+    const recent = prefix + 'recent';
+    const recovery = prefix + 'recovery.';
+
+    function list(): Recent[] {
+        return JSON.parse(localStorage.getItem(recent) ?? '[]');
+    }
+
+    return {
+        list,
+        recovery,
+        drafts: () => Object.keys(localStorage).filter((key) => key.startsWith(recovery)),
+        touch(path: string): void {
+            const next = [{ path, time: Date.now() }, ...list().filter((row) => row.path !== path)];
+            localStorage.setItem(recent, JSON.stringify(next.slice(0, 20)));
+        },
+    };
+}
+
+export interface LocalFileSession {
+    file: { id: string; name: string; project: { connection: string } };
+    status: Ref<string>;
+    error: Ref<string>;
+    store: { getItem: (id: string) => string | null; setItem(id: string, value: string): void };
+    revision: Ref<number>;
+    conflict: Ref<boolean>;
+    refresh: (paused: () => boolean) => Promise<void>;
+    save: (as?: string) => Promise<boolean>;
+    saveCopy: () => void;
+    retry: () => undefined;
+    leave: () => Promise<void>;
+    unsaved: () => boolean;
+}
+
+export function localFile(
+    initial: Opened,
+    root: string,
+    choose: () => void,
+    projects: Info['projects'],
+    recovered?: string,
+): LocalFileSession {
+    const recent = records(root);
+    const key = recovered ?? recent.recovery + crypto.randomUUID();
+    let cache = new Map<string, string>();
+    const refreshed = ref(0);
+    const conflict = ref(false);
+    let stamp: string | undefined;
+    let refreshing = false;
+
+    function load(design: DesignDoc, current?: string): void {
+        for (const project of projects) {
+            if (project.aliases?.length) {
+                reconnectProject(design, project.aliases, project.id);
+            }
+        }
+
+        const next = new Map<string, string>();
+        const items = design.canvases.map(({ id, name }) => ({ id, name }));
+        const active = items.some((item) => item.id === current) ? current : design.active;
+        next.set(indexKey, JSON.stringify({ active, items }));
+
+        for (const canvas of design.canvases) {
+            const id = historyKey(canvas.id);
+            const previous = cache.get(id);
+
+            if (
+                previous &&
+                JSON.stringify(JSON.parse(previous).current) === JSON.stringify(canvas.page)
+            ) {
+                next.set(id, previous);
+            } else {
+                next.set(id, JSON.stringify({ ...history(), current: canvas.page }));
+            }
+        }
+
+        cache = next;
+    }
+
+    load(initial.document);
+
+    const file = reactive({
+        id: key,
+        name: initial.path.split('/').pop()?.slice(0, -8) || 'Untitled',
+        project: { connection: 'local-folder' },
+    });
+    const status = ref(initial.path ? 'Saved' : 'Unsaved');
+    const error = ref('');
+    let path = initial.path;
+    let revision = initial.revision;
+    let sequence = 0;
+    let saved = recovered ? -1 : 0;
+    let timer: number | undefined;
+    let running: Promise<void> | undefined;
+    const store = {
+        getItem: (id: string) => cache.get(id) ?? null,
+        setItem(id: string, value: string): void {
+            if (value === cache.get(id)) {
+                return;
+            }
+
+            cache.set(id, value);
+            sequence++;
+            status.value = path && ! conflict.value ? 'Saving…' : 'Unsaved';
+
+            try {
+                localStorage.setItem(key, JSON.stringify({ path, document: snapshot() }));
+            } catch {
+                error.value = 'Recovery storage is full. Save this file before leaving.';
+            }
+
+            clearTimeout(timer);
+
+            if (path && ! conflict.value) {
+                timer = window.setTimeout(() => void save(), 450);
+            }
+        },
+    };
+
+    function snapshot(): {
+        version: number;
+        format: string;
+        active: string;
+        canvases: { page: Page; id: string; name: string }[];
+    } {
+        const index = readIndex(store);
+
+        return {
+            version: 1,
+            format: 'penbend',
+            active: index.active,
+            canvases: index.items.map((item) => ({
+                ...item,
+                page: readCanvas(store, item.id).history.current,
+            })),
+        };
+    }
+
+    function markConflict(): void {
+        clearTimeout(timer);
+        conflict.value = true;
+        status.value = 'Unsaved';
+        error.value = 'Design changed on disk. Save a copy.';
+    }
+
+    async function refresh(paused: () => boolean): Promise<void> {
+        if (! path || refreshing || running || conflict.value || paused()) {
+            return;
+        }
+
+        const target = path;
+        const expected = revision;
+        refreshing = true;
+
+        try {
+            const changes = await request<FileChanges>('changes', { path, revision, stamp });
+
+            if (running || path !== target || revision !== expected || paused()) {
+                return;
+            }
+
+            if (changes.opened) {
+                if (saved !== sequence) {
+                    markConflict();
+
+                    return;
+                }
+
+                load(changes.opened.document, readIndex(store).active);
+                revision = changes.opened.revision;
+                refreshed.value++;
+            }
+
+            stamp = changes.stamp;
+        } catch {
+            // Retry on the next poll. An incomplete external write must leave the session intact.
+        } finally {
+            refreshing = false;
+        }
+    }
+
+    async function save(as?: string): Promise<boolean> {
+        clearTimeout(timer);
+
+        if (running) {
+            await running;
+
+            return save(as);
+        }
+
+        if (! as && (! path || conflict.value)) {
+            choose();
+
+            return false;
+        }
+
+        if (! as && saved === sequence) {
+            return ! error.value;
+        }
+
+        const at = sequence;
+        status.value = 'Saving…';
+        running = request<{ path: string; revision: string }>('save', {
+            path: as || path,
+            revision: as ? null : revision,
+            document: snapshot(),
+        })
+            .then((result) => {
+                path = result.path;
+                conflict.value = false;
+                stamp = undefined;
+                revision = result.revision;
+                file.name = path.split('/').pop()!.slice(0, -8);
+                saved = at;
+                error.value = '';
+                status.value = 'Saved';
+                window.history.replaceState(null, '', '#file=' + encodeURIComponent(path));
+
+                if (sequence === saved) {
+                    localStorage.removeItem(key);
+                }
+
+                recent.touch(path);
+            })
+            .catch((currentError) => {
+                if (currentError instanceof RevisionConflict) {
+                    markConflict();
+
+                    return;
+                }
+
+                error.value = currentError.message;
+                status.value = 'Unsaved';
+            })
+            .finally(() => {
+                running = undefined;
+            });
+        await running;
+
+        if (saved !== at || error.value) {
+            return false;
+        }
+
+        return saved === sequence || save();
+    }
+
+    return {
+        file,
+        status,
+        error,
+        store,
+        revision: refreshed,
+        conflict,
+        refresh,
+        save,
+        saveCopy: choose,
+        retry: () => void save(),
+        leave: async () => {
+            if (path && ! (await save())) {
+                return;
+            }
+
+            if (! path && error.value) {
+                return choose();
+            }
+
+            location.assign(location.pathname);
+        },
+        unsaved: () => sequence !== saved && Boolean(path || error.value),
+    };
+}

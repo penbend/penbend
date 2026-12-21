@@ -1,9 +1,8 @@
-import { type App, h, type VNode } from 'vue';
+import { type App, type VNode } from 'vue';
 import { createI18n } from 'vue-i18n';
 
-import { editorSnapshot } from './src/app/editorSnapshot';
-import { canvasSnapshot } from './src/core/canvasFiles';
 import en from './src/editor/locales/en';
+import { previewEditor } from './src/editor/preview/example';
 
 interface PreviewContext {
     path: string;
@@ -11,9 +10,10 @@ interface PreviewContext {
 }
 
 function setup(app: App, context: PreviewContext): void {
-    if (context.path === 'src/editor/Editor.vue') {
-        app.provide(canvasSnapshot, editorSnapshot());
-        context.wrap = (render) => h('div', { id: 'editor' }, [render()]);
+    const root = 'src/editor/';
+
+    if (context.path.startsWith(root)) {
+        previewEditor(app, context, context.path.slice(root.length));
     }
 
     app.use(createI18n({ legacy: false, locale: 'en', messages: { en } }));

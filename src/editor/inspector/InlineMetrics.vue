@@ -3,18 +3,19 @@ import { Link2, RotateCcw, Scan, Unlink } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 import { type ElementStyle, validStyle } from '../../core/elementStyle';
-import { MetricField, SelectControl, ToolButton } from '../../ui';
+import { MetricField, SelectControl, ToolButton } from '../controls';
 import { vOptionPreview } from '../review/optionPreview';
 import SpacingFields from './_SpacingFields.vue';
+import { type DesignValues, metricLabel } from './designValues';
 
 import type { PropValue } from '../../core/model';
 
 const p = defineProps<{
     values: Record<string, PropValue>;
     styleValues: ElementStyle;
-    container: boolean;
     stops: (property: string) => number[];
     conflict?: string;
+    design?: DesignValues;
 }>();
 
 type Changes = Record<string, string | undefined>;
@@ -35,7 +36,29 @@ function pixels(key: keyof ElementStyle): number {
     return parseFloat(value.endsWith('px') ? value : (p.styleValues[key] ?? '')) || 0;
 }
 
-function size(key: 'width' | 'height', value?: number): Changes | undefined {
+type Axis = (typeof sizes)[number];
+
+function sizing(key: Axis): string {
+    if (! p.design) {
+        return String(p.values[key] ?? '');
+    }
+
+    return p.design.source[key] ?? '';
+}
+
+function measurement(key: Axis): number {
+    const value = Number.parseFloat(p.styleValues[key] ?? '');
+
+    return Number.isFinite(value) ? Number(value.toFixed(2)) : pixels(key);
+}
+
+function fixed(key: Axis): boolean {
+    const value = sizing(key);
+
+    return /^\d+(?:\.\d+)?px$/.test(value) && parseFloat(value) === measurement(key);
+}
+
+function size(key: Axis, value?: number): Changes | undefined {
     if (value === undefined) {
         return;
     }
@@ -51,10 +74,42 @@ function size(key: 'width' | 'height', value?: number): Changes | undefined {
     return patch;
 }
 
-function mode(key: 'width' | 'height', event: Event): void {
+function mode(key: Axis, event: Event): void {
     ratio.value = undefined;
     const value = (event.target as HTMLSelectElement).value;
     emit('edit', { [key]: value || undefined });
+}
+
+const showGap = computed(
+    () =>
+        /flex|grid/.test(p.styleValues.display ?? '') ||
+        ['gap', 'row-gap', 'column-gap'].some((key) => key in p.values),
+);
+const gaps = computed(() => {
+    const row = p.design?.source['row-gap'];
+    const column = p.design?.source['column-gap'];
+    const [first, second = first] = display('gap').split(' ');
+    const splitGap =
+        first !== second || row !== column || 'row-gap' in p.values || 'column-gap' in p.values;
+
+    if (p.design && splitGap) {
+        return [
+            { key: 'row-gap', label: 'rowGap', value: first, expression: metricLabel(row) },
+            {
+                key: 'column-gap',
+                label: 'columnGap',
+                value: second,
+                expression: metricLabel(column),
+            },
+        ];
+    }
+
+    return [{ key: 'gap', label: 'gap', value: first, expression: metricLabel(row) }];
+});
+
+function resetGap(): void {
+    const keys = gaps.value.map((gap) => gap.key);
+    emit('edit', Object.fromEntries(keys.map((key) => [key, undefined])));
 }
 
 const radius = computed(() => display('border-radius'));
@@ -115,11 +170,15 @@ function toggleCorners(): void {
       v-for="k of sizes"
       :key="k"
       class="size-row"
+      :class="{ dimension: design }"
     >
       <MetricField
         :label="k === 'width' ? 'Width' : 'Height'"
         :short="k === 'width' ? 'W' : 'H'"
-        :value="Math.round(pixels(k) * 100) / 100"
+        :value="design ? measurement(k) : Math.round(pixels(k) * 100) / 100"
+        :measured="!!design && !fixed(k)"
+        :inherited="design?.inherited.has(k)"
+        :unit="design ? 'px' : undefined"
         :min="1"
         :precision="2"
         :stops="stops(k)"
@@ -132,15 +191,34 @@ function toggleCorners(): void {
           (v) => emit('preview', v === undefined ? undefined : { [k]: v || undefined })
         "
         :aria-label="'CSS ' + k"
-        :value="values[k] ?? ''"
+        :value="sizing(k)"
+        :title="sizing(k)"
+        :class="{ unknown: design && !sizing(k) }"
         @change="mode(k, $event)"
       >
-        <option value="">
+        <option
+          v-if="!design"
+          value=""
+        >
           {{ k in values ? $t('reset') : $t('fromCSS') }}
         </option>
         <option
-          v-if="String(values[k]).endsWith('px')"
-          :value="values[k]"
+          v-if="design && !sizing(k)"
+          value=""
+          disabled
+        >
+          {{ $t('actualValue') }}
+        </option>
+        <option
+          v-if="sizing(k) && !['auto', '100%', 'fit-content'].includes(sizing(k))"
+          :value="sizing(k)"
+          disabled
+        >
+          {{ fixed(k) ? $t('fixed') : metricLabel(sizing(k)) ?? sizing(k) }}
+        </option>
+        <option
+          v-if="design && !fixed(k) && measurement(k) > 0 && measurement(k) < 10000"
+          :value="measurement(k) + 'px'"
         >
           {{ $t('fixed') }}
         </option>
@@ -164,39 +242,45 @@ function toggleCorners(): void {
       </ToolButton>
     </div>
     <slot v-if="conflict === 'width' || conflict === 'height'" />
+    <slot name="limits" />
     <div class="row heading">
       <h4 class="grow">
         {{ $t('spacing') }}
       </h4>
     </div>
     <div
-      v-if="container"
+      v-if="showGap"
       class="row"
     >
       <MetricField
-        :label="$t('gap')"
-        :value="pixels('gap')"
+        v-for="gap in gaps"
+        :key="gap.key"
+        :label="$t(gap.label)"
+        :value="parseFloat(gap.value) || 0"
+        :expression="gap.expression"
+        :inherited="design?.inherited.has('gap')"
         :precision="2"
-        :stops="stops('gap')"
-        @reset="emit('edit', {gap: undefined})"
-        @edit="emit('edit', { gap: $event + 'px' })"
-        @preview="emit('preview', $event === undefined ? undefined : { gap: $event + 'px' })"
+        :stops="gap.key === 'gap' ? stops('gap') : undefined"
+        @reset="emit('edit', { [gap.key]: undefined })"
+        @edit="emit('edit', { [gap.key]: $event + 'px' })"
+        @preview="emit('preview', $event === undefined ? undefined : { [gap.key]: $event + 'px' })"
       />
       <ToolButton
-        v-if="'gap' in values"
+        v-if="gaps.some((gap) => gap.key in values)"
         variant="icon"
         :tooltip="$t('resetGap')"
-        @click="emit('edit', { gap: undefined })"
+        @click="resetGap"
       >
         <RotateCcw />
       </ToolButton>
     </div>
-    <slot v-if="conflict === 'gap'" />
+    <slot v-if="gaps.some((gap) => gap.key === conflict)" />
     <template
       v-for="group in (['margin', 'padding'] as const)"
       :key="group"
     >
       <SpacingFields
+        :design="design"
         :kind="group"
         :stops="stops"
         :values="values"
@@ -308,6 +392,12 @@ function toggleCorners(): void {
     align-items: center;
     gap: 6px;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.dimension select {
+    order: -1;
+}
+.unknown {
+    color: var(--subtle-ui);
 }
 .size-row:has(button) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 18px;

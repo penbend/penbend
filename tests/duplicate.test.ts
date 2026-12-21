@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 
+import { type NestedValues, patchEntry, targets } from '../src/frameworks/shared/nested.ts';
+import * as structure from '../src/frameworks/shared/structure.ts';
+import { restructure } from '../src/frameworks/shared/transform.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { type NestedValues, patchEntry, targets } from '../src/frameworks/vue/nested.ts';
-import * as structure from '../src/frameworks/vue/structure.ts';
-import { restructure } from '../src/frameworks/vue/transform.ts';
 
 const source = `<script setup>import Card from './Card.vue'</script>
 <template>

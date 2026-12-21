@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ToolButton } from '../../ui';
+import { ToolButton } from '../controls';
 
 import type { CreationPlan } from '../preview/vite';
 

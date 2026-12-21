@@ -2,9 +2,9 @@
 import { ArrowRight, Columns2, Monitor, Plus, Smartphone, Tablet, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
-import { DialogSurface, InputControl, SelectControl, ToolButton } from '../../ui';
-import { alternatives, resolveDraft } from '../interactions/explore';
-import ImpactFrame from '../preview/ImpactFrame.vue';
+import { DialogSurface, InputControl, SelectControl, ToolButton } from '../controls';
+import { alternatives, resolveDraft } from './explore';
+import ImpactFrame from './ImpactFrame.vue';
 
 import type { Layer, Page } from '../../core/model';
 
@@ -165,7 +165,7 @@ function create(): void {
     </div>
   </DialogSurface>
 </template>
-<style scoped src="../preview/compare.css"></style>
+<style scoped src="./compare.css"></style>
 <style scoped>
 .drafts {
     flex: 1;

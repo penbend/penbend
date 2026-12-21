@@ -211,8 +211,6 @@ export async function indexProject(project: Project): Promise<ProjectIndex> {
             for (const [name, label] of Object.entries({
                 vue: 'Vue',
                 react: 'React',
-                'laravel-vite-plugin': 'Laravel',
-                '@inertiajs/vue3': 'Inertia',
                 tailwindcss: 'Tailwind CSS',
                 typescript: 'TypeScript',
             })) {

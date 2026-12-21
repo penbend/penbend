@@ -1,4 +1,6 @@
-import type { Structure } from '../frameworks/vue/structure.ts';
+import { legacyCardDefaults } from './legacyCard.ts';
+
+import type { Structure } from '../frameworks/shared/structure.ts';
 import type { Links } from './metrics.ts';
 
 export type Kind = 'frame' | 'rect' | 'circle' | 'text' | 'image' | 'card' | 'vue';
@@ -177,7 +179,7 @@ export type Layer = LayoutValues & {
     opacity: number;
     text: string;
     photo: string;
-    country: string;
+    country?: string;
     linked?: string;
     comparisonLayout?: Box[];
     comparisonShift?: number;
@@ -217,7 +219,6 @@ const sizes: Record<Kind, [number, number]> = {
     card: [284, 230],
     vue: [360, 260],
 };
-export const defaultCardPhoto = '6';
 
 export function photoUrl(id: string): string {
     return '/photos/' + id + '.svg';
@@ -322,15 +323,15 @@ export function add(
         fill: defaultFill(kind),
         border: '#b5b9b7',
         stroke: 0,
-        radius: kind === 'card' ? 13 : 0,
+        radius: 0,
         opacity: 100,
-        text: kind === 'card' ? 'Cinque Terre' : 'Text',
+        text: 'Text',
         size: 24,
         weight: 400,
         font: 'Arial',
         align: 'left',
-        photo: kind === 'card' ? defaultCardPhoto : '0',
-        country: 'Italy',
+        photo: '0',
+        ...(kind === 'card' ? legacyCardDefaults : {}),
     };
     page.nodes.push(currentLayer);
 

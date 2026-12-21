@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
+import { legacyCardProps } from '../../core/legacyCard';
 import { children, frameTag, type Layer, type Page } from '../../core/model';
-import { styleFor, variables } from '../../frameworks/vue/export';
+import { styleFor, variables } from '../../frameworks/shared/export';
 import LiveView from '../preview/LiveView.vue';
 import { inlineWidths, slotPositions } from '../preview/session';
 import LegacyCard from './LegacyCard.vue';
@@ -119,16 +120,8 @@ function textKey(event: KeyboardEvent): void {
       :colors="layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined"
     />
     <LegacyCard
-      v-if="! (layer.kind === 'text') && ! (layer.source) && (layer.kind === 'card')"
-      x="0"
-      y="0"
-      :title="layer.text"
-      :country="layer.country"
-      :photo="layer.photo"
-      :width="String(layer.w)"
-      :height="String(layer.h)"
-      :radius="layer.radius + 'px'"
-      bookmark="yes"
+      v-if="layer.kind === 'card' && !layer.source"
+      v-bind="legacyCardProps(layer)"
     />
     <template v-if="layer.kind === 'frame' || layer.source">
       <CanvasLayer

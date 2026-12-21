@@ -97,7 +97,7 @@ test('impact composes a reviewed page structure on both sides and rejects stale 
     const project = await fixture(context);
     const base = await engine.buildPreview(project, card);
     const page = await engine.buildPreview(project, board);
-    const structure: import('../src/frameworks/vue/structure.ts').Structure = {
+    const structure: import('../src/frameworks/shared/structure.ts').Structure = {
         version: page.version!,
         steps: [
             {
@@ -198,19 +198,19 @@ test('impact classifies noneditable direct imports, lazy imports and unrelated p
 });
 
 test('a shared Button draft reaches the local home without writing source', async () => {
-    const project = await engine.viteProject('.', 'src/ui/styles/editor.css');
+    const project = await engine.viteProject('.', 'src/editor/local/app.css');
     const catalog = await engine.indexProject(project);
     const pages = catalog.entries
         .filter((entry) => entry.type === 'page')
         .map((entry) => entry.path);
     assert.ok(! catalog.entries.some((entry) => entry.path.startsWith(project.name + '/examples/')));
-    const path = 'src/ui/components/Button.vue';
+    const path = 'src/editor/controls/Button.vue';
     const original = await readFile(join(project.root, path), 'utf8');
     const button = await engine.buildPreview(project, path);
     const root = button.entry!.elements.find((site) => site.tree?.parent === -1)!;
 
     for (const name of ['Home']) {
-        const consumer = 'src/app/' + name + '.vue';
+        const consumer = 'src/editor/local/' + name + '.vue';
         assert.ok(pages.includes(project.name + '/' + consumer));
         const result = await buildImpact(project, consumer, {
             path,

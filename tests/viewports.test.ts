@@ -20,7 +20,7 @@ import {
     travel,
     unlinkView,
 } from '../src/core/model.ts';
-import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
+import { rebaseDrafts } from '../src/editor/review/rebase.ts';
 import { exportVue } from '../src/frameworks/vue/export.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
 

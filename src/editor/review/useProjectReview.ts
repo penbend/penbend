@@ -4,22 +4,23 @@ import { useI18n } from 'vue-i18n';
 
 import { forExport, type Layer, node, type Page } from '../../core/model';
 import { isReact } from '../../frameworks/adapter.ts';
-import { type NestedValues, patchEntry } from '../../frameworks/vue/nested';
-import { createdComponents } from '../../frameworks/vue/structure';
-import { reviewPage, splitReview } from '../interactions/componentFocus';
-import { rebaseDrafts } from '../interactions/rebase';
+import { type NestedValues, patchEntry } from '../../frameworks/shared/nested';
+import { createdComponents } from '../../frameworks/shared/structure';
+import { reviewPage, splitReview } from '../componentFocus';
+import { newFonts } from '../fonts/project';
 import { refreshConsumers } from '../preview/refreshConsumers';
 import { activate, type Preview, previewFor } from '../preview/session';
 import { usePreviewRestore } from '../preview/usePreviewRestore';
 import { useSourceRefresh } from '../preview/useSourceRefresh';
 import { loadCatalog, localCatalog } from '../preview/vite';
 import { savedConflicts } from './conflictStore';
+import { rebaseDrafts } from './rebase';
 
-import type { DropdownItem } from '../../ui';
 import type { Canvas } from '../canvas/useCanvas';
-import type { GitHubAccess } from '../catalog/github';
-import type { useProjectFiles } from '../catalog/useProjectFiles';
+import type { DropdownItem } from '../controls';
 import type { EditorHost } from '../host';
+import type { GitHubAccess } from '../sidebar/github';
+import type { useProjectFiles } from '../sidebar/useProjectFiles';
 import type { PendingOperations } from './operations';
 
 interface ProjectReview {
@@ -293,7 +294,13 @@ export function useProjectReview(
     }
 
     function review(id: string): void {
-        if (createdComponents(node(page.value, id)?.source?.structure).length) {
+        const source = node(page.value, id)?.source;
+
+        if (newFonts(source).length) {
+            return openChanges(id);
+        }
+
+        if (createdComponents(source?.structure).length) {
             const draftLayer = node(page.value, id)!;
 
             return openChanges(

@@ -67,7 +67,8 @@ test('real Vite build resolves aliases, shared components, packages, assets and 
 
 test('Vite colors apply only to that project and travel with Vue exports', async () => {
     const { empty, add } = await import('../src/core/model.ts');
-    const { styleFor, exportVue } = await import('../src/frameworks/vue/export.ts');
+    const { styleFor } = await import('../src/frameworks/shared/export.ts');
+    const { exportVue } = await import('../src/frameworks/vue/export.ts');
     const { keyFor } = await import('../src/editor/preview/session.ts');
     const page = empty();
     const layer = add(page, 'vue', 0, 0);
@@ -89,8 +90,8 @@ test('Vite colors apply only to that project and travel with Vue exports', async
     assert.equal(source.match(/--color-lagoon/g)?.length, 1);
 });
 
-test('Laravel Vite projects build the selected component independently from the application entry', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'editor-laravel-'));
+test('Vite projects with custom build inputs build the selected component independently from the application entry', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'editor-custom-'));
 
     try {
         await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
@@ -99,9 +100,8 @@ test('Laravel Vite projects build the selected component independently from the 
         await writeFile(
             join(root, 'vite.config.ts'),
             `
-        import laravel from 'laravel-vite-plugin'
         import vue from '@vitejs/plugin-vue'
-        export default {plugins:[laravel({input:['resources/js/app.ts']}),vue()]}
+        export default {plugins:[vue()],build:{rollupOptions:{input:['resources/js/app.ts']}}}
     `,
         );
         await writeFile(join(root, 'resources/js/app.ts'), 'throw Error("app bootstrap excluded")');

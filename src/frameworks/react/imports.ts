@@ -3,9 +3,9 @@ import { basename, dirname, extname, relative } from 'node:path';
 import { isReact } from '../adapter.ts';
 import { inspectReact, reactComponent } from './inspect.ts';
 
-import type { ComponentImports, planImports } from '../vue/componentImports.ts';
+import type { ComponentImports, ImportPlanner } from '../shared/componentImports.ts';
 
-export const planReactImports: typeof planImports = async (
+export const planReactImports: ImportPlanner = async (
     source,
     entry,
     steps,

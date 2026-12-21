@@ -2,7 +2,7 @@ import { parse } from '@babel/parser';
 
 import { editableProp } from './patch.ts';
 
-import type { Site } from '../vue/nested.ts';
+import type { Site } from '../shared/nested.ts';
 import type { Declaration, Node, Statement, TSType, TSTypeElement } from '@babel/types';
 
 interface Field {
@@ -447,4 +447,29 @@ export function usageFields(
     }
 
     return fields;
+}
+
+// Only open a shared file when its default export represents this usage.
+export function selectable(source: string, named: ReactInspection): boolean {
+    if (named.name === 'default') {
+        return true;
+    }
+
+    const primary = inspectReact(source);
+
+    if (primary?.name === named.name) {
+        return true;
+    }
+
+    if (! named.fn || ! primary?.fn || ! named.render || ! primary.render) {
+        return false;
+    }
+
+    return (
+        named.fn.start != null &&
+        named.fn.start === primary.fn.start &&
+        named.fn.end === primary.fn.end &&
+        named.render.start === primary.render.start &&
+        named.render.end === primary.render.end
+    );
 }

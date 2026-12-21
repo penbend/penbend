@@ -1,4 +1,4 @@
-import type { Preview } from '../editor/preview/session.ts';
+import type { Preview } from './preview.ts';
 
 export interface ColorToken {
     line: number;

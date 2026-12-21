@@ -13,7 +13,7 @@ import globals from 'globals';
 import { readability } from './scripts/typescript-style.mjs';
 import ui from './scripts/eslint-rules/index.js';
 
-const sharedComponents = readdirSync(new URL('./src/ui/components/', import.meta.url))
+const sharedComponents = readdirSync(new URL('./src/editor/controls/', import.meta.url))
   .filter(name => name.endsWith('.vue'))
   .map(name => name.slice(0, -4));
 
@@ -141,12 +141,23 @@ export default defineConfig(
         },
       },
       {
+        files: ['src/editor/**/*.{vue,ts}'],
+        rules: {
+          'no-restricted-imports': ['error', {
+            patterns: [
+              { group: ['**/controls/*'], message: 'Import shared controls from the controls entry point.' },
+              { group: ['../**/_*.vue'], message: 'Keep private partials beside their parent.' },
+            ],
+          }],
+        },
+      },
+      {
         files: ['src/**/*.vue'],
-        ignores: ['src/ui/**'],
+        ignores: ['src/editor/controls/**'],
         rules: { 'ui/use-design-system': ['error', sharedComponents] },
       },
       {
-        files: ['src/ui/**/*.vue'],
+        files: ['src/editor/controls/**/*.vue'],
         rules: {
           'vue/attributes-order': ['error', {
             order: [
@@ -170,12 +181,12 @@ export default defineConfig(
         },
       },
       {
-        files: ['src/ui/**/*.{ts,vue}'],
+        files: ['src/editor/controls/**/*.{ts,vue}'],
         plugins: { 'better-tailwindcss': betterTailwindcss },
         settings: {
           'better-tailwindcss': {
             cwd: fileURLToPath(new URL('./', import.meta.url)),
-            entryPoint: 'src/ui/styles/editor.css',
+            entryPoint: 'src/editor/local/app.css',
           },
         },
         rules: {
@@ -203,7 +214,7 @@ export default defineConfig(
       {
         files: ['**/*.{ts,vue}'],
         ignores: [
-          'src/ui/composables/useFormat.ts',
+          'src/editor/controls/useFormat.ts',
           '**/*.test.ts',
           '**/tests/**',
         ],

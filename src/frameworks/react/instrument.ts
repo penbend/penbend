@@ -1,7 +1,8 @@
 import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
 import { type LiteralRange, literalValue } from '../shared/literal.ts';
+import { type EntrySource, type Site, type TextSource } from '../shared/nested.ts';
 import { itemProperty, repetition, type Repetition } from '../shared/repetition.ts';
-import { type EntrySource, type Site, type TextSource } from '../vue/nested.ts';
+import { signature } from '../shared/signature.ts';
 import { inspectReact, primitive } from './inspect.ts';
 import { editableProp, type JSXSite } from './patch.ts';
 
@@ -28,16 +29,6 @@ interface Identity {
 type Component = NonNullable<ReturnType<typeof inspectReact>>;
 
 const containers = ['div', 'main', 'section', 'article', 'aside', 'footer', 'header', 'nav'];
-
-function signature(text: string): string {
-    let hash = 2166136261;
-
-    for (let index = 0; index < text.length; index++) {
-        hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
-    }
-
-    return (hash >>> 0).toString(36);
-}
 
 function attribute(
     currentAttribute: JSXAttribute,
@@ -564,6 +555,14 @@ function scan(
                 suffix = ')';
             }
 
+            if (direct && site.element) {
+                const marker = version + ':' + ordinal;
+                const text = loop
+                    ? ` data-canvas-scope={window.$canvasItem('${marker}', ${loop.key})}`
+                    : ` data-canvas-scope="${marker}"`;
+                edits.push({ at: site.insert, text });
+            }
+
             const text = site.element?.text;
             const outlet =
                 site.element &&
@@ -600,20 +599,28 @@ function scan(
 
         for (const part of node.children) {
             if (
-                loop &&
+                ! direct &&
                 site &&
                 expressions.length === 1 &&
                 part.type === 'JSXExpressionContainer'
             ) {
                 const { start, end } = part.expression;
 
-                if (itemProperty(loop.item, source.slice(start!, end!))) {
+                const label = loop
+                    ? itemProperty(loop.item, source.slice(start!, end!))
+                    : site.element &&
+                      ! site.element.text &&
+                      ! ['textarea', 'option', 'title', 'pre'].includes(site.name) &&
+                      node.children.length === 1 &&
+                      part.expression.type === 'Identifier';
+
+                if (label) {
+                    const address = loop
+                        ? `window.$canvasItem('${site.id}', ${loop.key})`
+                        : `'${site.id}'`;
                     site.itemLabel = true;
-                    edits.push({
-                        at: start!,
-                        text: `window.$canvasLabel(window.$canvasItem('${site.id}', ${loop.key}), `,
-                    });
-                    edits.push({ at: end!, text: ', ' + draft + ')' });
+                    edits.push({ at: start!, text: `window.$canvasLabel(${address}, ` });
+                    edits.push({ at: end!, text: ', ' + draft + '.itemLabels)' });
                 }
             }
 

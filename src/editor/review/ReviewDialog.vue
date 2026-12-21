@@ -2,7 +2,7 @@
 import { X } from '@lucide/vue';
 import { ref } from 'vue';
 
-import { DialogSurface, ToolButton } from '../../ui';
+import { DialogSurface, ToolButton } from '../controls';
 
 const props = defineProps<{
     recovery?: boolean;

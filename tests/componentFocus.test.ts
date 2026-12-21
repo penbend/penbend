@@ -5,10 +5,11 @@ import { add, commit, copy, empty, history, travel } from '../src/core/model.ts'
 import {
     type ComponentFocus,
     definitionsFor,
+    editable,
     focusPage,
     mergeFocus,
-} from '../src/editor/interactions/componentFocus.ts';
-import { drawnComponents } from '../src/frameworks/vue/structure.ts';
+} from '../src/editor/componentFocus.ts';
+import { drawnComponents } from '../src/frameworks/shared/structure.ts';
 
 test('editing one shared definition updates all uses in one history step, keeping overrides and project boundaries', () => {
     const currentHistory = history();
@@ -49,6 +50,14 @@ test('editing one shared definition updates all uses in one history step, keepin
         w: 420,
         h: 210,
     };
+    const source = page.nodes[0].source!;
+    assert.equal(editable(source, path), true);
+    assert.equal(editable(source, undefined), false);
+    assert.equal(editable({ ...source, vite: undefined }, path), false);
+    assert.equal(editable(source, 'src/Other.vue', focus), false);
+    assert.equal(editable(source, path, { ...focus, saved: source }), false);
+    assert.equal(editable(source, 'src/Other.vue', { ...focus, saved: source }), true);
+
     const working = copy(focusPage(page, focus)!);
     assert.equal(working.nodes[0].x, 142);
     working.nodes[1].text = 'Updated';
@@ -81,7 +90,8 @@ test('editing one shared definition updates all uses in one history step, keepin
     assert.deepEqual(texts(), ['Default', 'Default', 'Default']);
 });
 test('frame sizing, alignment and mobile overrides round trip into scoped CSS', async () => {
-    const { exportVue, styleFor } = await import('../src/frameworks/vue/export.ts');
+    const { styleFor } = await import('../src/frameworks/shared/export.ts');
+    const { exportVue } = await import('../src/frameworks/vue/export.ts');
     const page = empty();
     const frame = add(page, 'frame', 0, 0);
     const title = add(page, 'text', 8, 8, frame.id);

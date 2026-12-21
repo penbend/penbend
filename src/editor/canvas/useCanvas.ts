@@ -1,4 +1,4 @@
-import { computed, type ComputedRef, inject, type Ref, ref, watch } from 'vue';
+import { computed, type ComputedRef, inject, type Ref, ref, useTemplateRef, watch } from 'vue';
 
 import { canvasSnapshot } from '../../core/canvasFiles';
 import { componentHeight } from '../../core/canvasSizing';
@@ -20,26 +20,26 @@ import {
     travel,
     viewports,
 } from '../../core/model';
+import { type ComponentFocus, focusPage, mergeFocus, mounted } from '../componentFocus';
 import { fileKey } from '../host';
-import { type ComponentFocus, focusPage, mergeFocus } from '../interactions/componentFocus';
-import { useSelection } from '../layers/useSelection';
 import { componentHeights } from '../preview/session';
-import { type CanvasCapture, useCanvasCapture } from './useCanvasCapture';
-import { type CanvasDrag, useCanvasDrag } from './useCanvasDrag';
-import { type CanvasEdits, useCanvasEdits } from './useCanvasEdits';
-import { type CanvasGestures, useCanvasGestures } from './useCanvasGestures';
-import { type CanvasHover, useCanvasHover } from './useCanvasHover';
-import { useCanvasKeyboard } from './useCanvasKeyboard';
-import { type CanvasPlacement, useCanvasPlacement } from './useCanvasPlacement';
-import { type CanvasStorage, useCanvasStorage } from './useCanvasStorage';
+import { type CanvasCapture, useCapture } from './useCapture';
+import { type CanvasDrag, useDrag } from './useDrag';
+import { type CanvasEdits, useEdits } from './useEdits';
+import { type CanvasGestures, useGestures } from './useGestures';
+import { type CanvasHover, useHover } from './useHover';
+import { useKeyboard } from './useKeyboard';
+import { type CanvasPlacement, usePlacement } from './usePlacement';
+import { useSelection } from './useSelection';
+import { type CanvasStorage, useStorage } from './useStorage';
 import {
     type CanvasMeasurements,
     type CanvasViewport,
     createCanvasMeasurements,
-    useCanvasViewport,
-} from './useCanvasViewport';
+    useViewport,
+} from './useViewport';
 
-import type { CanvasModal, CanvasSelection, CanvasSession, CanvasTools } from './canvasSession';
+import type { CanvasModal, CanvasSelection, CanvasSession, CanvasTools } from './session';
 
 interface PreviewWidth {
     width: number;
@@ -96,7 +96,7 @@ export function useCanvas(
     dropFrame: () => boolean,
 ): Canvas {
     const canvasHistory = ref<History>(history());
-    const stage = ref<HTMLElement>();
+    const stage = useTemplateRef<HTMLElement>('stage');
     const transparentBackdrop = ref(false);
     const live = ref<Page>();
     const focus = ref<ComponentFocus>();
@@ -238,9 +238,9 @@ export function useCanvas(
         }
     });
 
-    const viewport = useCanvasViewport(session, selectionState, measurements);
+    const viewport = useViewport(session, selectionState, measurements);
     const { tx, ty, scale, fit, fitViewport } = viewport;
-    const storage = useCanvasStorage({ canvasHistory, selected, pick, tool, fit, toast, reopen });
+    const storage = useStorage({ canvasHistory, selected, pick, tool, fit, toast, reopen });
     watch(
         () => storage.canvases.value.active,
         (id) => {
@@ -249,7 +249,7 @@ export function useCanvas(
         },
         { immediate: true, flush: 'sync' },
     );
-    const placement = useCanvasPlacement(session, selectionState, tools, viewport, measurements);
+    const placement = usePlacement(session, selectionState, tools, viewport, measurements);
     const { activeSlot } = placement;
     watch(
         [selected, childId],
@@ -260,11 +260,11 @@ export function useCanvas(
         { flush: 'sync' },
     );
 
-    const edits = useCanvasEdits(session, selectionState, tools, viewport, measurements);
+    const edits = useEdits(session, selectionState, tools, viewport, measurements);
     const marquee = ref<Box>();
-    const targets = useCanvasHover(session, selectionState, tools, marquee);
+    const targets = useHover(session, selectionState, tools, marquee);
     const { deepKey, altKey } = targets;
-    const pointer = useCanvasCapture(session);
+    const pointer = useCapture(session);
     const gestureOptions = {
         session,
         selectionState,
@@ -275,10 +275,10 @@ export function useCanvas(
         edits,
         pointer,
     };
-    const gestures = useCanvasGestures(gestureOptions, targets, marquee);
+    const gestures = useGestures(gestureOptions, targets, marquee);
     const { adjusting } = gestures;
-    const drag = useCanvasDrag(gestureOptions, gestures, dropFrame);
-    useCanvasKeyboard(session, selectionState, tools, edits, targets, pointer, {
+    const drag = useDrag(gestureOptions, gestures, dropFrame);
+    useKeyboard(session, selectionState, tools, edits, targets, pointer, {
         duplicateChild,
         undo,
         fit,
@@ -338,7 +338,8 @@ export function useCanvas(
             target = { ...target, parent: focus.value, owner: focus.value.owner };
         } else {
             camera = { x: tx.value, y: ty.value, zoom: scale.value };
-            context.value = canvasHistory.value.current;
+            // The component was measured in this viewport, which can differ from the saved page.
+            context.value = documentPage.value;
         }
 
         breakpoint.value = 'base';
@@ -346,7 +347,10 @@ export function useCanvas(
         tool();
         tab.value = 'Design';
         pick(page.value.nodes[0].id);
-        fitViewport();
+
+        if (! mounted(target)) {
+            fitViewport();
+        }
     }
 
     function backFocus(): void {
@@ -360,7 +364,18 @@ export function useCanvas(
         focus.value = previous.parent;
         tool();
         pick(page.value.nodes[0].id, previous.site);
-        fitViewport();
+
+        if (mounted(previous.parent)) {
+            restore();
+        } else {
+            fitViewport();
+        }
+    }
+
+    function restore(): void {
+        tx.value = camera.x;
+        ty.value = camera.y;
+        scale.value = camera.zoom;
     }
 
     function exitFocus(): void {
@@ -373,11 +388,12 @@ export function useCanvas(
         breakpoint.value = 'base';
         focus.value = undefined;
         context.value = undefined;
-        tx.value = camera.x;
-        ty.value = camera.y;
-        scale.value = camera.zoom;
+        restore();
         tool();
-        pick(node(page.value, previous.owner) ? previous.owner : '');
+        pick(
+            node(page.value, previous.owner) ? previous.owner : '',
+            mounted(previous) ? previous.site : '',
+        );
     }
 
     function saveEdit(draft: Page): void {

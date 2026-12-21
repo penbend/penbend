@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { dropTarget } from '../src/editor/interactions/templateDrag.ts';
+import { dropTarget } from '../src/editor/canvas/templateDrag.ts';
+import { type EntrySource, targets } from '../src/frameworks/shared/nested.ts';
+import { type Step, templateDiff } from '../src/frameworks/shared/structure.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
-import { type EntrySource, targets } from '../src/frameworks/vue/nested.ts';
-import { type Step, templateDiff } from '../src/frameworks/vue/structure.ts';
 
 import type { Project } from '../src/frameworks/shared/project.ts';
 

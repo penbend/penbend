@@ -1,13 +1,14 @@
 import { shallowRef } from 'vue';
 
 import { previewEdits } from '../../core/utilities';
-import { type NestedValues, patchEntry } from '../../frameworks/vue/nested';
-import { createdComponents, type Structure } from '../../frameworks/vue/structure';
-import { sandboxDocument } from './document';
+import { type NestedValues, patchEntry } from '../../frameworks/shared/nested';
+import { createdComponents, type Structure } from '../../frameworks/shared/structure';
+import { sandboxDocument, sandboxStyles } from './document';
 import { activate, type Preview, previewFor, rememberVariant, restorePaused } from './session';
 
 import type { ComponentInputs, Creation } from '../../core/creation.ts';
 import type { Instance, Layer, PropValue } from '../../core/model';
+import type { StyleSource } from '../../core/styleSource';
 import type { Entry } from '../../frameworks/shared/scan';
 
 export interface Catalog {
@@ -103,20 +104,87 @@ export function loadCatalog(id = selectedRoot.value): Promise<Catalog> {
 
 type ViteResult = Pick<
     Preview,
-    'entry' | 'colors' | 'version' | 'theme' | 'dependencies' | 'watched' | 'diagnostics'
+    | 'styleSources'
+    | 'entry'
+    | 'colors'
+    | 'version'
+    | 'theme'
+    | 'dependencies'
+    | 'watched'
+    | 'diagnostics'
 > & { js: string; css: string; exportName?: string };
 
 function projectPath(source: Instance): string {
     return source.path.split('/').slice(1).join('/');
 }
 
-function previewDocument({ js, css }: Pick<ViteResult, 'js' | 'css'>): string {
+function previewDocument({ js, css }: Pick<ViteResult, 'js' | 'css'>, scope = ''): string {
+    const theme = /^\[data-theme=["']?([\w-]+)["']?\]$/.exec(scope)?.[1];
+    let setup = '';
+
+    if (theme) {
+        setup = 'document.documentElement.dataset.theme = ' + JSON.stringify(theme);
+    } else if (/^\.[\w-]+$/.test(scope)) {
+        setup = 'document.documentElement.classList.add(' + JSON.stringify(scope.slice(1)) + ')';
+    }
+
     return sandboxDocument(
         'window.addEventListener("error",event=>parent.postMessage({preview:true,error:event.message},"*"));',
+        setup,
         'document.head.appendChild(document.createElement("style")).textContent=' +
-            JSON.stringify(css),
+            JSON.stringify(sandboxStyles(css)),
         js,
     );
+}
+
+export async function inspectDeclaration(
+    source: Instance,
+    rule: StyleSource,
+    value: string,
+    scope: string,
+): Promise<{ before: string; after: string; fingerprint: string }> {
+    const result = await request<{
+        baseline: ViteResult;
+        preview: ViteResult;
+        fingerprint: string;
+    }>('/vite-rule', {
+        id: source.vite,
+        path: rule.path,
+        entry: projectPath(source),
+        version: rule.version,
+        property: rule.property,
+        origin: rule.origin,
+        value,
+    });
+
+    return {
+        before: previewDocument(result.baseline, scope),
+        after: previewDocument(result.preview, scope),
+        fingerprint: result.fingerprint,
+    };
+}
+
+export async function writeDeclaration(
+    source: Instance,
+    rule: StyleSource,
+    value: string,
+    fingerprint: string,
+): Promise<void> {
+    const result = await request<ViteResult & { writable: boolean }>('/vite-rule-apply', {
+        id: source.vite,
+        path: rule.path,
+        entry: projectPath(source),
+        version: rule.version,
+        property: rule.property,
+        origin: rule.origin,
+        value,
+        fingerprint,
+    });
+    const base = previewFor(source);
+
+    if (base && ! source.structure) {
+        activate(makePreview(base.source, base.isPage, result, result.writable));
+    }
 }
 
 function makePreview(
@@ -128,11 +196,13 @@ function makePreview(
     const { colors, entry, version, theme } = result;
 
     return {
+        styleSources: result.styleSources,
         dependencies: result.dependencies,
         watched: result.watched,
         diagnostics: result.diagnostics,
         source: result.exportName ? { ...source, exportName: result.exportName } : source,
         document: previewDocument(result),
+        fontStyles: result.css,
         isPage,
         colors,
         entry,
@@ -467,7 +537,7 @@ export interface CombinedDrafts {
 export async function combineDrafts(
     drafts: ChangeInput[],
     fingerprint?: string,
-    theme?: { path: string; version: string; edits: Record<string, string> },
+    theme?: { path: string; version: string; edits: Record<string, string>; fonts?: string[] },
     signal?: AbortSignal,
 ): Promise<CombinedDrafts> {
     const id = drafts[0]?.base.source.vite;

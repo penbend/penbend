@@ -1,19 +1,60 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
-import type { BoxModel } from '../preview/boxModel';
+import { ToolButton } from '../controls';
+import { previewFor } from '../preview/session';
+import RuleReview from './RuleReview.vue';
 
-const props = defineProps<{ box: BoxModel; component: boolean }>();
+import type { Instance } from '../../core/model';
+import type { StyleSource } from '../../core/styleSource';
+import type { BoxModel } from './boxModel';
+
+const props = defineProps<{
+    tool: 'inspectBox' | 'viewCss' | 'inheritedStyles';
+    box: BoxModel;
+    component: boolean;
+    source: Instance;
+}>();
+const reviewing = ref<{ rule: StyleSource; count?: number }>();
+
+function findSource(item: BoxModel['rules'][number]): StyleSource | undefined {
+    const sources = previewFor(props.source)?.styleSources?.filter(
+        (rule) => rule.origin === item.origin,
+    );
+    const exact = sources?.find((rule) => rule.property === item.property);
+
+    if (exact) {
+        return exact;
+    }
+
+    return sources?.find(
+        (rule) =>
+            (rule.property === 'border' && item.property === 'border-width') ||
+            (rule.property === 'background' && item.property === 'background-color'),
+    );
+}
+
 const bands = ['margin', 'border', 'padding'] as const;
 const sides = ['top', 'right', 'bottom', 'left'];
 
 const groups = computed(() => {
-    const bySelector = new Map<string, BoxModel['rules']>();
+    const bySelector = new Map<
+        string,
+        Array<BoxModel['rules'][number] & { source?: StyleSource }>
+    >();
 
     for (const rule of props.box.rules) {
-        const key = (rule.fromParent ? 'parent:' : 'self:') + rule.selector;
+        if (
+            props.tool === 'inheritedStyles' &&
+            (! rule.fromParent || rule.spacing || rule.overridden)
+        ) {
+            continue;
+        }
+
+        const key =
+            (rule.fromParent ? 'parent:' : 'self:') + rule.selector + rule.origin + rule.overridden;
         const group = bySelector.get(key) ?? [];
-        group.push(rule);
+        group.push({ ...rule, source: findSource(rule) });
         bySelector.set(key, group);
     }
 
@@ -31,62 +72,80 @@ function visible(value: string): boolean {
 }
 </script>
 <template>
-  <details
-    class="box-model"
-    open
-  >
-    <summary>
-      {{ $t('boxModel') }}
+  <div class="box-model">
+    <template v-if="tool === 'inspectBox'">
       <span class="muted">
         {{ !component ? box.tag : $t('renderedRoot') + ' · ' + box.tag }}
       </span>
-    </summary>
-    <div class="diagram">
-      <div
-        v-for="(band, depth) in bands"
-        :key="band"
-        class="band"
-        :class="band"
-        :style="{ gridArea: [depth + 1, depth + 1, 8 - depth, 8 - depth].join(' / ') }"
-      >
-        <span class="caption">{{ $t(band) }}</span>
+      <div class="diagram">
+        <div
+          v-for="(band, depth) in bands"
+          :key="band"
+          class="band"
+          :class="band"
+          :style="{ gridArea: [depth + 1, depth + 1, 8 - depth, 8 - depth].join(' / ') }"
+        >
+          <span class="caption">{{ $t(band) }}</span>
+          <span
+            v-for="(side, index) in sides"
+            :key="side"
+            :class="'edge-' + side"
+            :title="$t(band) + ' ' + side + ' · ' + box[band][index] + 'px'"
+          >{{ pixels(box[band][index]) }}</span>
+        </div>
         <span
-          v-for="(side, index) in sides"
-          :key="side"
-          :class="'edge-' + side"
-          :title="$t(band) + ' ' + side + ' · ' + box[band][index] + 'px'"
-        >{{ pixels(box[band][index]) }}</span>
+          class="dimensions"
+          :title="$t('content') + ' (px)'"
+        >{{ pixels(box.width) }} × {{ pixels(box.height) }}</span>
       </div>
-      <span
-        class="dimensions"
-        :title="$t('content') + ' (px)'"
-      >{{ pixels(box.width) }} × {{ pixels(box.height) }}</span>
-    </div>
-    <div class="metrics">
-      <span v-if="box.gap">{{ $t('gap') }} <b>{{ box.gap }}</b></span>
-      <span v-if="visible(box.minHeight)">{{ $t('minHeightReading') }} <b>{{ box.minHeight }}</b></span>
-      <span v-if="visible(box.parentGap)">{{ $t('parentGap') }} <b>{{ box.parentGap }}</b></span>
-    </div>
-    <details
-      v-if="box.rules.length"
+      <div class="metrics">
+        <span v-if="box.gap">{{ $t('gap') }} <b>{{ box.gap }}</b></span>
+        <span v-if="visible(box.minHeight)">{{ $t('minHeightReading') }} <b>{{ box.minHeight }}</b></span>
+        <span v-if="visible(box.parentGap)">{{ $t('parentGap') }} <b>{{ box.parentGap }}</b></span>
+      </div>
+    </template>
+    <div
+      v-if="tool !== 'inspectBox'"
       class="rules"
     >
-      <summary :title="$t('matchingRulesHint')">
-        {{ $t('matchingRules') }}
-      </summary>
       <div
         v-for="(group, index) in groups"
         :key="index"
         class="declaration"
       >
-        <span class="muted">{{ group[0].fromParent ? $t('parent') + ' · ' : '' }}{{ group[0].selector || $t('inlineStyle') }}</span>
-        <code
+        <span class="muted">{{ group[0].fromParent ? $t('parent') + ' · ' : '' }}{{ group[0].source?.selector || group[0].selector || $t('inlineStyle') }}</span>
+        <span v-if="group[0].source">{{ group[0].source.path }} {{ group[0].source.scope }}</span>
+        <template
           v-for="rule in group"
           :key="rule.property"
-        >{{ rule.property }}: {{ rule.value }}</code>
+        >
+          <ToolButton
+            v-if="rule.source && !rule.source.reason && !rule.overridden"
+            :tooltip="$t('checkImpact')"
+            @click="reviewing = {rule: rule.source, count: rule.count}"
+          >
+            <code>{{ rule.source.line + ' · ' + rule.property }}: {{ rule.source.value }}</code>
+          </ToolButton>
+          <code
+            v-if="!rule.source || rule.source.reason || rule.overridden"
+            :title="$t(rule.source?.reason || (rule.selector ? 'generatedRule' : 'inlineSource'))"
+          >
+            {{ rule.property }}: {{ rule.value }}
+          </code>
+          <small v-if="rule.overridden">{{ $t('overriddenRule') }}</small>
+          <small v-if="rule.fromParent && !rule.spacing">{{ $t('inheritedRule') }}</small>
+        </template>
       </div>
-    </details>
-  </details>
+    </div>
+  </div>
+  <RuleReview
+    v-if="reviewing"
+    :source="source"
+    :rule="reviewing.rule"
+    :count="reviewing.count"
+    :width="box.viewport"
+    @close="reviewing = undefined"
+  />
 </template>
 <style scoped>
 .box-model {
@@ -95,15 +154,6 @@ function visible(value: string): boolean {
     font-variant-numeric: tabular-nums;
     border-block: 1px solid var(--edge);
     padding-block: 7px;
-}
-summary {
-    cursor: pointer;
-    line-height: 20px;
-    font-weight: 550;
-}
-summary span {
-    float: right;
-    font-weight: 400;
 }
 .diagram {
     display: grid;

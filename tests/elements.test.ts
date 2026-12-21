@@ -9,8 +9,9 @@ import * as Vue from 'vue';
 import { renderToString } from 'vue/server-renderer';
 
 import { add, empty } from '../src/core/model.ts';
-import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
 import { bundlePreview } from '../src/editor/preview/compile.ts';
+import { rebaseDrafts } from '../src/editor/review/rebase.ts';
+import { patchEntry } from '../src/frameworks/shared/nested.ts';
 import {
     applyPreview,
     buildPreview,
@@ -18,7 +19,6 @@ import {
     viteProject,
 } from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { patchEntry } from '../src/frameworks/vue/nested.ts';
 
 const source = `<script setup>
 import Tile from './Tile.vue'
@@ -126,6 +126,27 @@ test('only native branches of a polymorphic control can be styled', () => {
     }
 });
 
+test('native switches expose their child layers without renumbering existing siblings', () => {
+    const source = `<template>
+        <main>
+            <component :is="link ? 'a' : 'button'"><span><slot /></span></component>
+            <p>After</p>
+        </main>
+    </template>`;
+    const { entry } = instrumentEntry(source);
+    const wrapper = entry.elements.find((site) => site.name === 'component');
+    const child = entry.elements.find((site) => site.name === 'span');
+    const sibling = entry.elements.find((site) => site.name === 'p');
+
+    assert.ok(wrapper && child && sibling);
+    assert.equal(child.selectionParent, wrapper.id);
+    assert.match(sibling.id, /^e2_/);
+    assert.equal(
+        patchEntry(entry, { [child.id]: { gap: '8px' } }).code,
+        source.replace('<span>', '<span style="gap: 8px;">'),
+    );
+});
+
 test('editing the Penbend button preserves the dynamic tag, classes and slot', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'canvas-button-'));
     context.after(() => rm(root, { recursive: true, force: true }));
@@ -133,7 +154,7 @@ test('editing the Penbend button preserves the dynamic tag, classes and slot', a
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const path = 'src/components/Button.vue';
     const file = join(root, path);
-    const original = await readFile('src/ui/components/Button.vue', 'utf8');
+    const original = await readFile('src/editor/controls/Button.vue', 'utf8');
     await writeFile(file, original);
     const project = await viteProject(root);
     const before = await buildPreview(project, path);
@@ -246,8 +267,8 @@ test('style writes reject empty, conflicting and unsupported values', () => {
 });
 
 test('scoped component roots accept styles without rewriting their slot or bound props', async () => {
-    const project = await viteProject('.', 'src/ui/styles/editor.css');
-    const path = 'src/ui/components/TextField.vue';
+    const project = await viteProject('.', 'src/editor/local/app.css');
+    const path = 'src/editor/controls/TextField.vue';
     const original = await readFile(path, 'utf8');
     const base = await buildPreview(project, path);
     const [field] = base.entry!.elements;

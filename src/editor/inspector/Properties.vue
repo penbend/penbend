@@ -10,9 +10,8 @@ import {
     Trash2,
     Unlink,
 } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, useTemplateRef } from 'vue';
 
-import { textStyle, typePatch } from '../../core/appearance';
 import { alignmentPoints } from '../../core/layout';
 import {
     type Breakpoint,
@@ -33,17 +32,18 @@ import {
     photos,
     photoUrl,
 } from '../../core/model';
+import { textStyle, typePatch } from '../../core/typography';
 import {
     AlignmentGrid,
     ColorField,
+    hexColor,
     InputControl,
     MetricField,
     SegmentedControl,
     SelectControl,
     TextareaControl,
     ToolButton,
-} from '../../ui';
-import { hexColor } from '../../ui/composables/color';
+} from '../controls';
 import { componentHeights, inlineWidths } from '../preview/session';
 import { vOptionPreview } from '../review/optionPreview';
 import EdgeFields from './EdgeFields.vue';
@@ -54,7 +54,6 @@ import TypeControls from './TypeControls.vue';
 import type { MetricKey } from '../../core/metrics';
 
 const p = defineProps<{
-    inspect?: boolean;
     page: Page;
     layer: Layer;
     rendered?: { w: number; h: number; localPosition?: { x: number; y: number } } | null;
@@ -222,6 +221,9 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
         ...(value === 'fixed' ? { [key]: Math.max(8, dimension(key)) } : {}),
     });
 }
+
+const componentEditor = useTemplateRef('componentEditor');
+defineExpose({ componentEditor });
 </script>
 <template>
   <div
@@ -230,7 +232,7 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
       ($event.target as Element).matches('input') && ($event.target as HTMLInputElement).blur()
     "
   >
-    <section v-if="!inspect">
+    <section v-if="!componentEditor?.activeTool">
       <div class="row">
         <InputControl
           variant="bare"
@@ -318,7 +320,7 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
     />
     <PropEditor
       v-if="layer.source"
-      :inspect="inspect"
+      ref="componentEditor"
       :source="layer.source"
       :owner="layer.id"
       :responsive="!!(layer.linked || layer.viewportEditing)"
@@ -375,10 +377,10 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
         @create="(name, value) => emit('createToken', 'fill', name, value)"
       />
     </section>
-    <section v-if="!inspect">
+    <section v-if="!componentEditor?.activeTool">
       <div class="row">
         <h4 class="grow">
-          {{ $t('layout') }}
+          {{ $t(layer.source ? 'canvasPlacement' : 'layout') }}
         </h4>
         <ToolButton
           variant="icon"
@@ -683,8 +685,8 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
         </template>
       </template>
     </section>
-    <section v-if="!inspect">
-      <h4>{{ $t('appearance') }}</h4>
+    <section v-if="!componentEditor?.activeTool">
+      <h4>{{ $t(layer.source ? 'layerAppearance' : 'appearance') }}</h4>
       <EdgeFields
         v-if="layer.kind !== 'circle' && !text && !layer.source"
         kind="radius"

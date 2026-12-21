@@ -4,7 +4,7 @@ import {
     patchEntry,
     type Site,
     targets,
-} from '../../frameworks/vue/nested.ts';
+} from '../../frameworks/shared/nested.ts';
 
 import type { PropValue } from '../../core/model';
 

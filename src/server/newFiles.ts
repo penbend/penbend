@@ -6,6 +6,7 @@ import { capabilities, isReact } from '../frameworks/adapter.ts';
 import { instrumentReact } from '../frameworks/react/instrument.ts';
 import { generate } from '../frameworks/shared/creation.ts';
 import { destination } from '../frameworks/shared/destination.ts';
+import { targets } from '../frameworks/shared/nested.ts';
 import { catalogFile, type Entry } from '../frameworks/shared/scan.ts';
 import {
     buildPreview,
@@ -16,7 +17,6 @@ import {
     SourceConflict,
 } from '../frameworks/shared/vite.ts';
 import { instrumentEntry } from '../frameworks/vue/instrument.ts';
-import { targets } from '../frameworks/vue/nested.ts';
 import { publishReviewed } from './changeRecovery.ts';
 import { patchFile } from './changeSet.ts';
 

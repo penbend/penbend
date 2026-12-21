@@ -7,8 +7,8 @@ import { editText, textTarget } from '../src/core/directText.ts';
 import { editInstance } from '../src/core/instanceChanges.ts';
 import { readChildren } from '../src/editor/preview/session.ts';
 import { instrumentReact } from '../src/frameworks/react/instrument.ts';
+import { patchEntry, targets } from '../src/frameworks/shared/nested.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { patchEntry, targets } from '../src/frameworks/vue/nested.ts';
 
 const vue = `<script setup>import Button from './Button.vue'</script>
 <template><nav><Button v-for="item in links" :key="item.id" :active="item.active">

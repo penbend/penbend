@@ -1,0 +1,264 @@
+import { computed, type ComputedRef, inject, nextTick, ref, type Ref } from 'vue';
+
+import { browserKey } from '../core/browserStorage.ts';
+import { canvasSnapshot } from '../core/canvasFiles';
+import { node } from '../core/model';
+import { frameDropAt, frameStep } from './canvas/frameDrop';
+import { useCanvas } from './canvas/useCanvas';
+import { useText } from './canvas/useText';
+import { useViewportEditing } from './canvas/useViewportEditing';
+import { useProjectFonts } from './fonts/project';
+import { type EditorHost, fileKey } from './host';
+import { useComponentPreview } from './preview/useComponentPreview';
+import { localCatalog } from './preview/vite';
+import { listConflicts } from './review/conflictStore';
+import { useProjectReview } from './review/useProjectReview';
+import { useProjectFiles } from './sidebar/useProjectFiles';
+import { useCommands } from './useCommands';
+import { useComponentEditing } from './useComponentEditing';
+import { useTemplateEditing } from './useTemplateEditing';
+
+import type { SelectionTarget } from '../core/layerSelection';
+
+export interface EditorSession {
+    canvas: ReturnType<typeof useCanvas>;
+    templateEditing: ReturnType<typeof useTemplateEditing>;
+    projectFiles: ReturnType<typeof useProjectFiles>;
+    viewport: ReturnType<typeof useViewportEditing>;
+    projectReview: ReturnType<typeof useProjectReview>;
+    componentEditing: ReturnType<typeof useComponentEditing>;
+    text: ReturnType<typeof useText>;
+    commands: ReturnType<typeof useCommands>;
+    managedFile: EditorHost | null;
+    light: Ref<boolean>;
+    renderPage: ReturnType<typeof useComponentPreview>;
+    treeHover: Ref<SelectionTarget | undefined>;
+    tokenFilter: Ref<string>;
+    placement: ComputedRef<string | undefined>;
+    frameDrop: ComputedRef<ReturnType<typeof frameDropAt>>;
+    openTab(name: string): void;
+    toggleAppearance(): void;
+}
+
+export function useEditor(
+    reopen: () => void,
+    rename: () => void,
+    browseProject = false,
+): EditorSession {
+    const managedFile = inject(fileKey, null);
+    const sourceProject = managedFile?.file.project;
+    const snapshot = inject(canvasSnapshot, null);
+
+    if (! snapshot) {
+        void listConflicts().catch(() => {});
+    }
+
+    const canvas = useCanvas(duplicateChild, reopen, finishFrameDrop);
+    const renderPage = useComponentPreview(canvas);
+    useProjectFonts(canvas.layer, renderPage);
+    const templateEditing = useTemplateEditing(canvas, (source, focusId, consumedFrame) =>
+        viewport.structureChanged(source, focusId, consumedFrame),
+    );
+    const treeHover = ref<SelectionTarget>();
+    const tokenFilter = ref('');
+
+    if (browseProject) {
+        void nextTick(() => openTab('Components'));
+    }
+
+    const projectFiles = useProjectFiles(
+        canvas,
+        templateEditing,
+        sourceProject?.connection,
+        openTab,
+    );
+
+    const viewport = useViewportEditing(canvas, templateEditing.busy);
+    const projectReview = useProjectReview(canvas, managedFile, templateEditing.busy, projectFiles);
+    const componentEditing = useComponentEditing(
+        canvas,
+        templateEditing,
+        viewport.child,
+        openTab,
+        projectFiles.insertVue,
+    );
+    const text = useText(canvas, viewport.child, templateEditing.busy, componentEditing.edit);
+    const { focus, h: history, layer, modal, left, right, tab, pick, toast } = canvas;
+    const { site, options: destinations, drag, busy, run, insertion } = templateEditing;
+    const { indexing, componentFilter, insertVue } = projectFiles;
+    const { activeScope } = viewport;
+    const { openReviewOrExport } = projectReview;
+    const { opening } = componentEditing;
+    const { activeText } = text;
+
+    function duplicateChild(): void {
+        if (! site.value || ! destinations.value?.parent) {
+            toast('Select a movable layer in a Local Vite template to duplicate it.');
+
+            return;
+        }
+
+        if (site.value.tree?.duplicateBlocked) {
+            toast('Cannot duplicate a layer with an ID, key, ref or unknown attributes.');
+
+            return;
+        }
+
+        void run({ kind: 'duplicate', id: site.value.id });
+    }
+
+    const frameDrop = computed(
+        () =>
+            canvas.movingFrame.value &&
+            frameDropAt(history.value.current, canvas.movingFrame.value),
+    );
+
+    function finishFrameDrop(): boolean {
+        const hit = frameDrop.value;
+
+        if (! hit) {
+            return false;
+        }
+
+        const project = localCatalog.value;
+        const target = hit.target;
+
+        if (! target) {
+            toast('Move over a supported page layer.');
+        } else if (! project || project.id !== hit.projectId) {
+            toast('Reconnect this page in Local Vite.');
+        } else if (busy.value) {
+            toast('Wait for the current page change to finish.');
+        } else {
+            const before = history.value.current;
+            // Let pointer capture release its temporary canvas before selecting the destination.
+            void nextTick(() => {
+                if (history.value.current !== before || modal.value || busy.value) {
+                    return;
+                }
+
+                try {
+                    const step = frameStep(
+                        before,
+                        hit.frameId,
+                        project,
+                        target,
+                        node(before, hit.layerId)?.source?.path,
+                    );
+                    pick(hit.layerId);
+                    void run(step, hit.frameId);
+                } catch (error) {
+                    toast(String(error));
+                }
+            });
+        }
+
+        return true;
+    }
+
+    const placement = computed(() => {
+        if (layer.value?.kind === 'frame' && ! focus.value) {
+            return 'Add to ' + layer.value.name;
+        }
+
+        if (! insertion.value || layer.value?.source?.vite !== localCatalog.value?.id) {
+            return;
+        }
+
+        return (
+            (insertion.value.placement === 'inside' ? 'Add to ' : 'Add after ') +
+            insertion.value.site.name
+        );
+    });
+
+    function openTab(name: string): void {
+        treeHover.value = undefined;
+        tab.value = name;
+        left.value = true;
+
+        if (innerWidth < 900) {
+            right.value = false;
+        }
+    }
+
+    const light = ref(false);
+
+    try {
+        if (! snapshot) {
+            light.value = localStorage.getItem(browserKey('appearance')) === 'light';
+        }
+    } catch {
+        /* Browser storage is optional. */
+    }
+
+    function toggleAppearance(): void {
+        light.value = ! light.value;
+
+        try {
+            if (! snapshot) {
+                localStorage.setItem(browserKey('appearance'), light.value ? 'light' : 'dark');
+            }
+        } catch {
+            toast('Appearance changed for this session.');
+        }
+    }
+
+    const commands = useCommands(canvas, {
+        blocked: () =>
+            busy.value || opening.value || indexing.value || !! drag.value || !! activeText.value,
+        rename: () => {
+            openTab('Design');
+            void nextTick(rename);
+        },
+        editComponent: componentEditing.edit,
+        duplicateChild,
+        scope: () => activeScope.value,
+        adjacent: () => destinations.value,
+        reorder: (kind) => {
+            if (site.value) {
+                void run({ kind, id: site.value.id });
+            }
+        },
+        ...componentEditing.commands,
+        canWrap: () => !! site.value && !! destinations.value?.parent,
+        wrapChild: (flex) => {
+            if (site.value) {
+                void run({ kind: 'wrap', id: site.value.id, layout: flex ? 'flex' : undefined });
+            }
+        },
+        tab: (name, filter = '') => {
+            if (name === 'Theme') {
+                tokenFilter.value = filter;
+            }
+
+            if (name === 'Components') {
+                componentFilter.value = filter;
+            }
+
+            openTab(name);
+        },
+        vue: openReviewOrExport,
+        toggleTheme: toggleAppearance,
+        insert: insertVue,
+    });
+
+    return {
+        canvas,
+        templateEditing,
+        projectFiles,
+        viewport,
+        projectReview,
+        componentEditing,
+        text,
+        commands,
+        managedFile,
+        light,
+        renderPage,
+        treeHover,
+        tokenFilter,
+        placement,
+        frameDrop,
+        openTab,
+        toggleAppearance,
+    };
+}

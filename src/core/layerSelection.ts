@@ -1,6 +1,6 @@
 import { node, type Page } from './model.ts';
 
-import type { ChildView } from '../editor/preview/session.ts';
+import type { ChildView } from './preview.ts';
 
 export interface SelectionTarget {
     layer: string;

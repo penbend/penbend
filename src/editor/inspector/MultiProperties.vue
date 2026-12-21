@@ -13,7 +13,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { constrained, type Layer } from '../../core/model';
-import { MetricField, ToolButton } from '../../ui';
+import { MetricField, ToolButton } from '../controls';
 
 const props = defineProps<{ layers: Layer[] }>();
 const emit = defineEmits<{

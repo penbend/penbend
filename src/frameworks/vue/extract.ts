@@ -1,7 +1,13 @@
 import { parse, type TemplateChildNode } from '@vue/compiler-dom';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 
-import { type EntrySource, type NestedValues, patchEntry, type Site, targets } from './nested.ts';
+import {
+    type EntrySource,
+    type NestedValues,
+    patchEntry,
+    type Site,
+    targets,
+} from '../shared/nested.ts';
 import { declaredProps } from './props.ts';
 
 // Never accept a file body or a JS expression from the editor. Only lift plain markup
@@ -30,7 +36,7 @@ export function extractComponent(
     );
 
     if (
-        group.some((site) => ! site.element) ||
+        group.some((site) => ! site.element || site.element.forwarded) ||
         Object.keys(edits).some((id) => ! group.some((site) => site.id === id))
     ) {
         throw new Error('Choose a group of HTML elements without component children.');

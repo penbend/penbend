@@ -3,8 +3,8 @@ import { test } from 'node:test';
 
 import { add, empty } from '../src/core/model.ts';
 import { readChildren } from '../src/editor/preview/session.ts';
+import { targets } from '../src/frameworks/shared/nested.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { targets } from '../src/frameworks/vue/nested.ts';
 
 test('selection ancestry includes conditional and non-movable Vue layers without making them reorderable', async () => {
     const { entry } = instrumentEntry(

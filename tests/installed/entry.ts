@@ -4,7 +4,7 @@ import { createI18n } from 'vue-i18n';
 import { createDocument } from 'penbend/core';
 import { Editor, type EditorHost, en, fileKey } from 'penbend/editor';
 import { Button } from 'penbend/ui';
-import 'penbend/ui/styles/editor.css';
+import './styles.css';
 
 const canvas = createDocument().canvases[0];
 const opened = ref(false);

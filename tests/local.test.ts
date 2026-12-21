@@ -128,7 +128,7 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
         const config = join(directory, name + '.json');
         const writable = name === 'studio';
         await writeFile(config, JSON.stringify({ root, css, write: writable }));
-        projects.push({ id, name, config, writable });
+        projects.push({ id, name, config, writable, root, css });
     }
 
     const server = await launch({ dir: directory, dist: directory, projects, port: 0 });
@@ -151,6 +151,7 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
             version: string;
             entry: { sites: { id: string }[] };
             fingerprint: string;
+            revisions: (string | null)[];
         };
     }> {
         const response = await fetch(server.url + '/vite-' + action, {
@@ -165,6 +166,23 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
     for (const root of projects) {
         assert.equal((await request('project?id=' + root.id)).data.name, root.name);
     }
+
+    const studio = projects[0];
+    const config = await readFile(studio.config, 'utf8');
+    const links = [{ name: 'widgets', root: projects[1].root, folder: 'src' }];
+    const status = { id: studio.id, paths: ['linked/widgets/src/pages/Board.vue'] };
+
+    await writeFile(studio.config, JSON.stringify({ ...JSON.parse(config), links }));
+    const linked = await request('status', status);
+    const reference = await request('status', {
+        id: projects[1].id,
+        paths: ['src/pages/Board.vue'],
+    });
+    assert.ok(reference.data.revisions[0]);
+    assert.deepEqual(linked.data.revisions, reference.data.revisions);
+
+    await writeFile(studio.config, config);
+    assert.deepEqual((await request('status', status)).data.revisions, [null]);
 
     const target = { path: 'src/pages/Board.vue', id: projects[0].id };
 

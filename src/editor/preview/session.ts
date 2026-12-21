@@ -1,27 +1,20 @@
 import { ref, shallowReactive } from 'vue';
 
 import { browserKey } from '../../core/browserStorage.ts';
-import { readTextHits, type TextHit } from '../../core/directText.ts';
+import { readTextHits } from '../../core/directText.ts';
 import {
     computedColor,
     type ElementStyle,
     styleKeys,
     tokenLinks,
 } from '../../core/elementStyle.ts';
-import { type EntrySource, type Site, targets } from '../../frameworks/vue/nested.ts';
+import { type EntrySource, type Site, targets } from '../../frameworks/shared/nested.ts';
 
-import type { Box, Instance, PropValue } from '../../core/model';
+import type { Box, Instance } from '../../core/model';
+import type { ChildView, Field, Preview } from '../../core/preview.ts';
 import type { PropSchema } from '../../core/propShape.ts';
-import type { Theme } from '../../core/theme.ts';
-import type { Utility } from '../../core/utilities.ts';
 
-export interface Field {
-    key: string;
-    kind: 'string' | 'boolean' | 'number';
-    options?: string[];
-    initial?: PropValue;
-    required: boolean;
-}
+export type { ChildView, Field, Preview } from '../../core/preview.ts';
 
 export function keyFor(source: Instance): string {
     if (source.vite) {
@@ -38,20 +31,6 @@ export function keyFor(source: Instance): string {
     return (source.sample ? 'sample:' : 'folder:') + source.path;
 }
 
-export interface Preview {
-    dependencies?: string[];
-    watched?: [string, string][];
-    diagnostics?: { aliases: string[]; plugins: string[]; tailwind: boolean };
-    theme?: Theme;
-    writable?: boolean;
-    version?: string;
-    entry?: EntrySource;
-    document: string;
-    source: Instance;
-    isPage: boolean;
-    colors?: Record<string, string>;
-}
-
 // A slot with child layers replaces the Vue fallback.
 export function slotInitial(
     entry: EntrySource | undefined,
@@ -66,31 +45,6 @@ export function slotInitial(
 
     return filled ? '' : initial;
 }
-
-export type ChildView = Box & {
-    classLabel?: string;
-    repeated?: boolean;
-    slotLabel?: string;
-    parentId?: string;
-    level: number;
-    slot?: string;
-    texts: TextHit[];
-    element?: {
-        spacing?: number;
-        utilities?: Utility[];
-        style: ElementStyle;
-        links: ElementStyle;
-        depth: number;
-        label: string;
-    };
-    componentPath?: string;
-    importName?: string;
-    id: string;
-    name: string;
-    line: number;
-    fields: Field[];
-    locked: string[];
-};
 
 export type SlotBox = Box & { color?: string };
 
@@ -147,6 +101,8 @@ export function readChildren(
     const hits = new Map<
         string,
         Box & {
+            tag?: unknown;
+            floating?: unknown;
             classes?: unknown;
             spacing?: number;
             fields?: unknown;
@@ -244,16 +200,28 @@ export function readChildren(
 
                 if (
                     typeof value === 'string' &&
-                    value.length <= (key === 'grid-template-columns' ? 256 : 80)
+                    value.length <=
+                        (key === 'grid-template-columns' ||
+                        key === 'box-shadow' ||
+                        key === 'font-family'
+                            ? 256
+                            : 80)
                 ) {
                     style[key] =
-                        key === 'color' || key === 'background-color'
+                        key === 'color' || key === 'background-color' || key === 'border-color'
                             ? computedColor(value)
                             : value;
                 }
             }
 
             view.element = {
+                tag:
+                    typeof hit.tag === 'string' && /^[a-z][a-z0-9-]{0,62}$/.test(hit.tag)
+                        ? hit.tag
+                        : undefined,
+                ...(site.element.forwarded === 'leaf' && hit.floating === true
+                    ? { floating: true }
+                    : {}),
                 spacing:
                     hit.spacing && Number.isFinite(hit.spacing) && hit.spacing > 0
                         ? hit.spacing
@@ -416,7 +384,7 @@ export async function connect(
         const document = await browserDocument(bundle);
 
         if (active()) {
-            activate({ document, source, isPage, entry: bundle.entry });
+            activate({ document, source, isPage, entry: bundle.entry, fontStyles: bundle.css });
         }
     }
 }

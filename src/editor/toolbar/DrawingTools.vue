@@ -11,7 +11,7 @@ import {
 } from '@lucide/vue';
 
 import { type Kind, names } from '../../core/model';
-import { shortcut, Toolbar, ToolButton } from '../../ui';
+import { shortcut, Toolbar, ToolButton } from '../controls';
 import { icons, options, shortcuts } from './tools';
 
 defineProps<{ left: boolean; pan: boolean; drawing?: Kind; light: boolean }>();

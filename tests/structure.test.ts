@@ -5,12 +5,12 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 import { add, empty } from '../src/core/model.ts';
-import { rebaseDrafts, templateConflict } from '../src/editor/interactions/rebase.ts';
+import { rebaseDrafts, templateConflict } from '../src/editor/review/rebase.ts';
+import { patchEntry, targets } from '../src/frameworks/shared/nested.ts';
+import { resolveDraft, type Step } from '../src/frameworks/shared/structure.ts';
+import { restructure } from '../src/frameworks/shared/transform.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { patchEntry, targets } from '../src/frameworks/vue/nested.ts';
-import { resolveDraft, type Step } from '../src/frameworks/vue/structure.ts';
-import { restructure } from '../src/frameworks/vue/transform.ts';
 
 const source = `<script setup lang="ts">const title='First'</script>
 <template>

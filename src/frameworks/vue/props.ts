@@ -1,7 +1,7 @@
 import { babelParse, compileScript, parse } from '@vue/compiler-sfc';
 
 import type { PropSchema } from '../../core/propShape.ts';
-import type { Site } from './nested.ts';
+import type { Site } from '../shared/nested.ts';
 import type { Node, Statement, TSType } from '@babel/types';
 
 function members(node?: Node): { name: string; value: Node }[] {

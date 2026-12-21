@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { dropTarget, type DropTarget } from '../src/editor/interactions/templateDrag.ts';
+import { dropTarget, type DropTarget } from '../src/editor/canvas/templateDrag.ts';
+import { patchEntry, targets } from '../src/frameworks/shared/nested.ts';
+import { restructure } from '../src/frameworks/shared/transform.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { patchEntry, targets } from '../src/frameworks/vue/nested.ts';
-import { restructure } from '../src/frameworks/vue/transform.ts';
 
 const source = `<template>
     <main>

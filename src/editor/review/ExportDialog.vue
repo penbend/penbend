@@ -7,10 +7,11 @@ import { forExport, type Layer, type Page } from '../../core/model';
 import { exportSelection } from '../../core/selectionEdits';
 import { isReact } from '../../frameworks/adapter.ts';
 import { exportReact } from '../../frameworks/react/export.ts';
-import { exportPath, exportVue, isolate } from '../../frameworks/vue/export';
-import { patchEntry } from '../../frameworks/vue/nested';
-import { templateDiff } from '../../frameworks/vue/structure';
-import { Overlay, SegmentedControl, ToolButton } from '../../ui';
+import { exportPath, isolate } from '../../frameworks/shared/export';
+import { patchEntry } from '../../frameworks/shared/nested';
+import { templateDiff } from '../../frameworks/shared/structure';
+import { exportVue } from '../../frameworks/vue/export';
+import { Overlay, SegmentedControl, ToolButton } from '../controls';
 import { keyFor, previewFor, previews } from '../preview/session';
 import { localCatalog } from '../preview/vite';
 

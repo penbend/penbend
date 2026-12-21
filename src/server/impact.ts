@@ -14,8 +14,8 @@ import {
 } from '../frameworks/shared/vite.ts';
 import { instrumentEntry, nativeSwitch } from '../frameworks/vue/instrument.ts';
 
-import type { NestedValues } from '../frameworks/vue/nested.ts';
-import type { Structure } from '../frameworks/vue/structure.ts';
+import type { NestedValues } from '../frameworks/shared/nested.ts';
+import type { Structure } from '../frameworks/shared/structure.ts';
 
 type ImpactResult =
     | { relation: 'none'; before?: never; after?: never; measurable?: never }

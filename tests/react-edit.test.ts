@@ -55,7 +55,7 @@ test('React reviews child props and CSS, applies only the reviewed version, and 
     assert.equal(child.componentPath, notice);
     assert.deepEqual(child.props, { title: 'string', enabled: 'boolean', date: 'string' });
     const main = preview.entry!.elements[0];
-    const edits: import('../src/frameworks/vue/nested.ts').NestedValues = {
+    const edits: import('../src/frameworks/shared/nested.ts').NestedValues = {
         [child.id]: { title: 'Meet & greet', enabled: false },
         [main.id]: { 'padding-top': '20px' },
     };

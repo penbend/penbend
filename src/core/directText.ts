@@ -1,8 +1,8 @@
 import { editItemLabel, editSlot, templateId } from './instanceChanges.ts';
 
-import type { ChildView, Field } from '../editor/preview/session';
-import type { Site } from '../frameworks/vue/nested';
+import type { Site } from '../frameworks/shared/nested';
 import type { Box, Instance } from './model';
+import type { ChildView, Field } from './preview';
 
 export type TextHit = Box & {
     value: string;
@@ -25,7 +25,9 @@ export function readTextHits(
 ): TextHit[] {
     const text = site.element?.text;
 
-    if (! Array.isArray(items) || (site.element && ! text && ! site.itemLabel)) {
+    const needsLabel = site.repeated || (site.element && ! text);
+
+    if (! Array.isArray(items) || (needsLabel && ! site.itemLabel)) {
         return [];
     }
 
@@ -58,7 +60,7 @@ export function readTextHits(
             label = undefined;
         }
 
-        if (site.repeated && (! site.itemLabel || item.key !== '$item')) {
+        if (site.itemLabel && item.key !== '$item') {
             continue;
         }
 
@@ -99,7 +101,7 @@ export function textTarget(
         return;
     }
 
-    if (child.repeated && hit.key === '$item') {
+    if (hit.key === '$item') {
         return { ...hit, id: child.id, scope: 'item' };
     }
 

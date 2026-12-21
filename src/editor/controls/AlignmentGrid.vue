@@ -1,0 +1,66 @@
+<script setup lang="ts">
+import ToolButton from './ToolButton.vue';
+
+defineProps<{ active: number; disabled?: boolean[] }>();
+defineEmits<{ place: [index: number] }>();
+const positions = [
+    'Top left',
+    'Top center',
+    'Top right',
+    'Middle left',
+    'Center',
+    'Middle right',
+    'Bottom left',
+    'Bottom center',
+    'Bottom right',
+];
+</script>
+<template>
+  <div
+    :aria-label="$t('flexAlignment')"
+    class="points"
+    role="group"
+  >
+    <ToolButton
+      v-for="(label, index) in positions"
+      :key="label"
+      :aria-label="'Align ' + label.toLowerCase()"
+      :aria-pressed="active === index"
+      :disabled="disabled?.[index]"
+      :tooltip="label"
+      @click="$emit('place', index)"
+    >
+      <i />
+    </ToolButton>
+  </div>
+</template>
+<style scoped>
+.points {
+    display: grid;
+    grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+    padding: 3px;
+    background: white;
+    border-radius: 7px;
+    box-shadow: 0 0 0 1px #0001;
+}
+.points button {
+    min-height: 0;
+    width: 21px;
+    height: 26px;
+    padding: 0;
+}
+.points i {
+    display: block;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: #a1a1aa;
+}
+.points button:hover i,
+.points button[aria-pressed='true'] i {
+    background: var(--blue);
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+}
+</style>

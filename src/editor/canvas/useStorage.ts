@@ -1,0 +1,161 @@
+import { computed, type ComputedRef, inject, type Ref, ref, watch } from 'vue';
+
+import {
+    type CanvasAction,
+    type CanvasIndex,
+    canvasSnapshot,
+    changeIndex,
+    clearCanvas,
+    initialIndex,
+    readCanvas,
+    readIndex,
+    saveCanvas,
+} from '../../core/canvasFiles';
+import { type History, node } from '../../core/model';
+import { fileKey } from '../host';
+
+import type { CanvasSelection } from './session';
+
+interface ClearCanvasAction {
+    type: 'clear';
+}
+
+export interface CanvasStorage {
+    canvases: Ref<CanvasIndex>;
+    activeCanvas: ComputedRef<CanvasIndex['items'][number]>;
+    saveWarning: Ref<string>;
+    manageCanvas: (action: CanvasAction | ClearCanvasAction) => void;
+}
+
+interface StorageOptions {
+    canvasHistory: Ref<History>;
+    selected: CanvasSelection['selected'];
+    pick: CanvasSelection['pick'];
+    tool: () => void;
+    fit: () => void;
+    toast: (text: string) => void;
+    reopen: () => void;
+}
+
+export function useStorage({
+    canvasHistory,
+    selected,
+    pick,
+    tool,
+    fit,
+    toast,
+    reopen,
+}: StorageOptions): CanvasStorage {
+    const file = inject(fileKey, null);
+    const snapshot = inject(canvasSnapshot, null);
+
+    function storage(): Pick<Storage, 'getItem' | 'setItem'> {
+        return snapshot?.store ?? file?.store ?? localStorage;
+    }
+
+    const canvases = ref(initialIndex());
+    const activeCanvas = computed(() =>
+        canvases.value.items.find((item) => item.id === canvases.value.active)!,
+    );
+    let lastSaved: string | null = null;
+    let blocked = false;
+    const saveWarning = ref('');
+
+    try {
+        canvases.value = readIndex(storage());
+        const state = readCanvas(storage(), canvases.value.active);
+        canvasHistory.value = state.history;
+
+        if (snapshot) {
+            pick(snapshot.selected);
+        }
+
+        lastSaved = state.raw;
+    } catch {
+        blocked = true;
+        saveWarning.value = 'Could not read the previous canvas. Saving is paused.';
+    }
+
+    if (file) {
+        watch(file.revision, () => {
+            const before = canvases.value.active;
+            canvases.value = readIndex(file.store);
+            const state = readCanvas(file.store, canvases.value.active);
+            lastSaved = state.raw;
+
+            if (
+                before !== canvases.value.active ||
+                JSON.stringify(state.history.current) !==
+                    JSON.stringify(canvasHistory.value.current)
+            ) {
+                canvasHistory.value = state.history;
+
+                if (! node(canvasHistory.value.current, selected.value)) {
+                    pick('');
+                }
+            }
+        });
+    }
+
+    function persist(data: History): void {
+        try {
+            lastSaved = saveCanvas(storage(), canvases.value.active, data, lastSaved);
+            saveWarning.value = '';
+        } catch (error) {
+            saveWarning.value =
+                error instanceof Error && ! (error instanceof DOMException)
+                    ? error.message
+                    : 'Could not save this canvas. Check browser storage before leaving.';
+        }
+    }
+
+    watch(
+        canvasHistory,
+        () => {
+            if (! blocked && (! file || JSON.stringify(canvasHistory.value) !== lastSaved)) {
+                persist(canvasHistory.value);
+            }
+        },
+        { deep: true },
+    );
+
+    function manageCanvas(action: CanvasAction | ClearCanvasAction): void {
+        if (blocked || saveWarning.value) {
+            throw new Error(saveWarning.value);
+        }
+
+        if (action.type === 'clear') {
+            const next = { ...canvasHistory.value };
+            clearCanvas(next);
+            persist(next);
+
+            if (saveWarning.value) {
+                throw new Error(saveWarning.value);
+            }
+
+            canvasHistory.value = next;
+            pick('');
+            tool();
+            fit();
+            toast('Canvas cleared. Undo to restore it.');
+
+            return;
+        }
+
+        if (action.type === 'open' && action.id === activeCanvas.value.id) {
+            fit();
+
+            return;
+        }
+
+        const updated = changeIndex(storage(), action);
+
+        if (action.type === 'rename') {
+            canvases.value = updated;
+        } else {
+            reopen();
+        }
+    }
+
+    return { canvases, activeCanvas, saveWarning, manageCanvas };
+}

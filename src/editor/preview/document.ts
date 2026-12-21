@@ -10,3 +10,19 @@ export function sandboxDocument(...scripts: string[]): string {
         scripts.map(script).join('')
     );
 }
+
+// The host loads these fonts. A sandbox cannot follow remote stylesheet imports.
+export function sandboxStyles(css: string, families?: Set<string>): string {
+    const imports =
+        /@import\s+(?:url\(\s*)?["']?(https:\/\/fonts\.googleapis\.com\/css2?\?[^"'\s)]+)["']?\s*\)?\s*;/gi;
+
+    return css.replace(imports, (_, url: string) => {
+        if (families) {
+            for (const value of new URL(url).searchParams.getAll('family')) {
+                families.add(value.split(':')[0]);
+            }
+        }
+
+        return '';
+    });
+}

@@ -13,7 +13,7 @@ import {
     type Viewport,
 } from '../../core/model';
 import { activeBreakpoint } from '../../core/utilities';
-import { expandedHeight } from '../../frameworks/vue/structure';
+import { expandedHeight } from '../../frameworks/shared/structure';
 import { type ChildView, childViews, previewFor } from '../preview/session';
 
 import type { Canvas } from './useCanvas';

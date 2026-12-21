@@ -8,8 +8,8 @@ import * as Vue from 'vue';
 import { renderToString } from 'vue/server-renderer';
 
 import { bundlePreview } from '../src/editor/preview/compile.ts';
+import { patchEntry } from '../src/frameworks/shared/nested.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { patchEntry } from '../src/frameworks/vue/nested.ts';
 
 test('two cards have distinct source locations and clean, reviewable draft code', async () => {
     const source = await readFile('tests/fixtures/Board.vue', 'utf8');
@@ -72,7 +72,8 @@ test('a change to the second TripPass renders independently on the Weekend page'
 });
 
 test('two variations export separate local files, leaving the original import intact', async () => {
-    const { exportVue, exportPath } = await import('../src/frameworks/vue/export.ts');
+    const { exportPath } = await import('../src/frameworks/shared/export.ts');
+    const { exportVue } = await import('../src/frameworks/vue/export.ts');
     const { add, empty, cloneTree } = await import('../src/core/model.ts');
     const page = empty();
     const first = add(page, 'vue', 0, 0);

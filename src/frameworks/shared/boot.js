@@ -1,3 +1,5 @@
+/* global measuredProperties */
+// sandboxBoot injects the editor's property list into this script's scope.
 // Both sandbox renderers report the same canvas geometry and handle the
 // same edit gestures. Only rendering and resolving live refs are framework-specific.
 window.startCanvas = function startCanvas(createRenderer) {
@@ -17,42 +19,20 @@ window.startCanvas = function startCanvas(createRenderer) {
             const prefix = typeof key === 'number' ? 'n' : 's'
             return id + '~' + prefix + encodeURIComponent(String(key).toWellFormed())
         }
-        function computedStyle(el) {
-            const s = getComputedStyle(el)
+        // A binding can also render a number or a component. Only offer text editing for strings.
+        const stringLabels = new Set()
+        window.$canvasLabel = (id, value, labels) => {
+            if (!id.includes('~')) {
+                if (typeof value === 'string') stringLabels.add(id)
+                else stringLabels.delete(id)
+            }
+            return typeof value === 'string' ? labels?.[id] ?? value : value
+        }
+        function computedStyle(s) {
             const values = {}
-            for (const name of [
-                'margin-top',
-                'margin-right',
-                'margin-bottom',
-                'margin-left',
-                'padding-top',
-                'padding-right',
-                'padding-bottom',
-                'padding-left',
-                'font-size',
-                'font-weight',
-                'font-family',
-                'font-style',
-                'letter-spacing',
-                'line-height',
-                'text-align',
-                'text-decoration-line',
-                'border-radius',
-                'opacity',
-                'gap',
-                'width',
-                'height',
-                'display',
-                'direction',
-                'flex-direction',
-                'flex-wrap',
-                'grid-template-columns',
-                'justify-content',
-                'align-items',
-            ])
+            for (const name of measuredProperties) {
                 values[name] = s.getPropertyValue(name)
-            values.color = s.color
-            values['background-color'] = s.backgroundColor
+            }
             return values
         }
         // Use the browser's cascade for specificity, layers, media and !important.
@@ -63,6 +43,8 @@ window.startCanvas = function startCanvas(createRenderer) {
             const markers = new Map()
             const cleanup = []
             const entries = []
+            const specified = {}
+            const longhands = new Map()
             const vertical = style.writingMode.startsWith('vertical')
             const inline = vertical ? ['top', 'bottom'] : ['left', 'right']
             const blockStart = style.writingMode === 'vertical-rl' ? 'right' : 'left'
@@ -70,6 +52,8 @@ window.startCanvas = function startCanvas(createRenderer) {
                 inline.reverse()
             }
             const logical = {
+                'inline-size': vertical ? 'height' : 'width',
+                'block-size': vertical ? 'width' : 'height',
                 'inline-start': inline[0],
                 'inline-end': inline[1],
                 'block-start': vertical ? blockStart : 'top',
@@ -92,23 +76,42 @@ window.startCanvas = function startCanvas(createRenderer) {
             }
 
             const controls = new Set([
-                'width', 'height', 'display', 'flex-direction', 'flex-wrap',
+                'width', 'height', 'inline-size', 'block-size', 'display', 'flex-direction', 'flex-wrap',
                 'align-items', 'justify-content', 'grid-template-columns',
-                'font-size', 'font-weight', 'color', 'background-color',
+                'font-family', 'font-size', 'font-weight', 'color', 'background-color', 'letter-spacing', 'line-height',
+                'box-shadow', 'filter', 'overflow-x', 'overflow-y', 'grid-template-rows', 'max-height', 'min-width', 'max-width', 'opacity',
             ])
 
-            function record(selector, block, fromParent, layered = false) {
+            const inherited = new Set(['color', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing'])
+            const ancestors = []
+            for (let node = parent; node; node = node.parentElement) {
+                ancestors.push(node)
+            }
+
+            function record(selector, block, fromParent, layered = false, depth = 0) {
                 const groups = new Map()
                 for (const name of Array.from(block)) {
                     const gap = name === 'row-gap' || name === 'column-gap'
                     const spacing = gap || /^(?:margin-|padding-|border-.+-width$|min-height$)/.test(name)
-                    if (fromParent && !gap) {
+                    if (fromParent && !(gap && depth === 1) && !inherited.has(name)) {
                         continue
                     }
-                    if (!spacing && !controls.has(name) && !/^border-.+-radius$/.test(name)) {
+                    if (!spacing && !controls.has(name) && !/^border-.+-(radius|color|style)$/.test(name)) {
                         continue
                     }
-                    const property = spacing ? (gap && block.gap ? 'gap' : declaration(block, name)) : name
+                    let property = name
+                    if (name.startsWith('overflow-') && block.overflow) {
+                        property = 'overflow'
+                    } else if (name.startsWith('border-') && name.endsWith('-radius') && block.borderRadius) {
+                        property = 'border-radius'
+                    } else if (/^border-.+-(color|style)$/.test(name)) {
+                        const shorthand = 'border-' + name.split('-').at(-1)
+                        if (block.getPropertyValue(shorthand)) {
+                            property = shorthand
+                        }
+                    } else if (spacing) {
+                        property = gap && block.gap ? 'gap' : declaration(block, name)
+                    }
                     if (!property || !block.getPropertyValue(property)) {
                         continue
                     }
@@ -116,13 +119,24 @@ window.startCanvas = function startCanvas(createRenderer) {
                         const priority = block.getPropertyPriority(property)
                         const value = block.getPropertyValue(property) + (priority ? ' !important' : '')
                         groups.set(property, entries.length)
-                        entries.push({ selector, property, value, fromParent, priority, spacing, layered })
+                        const origin = block.getPropertyValue('--penbend-rule').trim()
+                        entries.push({ selector, property, value, origin, depth, fromParent, priority, spacing, layered })
                     }
                     const index = groups.get(property)
-                    const physical = name.replace(/(inline|block)-(start|end)/, edge => logical[edge])
-                    const key = prefix + (fromParent ? 'parent-' : '') + physical
+                    const physical = name.replace(/(inline|block)-(start|end|size)/, edge => logical[edge])
+                    const key = prefix + (fromParent ? 'parent-' + depth + '-' : '') + physical
                     if (!markers.has(key)) {
-                        markers.set(key, { fromParent })
+                        markers.set(key, { fromParent, depth, physical })
+                    }
+                    // Keep individual edges even when Inspect groups a shorthand.
+                    if (!fromParent) {
+                        const raw = block.getPropertyValue(name)
+                        const shorthand = block.getPropertyValue(property)
+                        const singleToken = /^var\(--[\w-]+\)$/.test(shorthand)
+                        if (!longhands.has(index)) {
+                            longhands.set(index, {})
+                        }
+                        longhands.get(index)[physical] = raw || (singleToken ? shorthand : '')
                     }
                     if (selector) {
                         block.setProperty(key, String(index), entries[index].priority)
@@ -140,9 +154,17 @@ window.startCanvas = function startCanvas(createRenderer) {
                         if (el.matches(selector)) {
                             record(selector, rule.style, false, layered)
                         }
-                        if (parent && parent.matches(selector)) {
-                            record(selector, rule.style, true)
+                        if (rule.style.length) {
+                            for (const [index, node] of ancestors.entries()) {
+                                if (node.matches(selector)) {
+                                    record(selector, rule.style, true, layered, index + 1)
+                                }
+                            }
                         }
+                    } else if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) {
+                        continue
+                    } else if (rule instanceof CSSSupportsRule && !CSS.supports(rule.conditionText)) {
+                        continue
                     } else if (rule.cssRules) {
                         collect(rule.cssRules, layered || rule instanceof CSSLayerBlockRule)
                     }
@@ -176,21 +198,29 @@ window.startCanvas = function startCanvas(createRenderer) {
                         }
                     }
                 }
-                if (parent) {
-                    record('', parent.style, true)
+                for (const [index, node] of ancestors.entries()) {
+                    record('', node.style, true, false, index + 1)
                 }
                 record('', el.style, false)
-                const outer = parent && getComputedStyle(parent)
-                for (const [key, { fromParent, inline }] of markers) {
-                    const source = fromParent ? outer : style
-                    const winner = entries[parseInt(source.getPropertyValue(key), 10)]
+                const outer = ancestors.map(node => getComputedStyle(node))
+                for (const [key, { fromParent, inline, depth, physical }] of markers) {
+                    const source = fromParent ? outer[depth - 1] : style
+                    const winnerIndex = parseInt(source.getPropertyValue(key), 10)
+                    const winner = entries[winnerIndex]
                     const control = controlName(key)
                     if (winner?.priority && !winner.fromParent) {
-                        const physical = key.slice(prefix.length)
                         const property = /^border-.+-radius$/.test(physical) ? 'border-radius' : physical
                         importantProperties.add(control ?? property)
                     }
-                    if (inline !== undefined && (!winner?.priority || entries[inline].priority)) {
+                    const useInline = inline !== undefined && (!winner?.priority || entries[inline].priority)
+                    if (!fromParent) {
+                        const index = useInline ? inline : winnerIndex
+                        const value = longhands.get(index)?.[physical]
+                        if (value) {
+                            specified[physical] = value
+                        }
+                    }
+                    if (useInline) {
                         winners.add(entries[inline])
                         protectedProperties.add(control)
                     } else if (winner) {
@@ -213,7 +243,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             for (const entry of winners) {
                 // Leave complex selector lists such as :where(.a, .b) intact.
                 if (entry.selector.includes(',') && !entry.selector.includes('(') && !entry.selector.includes('[') && !entry.selector.includes('\\')) {
-                    const target = entry.fromParent ? parent : el
+                    const target = entry.fromParent ? ancestors[entry.depth - 1] : el
                     entry.selector = entry.selector.split(',').filter(part => target.matches(part)).join(',').trim()
                 }
             }
@@ -250,9 +280,28 @@ window.startCanvas = function startCanvas(createRenderer) {
                     stylesheetProperties.delete('height')
                 }
             }
-            const rules = Array.from(winners).filter(entry => entry.spacing).reverse()
+            const winningRules = Array.from(winners)
+            const rules = winningRules.filter(entry => !entry.fromParent || entry.spacing ||
+                !winningRules.some(other => other.property === entry.property && other.depth < entry.depth &&
+                    !/^(inherit|unset)( !important)?$/.test(other.value)))
+            const overridden = entries.filter(entry => entry.origin && !entry.fromParent && !winners.has(entry))
+            for (const entry of rules) {
+                if (entry.selector && entry.origin) {
+                    entry.count = document.querySelectorAll(entry.selector).length
+                }
+            }
+            // Resolved pixels cannot distinguish auto from a fixed length.
+            const computed = el.computedStyleMap?.()
+            for (const axis of ['width', 'height']) {
+                const value = computed?.get(axis)?.toString()
+                if (!specified[axis] && ['auto', 'fit-content', 'max-content', 'min-content'].includes(value)) {
+                    specified[axis] = value
+                }
+            }
             return {
+                specified,
                 rules,
+                overridden,
                 overriddenClasses: Array.from(overriddenClasses),
                 stylesheetProperties: Array.from(stylesheetProperties),
                 importantProperties: Array.from(importantProperties),
@@ -260,7 +309,7 @@ window.startCanvas = function startCanvas(createRenderer) {
         }
 
         function inspectBox(id) {
-            const vm = refs.get(id)
+            const vm = activeRefs().get(id)
             const el = vm && nodeOf(vm)
             if (!el?.isConnected || renderer.isFragment?.(vm)) {
                 return
@@ -288,8 +337,10 @@ window.startCanvas = function startCanvas(createRenderer) {
             }
 
             const parentLayout = outer && /flex|grid/.test(outer.display)
-            const { rules, overriddenClasses, stylesheetProperties, importantProperties } = inspectCascade(el, parentLayout ? parent : null, style)
+            const { specified, rules, overridden, overriddenClasses, stylesheetProperties, importantProperties } = inspectCascade(el, parent, style)
             return {
+                specified,
+                viewport: innerWidth,
                 tag: el.localName,
                 margin: edges('margin'),
                 padding,
@@ -303,6 +354,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 stylesheetProperties,
                 importantProperties,
                 rules: rules.slice(-60),
+                overridden: overridden.slice(0, 30),
             }
         }
         function spacingUnit(el) {
@@ -444,7 +496,7 @@ window.startCanvas = function startCanvas(createRenderer) {
         // still lays out the text, icons and other siblings using the project's CSS.
         function textNode(target) {
             if (target.scope === 'slot') return projected.get(target.key)?.el
-            const el = nodeOf(refs.get(target.id))
+            const el = nodeOf(activeRefs().get(target.id))
             if (!(el instanceof Element)) return
             if (target.scope === 'literal' && pageLabels.has(target.id))
                 return labelNode(el, target.id, target.key)
@@ -585,6 +637,181 @@ window.startCanvas = function startCanvas(createRenderer) {
                 measure()
             }
         }
+        // Mirror pseudo classes only in the selected sandbox. Keep width queries
+        // intact even on touch devices where @media (hover: hover) is false.
+        function mirrorStates(list) {
+            for (let index = list.cssRules.length - 1; index >= 0; index--) {
+                const rule = list.cssRules[index]
+                if (rule instanceof CSSStyleRule) {
+                    const selector = rule.selectorText.replace(/(?<!\\):(hover|disabled|focus)\b(?!-)/g, '[data-penbend-state="$1"]')
+                    if (selector !== rule.selectorText) {
+                        list.insertRule(selector + ' {' + rule.style.cssText + '}', index + 1)
+                    }
+                } else if (rule instanceof CSSMediaRule && /\(hover:\s*hover\)/.test(rule.conditionText)) {
+                    const condition = rule.conditionText.replace(/\(hover:\s*hover\)/g, '(min-width: 0px)')
+                    const copies = []
+                    for (const child of rule.cssRules) {
+                        if (child instanceof CSSStyleRule && child.selectorText.includes(':hover')) {
+                            copies.push(child.selectorText.replace(/(?<!\\):hover\b/g, '[data-penbend-state="hover"]') + ' {' + child.style.cssText + '}')
+                        }
+                    }
+                    if (copies.length) {
+                        list.insertRule('@media ' + condition + '{' + copies.join('') + '}', index + 1)
+                    }
+                } else if (rule.cssRules && rule.insertRule) {
+                    mirrorStates(rule)
+                }
+            }
+        }
+        let mirrored = false
+        let forcedState
+        let forcedElement
+        function applyState() {
+            const next = forcedState?.state && nodeOf(activeRefs().get(forcedState.id))
+            if (next !== forcedElement) {
+                forcedElement?.removeAttribute('data-penbend-state')
+                forcedElement = next || undefined
+            }
+            if (next && next.getAttribute('data-penbend-state') !== forcedState.state) {
+                next.setAttribute('data-penbend-state', forcedState.state)
+            }
+        }
+        let scope
+        let styles
+        const styled = new Map()
+        const localRefs = new Map()
+        function activeRefs() {
+            return scope ? localRefs : refs
+        }
+
+        function* markedElements(owner) {
+            const root = nodeOf(owner)
+            if (!(root instanceof Element)) return
+            for (const element of [root, ...root.querySelectorAll('*')]) {
+                const mark = renderer.definitionAt(element)
+                if (!mark) continue
+                const [key, repeat] = mark.address.split(/~(.*)/s)
+                yield { element, key, repeat, vm: mark.vm }
+            }
+        }
+
+        // A shared edit affects every use, but selection stays in the chosen one.
+        function collectScope() {
+            localRefs.clear()
+            if (!renderer.definitionAt) return
+            if (!scope && !styles && !styled.size) return
+            const duplicates = new Set()
+            const current = new Map()
+            for (const [site, owner] of refs) {
+                const selected = scope?.site === site
+                const draft = styles?.[site.split('~', 1)[0]]
+                if (!selected && !draft) continue
+                for (const { element, key, repeat, vm } of markedElements(owner)) {
+                    if (draft?.[key]) current.set(element, draft[key])
+                    if (!selected || !Object.hasOwn(scope.markers, key)) continue
+                    const id = scope.markers[key] + (repeat ? '~' + repeat : '')
+                    if (localRefs.has(id)) duplicates.add(id)
+                    localRefs.set(id, vm)
+                }
+            }
+            for (const id of duplicates) localRefs.delete(id)
+            applyStyles(current)
+        }
+
+        function applyStyles(current) {
+            for (const [element, previous] of styled) {
+                if (current.get(element) === previous.values) continue
+                if (previous.original === null) element.removeAttribute('style')
+                else element.setAttribute('style', previous.original)
+                styled.delete(element)
+            }
+            for (const [element, values] of current) {
+                if (styled.has(element)) continue
+                styled.set(element, { values, original: element.getAttribute('style') })
+                for (const [key, value] of Object.entries(values)) {
+                    element.style.setProperty(key, value)
+                }
+            }
+        }
+
+        const projectFaces = new Set()
+        const requestedFonts = new Set()
+        function fonts() {
+            if (!requestedFonts.size) return []
+            const result = []
+            for (const vm of [...refs.values(), ...localRefs.values()]) {
+                const el = nodeOf(vm)
+                if (!(el instanceof Element)) continue
+                const style = getComputedStyle(el)
+                const name = style.fontFamily.split(',')[0].trim().replace(/^['"]|['"]$/g, '')
+                if (projectFaces.has(name) || !requestedFonts.has(name)) continue
+                result.push({ family: name, weight: style.fontWeight, italic: style.fontStyle === 'italic',
+                    text: (el.textContent || el.getAttribute('placeholder') || '').slice(0, 2048) })
+            }
+            return result
+        }
+        function measuredSites(entries) {
+            const sites = []
+            // A keyed reorder can move DOM nodes without reattaching refs.
+            const rows = []
+            for (const [id, vm] of entries) {
+                const el = nodeOf(vm)
+                if (!el?.getBoundingClientRect || !el.isConnected) continue
+                const { x, y, width: w, height: h } = renderer.boundsFor?.(vm, el) ?? el.getBoundingClientRect()
+                if (!w || !h) continue
+                if (id.includes('~')) rows.push({ el, index: sites.length })
+                const box = { id, x, y, w, h }
+                const fields = renderer.fieldsFor(vm, id)
+                if (!fields) {
+                    const style = getComputedStyle(el)
+                    sites.push({
+                        ...box,
+                        texts: textBox(el, id.includes('~') || stringLabels.has(id) ? '$item' : undefined),
+                        classes: el.getAttribute('class')?.slice(0, 512),
+                        tag: el.localName,
+                        style: computedStyle(style),
+                        floating: (style.position === 'absolute' || style.position === 'fixed') &&
+                            !(Number(style.zIndex) < 0),
+                        spacing: spacingUnit(el),
+                        label: el.childElementCount ? '' : (el.getAttribute('placeholder') || el.textContent.trim()).slice(0, 44),
+                    })
+                } else {
+                    const labels = [el, ...el.querySelectorAll('[data-canvas-prop]')].flatMap(
+                        (label) => {
+                            const key = label.getAttribute('data-canvas-prop')
+                            const field = fields.find((f) => f.key === key)
+                            if (typeof field?.initial !== 'string') return []
+                            return textBox(label, key).filter(
+                                (hit) => hit.value === field.initial.trim(),
+                            )
+                        },
+                    )
+                    if (id.includes('~')) labels.push(...textBox(el, '$item'))
+                    for (const key of entries === refs ? pageLabels.get(id)?.keys() ?? [] : []) {
+                        const text = labelNode(el, id, key)
+                        if (text) labels.push(...textBounds(text, key))
+                    }
+                    sites.push({
+                        ...box,
+                        fields,
+                        texts: labels,
+                        label: componentLabel(el),
+                    })
+                }
+            }
+            if (rows.length > 1) {
+                const sorted = rows.slice().sort((a, b) => {
+                    const relation = a.el.compareDocumentPosition(b.el)
+                    if (relation & Node.DOCUMENT_POSITION_FOLLOWING) return -1
+                    if (relation & Node.DOCUMENT_POSITION_PRECEDING) return 1
+                    return 0
+                })
+                const order = sorted.map(row => sites[row.index])
+                rows.forEach((row, i) => { sites[row.index] = order[i] })
+            }
+            return sites
+        }
+
         function measure() {
             if (!ready || pending) return
             pending = true
@@ -592,60 +819,8 @@ window.startCanvas = function startCanvas(createRenderer) {
                 pending = false
                 if (!ready) return
                 renderer.beforeMeasure?.(refs)
-                const sites = []
-                // A keyed reorder can move DOM nodes without reattaching refs.
-                const rows = []
-                for (const [id, vm] of refs) {
-                    const el = nodeOf(vm)
-                    if (!el?.getBoundingClientRect || !el.isConnected) continue
-                    const { x, y, width: w, height: h } = renderer.boundsFor?.(vm, el) ?? el.getBoundingClientRect()
-                    if (!w || !h) continue
-                    if (id.includes('~')) rows.push({ el, index: sites.length })
-                    const box = { id, x, y, w, h }
-                    const fields = renderer.fieldsFor(vm, id)
-                    if (!fields) {
-                        sites.push({
-                            ...box,
-                            texts: textBox(el, id.includes('~') ? '$item' : undefined),
-                            classes: el.getAttribute('class')?.slice(0, 512),
-                            style: computedStyle(el),
-                            spacing: spacingUnit(el),
-                            label: el.childElementCount ? '' : el.textContent.trim().slice(0, 44),
-                        })
-                    } else {
-                        const labels = [el, ...el.querySelectorAll('[data-canvas-prop]')].flatMap(
-                            (label) => {
-                                const key = label.getAttribute('data-canvas-prop')
-                                const field = fields.find((f) => f.key === key)
-                                if (typeof field?.initial !== 'string') return []
-                                return textBox(label, key).filter(
-                                    (hit) => hit.value === field.initial.trim(),
-                                )
-                            },
-                        )
-                        if (id.includes('~')) labels.push(...textBox(el, '$item'))
-                        for (const key of pageLabels.get(id)?.keys() ?? []) {
-                            const text = labelNode(el, id, key)
-                            if (text) labels.push(...textBounds(text, key))
-                        }
-                        sites.push({
-                            ...box,
-                            fields,
-                            texts: labels,
-                            label: componentLabel(el),
-                        })
-                    }
-                }
-                if (rows.length > 1) {
-                    const sorted = rows.slice().sort((a, b) => {
-                        const relation = a.el.compareDocumentPosition(b.el)
-                        if (relation & Node.DOCUMENT_POSITION_FOLLOWING) return -1
-                        if (relation & Node.DOCUMENT_POSITION_PRECEDING) return 1
-                        return 0
-                    })
-                    const order = sorted.map(row => sites[row.index])
-                    rows.forEach((row, i) => { sites[row.index] = order[i] })
-                }
+                collectScope()
+                applyState()
                 if (compare) {
                     const impact = Array.from(
                         document.querySelectorAll('[data-penbend-impact]'),
@@ -661,13 +836,17 @@ window.startCanvas = function startCanvas(createRenderer) {
                     }).length
                     report({
                         impact,
+                        fonts: fonts(),
                         ...componentSize(),
                         height: document.documentElement.scrollHeight,
                         overflow: document.documentElement.scrollWidth > innerWidth,
                     })
                 } else
                     report({
-                        sites,
+                        sites: measuredSites(refs),
+                        fonts: fonts(),
+                        scope: scope?.token,
+                        definition: scope && measuredSites(localRefs),
                         slotHits: slotBoxes(),
                         slotBoxes: layerBoxes(),
                         ...componentSize(),
@@ -698,6 +877,34 @@ window.startCanvas = function startCanvas(createRenderer) {
         let overrides = []
         window.addEventListener('message', (e) => {
             if (e.source !== parent) return
+            if (e.data?.action === 'font') {
+                const face = new FontFace(e.data.name, e.data.data, e.data.descriptors)
+                document.fonts.add(face)
+                face.loaded.then(measure, () => document.fonts.delete(face))
+                return
+            }
+            if (e.data?.action === 'scope') {
+                scope = e.data.scope
+                styles = Object.keys(e.data.styles ?? {}).length ? e.data.styles : undefined
+                measure()
+                return
+            }
+            if (e.data?.action === 'preview-state') {
+                if (!mirrored && e.data.state) {
+                    mirrored = true
+                    for (const sheet of document.styleSheets) {
+                        try {
+                            mirrorStates(sheet)
+                        } catch {
+                            // External stylesheets may be inaccessible.
+                        }
+                    }
+                }
+                forcedState = e.data
+                applyState()
+                measure()
+                return
+            }
             if (e.data?.action === 'inspect-box' && e.ports[0]) {
                 e.ports[0].postMessage(inspectBox(e.data.id))
                 e.ports[0].close()
@@ -718,6 +925,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                     childList: true,
                 })
             }
+            for (const name of e.data.fonts || []) requestedFonts.add(name)
             queries = e.data.media || []
             // Projected icons using currentColor inherit from their actual place in the slot.
             document.getElementById('preview').style.color = e.data.slotColor ?? ''
@@ -737,6 +945,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             measureOnly = e.data.measureOnly
             renderer.update(e.data)
         })
+        for (const face of document.fonts) projectFaces.add(face.family.replace(/^['"]|['"]$/g, ''))
         report({ fields: renderer.fields })
     } catch (error) {
         fail(error)

@@ -57,8 +57,6 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
                 return h(Site.Provider, { value: null }, element)
             })
 
-        window.$canvasLabel = (id, value, draft) =>
-            typeof value === 'string' ? draft.itemLabels?.[id] ?? value : value
         window.useCanvasDraft = () => React.useContext(Draft)
         window.$canvasNode = (template, node, name, draft, key) => {
             const id = window.$canvasItem(template, key)
@@ -129,6 +127,10 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
         return {
             fields: describe(path.split('/').pop().replace(/\.[jt]sx$/, ''), fields),
             nodeOf: (el) => el,
+            definitionAt(el) {
+                const address = el.getAttribute('data-canvas-scope')
+                if (address) return { vm: el, address }
+            },
             fieldsFor: (_, id) => components.get(id),
             beforeMeasure(refs) {
                 projected.clear()

@@ -10,15 +10,10 @@ import {
     projectFolders,
     reactExtension,
 } from '../../core/creation';
-import {
-    type CreationOption,
-    readOptions,
-    saveOption,
-    unusedNames,
-} from '../../core/creationDrafts';
+import { unusedNames } from '../../core/creationDrafts';
 import { copy, type Layer, type Page } from '../../core/model';
 import { isReact } from '../../frameworks/adapter.ts';
-import { isolate } from '../../frameworks/vue/export';
+import { isolate } from '../../frameworks/shared/export';
 import {
     DialogSurface,
     InputControl,
@@ -26,9 +21,7 @@ import {
     SelectControl,
     TextareaControl,
     ToolButton,
-} from '../../ui';
-import { insertionFields, usePageInsertion } from '../interactions/usePageInsertion';
-import ImpactFrame from '../preview/ImpactFrame.vue';
+} from '../controls';
 import {
     type Catalog,
     loadInputs,
@@ -36,9 +29,10 @@ import {
     planCreation,
     recoverFiles,
 } from '../preview/vite';
-import NewFilesSource from './_NewFilesSource.vue';
-import NewFilesWidth from './_NewFilesWidth.vue';
+import NewFilesPreview from './_NewFilesPreview.vue';
 import { newCreationForm, restoreCreationForm } from './creationForm';
+import { useCreationVersions } from './useCreationVersions';
+import { insertionFields, usePageInsertion } from './usePageInsertion';
 
 const props = defineProps<{
     react?: boolean;
@@ -171,13 +165,14 @@ function clearInputs(): void {
 
 const restored = ref(false);
 const snapshot = shallowRef<Page>();
-const optionsKey = baseKey + '.options';
-const options = shallowRef<CreationOption[]>([]);
-const label = ref('');
-const selectedOption = ref('');
-const option = computed(() => options.value.find((option) => option.name === selectedOption.value));
+const failure = ref('');
+const reviewed = shallowRef<Creation>();
+const { options, selectedOption, option, label, sameKind, currentName, save, forget } =
+    useCreationVersions(baseKey + '.options', reviewed, failure);
 const comparing = shallowRef<{ plan: Plan; name: string; design: Creation }>();
 const savedPage = ref(false);
+const showCreationActions = computed(() => ! pending && ! savedPage.value && ! comparing.value);
+const confirmingInsertion = computed(() => confirming.value && !! reviewed.value?.insert);
 const comparison = computed(() => {
     const preview = file.value?.preview;
 
@@ -215,74 +210,9 @@ function compareSavedPage(): void {
     savedPage.value = true;
 }
 
-const sameKind = computed(() =>
-    options.value.filter(
-        (option) =>
-            option.design.insert?.path === reviewed.value?.insert?.path &&
-            !! option.design.page === !! reviewed.value?.page &&
-            !! option.design.component === !! reviewed.value?.component,
-    ),
-);
-const currentName = computed(
-    () =>
-        options.value.find(
-            (option) => JSON.stringify(option.design) === JSON.stringify(reviewed.value),
-        )?.name || 'Current draft',
-);
 const snapshotId = 'saved-frame';
 const showingSnapshot = computed(() => form.value.frame === snapshotId && !! snapshot.value);
 const warning = ref('');
-
-try {
-    options.value = readOptions(localStorage.getItem(optionsKey));
-} catch {
-    /* Browser storage is optional. */
-}
-
-function persist(next: CreationOption[]): boolean {
-    try {
-        const latest = readOptions(localStorage.getItem(optionsKey));
-
-        if (JSON.stringify(latest) !== JSON.stringify(options.value)) {
-            throw new Error('Saved versions changed in another window. Reopen New files.');
-        }
-
-        localStorage.setItem(optionsKey, JSON.stringify(next));
-        options.value = next;
-        failure.value = '';
-
-        return true;
-    } catch (error) {
-        failure.value = 'Could not save versions. ' + String(error);
-
-        return false;
-    }
-}
-
-function save(): void {
-    if (! reviewed.value) {
-        return;
-    }
-
-    try {
-        if (persist(saveOption(options.value, label.value, reviewed.value))) {
-            label.value = '';
-            selectedOption.value = '';
-        }
-    } catch (error) {
-        failure.value = String(error);
-    }
-}
-
-function forget(): void {
-    if (
-        option.value &&
-        window.confirm('Delete the saved version “' + option.value.name + '” from this browser?') &&
-        persist(options.value.filter((currentOption) => currentOption !== option.value))
-    ) {
-        selectedOption.value = '';
-    }
-}
 
 function load(creation: Creation): void {
     const spec = unusedNames(creation, paths);
@@ -528,14 +458,11 @@ const problem = computed(() => {
     return '';
 });
 const busy = ref(false);
-const failure = ref('');
 const saved = ref(true);
 const plan = shallowRef<Plan>();
-const reviewed = shallowRef<Creation>();
 const active = ref(0);
 const width = ref(768);
 const ready = ref<Record<number, boolean>>({});
-const empty = {};
 const file = computed(() => plan.value?.files[active.value]);
 const count = computed(() => plan.value?.files.length ?? 0);
 const allReady = computed(() => plan.value?.files.every((_, index) => ready.value[index]));
@@ -754,7 +681,7 @@ function download(patch = false): void {
       </p>
     </div>
     <div
-      v-if="! (pending) && (!plan)"
+      v-if="!pending && !plan"
       class="settings"
     >
       <div
@@ -1105,7 +1032,7 @@ function download(patch = false): void {
         {{ $t('reviewRunsThisProjectSViteConfigurationAnd') }}
       </p>
     </div>
-    <template v-if="! (pending) && ! (!plan) && (file)">
+    <template v-if="!pending && plan && file">
       <nav>
         <ToolButton
           v-for="(f, i) in plan.files"
@@ -1198,52 +1125,14 @@ function download(patch = false): void {
           {{ $t('backToSource') }}
         </ToolButton>
       </div>
-      <div
-        v-if="comparison"
-        class="comparison"
-      >
-        <NewFilesWidth v-model="width" />
-        <div class="pair">
-          <ImpactFrame
-            v-for="(side, i) in comparison"
-            :key="i + '-' + width + '-' + active"
-            :label="side.label"
-            :doc="side.doc"
-            :width="width"
-            :values="empty"
-            standalone
-          />
-        </div>
-      </div>
-      <div
-        v-if="! (comparison)"
-        class="split"
-      >
-        <NewFilesSource
-          v-model="sourceView"
-          :file="file"
-        />
-        <div class="preview-pane">
-          <NewFilesWidth v-model="width" />
-          <div class="preview-scroll">
-            <div
-              v-for="(f, i) in plan.files"
-              :key="f.path + width"
-              :class="{ parked: active !== i }"
-              :inert="active !== i"
-            >
-              <ImpactFrame
-                :label="f.preview.isPage ? 'Page preview' : 'Component preview'"
-                :doc="f.preview.document"
-                :width="width"
-                :values="empty"
-                standalone
-                @ready="ready[i] = $event"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
+      <NewFilesPreview
+        v-model:width="width"
+        v-model:source-view="sourceView"
+        :active="active"
+        :files="plan.files"
+        :comparison="comparison"
+        @ready="(index, loaded) => ready[index] = loaded"
+      />
       <p
         v-if="savedPage"
         class="note muted"
@@ -1303,7 +1192,7 @@ function download(patch = false): void {
         {{ busy ? 'Checking…' : 'Finish creation' }}
       </ToolButton>
     </footer>
-    <footer v-if="! (pending) && (savedPage)">
+    <footer v-if="!pending && savedPage">
       <ToolButton @click="back">
         <ArrowLeft />{{ $t('editDetails') }}
       </ToolButton>
@@ -1314,7 +1203,7 @@ function download(patch = false): void {
         {{ $t('reviewChanges') }}<ArrowRight />
       </ToolButton>
     </footer>
-    <footer v-if="! (pending) && ! (savedPage) && (comparing)">
+    <footer v-if="!pending && !savedPage && comparing">
       <ToolButton @click="showSource">
         {{ $t('keep') }} {{ currentName }}
       </ToolButton>
@@ -1325,7 +1214,7 @@ function download(patch = false): void {
         {{ $t('review') }} {{ comparing.name }}
       </ToolButton>
     </footer>
-    <footer v-if="! (pending) && ! (savedPage) && ! (comparing) && (confirming && reviewed?.insert)">
+    <footer v-if="showCreationActions && confirmingInsertion">
       <ToolButton @click="confirming = false">
         {{ $t('cancel') }}
       </ToolButton>
@@ -1338,7 +1227,7 @@ function download(patch = false): void {
         {{ $t('confirmInsertion') }}
       </ToolButton>
     </footer>
-    <footer v-if="! (pending) && ! (savedPage) && ! (comparing) && ! (confirming && reviewed?.insert)">
+    <footer v-if="showCreationActions && !confirmingInsertion">
       <ToolButton
         :disabled="busy"
         @click="plan ? back() : close()"
@@ -1371,7 +1260,7 @@ function download(patch = false): void {
         {{ $t('buildReview') }}<ArrowRight />
       </ToolButton>
       <ToolButton
-        v-if="! (!plan) && (plan.writable)"
+        v-if="plan?.writable"
         variant="primary"
         :disabled="busy || !allReady"
         @click="create"
@@ -1379,7 +1268,7 @@ function download(patch = false): void {
         <template v-if="reviewed?.insert">
           {{ $t('createAndInsert') }}
         </template>
-        <template v-if="! (reviewed?.insert)">
+        <template v-if="!reviewed?.insert">
           {{ $t('create') }} {{ count }} {{ count === 1 ? 'file' : 'files' }}
         </template>
       </ToolButton>
@@ -1575,81 +1464,12 @@ nav button[aria-pressed='true'] {
     overflow: hidden;
     white-space: nowrap;
 }
-.comparison {
-    flex: 1;
-    background: #eeeeef;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 15px;
-    padding: 14px 20px 0;
-}
-.comparison .tabs {
-    align-self: center;
-    background: #e2e2e4;
-}
-.pair {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px;
-    overflow: auto;
-    padding: 2px 2px 10px;
-    overflow-wrap: anywhere;
-}
-@media (max-width: 800px) {
-    .pair {
-        grid-template-columns: minmax(0, 1fr);
-    }
-    .choose {
-        margin-left: 0;
-    }
-}
-.split {
-    min-height: 0;
-    flex: 1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr);
-    border-block: 1px solid var(--edge);
-}
-.source-pane,
-.preview-pane {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    min-width: 0;
-}
-.badge,
-.source-pane :deep(.badge) {
+.badge {
     color: #21624c;
     background: #e1f3eb;
     border-radius: 5px;
     padding: 3px 7px;
     font-size: 11px;
-}
-.preview-pane {
-    background: #eeeeef;
-    padding: 14px 18px 0;
-    gap: 12px;
-}
-.preview-pane .tabs {
-    align-self: center;
-    background: #e2e2e4;
-}
-.preview-pane .tabs :deep(button) {
-    padding-inline: 13px;
-}
-.parked {
-    position: absolute;
-    inset: 2px;
-    overflow: hidden;
-    pointer-events: none;
-    opacity: 0;
-}
-.preview-scroll {
-    position: relative;
-    overflow: auto;
-    flex: 1;
-    padding: 2px 2px 10px;
 }
 .note,
 .notice {
@@ -1667,17 +1487,8 @@ footer button:first-child {
     margin-right: auto;
 }
 @media (max-width: 800px) {
-    .split {
-        display: flex;
-        flex-direction: column;
-        overflow: auto;
-    }
-    .preview-pane {
-        order: -1;
-        min-height: 370px;
-    }
-    .source-pane {
-        min-height: 320px;
+    .choose {
+        margin-left: 0;
     }
     .paths {
         grid-template-columns: 1fr;

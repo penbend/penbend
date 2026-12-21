@@ -3,12 +3,14 @@ import { RotateCcw, SquareDashed } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 import { type ElementStyle, validStyle } from '../../core/elementStyle';
-import { InputControl, MetricField, ToolButton } from '../../ui';
+import { InputControl, MetricField, ToolButton } from '../controls';
+import { type DesignValues, metricLabel } from './designValues';
 
 import type { PropValue } from '../../core/model';
 import type { StyleChanges } from './styleEdits';
 
 const props = defineProps<{
+    design?: DesignValues;
     kind: 'margin' | 'padding';
     values: Record<string, PropValue>;
     styleValues: ElementStyle;
@@ -33,7 +35,15 @@ function display(side: Side): string {
     return String(props.values[key] ?? props.styleValues[key] ?? '0px');
 }
 
-const uniform = computed(() => sides.every((side) => display(side) === display('top')));
+function expression(side: Side): string | undefined {
+    return metricLabel(props.design?.source[property(side)]);
+}
+
+const uniform = computed(() =>
+    sides.every(
+        (side) => display(side) === display('top') && expression(side) === expression('top'),
+    ),
+);
 const separate = computed(() => expanded.value || ! uniform.value);
 const visible = computed(() => (separate.value ? sides : [sides[0]]));
 const changed = computed(
@@ -58,12 +68,15 @@ function marginText(side: Side, live?: number): string {
         return live + 'px';
     }
 
-    return typing.value?.side === side ? typing.value.value : display(side);
+    const measured = props.design && props.styleValues[property(side)];
+
+    return typing.value?.side === side ? typing.value.value : (measured ?? display(side));
 }
 
 function cancel(side: Side, event: KeyboardEvent): void {
     const input = event.target as HTMLInputElement;
-    input.value = display(side);
+    typing.value = undefined;
+    input.value = marginText(side);
     input.blur();
 }
 
@@ -114,7 +127,9 @@ function nudge(side: Side, event: KeyboardEvent): void {
         <MetricField
           :label="$t(kind) + (separate ? ' ' + side : '')"
           :short="separate ? side[0].toUpperCase() + side.slice(1) : undefined"
-          :value="parseFloat(display(side)) || 0"
+          :value="parseFloat(styleValues[property(side)] ?? display(side)) || 0"
+          :expression="expression(side)"
+          :inherited="design?.inherited.has(property(side)) || design?.inherited.has(kind)"
           :min="margin ? -9999.99 : 0"
           :max="9999.99"
           :precision="2"

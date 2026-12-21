@@ -5,8 +5,8 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { copy, type Layer, type Page } from '../../core/model';
 import { projectTheme, reviewColors } from '../../core/theme';
 import { isReact } from '../../frameworks/adapter';
-import { patchEntry } from '../../frameworks/vue/nested';
-import { createdComponents } from '../../frameworks/vue/structure';
+import { patchEntry } from '../../frameworks/shared/nested';
+import { createdComponents } from '../../frameworks/shared/structure';
 import {
     ColorSwatch,
     DialogSurface,
@@ -14,11 +14,12 @@ import {
     SegmentedControl,
     SelectControl,
     ToolButton,
-} from '../../ui';
-import { rebaseDrafts, templateConflict } from '../interactions/rebase';
-import ImpactFrame from '../preview/ImpactFrame.vue';
+} from '../controls';
+import { newFonts } from '../fonts/project';
 import { keyFor, previewFor, previews, sourceChanges } from '../preview/session';
 import { type ChangeInput, combineDrafts } from '../preview/vite';
+import ImpactFrame from './ImpactFrame.vue';
+import { rebaseDrafts, templateConflict } from './rebase';
 
 import type { Preview } from '../preview/session';
 import type { ReviewFrame } from './reviewFrame';
@@ -125,6 +126,10 @@ const colors = computed(() => (theme.value ? reviewColors(theme.value, overrides
 const selectedTokens = ref(
     colors.value.filter((color) => ! color.reason).map((color) => color.name),
 );
+const fonts = computed(() => [
+    ...new Set(selected.value.flatMap((option) => newFonts(option.layer.source))),
+]);
+const importFonts = ref(true);
 const themeProposal = computed(() => {
     const edits = Object.fromEntries(
         colors.value
@@ -132,8 +137,15 @@ const themeProposal = computed(() => {
             .map((color) => [color.name, color.value]),
     );
 
-    if (theme.value && Object.keys(edits).length) {
-        return { path: theme.value.path, version: theme.value.version, edits };
+    const imports = importFonts.value ? fonts.value : [];
+
+    if (theme.value && (Object.keys(edits).length || imports.length)) {
+        return {
+            path: theme.value.path,
+            version: theme.value.version,
+            edits,
+            ...(imports.length ? { fonts: imports } : {}),
+        };
     }
 
     return undefined;
@@ -198,6 +210,7 @@ const single = computed(
         props.drafts.length === 1 &&
         !! selected.value.length &&
         ! includesDrawing.value &&
+        ! fonts.value.length &&
         ! Object.keys(overrides.value).length,
 );
 const canApply = computed(
@@ -499,6 +512,21 @@ function download(): void {
           </p>
         </fieldset>
         <fieldset
+          v-if="fonts.length"
+          :disabled="applying"
+        >
+          <label v-if="theme">
+            <InputControl
+              v-model="importFonts"
+              variant="bare"
+              type="checkbox"
+            />
+            {{ $t('importGoogleFonts') }}
+          </label>
+          <p>{{ fonts.join(', ') }}</p>
+          <p>{{ theme && importFonts ? theme.path : $t('loadFontsInProject') }}</p>
+        </fieldset>
+        <fieldset
           v-if="Object.keys(overrides).length"
           :disabled="applying"
         >
@@ -690,6 +718,7 @@ v-for="(line,i) in (showCSS ? result.stylesheet?.patch??'' : active.patch).split
         v-if="
           active &&
             !showCSS &&
+            !fonts.length &&
             !selected[index]?.layer.definitionVersion &&
             selected[index]?.input?.base.writable &&
             !createdComponents(selected[index].layer.source?.structure).length

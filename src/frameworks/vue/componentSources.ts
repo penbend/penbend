@@ -115,8 +115,8 @@ function componentNames(nodes: TemplateChildNode[], names: Set<string>): void {
     }
 }
 
-// Only instrument verified Vue exports. A named import may also be a composable,
-// a functional icon or a plugin that cannot safely receive canvas refs.
+// Only verified Vue exports can be opened as component definitions.
+// Other imported leaf tags can still expose a rendered root for styling.
 export async function vueImports(
     project: Project,
     source: string,

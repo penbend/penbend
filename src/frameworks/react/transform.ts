@@ -7,7 +7,7 @@ import {
     patchEntry,
     type Site,
     targets,
-} from '../vue/nested.ts';
+} from '../shared/nested.ts';
 import { inspectReact, primitive } from './inspect.ts';
 
 import type { Node } from '@babel/types';

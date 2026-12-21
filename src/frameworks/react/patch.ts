@@ -3,7 +3,7 @@ import { encode } from '../../core/encode.ts';
 import { replaceUtilities, splitEdits } from '../../core/utilities.ts';
 
 import type { PropValue } from '../../core/model.ts';
-import type { Site } from '../vue/nested.ts';
+import type { Site } from '../shared/nested.ts';
 
 interface Range {
     start: number;

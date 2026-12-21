@@ -4,14 +4,14 @@ import { test } from 'node:test';
 import { componentHeight, fitFreeFrame } from '../src/core/canvasSizing.ts';
 import { editInstance } from '../src/core/instanceChanges.ts';
 import { absolute, add, empty, node } from '../src/core/model.ts';
-import { moveSteps } from '../src/editor/interactions/templateDrag.ts';
-import { spacingChange, spacingField, spacingGrips } from '../src/editor/preview/vueSpacing.ts';
+import { spacingChange, spacingField, spacingGrips } from '../src/editor/canvas/spacing.ts';
+import { moveSteps } from '../src/editor/canvas/templateDrag.ts';
+import { restructure } from '../src/frameworks/shared/transform.ts';
 import { planImports } from '../src/frameworks/vue/componentImports.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { restructure } from '../src/frameworks/vue/transform.ts';
 
 import type { ChildView } from '../src/editor/preview/session.ts';
-import type { EntrySource } from '../src/frameworks/vue/nested.ts';
+import type { EntrySource } from '../src/frameworks/shared/nested.ts';
 
 test('component measurements are transient and respect explicit canvas sizing', () => {
     const field = add(empty(), 'vue', 0, 0);

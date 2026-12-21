@@ -1,6 +1,6 @@
 import { browserKey } from '../../core/browserStorage.ts';
 import { layoutFields } from '../../core/layout.ts';
-import { utilityStops } from '../preview/vueSpacing.ts';
+import { utilityStops } from '../canvas/spacing.ts';
 
 import type { PropValue } from '../../core/model.ts';
 import type { Utility } from '../../core/utilities.ts';
@@ -97,6 +97,10 @@ function exactUtility(
 }
 
 function relatedProperties(property: string): string[] {
+    if (property === 'row-gap' || property === 'column-gap') {
+        return [property, 'gap'];
+    }
+
     if (! property.startsWith('padding-')) {
         return [property];
     }
@@ -109,6 +113,7 @@ function relatedProperties(property: string): string[] {
 export function metricStops(context: Context, property: string): number[] {
     const field = context.utilities?.find(
         (candidate) =>
+            ! candidate.state &&
             candidate.property === property &&
             (candidate.breakpoint ?? '') === (context.scope ?? ''),
     );
@@ -150,7 +155,7 @@ export function metricStops(context: Context, property: string): number[] {
 // or the user chooses the destination before any part enters the draft.
 export function planStyles(context: Context, edits: StyleChanges): Plan {
     const changes: StyleChanges = {};
-    const fields = context.utilities ?? [];
+    const fields = context.utilities?.filter((field) => ! field.state) ?? [];
     const scope = context.scope ?? '';
 
     // Change the existing shorthand when all edges are linked. A single
@@ -222,7 +227,9 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
         );
         const responsive = sources.some((candidate) => candidate.breakpoint && candidate.matches);
         const important = current?.endsWith('!') ?? false;
-        const cascadeKey = property.startsWith('padding-') ? 'padding' : property;
+        const cascadeKey = property.startsWith('padding-')
+            ? 'padding'
+            : property.replace(/^(row|column)-gap$/, 'gap');
         const protectedRule = context.importantProperties?.includes(cascadeKey);
 
         if ((! scope && responsive && ! inline) || (protectedRule && ! important)) {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { PanelRight } from '@lucide/vue';
 
-import { ToolButton } from '../../ui';
+import { ToolButton } from '../controls';
 
 defineProps<{ open?: boolean }>();
 </script>

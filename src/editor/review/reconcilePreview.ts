@@ -3,8 +3,8 @@ import {
     type NestedValues,
     patchEntry,
     targets,
-} from '../../frameworks/vue/nested';
-import { type Structure, templateDiff } from '../../frameworks/vue/structure';
+} from '../../frameworks/shared/nested';
+import { type Structure, templateDiff } from '../../frameworks/shared/structure';
 import { keyFor, type Preview } from '../preview/session';
 import { buildVariant, type Proposal, reviewVite } from '../preview/vite';
 import { reconcile } from './reconcile';

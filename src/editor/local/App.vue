@@ -1,0 +1,239 @@
+<script setup lang="ts">
+import { Check, Folder, Save, SaveAll } from '@lucide/vue';
+import { defineAsyncComponent, onBeforeUnmount, provide, ref, shallowRef } from 'vue';
+import { useI18n } from 'vue-i18n';
+
+import { add } from '../../core/model';
+import { fileKey } from '../host';
+import { clearProject, selectedRoot, selectProject } from '../project';
+import FilePicker from './_FilePicker.vue';
+import { blank, type Info, localFile, type Opened, records, request } from './files';
+import Home from './Home.vue';
+
+const Editor = defineAsyncComponent(() => import('../index').then(({ Editor }) => Editor));
+const info = shallowRef<Info>();
+const picker = ref<InstanceType<typeof FilePicker>>();
+const issue = ref('');
+const session = ref(0);
+const { t } = useI18n();
+const holder = shallowRef<ReturnType<typeof localFile>>();
+
+function host(): ReturnType<typeof localFile> {
+    return holder.value!;
+}
+
+function choose(): void | undefined {
+    const name = host().file.name;
+
+    return picker.value?.show(host().conflict.value ? t('localCopyName', { name }) : name);
+}
+
+const sourceKey = 'penbend.source';
+
+function switchSource(id: string): void {
+    if (selectedRoot.value === id) {
+        return;
+    }
+
+    sessionStorage.setItem(sourceKey, id);
+    selectProject(id);
+}
+
+provide(fileKey, {
+    get file() {
+        return host().file;
+    },
+    get store() {
+        return host().store;
+    },
+    get revision() {
+        return host().revision;
+    },
+    get status() {
+        return host().status;
+    },
+    get conflict() {
+        return host().conflict;
+    },
+    get error() {
+        return host().error;
+    },
+    leave: () => void host().leave(),
+    retry: () => host().retry(),
+    saveCopy: choose,
+    actions: () => [
+        { label: t('localSubmit'), icon: Save, action: () => void host().save() },
+        { label: t('localCopy'), icon: SaveAll, action: choose },
+        ...info.value!.projects.map(({ id, name }) => ({
+            label: name,
+            icon: selectedRoot.value === id ? Check : Folder,
+            action: () => void switchSource(id),
+        })),
+    ],
+});
+const browseProject = ref(false);
+
+function updated(data: Info): void {
+    info.value = data;
+    clearProject();
+
+    if (! data.projects.some((project) => project.id === selectedRoot.value)) {
+        switchSource(data.projects[0]?.id ?? '');
+    }
+}
+
+function start(id: string): void {
+    const source = info.value!.projects.find((project) => project.id === id)!;
+    switchSource(id);
+    const file = blank();
+
+    if (source.example) {
+        const canvas = file.document.canvases[0];
+        canvas.name = 'Atlas';
+        const layer = add(canvas.page, 'vue', 0, 0);
+        Object.assign(layer, {
+            name: 'Board',
+            w: 1440,
+            h: 960,
+            source: {
+                vite: id,
+                path: source.name + '/src/pages/Board.vue',
+                stylesheet: source.css,
+                values: {},
+            },
+        });
+    }
+
+    browseProject.value = ! source.example;
+    edit(file);
+}
+
+function edit(file: Opened, key?: string): void {
+    const root = info.value!.root;
+
+    if (file.path) {
+        records(root).touch(file.path);
+        history.replaceState(null, '', '#file=' + encodeURIComponent(file.path));
+    }
+
+    holder.value = localFile(file, root, choose, info.value!.projects, key);
+}
+
+async function open(path: string): Promise<void> {
+    try {
+        edit(await request<Opened>('open', { path }));
+    } catch (error) {
+        issue.value = (error as Error).message;
+    }
+}
+
+function recover(key: string): void {
+    const { document } = JSON.parse(localStorage.getItem(key)!);
+    edit({ ...blank(), document }, key);
+}
+
+async function saveAs(path: string): Promise<void> {
+    if (await host().save(path)) {
+        picker.value?.close();
+    } else {
+        picker.value?.fail(host().error.value);
+    }
+}
+
+function shortcut(event: KeyboardEvent): void {
+    if (! holder.value || ! (event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') {
+        return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    if (event.shiftKey) {
+        choose();
+    } else {
+        void host().save();
+    }
+}
+
+function guard(event: BeforeUnloadEvent): void {
+    if (holder.value?.unsaved()) {
+        event.preventDefault();
+        event.returnValue = true;
+    }
+}
+
+function refreshFile(): void {
+    const file = holder.value;
+
+    function paused(): boolean {
+        return (
+            file !== holder.value ||
+            document.hidden ||
+            document.querySelector(':active') !== null ||
+            !! document.activeElement?.matches('input, textarea, [contenteditable="true"]')
+        );
+    }
+
+    void file?.refresh(paused);
+}
+
+const refreshTimer = window.setInterval(refreshFile, 1000);
+document.addEventListener('visibilitychange', refreshFile);
+window.addEventListener('keydown', shortcut, true);
+window.addEventListener('beforeunload', guard);
+onBeforeUnmount(() => {
+    window.clearInterval(refreshTimer);
+    document.removeEventListener('visibilitychange', refreshFile);
+    holder.value = undefined;
+    window.removeEventListener('keydown', shortcut, true);
+    window.removeEventListener('beforeunload', guard);
+});
+request<Info>('info')
+    .then((data) => {
+        info.value = data;
+        const current = sessionStorage.getItem(sourceKey);
+        selectProject(
+            data.projects.find((project) => project.id === current)?.id ??
+                data.projects[0]?.id ??
+                '',
+        );
+
+        if (location.hash.startsWith('#file=')) {
+            void open(decodeURIComponent(location.hash.slice(6)));
+        }
+    })
+    .catch((error) => (issue.value = error.message));
+</script>
+<template>
+  <div
+    v-if="!info"
+    role="status"
+    class="m-auto text-muted"
+  >
+    {{ issue || $t('localLoading') }}
+  </div>
+  <Home
+    v-if="info && !holder"
+    :info="info"
+    :error="issue"
+    @update="updated"
+    @start="start"
+    @create="edit(blank())"
+    @open="open"
+    @browse="picker?.show()"
+    @recover="recover"
+  />
+  <Editor
+    v-if="holder"
+    :key="session"
+    :browse-project="browseProject"
+    @reopen="session++"
+  />
+  <FilePicker
+    v-if="info"
+    ref="picker"
+    :root="info.root"
+    @open="open"
+    @save="saveAs"
+  />
+</template>

@@ -6,10 +6,10 @@ import { test } from 'node:test';
 
 import { add, empty } from '../src/core/model.ts';
 import { previewEdits } from '../src/core/utilities.ts';
-import { rebaseDrafts } from '../src/editor/interactions/rebase.ts';
+import { rebaseDrafts } from '../src/editor/review/rebase.ts';
+import { patchEntry } from '../src/frameworks/shared/nested.ts';
 import { classFields, utilityFamilies } from '../src/frameworks/shared/tailwind.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
-import { patchEntry } from '../src/frameworks/vue/nested.ts';
 
 const source = `<script setup lang="ts">const dark=false</script>
 <template>

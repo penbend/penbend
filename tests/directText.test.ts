@@ -9,9 +9,9 @@ import { previewEdits } from '../src/core/utilities.ts';
 import { bundlePreview } from '../src/editor/preview/compile.ts';
 import { startInlineEdit } from '../src/editor/preview/inlineEdit.ts';
 import { readChildren } from '../src/editor/preview/session.ts';
+import { type NestedValues, patchEntry } from '../src/frameworks/shared/nested.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry, markPropText } from '../src/frameworks/vue/instrument.ts';
-import { type NestedValues, patchEntry } from '../src/frameworks/vue/nested.ts';
 
 const source = `<script setup lang="ts">
 const props=withDefaults(defineProps<{heading?:string; minutes?:number}>(),{heading:'Sunday'})

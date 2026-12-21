@@ -6,12 +6,12 @@ import postcss from 'postcss';
 
 import { snap } from '../src/core/geometry.ts';
 import { activeBreakpoint, inheritedUtility, replaceUtilities } from '../src/core/utilities.ts';
-import { capturePaint, pastePaint } from '../src/editor/preview/styleClipboard.ts';
+import { capturePaint, pastePaint } from '../src/editor/inspector/styleClipboard.ts';
 import { patchTheme, readTheme, tokenUsage } from '../src/frameworks/shared/theme.ts';
+import { restructure } from '../src/frameworks/shared/transform.ts';
 import { extractComponent } from '../src/frameworks/vue/extract.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
 import { declaredProps, promoteDefaults } from '../src/frameworks/vue/props.ts';
-import { restructure } from '../src/frameworks/vue/transform.ts';
 
 test('extracts nested HTML as one Vue component with inline edits and escaped text defaults', () => {
     const source =
@@ -86,6 +86,8 @@ test('breakpoints use compiled widths and removing a saved override preserves ot
         matches: true,
     };
     const fields = [wide, base, small];
+    assert.equal(activeBreakpoint([{ ...wide, current: '' }]), '');
+    assert.equal(activeBreakpoint([base, { ...wide, current: '' }]), 'wide');
     assert.equal(activeBreakpoint(fields), 'wide');
     assert.equal(inheritedUtility(wide, fields, {}), 'tablet:gap-6');
     assert.equal(inheritedUtility(wide, fields, { [small.key]: '' }), 'gap-3');
@@ -158,6 +160,46 @@ test('style transfer keeps utility tokens and leaves dimensions and content alon
         {},
     );
 });
+test('copy style transfers border and effects without dimensions or compound filters', () => {
+    const appearance = {
+        'border-width': '2px',
+        'border-style': 'dashed',
+        'border-color': '#333333',
+        'box-shadow': '0 1px 3px #0000001a',
+        filter: 'blur(3px)',
+    };
+    const element = {
+        style: { ...appearance, width: '120px' },
+        label: 'Example',
+        depth: 1,
+        links: {},
+    };
+    const destination = { ...element, style: { width: '40px' } };
+    const copied = capturePaint(element);
+    assert.deepEqual(pastePaint(copied, destination, ''), appearance);
+    assert.deepEqual(pastePaint(copied, destination, 'md'), {});
+    element.style.filter = 'blur(3px) grayscale(1)';
+    assert.equal(pastePaint(copied, element, '').filter, undefined);
+    assert.ok(! capturePaint(element).some((entry) => entry.property === 'filter'));
+});
+
+test('copy style accepts browser shadow syntax and preserves layered shadows', () => {
+    const shadow = 'rgba(0, 0, 0, 0.1) 0px 1px 3px 0px inset';
+    const element = {
+        style: { 'box-shadow': shadow },
+        label: 'Card',
+        depth: 1,
+        links: {},
+    };
+    const copied = capturePaint(element);
+    const layered = { ...element, style: { 'box-shadow': shadow + ', ' + shadow } };
+
+    assert.equal(copied[0]?.css, 'inset 0px 1px 3px 0px rgba(0, 0, 0, 0.1)');
+    assert.deepEqual(capturePaint(layered), []);
+    assert.deepEqual(pastePaint(copied, layered, ''), {});
+    assert.deepEqual(pastePaint(copied, element, ''), {});
+});
+
 test('snap shows an entire run of equally spaced neighbors', () => {
     function tile(x: number): { x: number; y: number; w: number; h: number } {
         return {

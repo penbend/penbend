@@ -5,8 +5,8 @@ import { parse } from '@babel/parser';
 
 import { reactComponent } from '../src/frameworks/react/inspect.ts';
 import { instrumentReact, markReactPropText } from '../src/frameworks/react/instrument.ts';
+import { patchEntry, targets } from '../src/frameworks/shared/nested.ts';
 import { classFields, utilityFamilies } from '../src/frameworks/shared/tailwind.ts';
-import { patchEntry, targets } from '../src/frameworks/vue/nested.ts';
 
 function jsx(source: string): ReturnType<typeof parse> {
     return parse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
@@ -31,13 +31,16 @@ test('React reads aliased props and children only on the requested export', () =
     const code = markReactPropText(source, 'Card');
     jsx(code);
     assert.match(code, /window\.\$canvasRoot\(<article/);
-    assert.match(code, /<h2 data-canvas-prop="label">/);
-    assert.match(code, /<p data-canvas-prop="children">/);
+    assert.match(code, /<h2 data-canvas-scope="[a-z0-9]+:1" data-canvas-prop="label">/);
+    assert.match(code, /<p data-canvas-scope="[a-z0-9]+:2" data-canvas-prop="children">/);
     assert.ok(code.endsWith(source.slice(source.indexOf('export default'))));
     const both = markReactPropText(source, new Set(['default', 'Card']));
     jsx(both);
     assert.equal(both.match(/window\.\$canvasRoot/g)?.length, 2);
-    assert.ok(both.includes('<p data-canvas-prop="label">{props.label}</p>'));
+    assert.match(
+        both,
+        /<p data-canvas-scope="[a-z0-9]+:0" data-canvas-prop="label">\{props\.label\}<\/p>/,
+    );
     const { entry } = instrumentReact(source);
     assert.deepEqual(entry.elements[0].element?.text, { kind: 'prop', key: 'label' });
     assert.equal(entry.slots, undefined);

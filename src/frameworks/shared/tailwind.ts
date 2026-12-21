@@ -1,11 +1,12 @@
 import { layoutFields } from '../../core/layout.ts';
 
 import type { StaticStyle } from '../../core/elementStyle.ts';
-import type { Utility } from '../../core/utilities.ts';
-import type { EntrySource } from '../vue/nested.ts';
+import type { PreviewState, Utility } from '../../core/utilities.ts';
+import type { EntrySource } from './nested.ts';
 import type { Root } from 'postcss';
 
 interface Family {
+    state?: PreviewState;
     key: string;
     label: string;
     property: string;
@@ -65,6 +66,53 @@ export function utilityFamilies(css: string, source: string): Family[] {
     add('width', 'Width', 'width', prefix('w', sizes));
     add('height', 'Height', 'height', prefix('h', sizes));
 
+    for (const [axis, property] of [
+        ['w', 'width'],
+        ['h', 'height'],
+    ]) {
+        for (const bound of ['min', 'max']) {
+            const name = bound + '-' + property;
+            add(
+                name,
+                name,
+                name,
+                prefix(bound + '-' + axis, sizes + ' none screen xs sm md lg xl 2xl'),
+            );
+        }
+    }
+
+    add(
+        'rows',
+        'Rows',
+        'grid-template-rows',
+        prefix('grid-rows', '1 2 3 4 5 6 7 8 9 10 11 12 none'),
+    );
+    add('border-width', 'Border width', 'border-width', ['border', ...prefix('border', '0 2 4 8')]);
+    add(
+        'border-style',
+        'Border style',
+        'border-style',
+        prefix('border', 'solid dashed dotted double hidden none'),
+    );
+    add('border-color', 'Border color', 'border-color', prefix('border', colors));
+    add('overflow', 'Overflow', 'overflow', prefix('overflow', 'auto hidden clip visible scroll'));
+    add('shadow', 'Shadow', 'box-shadow', [
+        'shadow',
+        ...prefix('shadow', '2xs xs sm md lg xl 2xl none'),
+    ]);
+
+    for (const match of source.matchAll(
+        /\b(w|h)-\[\d{1,4}(?:\.\d{1,3})?(?:px|rem|em|%|vh|vw|ch)\]/g,
+    )) {
+        const field = families.find(
+            (family) => family.key === (match[1] === 'w' ? 'tw-width' : 'tw-height'),
+        );
+
+        if (field && field.choices.length < 100 && ! field.choices.includes(match[0])) {
+            field.choices.push(match[0]);
+        }
+    }
+
     for (const field of layoutFields) {
         add(
             field.key,
@@ -109,32 +157,7 @@ export function utilityFamilies(css: string, source: string): Family[] {
         for (const breakpoint of breakpoints) {
             const choices = family.choices.map((name) => breakpoint + ':' + name);
 
-            if (
-                [
-                    'tw-rounded',
-                    'tw-weight',
-                    'tw-size',
-                    'tw-bg',
-                    'tw-color',
-                    'tw-px',
-                    'tw-py',
-                    'tw-pt',
-                    'tw-pb',
-                    'tw-pr',
-                    'tw-pl',
-                    'tw-display',
-                    'tw-direction',
-                    'tw-wrap',
-                    'tw-items',
-                    'tw-justify',
-                    'tw-gap',
-                    'tw-p',
-                    'tw-columns',
-                    'tw-width',
-                    'tw-height',
-                ].includes(family.key) ||
-                choices.some((name) => responsive.has(name))
-            ) {
+            if (! /^tw-p[trbl]$/.test(family.key) || choices.some((name) => responsive.has(name))) {
                 families.push({
                     ...family,
                     breakpoint,
@@ -143,6 +166,34 @@ export function utilityFamilies(css: string, source: string): Family[] {
                     choices,
                 });
             }
+        }
+    }
+
+    const variants = new Set(source.match(/(?:[\w-]+:)*(?:hover|focus|disabled):[\w.-]+/g) ?? []);
+
+    // Generate state colors for the current project palette. Other families
+    // are offered when the component already uses that variant.
+    for (const family of [...families]) {
+        for (const state of ['hover', 'focus', 'disabled'] as const) {
+            const prefix = family.breakpoint ? family.breakpoint + ':' : '';
+            const choices = family.choices.map(
+                (name) => prefix + state + ':' + name.slice(prefix.length),
+            );
+
+            if (
+                family.property !== 'background-color' &&
+                ! choices.some((name) => variants.has(name))
+            ) {
+                continue;
+            }
+
+            families.push({
+                ...family,
+                state,
+                choices,
+                key: family.key.replace('tw-', 'tw-state-' + state + '-'),
+                label: state + ' · ' + family.label,
+            });
         }
     }
 
@@ -171,6 +222,16 @@ const layoutPatterns: Record<string, RegExp> = {
     'tw-gap': /^gap-/,
     'tw-width': /^w-/,
     'tw-height': /^h-/,
+    'tw-min-width': /^min-w-/,
+    'tw-min-height': /^min-h-/,
+    'tw-max-width': /^max-w-/,
+    'tw-max-height': /^max-h-/,
+    'tw-rows': /^grid-rows-/,
+    'tw-overflow': /^overflow-/,
+    'tw-shadow': /^shadow(?:-|$)/,
+    'tw-border-width': /^border(?:$|-\d|-\[|-[trblxyse](?:-|$))/,
+    'tw-border-color': /^border-(?!\d|solid$|dotted$|dashed$|double$|hidden$|none$)/,
+    'tw-border-style': /^border-(?:solid|dashed|dotted|double|hidden|none)$/,
 };
 // On a root with no existing choice, be conservative about custom utilities
 // such as text-brand and bg-[...]. Never add a second conflicting declaration.
@@ -214,14 +275,20 @@ export function classFields(
             const px = /^(p[trblxy]?|gap|rounded|text)-\[\d+(?:\.\d+)?px\]$/.exec(token);
 
             return (
+                ! family.state &&
                 ! family.breakpoint &&
                 px &&
                 family.key === (px[1] === 'text' ? 'tw-size' : 'tw-' + px[1])
             );
         });
-        const baseKey = family.breakpoint
-            ? family.key.replace('tw-' + family.breakpoint + '-', 'tw-')
+        const familyKey = family.state
+            ? family.key.replace('tw-state-' + family.state + '-', 'tw-')
             : family.key;
+        const baseKey = family.breakpoint
+            ? familyKey.replace('tw-' + family.breakpoint + '-', 'tw-')
+            : familyKey;
+        const variant = [family.breakpoint, family.state].filter(Boolean).join(':');
+        const scope = variant ? variant + ':' : '';
         // A single, editable p-* can keep supplying the other three edges.
         // Leave logical edges, axis overrides and important padding alone.
         const uniform =
@@ -239,15 +306,13 @@ export function classFields(
 
         if (
             ! matches.length &&
-            (family.breakpoint
-                ? ! fields.some((utility) => utility.key === baseKey)
-                : ! allowNew || ! pattern)
+            (variant ? ! fields.some((utility) => utility.key === baseKey) : ! allowNew || ! pattern)
         ) {
             continue;
         }
 
-        if (family.breakpoint && ! matches.length && ! pattern) {
-            const prefix = family.breakpoint + ':';
+        if (variant && ! matches.length && ! pattern) {
+            const prefix = scope;
             let similar;
 
             if (baseKey === 'tw-bg') {
@@ -279,8 +344,6 @@ export function classFields(
                 if (token === matches[0]) {
                     return false;
                 }
-
-                const scope = family.breakpoint ? family.breakpoint + ':' : '';
 
                 if (! token.startsWith(scope)) {
                     return false;
@@ -320,14 +383,30 @@ export function verifyUtilities(
         }
 
         const token = rule.selector
+            .replace(/(?<!\\):(?:hover|focus|disabled)$/, '')
             .slice(1)
             .replace(/\\32 /g, '2')
             .replace(/\\([!.:[\]])/g, '$1');
 
         if (token.includes(':')) {
-            const condition = rule.parent;
-            const query =
-                condition?.type === 'atrule' && condition.name === 'media' ? condition.params : '';
+            const queries: string[] = [];
+            let condition = rule.parent;
+
+            while (condition?.type === 'atrule' || condition?.type === 'rule') {
+                if (condition.type === 'atrule' && condition.name === 'media') {
+                    const width = condition.params
+                        .replace(/(?: and )?\(hover:\s*hover\)(?: and )?/g, '')
+                        .trim();
+
+                    if (width) {
+                        queries.push(width);
+                    }
+                }
+
+                condition = condition.parent;
+            }
+
+            const query = queries.join(' and ');
             media.set(token, media.has(token) && media.get(token) !== query ? '' : query);
         }
 

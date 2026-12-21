@@ -1,7 +1,10 @@
-import type { EntrySource, NestedValues } from '../frameworks/vue/nested.ts';
+import type { EntrySource, NestedValues } from '../frameworks/shared/nested.ts';
 import type { PropValue } from './model.ts';
 
+export type PreviewState = 'hover' | 'focus' | 'disabled';
+
 export interface Utility {
+    state?: PreviewState;
     breakpoint?: string;
     media?: string;
     matches?: boolean;
@@ -68,7 +71,8 @@ export function replaceUtilities(
         if (
             ! field ||
             typeof value !== 'string' ||
-            (! (field.breakpoint && field.current && value === '') && ! field.choices.includes(value))
+            (! ((field.breakpoint || field.state) && field.current && value === '') &&
+                ! field.choices.includes(value))
         ) {
             throw new Error('Unsupported Tailwind utility. Reset the draft or refresh previews.');
         }
@@ -178,6 +182,12 @@ export function minWidth(utility: Utility): number {
 }
 
 export function activeBreakpoint(fields: Utility[]): string {
+    // The compiler offers breakpoint candidates even on elements without classes.
+    // Keep those elements editable as plain CSS until a utility is in use.
+    if (! fields.some((field) => field.current)) {
+        return '';
+    }
+
     return (
         fields
             .filter((utility) => utility.matches && minWidth(utility) > 0)
@@ -196,9 +206,14 @@ export function inheritedUtility(
                 (utility) =>
                     utility.property === field.property &&
                     minWidth(utility) >= 0 &&
-                    minWidth(utility) < minWidth(field),
+                    ((utility.state === field.state && minWidth(utility) < minWidth(field)) ||
+                        (field.state && ! utility.state && minWidth(utility) <= minWidth(field))),
             )
-            .sort((first, second) => minWidth(second) - minWidth(first))
+            .sort(
+                (first, second) =>
+                    Number(!! second.state) - Number(!! first.state) ||
+                    minWidth(second) - minWidth(first),
+            )
             .map((utility) => values[utility.key] ?? utility.current)
             .find(
                 (value): value is string | number | true => typeof value !== 'object' && !! value,

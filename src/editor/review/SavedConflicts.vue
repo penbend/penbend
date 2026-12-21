@@ -2,7 +2,7 @@
 import { Archive, X } from '@lucide/vue';
 import { ref, shallowRef, watch } from 'vue';
 
-import { DialogSurface, SelectControl, ToolButton } from '../../ui';
+import { DialogSurface, SelectControl, ToolButton } from '../controls';
 import { type ConflictCopy, loadConflict, removeConflict, savedConflicts } from './conflictStore';
 import ConflictView from './ConflictView.vue';
 

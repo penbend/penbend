@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { viteProject } from '../frameworks/shared/project.ts';
+import { type SourceLink, viteProject } from '../frameworks/shared/project.ts';
 import { createLibrary, limit, RevisionConflict } from './library.ts';
 import { sourceStatus } from './sourceStatus.ts';
 
@@ -34,6 +34,8 @@ const allowed = new Set([
     'preview',
     'status',
     'review',
+    'rule',
+    'rule-apply',
     'theme',
     'apply',
     'batch',
@@ -46,7 +48,7 @@ const allowed = new Set([
     'inputs',
     'targets',
 ]);
-const writes = new Set(['theme', 'apply', 'batch', 'restore', 'recover', 'create']);
+const writes = new Set(['rule-apply', 'theme', 'apply', 'batch', 'restore', 'recover', 'create']);
 const types: Record<string, string> = {
     '.js': 'text/javascript',
     '.css': 'text/css',
@@ -272,6 +274,27 @@ export async function launch({
 
                 if (connected.root !== project.root) {
                     return reply(409, { error: 'The project path changed. Reconnect the folder.' });
+                }
+
+                // Preview resolves package links from the host connection. Check the same
+                // grants on every poll so a revoked link stops resolving immediately.
+                if (
+                    Array.isArray(data.paths) &&
+                    data.paths.some(
+                        (path) => typeof path === 'string' && path.startsWith('linked/'),
+                    )
+                ) {
+                    const config: { root: string; links?: SourceLink[] } = JSON.parse(
+                        await readFile(project.config, 'utf8'),
+                    );
+
+                    if (config.root !== connected.root) {
+                        return reply(409, {
+                            error: 'The project path changed. Reconnect the folder.',
+                        });
+                    }
+
+                    connected.links = config.links;
                 }
 
                 const revisions = await sourceStatus(connected, data.paths!);

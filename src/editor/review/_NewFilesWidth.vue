@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Monitor, Smartphone, Tablet } from '@lucide/vue';
 
-import { SegmentedControl, ToolButton } from '../../ui';
+import { SegmentedControl, ToolButton } from '../controls';
 
 const width = defineModel<number>({ required: true });
 const sizes = [

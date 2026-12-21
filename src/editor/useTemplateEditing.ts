@@ -1,0 +1,468 @@
+import { computed, type ComputedRef, type Ref, ref, type ShallowRef, shallowRef, watch } from 'vue';
+
+import { absolute, blockedLayer, type Instance, node, type Page, type Point } from '../core/model';
+import { type Site, targets } from '../frameworks/shared/nested';
+import {
+    type Destinations,
+    destinations,
+    duplicateEdits,
+    resolveDraft,
+    type Step,
+} from '../frameworks/shared/structure';
+import { dropTarget, type DropTarget } from './canvas/templateDrag';
+import { measureComponent } from './preview/measureComponent';
+import { activate, childViews, keyFor, previewFor, previews } from './preview/session';
+import { buildVariant, renderVite } from './preview/vite';
+
+import type { Canvas } from './canvas/useCanvas';
+import type { ComponentFrame } from './canvas/usePlacement';
+
+interface TemplateDrag {
+    frame?: ComponentFrame;
+    point: Point;
+    target?: DropTarget;
+    layerId?: string;
+    origin?: Point;
+    copy?: boolean;
+    component?: string;
+}
+
+interface TemplateEditing {
+    site: ComputedRef<Site | undefined>;
+    options: ComputedRef<Destinations | undefined>;
+    drag: ShallowRef<TemplateDrag | undefined>;
+    busy: Ref<boolean>;
+    failure: Ref<string>;
+    run: (step: Step | Step[], consumedFrame?: string) => Promise<void>;
+    pointerDown: (event: PointerEvent) => void;
+    insertComponent: (component: Instance, event?: PointerEvent, frame?: Page) => void;
+    insertion: ComputedRef<{ site: Site; placement: 'inside' | 'after' } | undefined>;
+}
+
+export function useTemplateEditing(
+    canvas: Canvas,
+    changed: (source: Instance, focus: string, consumedFrame?: string) => void,
+): TemplateEditing {
+    const { layer, box, selected, childId, begin, pan, drawing, position, capture, toast } = canvas;
+    const source = computed(() => layer.value?.source);
+    const entry = computed(
+        () => (source.value?.vite && previewFor(source.value)?.entry) || undefined,
+    );
+    const site = computed(
+        () => entry.value && targets(entry.value).find((site) => site.id === childId.value),
+    );
+    const options = computed(
+        () => entry.value && site.value && destinations(entry.value, site.value),
+    );
+    const busy = ref(false);
+    const failure = ref('');
+    const drag = shallowRef<TemplateDrag>();
+    const insertion = computed(() => {
+        if (! entry.value) {
+            return;
+        }
+
+        if (site.value?.tree?.close !== undefined) {
+            return { site: site.value, placement: 'inside' as const };
+        }
+
+        if (site.value && options.value?.parent) {
+            return { site: site.value, placement: 'after' as const };
+        }
+
+        if (childId.value) {
+            return;
+        }
+
+        const roots = entry.value.elements.filter(
+            (site) => site.tree?.parent === -1 && site.tree.close !== undefined,
+        );
+
+        if (roots.length === 1) {
+            return { site: roots[0], placement: 'inside' as const };
+        }
+
+        return undefined;
+    });
+    watch([selected, childId], () => {
+        failure.value = '';
+    });
+
+    async function run(step: Step | Step[], consumedFrame?: string): Promise<void> {
+        const current = source.value;
+        const original = entry.value;
+
+        if (! current || ! original || busy.value) {
+            return;
+        }
+
+        const base = previews.get(keyFor(current));
+
+        if (! base?.version || ! base.entry) {
+            return;
+        }
+
+        const currentIds = new Set(targets(original).map((site) => site.id));
+        const previous = current.structure?.steps ?? [];
+        const changes = Array.isArray(step) ? step : [step];
+        const structure = { version: base.version, steps: [...previous, ...changes] };
+        const first = changes[0];
+        let focus;
+
+        if (
+            first.kind === 'extract' ||
+            first.kind === 'duplicate' ||
+            first.kind === 'insert' ||
+            first.kind === 'wrap' ||
+            first.kind === 'component'
+        ) {
+            focus = 'n' + previous.length;
+        } else if (first.kind === 'defaults') {
+            focus = '';
+        } else if (first.kind === 'remove') {
+            focus = options.value?.parent?.id ?? '';
+        } else {
+            focus = first.id;
+        }
+
+        busy.value = true;
+        failure.value = '';
+
+        try {
+            if (Object.keys(current.nested ?? {}).some((id) => ! currentIds.has(id))) {
+                throw new Error('Resolve stale nested edits before changing the template.');
+            }
+
+            if (structure.steps.length > 60) {
+                throw new Error('Review up to 60 template operations at once.');
+            }
+
+            const draft = await buildVariant(base, structure);
+
+            if (
+                ! draft.entry ||
+                source.value !== current ||
+                base !== previews.get(keyFor(current))
+            ) {
+                return;
+            }
+
+            const values = current.nested ?? {};
+            const edits =
+                first.kind === 'duplicate'
+                    ? duplicateEdits(original, first.id, previous.length, values)
+                    : values;
+            const result = resolveDraft(base.entry, draft.entry, structure, edits, focus);
+            changed(
+                { ...current, structure: result.structure, nested: result.nested },
+                result.focus,
+                consumedFrame,
+            );
+        } catch (error) {
+            if (source.value !== current) {
+                return;
+            }
+
+            failure.value = error instanceof Error ? error.message : String(error);
+
+            if (consumedFrame) {
+                canvas.pick(consumedFrame);
+            }
+
+            if (! canvas.right.value || first.kind === 'extract' || first.kind === 'component') {
+                toast(failure.value.slice(0, 160));
+            }
+        } finally {
+            busy.value = false;
+        }
+    }
+
+    function insertComponent(component: Instance, event?: PointerEvent, frame?: Page): undefined {
+        if (busy.value || ! component.vite) {
+            return;
+        }
+
+        const path = component.path.split('/').slice(1).join('/');
+        const name = path.split('/').at(-1)!.slice(0, -4);
+
+        function add(layerId: string, steps: Step[]): void {
+            canvas.library.value = false;
+            canvas.tool();
+            canvas.pick(layerId);
+            canvas.tab.value = 'Design';
+            void run(
+                frame
+                    ? steps.map((step) => (step.kind === 'component' ? { ...step, frame } : step))
+                    : steps,
+            );
+        }
+
+        async function placeInFrame(destination: ComponentFrame): Promise<void> {
+            const original = canvas.basePage.value;
+            const stage = canvas.stage.value;
+            const key = keyFor(component);
+            const source = { ...component, values: {} };
+
+            function current(): boolean | undefined {
+                return (
+                    stage?.isConnected &&
+                    canvas.basePage.value === original &&
+                    ! canvas.interacting()
+                );
+            }
+
+            busy.value = true;
+            canvas.library.value = false;
+            failure.value = '';
+
+            try {
+                const preview = previews.get(key) ?? (await renderVite(source, false));
+
+                if (! current()) {
+                    return;
+                }
+
+                const size = await measureComponent(preview, destination.box.w);
+
+                if (! current()) {
+                    return;
+                }
+
+                if (! previews.has(key)) {
+                    activate(preview);
+                }
+
+                canvas.addToFrame(destination, { source, name, ...size });
+            } catch (error) {
+                if (current()) {
+                    toast(String(error).slice(0, 160));
+                }
+            } finally {
+                busy.value = false;
+            }
+        }
+
+        function addHere(): undefined {
+            const destination = ! frame && canvas.componentFrame(selected.value);
+
+            if (destination) {
+                return void placeInFrame(destination);
+            }
+
+            const anchor = insertion.value;
+
+            if (
+                ! anchor ||
+                ! source.value ||
+                source.value.vite !== component.vite ||
+                source.value.path === component.path
+            ) {
+                canvas.library.value = false;
+                toast(
+                    source.value?.path === component.path
+                        ? 'A component cannot include itself.'
+                        : 'Select a frame or drag onto a frame or page.',
+                );
+
+                return;
+            }
+
+            add(selected.value, [
+                { kind: 'component', id: anchor.site.id, path, placement: anchor.placement },
+            ]);
+        }
+
+        if (! event) {
+            return addHere();
+        }
+
+        if (event.button !== 0) {
+            return;
+        }
+
+        capture(
+            event,
+            (ev) => {
+                if (ev.pointerId !== event.pointerId) {
+                    return;
+                }
+
+                if (
+                    ! drag.value &&
+                    Math.hypot(ev.clientX - event.clientX, ev.clientY - event.clientY) < 4
+                ) {
+                    return;
+                }
+
+                const point = position(ev);
+                // Resize and spacing handles can sit on top of the actual drop target.
+                const layerId = document
+                    .elementsFromPoint(ev.clientX, ev.clientY)
+                    .find(
+                        (element) =>
+                            element.matches('[data-layer]:not(.board-name)') &&
+                            canvas.stage.value?.contains(element),
+                    )
+                    ?.getAttribute('data-layer');
+                const hit = layerId && node(canvas.page.value, layerId);
+                drag.value = { point, component: name };
+
+                if (! hit || blockedLayer(canvas.page.value, hit.id)) {
+                    return;
+                }
+
+                const destination = ! frame && canvas.componentFrame(hit.id, point);
+
+                if (destination) {
+                    drag.value = { ...drag.value, frame: destination };
+                }
+
+                if (destination && destination.slotName) {
+                    return;
+                }
+
+                if (
+                    ! hit.source ||
+                    hit.source.vite !== component.vite ||
+                    hit.source.path === component.path
+                ) {
+                    return;
+                }
+
+                const origin = canvas.measure(hit.id) ?? absolute(canvas.page.value, hit.id);
+                const template = previewFor(hit.source)?.entry;
+                const views = childViews.get(hit.id);
+                const x = point.x - origin.x;
+                const y = point.y - origin.y;
+
+                if (! template || ! views || x < 0 || y < 0 || x > hit.w || y > hit.h) {
+                    return;
+                }
+
+                drag.value = {
+                    ...drag.value,
+                    origin,
+                    layerId: hit.id,
+                    target: dropTarget(template, views, { path }, { x, y }),
+                };
+            },
+            (abort) => {
+                const active = drag.value;
+                drag.value = undefined;
+
+                if (abort) {
+                    return;
+                }
+
+                if (! active) {
+                    return addHere();
+                }
+
+                if (active.layerId && active.target) {
+                    add(active.layerId, active.target.steps);
+                } else if (active.frame) {
+                    void placeInFrame(active.frame);
+                }
+            },
+        );
+    }
+
+    function pointerDown(event: PointerEvent): void {
+        const element = event.target as HTMLElement;
+
+        if (element.closest('.float,button,textarea,.blank-tools')) {
+            return;
+        }
+
+        canvas.point();
+
+        if (pan.value || drawing.value || event.button !== 0 || element.closest('.corner')) {
+            return begin(event);
+        }
+
+        const hit = canvas.targetAt(element, event.metaKey || event.ctrlKey ? 'deep' : 'shallow');
+
+        if (! hit?.child) {
+            return begin(event, hit?.layer);
+        }
+
+        if (busy.value) {
+            return;
+        }
+
+        canvas.pick(hit.layer, hit.child);
+        const root = box.value;
+        const template = entry.value;
+        const views = childViews.get(hit.layer);
+        const id = hit.child;
+
+        if (! root || ! views || ! template) {
+            return;
+        }
+
+        if (event.altKey && site.value?.tree?.duplicateBlocked) {
+            return toast('Cannot duplicate a layer with IDs, keys or refs.');
+        }
+
+        const movable = !! options.value?.parent;
+        capture(
+            event,
+            (ev) => {
+                if (ev.pointerId !== event.pointerId) {
+                    return;
+                }
+
+                if (
+                    ! drag.value &&
+                    Math.hypot(ev.clientX - event.clientX, ev.clientY - event.clientY) < 4
+                ) {
+                    return;
+                }
+
+                const point = position(ev);
+                const x = point.x - root.x;
+                const y = point.y - root.y;
+                const target =
+                    movable && x >= 0 && y >= 0 && x <= root.w && y <= root.h
+                        ? dropTarget(template, views, id, { x, y })
+                        : undefined;
+
+                if (event.altKey && target) {
+                    const copyId = 'n' + (source.value?.structure?.steps.length ?? 0);
+                    const steps = target.steps.map((step) => ({ ...step, id: copyId }));
+
+                    // The duplicate starts one slot later. Moving it left must cross the original too.
+                    if (steps[0]?.kind === 'up') {
+                        steps.push({ kind: 'up', id: copyId });
+                    }
+
+                    target.steps = [{ kind: 'duplicate', id }, ...steps];
+                }
+
+                drag.value = { point, target, copy: event.altKey };
+            },
+            (abort) => {
+                const active = drag.value;
+                drag.value = undefined;
+
+                if (
+                    abort ||
+                    ! active ||
+                    entry.value !== template ||
+                    childId.value !== id ||
+                    selected.value !== root.id
+                ) {
+                    return;
+                }
+
+                if (active.target) {
+                    void run(active.target.steps);
+                } else if (! movable) {
+                    toast('This template layer is fixed. Select a child to move it.');
+                }
+            },
+        );
+    }
+
+    return { site, options, drag, busy, failure, run, pointerDown, insertComponent, insertion };
+}

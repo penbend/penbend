@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 
-import { typeKeys } from '../../core/appearance';
 import { type ElementStyle } from '../../core/elementStyle';
 import { layoutFields } from '../../core/layout';
+import { typeKeys } from '../../core/typography';
 import { minWidth, type Utility, utilityForCascade } from '../../core/utilities';
-import { ColorField, SegmentedControl, SelectControl, ToolButton } from '../../ui';
+import { ColorField, SelectControl, ToolButton } from '../controls';
+import DetailedStyles from './_DetailedStyles.vue';
+import ElementEffects from './_ElementEffects.vue';
 import StyleConflict from './_StyleConflict.vue';
+import { designValues } from './designValues';
 import InlineMetrics from './InlineMetrics.vue';
 import LayoutEditor from './LayoutEditor.vue';
 import {
@@ -22,9 +24,13 @@ import TypeControls from './TypeControls.vue';
 import UtilityEditor from './UtilityEditor.vue';
 
 import type { PropValue } from '../../core/model';
+import type { BoxModel } from './boxModel';
 
 const props = defineProps<{
-    inspect?: boolean;
+    box?: BoxModel;
+    authored?: string;
+    state?: string;
+    method?: Preference;
     project?: string;
     spacing?: number;
     values: Record<string, PropValue>;
@@ -36,19 +42,17 @@ const props = defineProps<{
     overriddenClasses?: string[];
     stylesheetProperties?: string[];
     importantProperties?: string[];
-    container?: boolean;
-    textLayer?: boolean;
 }>();
 const emit = defineEmits<{
+    inline: [];
+    state: [name: string];
     scope: [name: string];
     edit: [key: string, value?: string];
     previewMetrics: [changes?: Record<string, string | undefined>];
     layout: [changes: Record<string, string | undefined>];
 }>();
-const mode = ref('Tailwind');
-const tailwind = computed(
-    () => props.inspect && !! props.utilities?.length && mode.value === 'Tailwind',
-);
+const tailwind = computed(() => props.method === 'tailwind');
+const inline = computed(() => props.method === 'inline');
 const preference = ref<Preference>('inline');
 const pending = ref<{ property: string; edits: StyleChanges; canOverride?: boolean }>();
 watch(
@@ -59,7 +63,7 @@ watch(
     { immediate: true },
 );
 
-watch([() => props.inspect, () => props.scope, () => JSON.stringify(props.values)], () => {
+watch([() => props.method, () => props.scope, () => JSON.stringify(props.values)], () => {
     pending.value = undefined;
 });
 
@@ -72,8 +76,6 @@ function choosePreference(event: Event): void {
     }
 }
 
-const expanded = ref(! props.textLayer);
-
 const breakpoints = computed(() => [
     ...new Set(
         props.utilities?.flatMap((utility) => (utility.breakpoint ? [utility.breakpoint] : [])),
@@ -82,8 +84,21 @@ const breakpoints = computed(() => [
 const currentScope = computed(() =>
     props.scope && breakpoints.value.includes(props.scope) ? props.scope : '',
 );
+const hasResponsiveStyles = computed(() =>
+    props.utilities?.some(
+        (field) => field.breakpoint && (props.values[field.key] ?? field.current),
+    ),
+);
+const design = computed(() => {
+    if (props.method) {
+        return undefined;
+    }
+
+    return designValues(props.box, props.utilities ?? [], currentScope.value, props.values);
+});
 const styleContext = computed(() => ({
     ...props,
+    utilities: props.utilities?.filter((field) => ! field.state),
     scope: currentScope.value,
     preference: preference.value,
 }));
@@ -105,13 +120,13 @@ const conflict = computed(() => {
 const metricConflict = computed(
     () =>
         conflict.value &&
-        /^(width|height|gap|margin-.+|padding-.+|border-radius|opacity)$/.test(
+        /^(width|height|gap|row-gap|column-gap|margin-.+|padding-.+|border-radius|opacity)$/.test(
             conflict.value.property,
         ),
 );
 
 function stops(property: string): number[] {
-    return props.inspect ? [] : metricStops(styleContext.value, property);
+    return props.method ? [] : metricStops(styleContext.value, property);
 }
 
 function scopeLabel(name: string): string {
@@ -124,9 +139,10 @@ function scopeLabel(name: string): string {
 const visualValues = computed(() => {
     const values = { ...props.values };
 
-    if (! props.inspect) {
+    if (! props.method) {
         for (const field of props.utilities ?? []) {
             if (
+                ! field.state &&
                 (field.breakpoint ?? '') === currentScope.value &&
                 field.key in values &&
                 ! (field.property in values)
@@ -147,7 +163,7 @@ function applyStyles(edits?: StyleChanges, preview = false): void {
         return;
     }
 
-    const plan = props.inspect ? { changes: edits } : planStyles(styleContext.value, edits);
+    const plan = props.method ? { changes: edits } : planStyles(styleContext.value, edits);
 
     if (preview) {
         emit('previewMetrics', plan.changes);
@@ -178,7 +194,11 @@ const blocked = computed(() => {
 
     return (
         props.utilities?.flatMap((field) => {
-            if ((field.breakpoint ?? '') !== currentScope.value || field.matches === false) {
+            if (
+                (field.state ?? '') !== (props.state ?? '') ||
+                (field.breakpoint ?? '') !== currentScope.value ||
+                field.matches === false
+            ) {
                 return [];
             }
 
@@ -192,7 +212,8 @@ const blocked = computed(() => {
 const otherFields = computed(
     () =>
         props.utilities
-            ?.filter((utility) =>
+            ?.filter((utility) => (utility.state ?? '') === (props.state ?? ''))
+            .filter((utility) =>
                 currentScope.value
                     ? utility.breakpoint === currentScope.value
                     : ! utility.breakpoint &&
@@ -218,13 +239,6 @@ const overrides = computed(() => {
     return changes;
 });
 
-const layout = computed(
-    () =>
-        props.container ||
-        props.styleValues.display?.endsWith('flex') ||
-        props.styleValues.display?.endsWith('grid') ||
-        'display' in props.values,
-);
 const labels = {
     color: 'Text color',
     'background-color': 'Fill',
@@ -239,12 +253,22 @@ function finishInput(event: KeyboardEvent): void {
 }
 
 function display(key: keyof ElementStyle): string {
+    const source = design.value?.source[key];
+
+    if (
+        (key === 'color' || key === 'background-color') &&
+        source &&
+        /^var\(--[\w-]+\)$/.test(source)
+    ) {
+        return source;
+    }
+
     return String(props.values[key] ?? props.links[key] ?? props.styleValues[key] ?? '');
 }
 </script>
 <template>
   <label
-    v-if="inspect && project && utilities?.length"
+    v-if="method && project && utilities?.length"
     class="row breakpoint"
   >
     <span class="muted">{{ $t('newStyles') }}</span>
@@ -257,21 +281,31 @@ function display(key: keyof ElementStyle): string {
       <option value="tailwind">{{ $t('styleTailwind') }}</option>
     </SelectControl>
   </label>
-  <SegmentedControl
-    v-if="inspect && utilities?.length"
-  >
-    <ToolButton
-      v-for="tab in ['Tailwind', 'Inline CSS']"
-      :key="tab"
-      :class="{ on: mode === tab }"
-      :aria-pressed="mode === tab"
-      @click="mode = tab"
-    >
-      {{ tab }}
-    </ToolButton>
-  </SegmentedControl>
   <label
-    v-if="(tailwind || !inspect) && breakpoints.length"
+    v-if="method"
+    class="row breakpoint"
+  >
+    <span class="muted">{{ $t('statePreview') }}</span>
+    <SelectControl
+      class="grow"
+      :aria-label="$t('statePreview')"
+      :value="state"
+      @change="emit('state', ($event.target as HTMLSelectElement).value)"
+    >
+      <option value="">{{ $t('normalState') }}</option>
+      <option
+        v-for="name in ['hover', 'focus', 'disabled']"
+        :key="name"
+        :value="name"
+      >{{ ':' + name }}</option>
+    </SelectControl>
+  </label>
+  <span
+    v-if="state && (!tailwind || !otherFields.length)"
+    class="muted"
+  >{{ $t('stateReadOnly') }}</span>
+  <label
+    v-if="!inline && breakpoints.length && (tailwind || currentScope || hasResponsiveStyles)"
     class="row breakpoint"
     :title="
       currentScope
@@ -286,12 +320,12 @@ function display(key: keyof ElementStyle): string {
       :value="currentScope"
       @change="emit('scope', ($event.target as HTMLSelectElement).value)"
     >
-      <option value="">{{ inspect ? $t('base') : $t('baseScope') }}</option>
+      <option value="">{{ method ? $t('base') : $t('baseScope') }}</option>
       <option
         v-for="name in breakpoints"
         :key="name"
         :value="name"
-      >{{ inspect ? name : scopeLabel(name) }}</option>
+      >{{ method ? name : scopeLabel(name) }}</option>
     </SelectControl>
   </label>
   <div
@@ -309,24 +343,25 @@ function display(key: keyof ElementStyle): string {
     </ToolButton>
     <ToolButton
       v-if="!Object.keys(overrides).length"
-      @click="mode = 'Inline CSS'"
+      @click="emit('inline')"
     >
       {{ $t('useInlineCSS') }}
     </ToolButton>
   </div>
   <StyleConflict
-    v-if="conflict && (!metricConflict || !expanded)"
+    v-if="conflict && !metricConflict"
     v-bind="conflict"
     @apply="useInline"
     @dismiss="pending = undefined"
   />
   <LayoutEditor
-    v-if="tailwind && !currentScope"
+    v-if="!state && !(tailwind && currentScope)"
     :fields="tailwind ? utilities : undefined"
     :style-values="styleValues"
-    :values="values"
-    @preview="emit('previewMetrics', $event)"
-    @change="emit('layout', $event)"
+    :values="visualValues"
+    :design="design"
+    @preview="applyStyles($event, true)"
+    @change="applyStyles($event)"
   />
   <UtilityEditor
     v-if="tailwind"
@@ -349,56 +384,47 @@ function display(key: keyof ElementStyle): string {
     @edit="(key, value) => emit('edit', key, value)"
   />
   <div
-    v-if="!tailwind"
+    v-if="!tailwind && !state"
     class="element-fields"
     @keydown.enter="finishInput"
   >
-    <div
-      class="inline-layout"
-      :class="{ afterType: textLayer }"
+    <InlineMetrics
+      :design="design"
+      :values="visualValues"
+      :style-values="styleValues"
+      :stops="stops"
+      :conflict="conflict?.property"
+      @preview="applyStyles($event, true)"
+      @edit="applyStyles($event)"
     >
-      <ToolButton
-        class="layout-toggle"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
+      <template
+        v-if="!method"
+        #limits
       >
-        <component :is="expanded ? ChevronDown : ChevronRight" />{{ $t('layoutAndSpacing') }}
-      </ToolButton>
-      <template v-if="expanded">
-        <LayoutEditor
-          v-if="layout"
-          :style-values="styleValues"
+        <DetailedStyles
+          limits-only
           :values="visualValues"
-          @preview="applyStyles($event, true)"
-          @change="applyStyles($event)"
+          :computed-style="styleValues"
+          :specified="design?.source"
+          @edit="(key, value) => applyStyles({ [key]: value })"
         />
-        <InlineMetrics
-          :values="visualValues"
-          :style-values="styleValues"
-          :container="!!layout"
-          :stops="stops"
-          :conflict="conflict?.property"
-          @preview="applyStyles($event, true)"
-          @edit="applyStyles($event)"
-        >
-          <StyleConflict
-            v-if="conflict"
-            v-bind="conflict"
-            @apply="useInline"
-            @dismiss="pending = undefined"
-          />
-        </InlineMetrics>
       </template>
-    </div>
+      <StyleConflict
+        v-if="conflict"
+        v-bind="conflict"
+        @apply="useInline"
+        @dismiss="pending = undefined"
+      />
+    </InlineMetrics>
     <TypeControls
-      :class="{ 'after-layout': !textLayer }"
+      class="after-layout"
+      :design="design"
       :values="typeValues"
       :overrides="visualValues"
       @edit="(key, value) => applyStyles({ [key]: value })"
       @preview="(key, value) => applyStyles(value === undefined ? undefined : { [key]: value }, true)"
       @reset="(keys) => applyStyles(Object.fromEntries(keys.map((k) => [k, undefined])))"
     />
-    <h4>{{ $t('colors') }}</h4>
     <div
       v-for="key in colors"
       :key="key"
@@ -417,8 +443,23 @@ function display(key: keyof ElementStyle): string {
         @reset="applyStyles({ [key]: undefined })"
       />
     </div>
+    <ElementEffects
+      v-if="!method"
+      :values="visualValues"
+      :style-values="styleValues"
+      :tokens="tokens"
+      @edit="applyStyles($event)"
+      @preview="applyStyles($event, true)"
+    />
+    <DetailedStyles
+      v-if="method"
+      :authored="authored"
+      :values="values"
+      :computed-style="styleValues"
+      @edit="(key, value) => emit('edit', key, value)"
+    />
     <span
-      v-if="inspect && scope"
+      v-if="inline && scope"
       class="muted"
     >{{ $t('inlineCSSAppliesAtAllWidths') }}</span>
   </div>
@@ -441,31 +482,11 @@ function display(key: keyof ElementStyle): string {
     justify-self: start;
     color: var(--signal);
 }
-.inline-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 7px;
-}
 .after-layout {
     padding-top: 10px;
     margin-top: 4px;
     border-top: 1px solid var(--edge);
 }
-.inline-layout.afterType {
-    order: 1;
-    border-top: 1px solid var(--divider);
-    padding-top: 6px;
-    margin-top: 5px;
-}
-.layout-toggle {
-    padding: 0;
-    justify-content: flex-start;
-    font-weight: 550;
-}
-.hint {
-    order: 2;
-}
-
 .element-fields {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

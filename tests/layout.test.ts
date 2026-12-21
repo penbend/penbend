@@ -6,9 +6,9 @@ import { test } from 'node:test';
 
 import { previewEdits } from '../src/core/utilities.ts';
 import { readChildren } from '../src/editor/preview/session.ts';
+import { type NestedValues, patchEntry } from '../src/frameworks/shared/nested.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { type NestedValues, patchEntry } from '../src/frameworks/vue/nested.ts';
 
 test('inline layout captures computed styles and safely edits only supported layout values', () => {
     const { entry } = instrumentEntry(

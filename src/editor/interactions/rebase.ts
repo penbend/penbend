@@ -66,6 +66,7 @@ export function rebaseDrafts(
     after: EntrySource,
     version?: string,
     previousVersion?: string,
+    positions?: Map<string, number>,
 ): void {
     const reviewed = page.nodes.find((currentLayer) => currentLayer.id === layer);
     const target = reviewed?.source;
@@ -76,7 +77,15 @@ export function rebaseDrafts(
 
     const structure = target.structure;
     const nextSites = targets(after);
-    const ids = new Map(targets(before).map((site, index) => [site.id, nextSites[index].id]));
+    const ids = new Map<string, string>();
+
+    for (const [index, site] of targets(before).entries()) {
+        const position = positions ? positions.get(site.id) : index;
+
+        if (position !== undefined && nextSites[position]) {
+            ids.set(site.id, nextSites[position].id);
+        }
+    }
 
     for (const n of page.nodes) {
         const source = n.source;
@@ -106,6 +115,10 @@ export function rebaseDrafts(
                         : { ...step, id: map(step.id) },
                 ),
             };
+        }
+
+        if (n.definitionVersion && version) {
+            n.definitionVersion = version;
         }
 
         if (! source.nested) {

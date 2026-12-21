@@ -17,7 +17,7 @@ import {
 } from '../../ui';
 import { rebaseDrafts, templateConflict } from '../interactions/rebase';
 import ImpactFrame from '../preview/ImpactFrame.vue';
-import { keyFor, previewFor, previews } from '../preview/session';
+import { keyFor, previewFor, previews, sourceChanges } from '../preview/session';
 import { type ChangeInput, combineDrafts } from '../preview/vite';
 
 import type { Preview } from '../preview/session';
@@ -168,6 +168,9 @@ const blocked = computed(() => {
 
     return '';
 });
+const stale = computed(
+    () => selected.value.find(({ layer }) => sourceChanges.has(keyFor(layer.source!)))?.layer,
+);
 const result = shallowRef<Awaited<ReturnType<typeof combineDrafts>>>();
 const retry = ref(0);
 const error = ref('');
@@ -246,7 +249,7 @@ watch(width, () => {
 });
 // Invalidate the previous patch immediately, but coalesce rapid checkbox changes.
 watch(
-    [selected, themeProposal, retry],
+    [selected, themeProposal, retry, stale],
     ([drafts, theme], previous, cleanup) => {
         if (applying.value) {
             return;
@@ -257,7 +260,7 @@ watch(
         error.value = '';
         ready.value = {};
 
-        if (! drafts.length || total.value > 6) {
+        if (stale.value || ! drafts.length || total.value > 6) {
             return;
         }
 
@@ -612,6 +615,18 @@ v-for="(line,i) in (showCSS ? result.stylesheet?.patch??'' : active.patch).split
           class="center"
           role="status"
         >
+          <div
+            v-if="stale"
+            role="alert"
+          >
+            <p>{{ stale.name }} {{ $t('dot') }} {{ $t('draftPreserved') }}</p>
+            <ToolButton
+              v-if="!createdComponents(stale.source?.structure).length"
+              @click="emit('review', stale.id)"
+            >
+              {{ $t('resolveSource') }}
+            </ToolButton>
+          </div>
           <p
             v-if="error"
             class="error"
@@ -633,7 +648,7 @@ v-for="(line,i) in (showCSS ? result.stylesheet?.patch??'' : active.patch).split
           >
             {{ $t('selectUpToSixFiles') }}
           </p>
-          <p v-if="!error && selected.length && total <= 6">
+          <p v-if="!stale && !error && selected.length && total <= 6">
             {{ $t('updatingPreview') }}
           </p>
         </div>

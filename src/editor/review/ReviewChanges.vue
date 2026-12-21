@@ -1,22 +1,29 @@
 <script setup lang="ts">
 import { Eye } from '@lucide/vue';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { type NestedValues, patchEntry, targets } from '../../frameworks/vue/nested';
 import { templateDiff } from '../../frameworks/vue/structure';
 import { InputControl, ToolButton } from '../../ui';
 import { templateConflict } from '../interactions/rebase';
 import ImpactFrame from '../preview/ImpactFrame.vue';
-import { keyFor, type Preview, previewFor, previews } from '../preview/session';
+import { keyFor, type Preview, previewFor, previews, sourceChanges } from '../preview/session';
 import { renderVite, reviewVite, StaleFile } from '../preview/vite';
+import ReviewDiff from './_ReviewDiff.vue';
 import ConflictView from './ConflictView.vue';
+import { reconcilePreview, type UpdatedReview } from './reconcilePreview';
 import ReviewDialog from './ReviewDialog.vue';
 
 import type { Layer, Page } from '../../core/model';
 import type { ReviewFrame } from './reviewFrame';
 
 const props = defineProps<{ layer: Layer; page: Page; instance: ReviewFrame }>();
-const emit = defineEmits<{ close: []; applied: [preview: Preview, edits: NestedValues] }>();
+const emit = defineEmits<{
+    close: [];
+    applied: [preview: Preview, edits: NestedValues, positions?: Map<string, number>];
+}>();
+const { t } = useI18n();
 const source = props.layer.source!;
 const preview = previews.get(keyFor(source))!;
 const entry = previewFor(source)!.entry!;
@@ -88,6 +95,97 @@ const widths = [...new Set([width.value, 390, 768, 1440])];
 const ready = ref(false);
 const visual = shallowRef<Awaited<ReturnType<typeof reviewVite>>>();
 const error = ref('');
+const updated = shallowRef<UpdatedReview>();
+const busyChecking = ref(false);
+const staleSource = computed(() => sourceChanges.get(keyFor(source)));
+const recovering = ref(false);
+let requestId = 0;
+let checking: Preview | undefined;
+const snapshots = ref(false);
+
+onScopeDispose(() => {
+    requestId++;
+});
+
+function invalidate(snapshot?: string): void {
+    requestId++;
+    checking = undefined;
+    busyChecking.value = false;
+    ready.value = false;
+    recovering.value = true;
+    disk.value ??= snapshot;
+    updated.value = undefined;
+    visual.value = undefined;
+    error.value = '';
+}
+
+async function rebuild(): Promise<void> {
+    const current = ++requestId;
+    busyChecking.value = true;
+    error.value = '';
+
+    try {
+        const latest = await renderVite(preview.source, preview.isPage);
+
+        if (requestId !== current) {
+            return;
+        }
+
+        checking = latest;
+        disk.value ??= latest.entry?.source;
+        const plan = await reconcilePreview(
+            props.page,
+            props.layer,
+            preview,
+            entry,
+            latest,
+            edits.value,
+        );
+
+        if (requestId === current) {
+            updated.value = plan;
+            ready.value = false;
+        }
+    } catch (failure) {
+        if (requestId === current) {
+            error.value = failure instanceof Error ? failure.message : String(failure);
+        }
+    } finally {
+        if (requestId === current) {
+            busyChecking.value = false;
+        }
+    }
+}
+
+watch(
+    staleSource,
+    (change, previous) => {
+        if (! change && ! previous) {
+            return;
+        }
+
+        // The filesystem poll may finish after a fresh review of the very same revision.
+        if (checking?.watched && change) {
+            const inputs = new Map(checking.watched);
+            const revision = JSON.stringify(change.files.map((file) => [file, inputs.get(file)]));
+
+            if (change.revision === revision) {
+                return;
+            }
+        }
+
+        const hadPlan = !! updated.value;
+        invalidate();
+
+        if (hadPlan) {
+            error.value = t('changedAgain');
+        } else if (! conflict && (disk.value === undefined || previous)) {
+            void rebuild();
+        }
+    },
+    { immediate: true },
+);
+
 const proposal = computed(() => ({
     version: preview.version!,
     edits: edits.value,
@@ -96,7 +194,11 @@ const proposal = computed(() => ({
 watch(width, () => {
     ready.value = false;
 });
-watch([show, proposal], ([enabled, input], _, cleanup) => {
+watch([show, proposal, recovering], ([enabled, input, staleReview], _, cleanup) => {
+    if (staleReview) {
+        return;
+    }
+
     ready.value = false;
     visual.value = undefined;
     error.value = '';
@@ -119,7 +221,7 @@ watch([show, proposal], ([enabled, input], _, cleanup) => {
             }
 
             if (currentError instanceof StaleFile) {
-                disk.value = currentError.disk;
+                invalidate(currentError.disk);
             } else {
                 error.value = String(currentError);
             }
@@ -132,19 +234,32 @@ watch([show, proposal], ([enabled, input], _, cleanup) => {
 });
 
 async function apply(): Promise<void> {
-    if (show.value && (! ready.value || ! visual.value)) {
+    const plan = updated.value;
+
+    if (recovering.value && (! plan || ! ready.value || ! preview.writable)) {
+        return;
+    }
+
+    if (! recovering.value && show.value && (! ready.value || ! visual.value)) {
         return;
     }
 
     try {
-        const result = await renderVite(preview.source, preview.isPage, {
-            ...proposal.value,
-            fingerprint: visual.value?.fingerprint,
-        });
-        emit('applied', result, edits.value);
+        const result = await renderVite(
+            preview.source,
+            preview.isPage,
+            plan?.proposal ?? {
+                ...proposal.value,
+                fingerprint: visual.value?.fingerprint,
+            },
+        );
+        emit('applied', result, edits.value, plan?.positions);
     } catch (error) {
         if (error instanceof StaleFile) {
-            disk.value = error.disk;
+            invalidate(error.disk);
+        } else if (plan) {
+            invalidate();
+            throw error;
         } else {
             throw error;
         }
@@ -155,23 +270,76 @@ async function apply(): Promise<void> {
   <ReviewDialog
     v-slot="{ busy }"
     :title="$t('reviewChanges')"
-    :class="{ 'visual-review': show || disk !== undefined }"
-    :recovery="disk !== undefined"
-    :blocked="show && (!ready || !visual)"
+    :class="{ 'visual-review': show || recovering }"
+    :recovery="recovering && !updated"
+    :read-only="!preview.writable"
+    :blocked="recovering ? !ready || !updated : show && (!ready || !visual)"
     :path="layer.name + ' · ' + source.path"
     :count="conflict || !changes.length ? 0 : selected.length + (source.structure ? 1 : 0)"
     :submit="apply"
     @close="emit('close')"
   >
+    <div
+      v-if="recovering"
+      class="grid gap-3"
+    >
+      <p
+        v-if="busyChecking"
+        role="status"
+      >
+        {{ $t('checkingLatest') }}
+      </p>
+      <p
+        v-if="error || conflict"
+        class="error"
+        role="alert"
+      >
+        {{ error || conflict }}
+      </p>
+      <ToolButton
+        v-if="!busyChecking && !updated && !conflict"
+        :disabled="busy"
+        @click="rebuild"
+      >
+        {{ $t('reapplyChanges') }}
+      </ToolButton>
+      <template v-if="updated">
+        <strong>{{ $t('updatedReview') }}</strong>
+        <div class="review-grid">
+          <div class="review-fields">
+            <ReviewDiff :changes="updated.changes" />
+          </div>
+          <div class="visual-pane updated-preview">
+            <ImpactFrame
+              :doc="updated.doc"
+              :label="$t('selectedChanges')"
+              :instance="instance"
+              :width="width"
+              :component-preview="!preview.isPage"
+              standalone
+              @ready="ready = $event"
+            />
+          </div>
+        </div>
+      </template>
+    </div>
+    <ToolButton
+      v-if="updated"
+      :aria-expanded="snapshots"
+      @click="snapshots = !snapshots"
+    >
+      {{ $t('originalVersions') }}
+    </ToolButton>
     <ConflictView
       v-if="disk !== undefined"
+      v-show="!updated || snapshots"
       :loaded="preview.entry!.source"
       :disk="disk"
       :proposed="patchEntry(entry, edits).code"
       :draft="patchEntry(entry, source.nested ?? {}).code"
       :path="source.path"
     />
-    <template v-if="! (disk !== undefined)">
+    <template v-if="!recovering">
       <div class="row review-tools">
         <ToolButton
           :disabled="busy"
@@ -237,23 +405,7 @@ async function apply(): Promise<void> {
               >{{ field.reason }}</span>
             </label>
           </div>
-          <div
-            v-for="change in changes"
-            :key="change.id"
-            class="diff my-3"
-          >
-            <div class="muted">
-              {{ $t('line2') }} {{ change.line }}
-            </div>
-            <pre
-              v-if="change.before"
-              class="removed"
-            >{{ $t('subtract') }} {{ change.before }}</pre>
-            <pre
-              v-if="change.after"
-              class="added"
-            >+ {{ change.after }}</pre>
-          </div>
+          <ReviewDiff :changes="changes" />
           <p
             v-if="!selected.length && !source.structure"
             class="muted my-3"
@@ -323,6 +475,9 @@ async function apply(): Promise<void> {
     overflow: auto;
     overflow-wrap: anywhere;
     max-height: 58dvh;
+}
+.updated-preview {
+    max-height: 42dvh;
 }
 .review-grid .review-fields {
     overflow: auto;

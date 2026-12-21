@@ -55,13 +55,15 @@ Connect a trusted Vite project with its dependencies installed and insert a page
 
 Dynamic routes, authentication, API data and providers requiring application-specific props can need manual setup. A root `penbend.preview.ts` or `penbend.preview.js` takes precedence over automatic setup. Export a default function receiving `(app, context)` for Vue or `(React, context)` for React. Use local sample data. Assign `context.wrap` a function receiving the render callback to supply wrappers.
 
+Penbend checks the local source files used by active Vite previews. Saving a component or stylesheet refreshes clean previews at each linked width. If a build fails, the last working preview stays on the canvas. For a draft, choose **Review latest source** to see a fresh preview and diff. If the same field changed or a layer can’t be identified, keep the draft and download the versions for manual resolution. Only **Apply** writes the reviewed change.
+
 ### Editing React projects
 
 Use a React Vite project with React 18 or 19 and React DOM installed. Penbend uses the project's JSX transform and runtime. It recognizes `.jsx` and `.tsx` files with a default export or a single named component export. Files in pages and views folders appear as pages. For components, edit string, number and boolean props inferred from literal destructuring defaults, inline TypeScript props or local prop interfaces and type literals. MCP can also inspect and insert these entries.
 
 1. Insert a page. Double-click to step into its layers or Cmd/Ctrl-click a nested component. Change a prop in the inspector to update that usage. Top-level instance overrides stay in the design.
 2. Edit literal text and React children, change inline CSS or static Tailwind classes, or reorganize supported JSX layers. Use **Edit in place** for a shared component. Explicit props on a caller still override shared defaults.
-3. Choose **React** for a visual review and a downloadable patch. A writable connection also offers **Apply** and a confirmation step. If a reviewed file changes on disk, refresh and review it again.
+3. Choose **React** for a visual review and a downloadable patch. A writable connection also offers **Apply** and a confirmation step. If a reviewed file changes on disk, review it again.
 4. Create pages and components from **New React files** in the project menu. Use existing Pages or Views and Components folders. Export a canvas or frame to JSX or TSX, or call the MCP tool `export_react`.
 
 Dynamic expressions, repeated callback bodies and spreads can limit editing. Imported types and complex wrappers may render without prop controls. React children use the default slot. Keep Vue and React components in separate exports.

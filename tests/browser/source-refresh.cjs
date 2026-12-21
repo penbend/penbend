@@ -158,4 +158,72 @@ for (const framework of ['Vue', 'React']) {
             await frame(0).getByText('Connected again').waitFor();
         },
     );
+
+    test(
+        framework +
+            ' preserves a draft, cancels and regenerates a review against the latest source',
+        async (t) => {
+            const { page, frame, button, builds, source, sourcePath, code } = await workspace(
+                t,
+                framework,
+                true,
+            );
+            const dialog = page.locator('dialog.review');
+            const apply = button('Apply 1 change to ' + sourcePath.split('/').pop());
+            const review = button('Review latest source');
+            const edit = (replacement) => fs.writeFile(source, replacement);
+            const disk = () => fs.readFile(source, 'utf8');
+            await button('Review').click();
+            const project = page.locator('dialog.project-changes');
+            await project.locator('iframe').first().waitFor();
+            await edit(code.replace('Welcome', 'Their title'));
+            await project.getByRole('button', { name: 'Review latest source' }).click();
+            await project.waitFor({ state: 'detached' });
+            await dialog
+                .locator('p.error')
+                .filter({ hasText: /h1.*changed on disk/ })
+                .waitFor();
+            assert.equal(await apply.count(), 0);
+            await button('Download proposal').waitFor();
+            await button('Close').click();
+            await frame(0).getByText('Hello').waitFor();
+            assert.equal(await disk(), code.replace('Welcome', 'Their title'));
+            await edit(code.replace('<h1>Welcome</h1>', ''));
+            await review.click();
+            await dialog
+                .locator('p.error')
+                .filter({ hasText: /h1.*removed/ })
+                .waitFor();
+            assert.equal(await apply.count(), 0);
+            await button('Close').click();
+            const latest = code.replace('First', 'Second');
+            await edit(latest);
+            await review.click();
+            const visual = dialog.frameLocator('iframe');
+            await visual.getByText('Second').waitFor();
+            await visual.getByText('Hello').waitFor();
+            await dialog.locator('.diff .added').filter({ hasText: /Hello/ }).waitFor();
+            assert.equal(await disk(), latest);
+            if (process.env.SHOTS) {
+                await page.screenshot({
+                    path: join(process.env.SHOTS, framework + '-reconciliation.png'),
+                });
+            }
+            const final = code.replace('First', 'Third');
+            await edit(final);
+            await dialog.getByText(/Source changed again/).waitFor();
+            assert.equal(await apply.count(), 0);
+            await button('Preview on latest source').click();
+            await visual.getByText('Third').waitFor();
+            await apply.click();
+            await dialog.waitFor({ state: 'detached' });
+            assert.equal(await disk(), final.replace('Welcome', 'Hello'));
+            const count = builds.length;
+            for (let tick = 0; tick < 2; tick++) {
+                await page.waitForResponse((response) => response.url().endsWith('/vite-status'));
+            }
+            assert.equal(builds.length, count);
+            assert.equal(await review.count(), 0);
+        },
+    );
 }

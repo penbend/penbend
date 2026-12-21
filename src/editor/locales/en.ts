@@ -196,11 +196,18 @@ export default {
         'Update changed defaults in the shared component draft. Explicit props keep their values.',
     setSharedDefaults: 'Set shared defaults',
     useOnInstance: 'Use on instance',
+    resolveSource: 'Review latest source',
+    draftPreserved: 'Source changed. Your draft is safe.',
+    lastWorkingPreview: 'Build failed. Showing the last working preview. Retrying automatically.',
+    reapplyChanges: 'Preview on latest source',
+    checkingLatest: 'Checking latest source…',
+    originalVersions: 'Original versions and downloads',
+    updatedReview: 'New review against the latest source',
+    changedAgain: 'Source changed again. Review the latest version before applying.',
     sourceChangedOnDisk: 'Source changed on disk',
     theseAreSnapshotsFromTheTimeOfThe:
         'These are snapshots from the time of the conflict. Check the latest file before merging.',
-    noFileWasWrittenSaveYourProposalBefore:
-        'No file was written. Save your proposal before refreshing. Merge any changes in your code\n      editor and review again.',
+    noFileWasWrittenSaveYourProposalBefore: 'Your draft and the file on disk are unchanged.',
     fromLine: 'From line',
     downloadProposal: 'Download proposal',
     downloadFullDraft: 'Download full draft',
@@ -212,7 +219,7 @@ export default {
     keepsAllVersionsOfThisFileOnThis:
         'Keeps all versions of this file on this device until removed or browser storage is\n          cleared.',
     theProposalAndFullDraftStartFromThe:
-        'The proposal and full draft start from the loaded source. Merge external edits separately.',
+        'These downloads preserve the original versions from the conflict.',
     exportVue: 'Export Vue',
     exportCode: 'Export code',
     selectedComponent: 'Selected component',

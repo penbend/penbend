@@ -40,7 +40,7 @@ interface ProjectReview {
     changesApplied(next: Page, updates: Preview[], css?: boolean): void;
     openReviewOrExport(): void;
     review(id: string): void;
-    applied(preview: Preview, edits: NestedValues): void;
+    applied(preview: Preview, edits: NestedValues, positions?: Map<string, number>): void;
 }
 
 async function refreshUpdates(
@@ -200,7 +200,9 @@ export function useProjectReview(
     const reviewId = ref('');
     const fromExport = ref(false);
 
-    const reviewing = computed(() => page.value.nodes.find((draft) => draft.id === reviewId.value));
+    const reviewing = computed(() =>
+        completePage.value.nodes.find((draft) => draft.id === reviewId.value),
+    );
 
     const canReview = computed(() => {
         const source = baseLayer.value?.source;
@@ -300,9 +302,9 @@ export function useProjectReview(
         modal.value = 'review';
     }
 
-    function applied(preview: Preview, edits: NestedValues): void {
+    function applied(preview: Preview, edits: NestedValues, positions?: Map<string, number>): void {
         const previous = previewFor(reviewing.value!.source!)!;
-        const current = history.value.current;
+        const current = completePage.value;
         rebaseDrafts(
             current,
             reviewId.value,
@@ -311,8 +313,9 @@ export function useProjectReview(
             preview.entry!,
             preview.version,
             previous.version,
+            positions,
         );
-        history.value = { current, past: [], future: [] };
+        history.value = { current: splitReview(current), past: [], future: [] };
         childId.value = '';
         activate(preview);
         modal.value = false;

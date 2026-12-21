@@ -65,7 +65,14 @@ import { useTemplateEditing } from './interactions/useTemplateEditing';
 import LayerTree from './layers/LayerTree.vue';
 import { setGeometry } from './layers/useSelection';
 import ImpactDialog from './preview/ImpactDialog.vue';
-import { childViews, horizontalOverflow, keyFor, previewFor, previews } from './preview/session';
+import {
+    childViews,
+    horizontalOverflow,
+    keyFor,
+    previewFor,
+    previews,
+    sourceChanges,
+} from './preview/session';
 import StructureEditor from './preview/StructureEditor.vue';
 import { localCatalog } from './preview/vite';
 import CompareDrafts from './review/CompareDrafts.vue';
@@ -547,6 +554,10 @@ const canClear = computed(
 
 const hasProjectChanges = computed(() =>
     Boolean(changeDrafts.value.length || githubDrafts.value.length || pendingTheme.value),
+);
+
+const sourceChange = computed(
+    () => layer.value?.source && sourceChanges.get(keyFor(layer.value.source)),
 );
 
 const showReview = computed(
@@ -1287,7 +1298,7 @@ const {
         :canvas-name="activeCanvas.name"
         :building="commandLoading || (busy && !child)"
         :busy="busy"
-        :show-review="showReview"
+        :show-review="showReview && !sourceChange"
         :can-export="!!(layers.length || changeDrafts.length || pendingTheme)"
         :has-project-changes="hasProjectChanges"
         :react="reactActive"
@@ -1295,6 +1306,21 @@ const {
         @export="openReviewOrExport"
         @collapse="showInspector"
       />
+      <section
+        v-if="sourceChange"
+        role="status"
+      >
+        <p>{{ sourceChange.failure ? $t('lastWorkingPreview') : $t('draftPreserved') }}</p>
+        <p class="text-muted break-all">
+          {{ sourceChange.files.join(', ') }}
+        </p>
+        <ToolButton
+          v-if="!sourceChange.failure && showReview"
+          @click="review(selected)"
+        >
+          {{ $t('resolveSource') }}
+        </ToolButton>
+      </section>
       <section
         v-if="editScope && layer?.source && !multiple"
         class="inspector-switch"
@@ -1615,7 +1641,7 @@ const {
       v-if="modal === 'review' && reviewing"
       :layer="reviewing"
       :instance="canvas.reviewInstance(reviewing)"
-      :page="page"
+      :page="completePage"
       @applied="applied"
       @close="modal = fromExport ? 'export' : false"
     />

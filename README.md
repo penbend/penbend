@@ -31,7 +31,7 @@ Open the printed address and choose **Browse components**. The CLI detects a Vit
 
 Choose **New file**, draw a frame and press **Cmd/Ctrl+S**. Pick a folder and name the file. The default library is `~/Penbend`. Use **Save as** in the logo menu for a copy. Changes autosave after the first save. Files contain versioned JSON with the canvases, layers, tokens, component references and draft edits. Review them before sharing. They may contain source snippets, imagery or private design content.
 
-The home screen shows recent files and unsaved recovery drafts for this browser, address and library. Clearing browser storage removes those drafts. If a file changes externally, save a copy or reopen it. Undo history is local to the current session. A stale `.penbend.lock` file from an interrupted save should only be removed after checking that no writer is active.
+The home screen shows recent files and unsaved recovery drafts for this browser, address and library. Clearing browser storage removes those drafts. While the tab is visible, the editor picks up external saves (including MCP edits) automatically when your design is saved and you finish interacting. Undo history is local to the session and resets for canvases changed externally. If you both edit at once, use **Save a copy** to keep your draft alongside the version on disk. A stale `.penbend.lock` file from an interrupted save should only be removed after checking that no writer is active.
 
 ### Connect code
 

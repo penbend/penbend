@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createLibrary, limit } from './library.ts';
+import { createLibrary, limit, RevisionConflict } from './library.ts';
 
 import type { Connected, connections } from './connections.ts';
 
@@ -14,6 +14,7 @@ interface LocalRequest {
     path?: string;
     document?: unknown;
     revision?: string | null;
+    stamp?: string;
     id?: string;
 }
 
@@ -221,6 +222,22 @@ export async function launch({
                 return reply(200, await library.open(data.path!));
             }
 
+            if (! get && pathname === '/local/changes') {
+                // Sample before reading so a replacement during the read is detected next time.
+                const stamp = await library.stamp(data.path!);
+
+                if (stamp === data.stamp) {
+                    return reply(200, { stamp });
+                }
+
+                const opened = await library.open(data.path!);
+
+                return reply(
+                    200,
+                    opened.revision === data.revision ? { stamp } : { stamp, opened },
+                );
+            }
+
             if (! get && pathname === '/local/save') {
                 return reply(200, await library.save(data.path!, data.document, data.revision!));
             }
@@ -254,6 +271,10 @@ export async function launch({
             reply(result.error ? 422 : 200, result);
         } catch (currentError) {
             const code = (currentError as NodeJS.ErrnoException).code;
+
+            if (currentError instanceof RevisionConflict) {
+                return reply(409, { conflict: true, error: currentError.message });
+            }
 
             if (code === 'EEXIST') {
                 return reply(409, {

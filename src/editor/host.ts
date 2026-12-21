@@ -17,6 +17,7 @@ export interface EditorHost {
     revision: Ref<number>;
     status: Ref<string>;
     error: Ref<string>;
+    conflict?: Ref<boolean>;
     userId?: number;
     tools?: Component;
     review?: Component;

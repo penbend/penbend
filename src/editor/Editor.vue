@@ -792,7 +792,10 @@ const {
           class="file-error"
           role="alert"
         >
-          {{ managedFile.error.value }} <ToolButton @click="managedFile.retry">
+          {{ managedFile.error.value }} <ToolButton
+            v-if="!managedFile.conflict?.value"
+            @click="managedFile.retry"
+          >
             {{ $t('retry') }}
           </ToolButton><ToolButton @click="managedFile.saveCopy">
             {{ $t('saveACopy') }}

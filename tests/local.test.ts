@@ -17,7 +17,9 @@ test('portable files, concurrent saves and path safety', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'penbend-doc-'));
     const library = createLibrary(directory);
     const saved = await library.save('Index.penbend', design, null);
+    const stamp = await library.stamp(saved.path);
     assert.deepEqual((await library.open(saved.path)).document, design);
+    assert.equal(await library.stamp(saved.path), stamp);
     await assert.rejects(library.save(saved.path, design, null));
     const updated = { ...design, canvases: [{ ...design.canvases[0], name: 'Home' }] };
     const results = await Promise.allSettled(
@@ -30,6 +32,9 @@ test('portable files, concurrent saves and path safety', async () => {
         ),
     );
     assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+    assert.notEqual(await library.stamp(saved.path), stamp);
+    await symlink(join(directory, saved.path), join(directory, 'Alias.penbend'));
+    await assert.rejects(library.stamp('Alias.penbend'));
     await writeFile(join(directory, saved.path), 'external edit');
     await assert.rejects(library.save(saved.path, updated, saved.revision));
     assert.equal(await readFile(join(directory, saved.path), 'utf8'), 'external edit');
@@ -41,6 +46,7 @@ test('portable files, concurrent saves and path safety', async () => {
         'source.vue',
         '/tmp/oops.penbend',
     ]) {
+        await assert.rejects(library.stamp(name));
         await assert.rejects(library.save(name, design, null));
     }
 
@@ -59,8 +65,13 @@ test('local HTTP host requires matching origin and a per-launch token', async (c
     const token = html.split('=')[1];
     assert.match(token, /^[a-f0-9]{64}$/);
 
-    function post(body: object, secret = token, origin = host.url): Promise<Response> {
-        return fetch(host.url + '/local/save', {
+    function post(
+        action: string,
+        body: object,
+        secret = token,
+        origin = host.url,
+    ): Promise<Response> {
+        return fetch(host.url + '/local/' + action, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': secret, origin },
             body: JSON.stringify(body),
@@ -68,10 +79,32 @@ test('local HTTP host requires matching origin and a per-launch token', async (c
     }
 
     const data = { path: 'Example.penbend', document: design, revision: null };
-    assert.equal((await post(data, 'invalid')).status, 403);
-    assert.equal((await post(data, token, 'https://other.invalid')).status, 403);
-    assert.equal((await post(data)).status, 200);
-    assert.equal((await post(data)).status, 409);
+
+    for (const action of ['save', 'changes']) {
+        assert.equal((await post(action, data, 'invalid')).status, 403);
+        assert.equal((await post(action, data, token, 'https://other.invalid')).status, 403);
+    }
+
+    const saved = await post('save', data);
+    assert.equal(saved.status, 200);
+    const file = await saved.json();
+    assert.equal((await post('save', data)).status, 409);
+
+    const first = await (await post('changes', file)).json();
+    assert.equal(typeof first.stamp, 'string');
+    assert.deepEqual(Object.keys(first), ['stamp']);
+    const poll = { ...file, stamp: first.stamp };
+    assert.deepEqual(await (await post('changes', poll)).json(), first);
+
+    const library = createLibrary(directory);
+    const changed = { ...design, canvases: [{ ...design.canvases[0], name: 'Updated' }] };
+    const next = await library.save(file.path, changed, file.revision);
+    const latest = await (await post('changes', poll)).json();
+    assert.deepEqual(latest.opened, { ...next, document: changed });
+    assert.notEqual(latest.stamp, first.stamp);
+    const stale = await post('save', { ...file, document: design });
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).conflict, true);
     assert.equal((await fetch(host.url + '/Example.penbend')).status, 404);
     assert.equal((await fetch(host.url + '/vite-project')).status, 403);
 });

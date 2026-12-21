@@ -93,8 +93,11 @@ function valid(name: string): boolean {
     return !! name && ! name.startsWith('.') && ! /[\\/:\p{Cc}]/u.test(name);
 }
 
+export class RevisionConflict extends Error {}
+
 export interface DesignLibrary {
     list(path?: string): Promise<{ name: string; folder: boolean }[]>;
+    stamp(path: string): Promise<string>;
     open(path: string): Promise<{ path: string; revision: string; document: Portable }>;
     save(
         path: string,
@@ -170,6 +173,15 @@ export function createLibrary(root: string): DesignLibrary {
                         first.name.localeCompare(second.name),
                 );
         },
+        async stamp(path: string): Promise<string> {
+            const stat = await lstat(await file(path), { bigint: true });
+
+            if (! stat.isFile() || stat.size > limit) {
+                throw new Error('Expected a design file up to 32 MB.');
+            }
+
+            return digest([stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/'));
+        },
         async open(path: string): Promise<{ path: string; revision: string; document: Portable }> {
             const raw = await read(await file(path));
 
@@ -206,7 +218,7 @@ export function createLibrary(root: string): DesignLibrary {
 
                     try {
                         if (digest(await read(target)) !== revision) {
-                            throw new Error('Design changed on disk. Save a copy.');
+                            throw new RevisionConflict('Design changed on disk. Save a copy.');
                         }
 
                         await rename(temporary, target);

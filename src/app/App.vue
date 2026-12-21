@@ -3,7 +3,6 @@ import { Check, Folder, Save, SaveAll } from '@lucide/vue';
 import { defineAsyncComponent, onBeforeUnmount, provide, ref, shallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { reconnectProject } from '../core/document';
 import { add } from '../core/model';
 import { fileKey } from '../editor/host';
 import { fields, previews } from '../editor/preview/session';
@@ -25,7 +24,9 @@ function host(): ReturnType<typeof localFile> {
 }
 
 function choose(): void | undefined {
-    return picker.value?.show(host().file.name);
+    const name = host().file.name;
+
+    return picker.value?.show(host().conflict.value ? t('localCopyName', { name }) : name);
 }
 
 const sourceKey = 'penbend.source';
@@ -52,6 +53,9 @@ provide(fileKey, {
     },
     get status() {
         return host().status;
+    },
+    get conflict() {
+        return host().conflict;
     },
     get error() {
         return host().error;
@@ -111,18 +115,12 @@ function start(id: string): void {
 function edit(file: Opened, key?: string): void {
     const root = info.value!.root;
 
-    for (const project of info.value!.projects) {
-        if (project.aliases?.length) {
-            reconnectProject(file.document, project.aliases, project.id);
-        }
-    }
-
     if (file.path) {
         records(root).touch(file.path);
         history.replaceState(null, '', '#file=' + encodeURIComponent(file.path));
     }
 
-    holder.value = localFile(file, root, choose, key);
+    holder.value = localFile(file, root, choose, info.value!.projects, key);
 }
 
 async function open(path: string): Promise<void> {
@@ -168,9 +166,29 @@ function guard(event: BeforeUnloadEvent): void {
     }
 }
 
+function refreshFile(): void {
+    const file = holder.value;
+
+    function paused(): boolean {
+        return (
+            file !== holder.value ||
+            document.hidden ||
+            document.querySelector(':active') !== null ||
+            !! document.activeElement?.matches('input, textarea, [contenteditable="true"]')
+        );
+    }
+
+    void file?.refresh(paused);
+}
+
+const refreshTimer = window.setInterval(refreshFile, 1000);
+document.addEventListener('visibilitychange', refreshFile);
 window.addEventListener('keydown', shortcut, true);
 window.addEventListener('beforeunload', guard);
 onBeforeUnmount(() => {
+    window.clearInterval(refreshTimer);
+    document.removeEventListener('visibilitychange', refreshFile);
+    holder.value = undefined;
     window.removeEventListener('keydown', shortcut, true);
     window.removeEventListener('beforeunload', guard);
 });

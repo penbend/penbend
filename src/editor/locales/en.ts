@@ -36,6 +36,7 @@ export default {
     localNone: 'No designs in this folder',
     localSuffix: 'Saved as a .penbend file',
     localCopy: 'Save as…',
+    localCopyName: '{name} copy',
     localSave: 'Save design',
     localSubmit: 'Save',
     githubReview: 'Review GitHub changes',

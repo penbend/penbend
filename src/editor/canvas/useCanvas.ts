@@ -1,5 +1,6 @@
-import { computed, type ComputedRef, type Ref, ref, watch } from 'vue';
+import { computed, type ComputedRef, inject, type Ref, ref, watch } from 'vue';
 
+import { canvasSnapshot } from '../../core/canvasFiles';
 import { componentHeight } from '../../core/canvasSizing';
 import { detachEdits } from '../../core/metrics';
 import {
@@ -17,7 +18,9 @@ import {
     node,
     type Page,
     travel,
+    viewports,
 } from '../../core/model';
+import { fileKey } from '../host';
 import { type ComponentFocus, focusPage, mergeFocus } from '../interactions/componentFocus';
 import { useSelection } from '../layers/useSelection';
 import { componentHeights } from '../preview/session';
@@ -37,6 +40,18 @@ import {
 } from './useCanvasViewport';
 
 import type { CanvasModal, CanvasSelection, CanvasSession, CanvasTools } from './canvasSession';
+
+interface PreviewWidth {
+    width: number;
+    original: number;
+    height: number;
+    scope: string;
+}
+
+// Switching canvases remounts the editor. Keep the camera state for the
+// lifetime of the open file without writing it into the saved document.
+const fileWidths = new WeakMap<object, Map<string, Map<string, PreviewWidth>>>();
+const localSession = {};
 
 interface StylePreview {
     ids: string[];
@@ -64,6 +79,7 @@ export interface Canvas
     backFocus: () => void;
     clearBreakpoint: (key?: (typeof layoutKeys)[number]) => void;
     documentPage: ComputedRef<Page>;
+    previewWidth: (id: string, width?: number) => void;
     left: Ref<boolean>;
     right: Ref<boolean>;
     message: Ref<string>;
@@ -89,17 +105,67 @@ export function useCanvas(
     // Export and creation need unprojected values, even while editing a breakpoint.
     const basePage = computed(() => working.value ?? canvasHistory.value.current);
 
+    const owner =
+        inject(canvasSnapshot, null)?.store ?? inject(fileKey, null)?.store ?? localSession;
+    const canvases = fileWidths.get(owner) ?? new Map<string, Map<string, PreviewWidth>>();
+    fileWidths.set(owner, canvases);
+    const widths = ref(new Map<string, PreviewWidth>());
+
+    function previewWidth(id: string, width?: number): void {
+        const original = node(atBreakpoint(basePage.value, breakpoint.value), id);
+
+        if (! original || ! width) {
+            widths.value.delete(id);
+
+            return;
+        }
+
+        widths.value.set(id, {
+            width,
+            original: original.w,
+            height: original.h,
+            scope: breakpoint.value,
+        });
+    }
+
+    function previewSize(item: Layer): Layer {
+        const preset = widths.value.get(item.id);
+
+        if (
+            focus.value ||
+            ! preset ||
+            item.linked ||
+            item.parent ||
+            item.w !== preset.original ||
+            item.h !== preset.height ||
+            (! item.source && breakpoint.value !== preset.scope)
+        ) {
+            return item;
+        }
+
+        if (! item.source) {
+            return { ...item, w: preset.width };
+        }
+
+        const sizes = item.comparisonLayout ?? viewports;
+        const height = sizes.find((size) => size.w === preset.width)?.h;
+
+        return { ...item, viewportEditing: true, w: preset.width, h: height ?? item.h };
+    }
+
     const preview = ref<StylePreview>();
     const documentPage = computed(() => {
         const projected = atBreakpoint(live.value ?? basePage.value, breakpoint.value);
 
-        if (! componentHeights.size) {
+        if (! componentHeights.size && ! widths.value.size) {
             return projected;
         }
 
         return {
             ...projected,
-            nodes: projected.nodes.map((item) => componentHeight(item, componentHeights)),
+            nodes: projected.nodes.map((item) =>
+                componentHeight(previewSize(item), componentHeights),
+            ),
         };
     });
     const page = computed<Page>(() => {
@@ -173,6 +239,14 @@ export function useCanvas(
     const viewport = useCanvasViewport(session, selectionState, measurements);
     const { tx, ty, scale, fit, fitViewport } = viewport;
     const storage = useCanvasStorage({ canvasHistory, selected, pick, tool, fit, toast, reopen });
+    watch(
+        () => storage.canvases.value.active,
+        (id) => {
+            widths.value = canvases.get(id) ?? new Map();
+            canvases.set(id, widths.value);
+        },
+        { immediate: true, flush: 'sync' },
+    );
     const placement = useCanvasPlacement(session, selectionState, tools, viewport, measurements);
     const { activeSlot } = placement;
     watch(
@@ -407,6 +481,7 @@ export function useCanvas(
         activeCanvas: storage.activeCanvas,
         currentPath: targets.currentPath,
         documentPage,
+        previewWidth,
         resizing: drag.resizing,
         hug: edits.hug,
         cycleSize: edits.cycleSize,

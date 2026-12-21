@@ -5,7 +5,7 @@ import { type Viewport, viewports } from '../../core/model';
 import { InputControl, Toolbar, ToolButton } from '../../ui';
 
 const props = defineProps<{ width: number; all: boolean; single?: boolean; busy: boolean }>();
-const emit = defineEmits<{ select: [size: Viewport] }>();
+const emit = defineEmits<{ select: [size: Viewport, explicit?: boolean] }>();
 const icons = [Monitor, Tablet, Smartphone];
 
 function resize(event: Event): void {
@@ -13,7 +13,7 @@ function resize(event: Event): void {
     const width = field.valueAsNumber;
 
     if (field.validity.valid && Number.isInteger(width)) {
-        emit('select', width);
+        emit('select', width, true);
     } else {
         field.value = String(props.width);
     }

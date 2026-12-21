@@ -36,7 +36,7 @@ interface ViewportEditing {
     activeScope: ComputedRef<string>;
     fluidFrame: ComputedRef<Layer | undefined>;
     fitHeight(): void;
-    responsive(size: Viewport): void;
+    responsive(size: Viewport, explicit?: boolean): void;
     fork(): void;
     switchView(id: string): void;
     structureChanged(source: Instance, focus: string, consumedFrame?: string): void;
@@ -142,7 +142,7 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
         return root?.kind === 'frame' && root.widthMode === 'fill' ? root : undefined;
     });
 
-    function responsive(size: Viewport): void {
+    function responsive(size: Viewport, explicit = false): void {
         if (fluidFrame.value && size !== 'all') {
             const id = fluidFrame.value.id;
             const base = node(canvas.basePage.value, id);
@@ -152,6 +152,16 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
             }
 
             const scope = frameBreakpoint(size);
+
+            if (! explicit) {
+                breakpoint.value = scope;
+                canvas.previewWidth(id, size);
+                fitViewport(id);
+
+                return;
+            }
+
+            canvas.previewWidth(id);
             const currentWidth =
                 scope === 'base' ? base.w : (base.responsive?.[scope]?.w ?? base.w);
 
@@ -192,12 +202,28 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
 
         manualScope.value = undefined;
 
+        if (! explicit && ! current.linked && size !== 'all') {
+            canvas.previewWidth(current.id, size);
+            fitViewport();
+
+            return;
+        }
+
+        if (size !== 'all') {
+            canvas.previewWidth(current.id);
+        }
+
         if (
+            explicit ||
             ! current.viewportEditing ||
             (size === 'all' ? ! current.linked : current.linked || size !== current.w)
         ) {
             let id = current.id;
             change((draft) => {
+                if (size === 'all' && ! current.linked && current.viewportEditing) {
+                    setViewport(draft, current.id, current.w);
+                }
+
                 id = setViewport(draft, current.id, size);
             });
 

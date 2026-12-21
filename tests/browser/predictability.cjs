@@ -1,0 +1,177 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join, resolve } = require('node:path');
+const test = require('node:test');
+const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+
+test('common actions preserve the selection and match the rendered result', async t => {
+    const { launch } = await import('../../src/server/server.ts');
+    const { connections } = await import('../../src/server/connections.ts');
+    const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-interactions-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const root = join(dir, 'atlas');
+    await fs.cp('examples/vue/atlas', root, { recursive: true });
+    await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+    await fs.writeFile(join(root, 'src/components/Notice.vue'),
+        '<template><nav class="flex gap-4 p-4"><span>Inbox</span><span>Archive</span></nav></template>');
+    const folders = await connections(dir, [{ dir: root, writable: false }], dir, dir);
+    const server = await launch({ dir, dist: 'dist', port: 0, projects: folders.projects, folders });
+    t.after(() => server.close());
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+    t.after(() => browser.close());
+
+    async function open(t, component = false) {
+        const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        t.after(() => page.close());
+        page.setDefaultTimeout(5000);
+        const button = name => page.getByRole('button', { name, exact: true }).first();
+        const field = name => page.locator('aside.right').getByLabel(name, { exact: true }).first();
+        const row = name => page.locator('.layer-tree').getByText(name, { exact: true }).first();
+        const nav = page.frameLocator('iframe').first().locator('nav');
+        await page.goto(server.url);
+        if (component) {
+            await button('Browse components').click();
+            await button('Add Notice to canvas').click();
+            await nav.waitFor();
+            await row('nav').click();
+            await field('Gap').waitFor();
+        } else {
+            await button('New file').click();
+            await page.getByText('Start with a frame').waitFor();
+        }
+        const key = value => page.keyboard.press(value);
+        return { page, button, row, field, nav, key };
+    }
+
+    await t.test('undo and redo of a duplicate preserve editing context', async t => {
+        const { page, key, field } = await open(t);
+        await page.getByText('Start with a frame').click();
+        await field('Radius').waitFor();
+        await key('Control+d');
+        await key('Control+z');
+        assert.ok(await field('Radius').isVisible());
+        await key('Control+Shift+z');
+        await field('Radius').fill('12');
+        await key('Enter');
+        await key('Delete');
+        await key('Control+z');
+        assert.equal(await field('Radius').inputValue(), '12');
+    });
+
+    await t.test('two of three frames edit and export together', async t => {
+        const { page, key, row, field, button } = await open(t);
+        await page.getByText('Start with a frame').click();
+        await key('Control+d');
+        await key('Control+d');
+        await row('Frame copy').click();
+        await row('Frame').click({ modifiers: ['Shift'] });
+        await page.getByText('2 layers selected').waitFor();
+        await button('Export').click();
+        const template = async () => (await page.locator('.vue-source').innerText()).split('</template>')[0];
+        assert.equal((await template()).match(/class="layer/g)?.length, 2);
+        const download = page.waitForEvent('download');
+        await button('Download .vue').click();
+        const file = await download;
+        assert.equal(file.suggestedFilename(), 'Selection.vue');
+        const code = await fs.readFile(await file.path(), 'utf8');
+        assert.equal(code.trim(), (await page.locator('.vue-source').innerText()).trim());
+        await button('Whole page').click();
+        assert.equal((await template()).match(/class="layer/g)?.length, 3);
+        await key('Escape');
+        await field('W').fill('510');
+        await key('Enter');
+        await field('Radius').fill('14');
+        await key('Enter');
+        await row('Frame copy').click();
+        assert.equal(await field('W').inputValue(), '510');
+        assert.equal(await field('Radius').inputValue(), '14');
+        await row('Frame').click();
+        assert.equal(await field('Radius').inputValue(), '14');
+        await key('Control+z');
+        assert.equal(await field('Radius').inputValue(), '0');
+        await field('Radius').fill('18');
+        await key('Enter');
+        await row('Frame copy').click({ modifiers: ['Shift'] });
+        assert.equal(await field('Radius').getAttribute('placeholder'), 'Mixed');
+        assert.equal(await field('W').inputValue(), '510');
+        await key('Delete');
+        await page.getByText('2 layers selected').waitFor({ state: 'hidden' });
+        await key('Control+z');
+        await page.getByText('2 layers selected').waitFor();
+        assert.equal(await field('Radius').getAttribute('placeholder'), 'Mixed');
+    });
+
+    await t.test('previewing a preset leaves editing history alone', async t => {
+        const { page, key, field, button } = await open(t, true);
+        await button('Mobile').click();
+        await field('Gap').fill('20');
+        await key('Enter');
+        await page.frameLocator('iframe').first().locator('nav.gap-5').waitFor();
+        await button('Desktop').click();
+        await key('Control+z');
+        assert.equal(await page.locator('.viewport-bar input').inputValue(), '1440');
+        await page.frameLocator('iframe').first().locator('.gap-4').waitFor();
+        await key('Control+Shift+z');
+        await page.frameLocator('iframe').first().locator('.gap-5').waitFor();
+        await button('Mobile').click();
+        await button('All sizes').click();
+        await page.locator('.world iframe').nth(2).waitFor();
+        await key('Control+z');
+        assert.equal(await page.locator('.viewport-bar input').inputValue(), '390');
+    });
+
+    await t.test('spacing previews, keyboard nudges, reset and exact input', async t => {
+        const { page, nav, key, field, button } = await open(t, true);
+        const gap = field('Gap');
+        const handle = gap.locator('..').locator('span').first();
+        const box = await handle.boundingBox();
+        await page.mouse.move(box.x + 4, box.y + 6);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 7, box.y + 6);
+        await page.waitForFunction(() => document.querySelector('input[aria-label="Gap"]').value !== '16');
+        assert.equal(await gap.inputValue(), '20');
+        await page.frameLocator('iframe').first().locator('.gap-5').waitFor();
+        await page.mouse.up();
+        await gap.fill('');
+        await key('Enter');
+        await page.frameLocator('iframe').first().locator('.gap-4').waitFor();
+        await gap.press('ArrowUp');
+        await key('Enter');
+        await page.frameLocator('iframe').first().locator('.gap-5').waitFor();
+        await gap.fill('17');
+        await key('Enter');
+        await button('Use Inline CSS').waitFor();
+        assert.ok(Math.abs((await gap.boundingBox()).y - box.y) < 10);
+        await key('Escape');
+        assert.equal(await button('Use Inline CSS').count(), 0);
+        assert.equal(await nav.evaluate(element => getComputedStyle(element).gap), '20px');
+        assert.equal(await field('Padding').inputValue(), '16');
+        await field('Padding').fill('24');
+        await key('Enter');
+        await button('Independent padding').click();
+        await page.frameLocator('iframe').first().locator('nav.p-6').waitFor();
+        assert.equal(await field('Padding left').inputValue(), '24');
+        await field('Padding left').fill('8');
+        await key('Enter');
+        await page.frameLocator('iframe').first().locator('nav.p-6.pl-2').waitFor();
+        await button('Reset padding').click();
+        await page.frameLocator('iframe').first().locator('nav.p-4:not(.pl-2)').waitFor();
+    });
+
+    await t.test('standalone transparent components have a preview-only backdrop', async t => {
+        const { page, nav } = await open(t, true);
+        const frame = page.locator('.world iframe').first();
+        const backdrop = () => frame.evaluate(el => getComputedStyle(el).backgroundColor);
+        assert.notEqual(await backdrop(), 'rgba(0, 0, 0, 0)');
+        assert.equal(await nav.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+        await page.mouse.click(510, 210, { button: 'right' });
+        await page.getByRole('option', { name: 'Use transparent preview backdrop' }).click();
+        assert.equal(await backdrop(), 'rgba(0, 0, 0, 0)');
+    });
+
+    await t.test('empty canvas keeps a single insert guide', async t => {
+        const { page } = await open(t);
+        assert.equal(await page.locator('.tool-guide').count(), 0);
+    });
+});

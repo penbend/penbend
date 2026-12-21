@@ -10,7 +10,7 @@ async function workspace(t, react, review) {
     const { connections } = await import('../../src/server/connections.ts');
     const { createLibrary } = await import('../../src/server/library.ts');
     const { createDocument } = await import('../../src/core/document.ts');
-    const { add } = await import('../../src/core/model.ts');
+    const { add, setViewport } = await import('../../src/core/model.ts');
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-structured-'));
     const root = join(dir, 'Demo');
     const ext = react ? 'tsx' : 'vue';
@@ -68,7 +68,17 @@ async function workspace(t, react, review) {
         config,
     );
     assert.ok(preview.entry, preview.error);
-    if (!review) {
+    if (review === true) {
+        const [main, , second] = preview.entry.elements;
+        layer.source.structure = {
+            version: preview.version,
+            steps: [
+                { kind: 'up', id: second.id },
+                { kind: 'component', id: main.id, path: childPath, placement: 'inside' },
+            ],
+        };
+        setViewport(canvas, layer.id, 'all');
+    } else if (!review) {
         assert.deepEqual(preview.entry.schema.mode.options, ['short', 'long']);
     }
     const library = createLibrary(dir);
@@ -178,4 +188,59 @@ for (const framework of ['Vue', 'React']) {
         const saved = await fs.readFile(source, 'utf8');
         assert.equal(saved, base.replace('First', 'Header'));
     });
+
+    test(framework + ' invalidates partial review when its source changes', async (t) => {
+        const { page, button, source, base } = await workspace(t, framework === 'React', true);
+        const dialog = page.locator('dialog.review');
+        await button('Review layer').click();
+        await dialog.getByRole('checkbox').first().uncheck();
+        await dialog.frameLocator('iframe').getByText(/short/).waitFor();
+        const external = base.replace('First', 'New title');
+        await fs.writeFile(source, external);
+        await dialog.getByText(/Close this review and review the full draft/).waitFor();
+        assert.equal(await dialog.getByRole('button', { name: /Apply 1 change/ }).count(), 0);
+        await button('Close').click();
+        assert.equal(await fs.readFile(source, 'utf8'), external);
+    });
+
+    test(
+        framework + ' applies only a selected component insertion and retains the linked move',
+        async (t) => {
+            const { page, frame, button, source, base, shot } = await workspace(
+                t,
+                framework === 'React',
+                true,
+            );
+            const dialog = page.locator('dialog.review');
+            async function chooseInsertion() {
+                await button('Review layer').click();
+                await dialog.getByRole('checkbox').first().uncheck();
+                const preview = dialog.frameLocator('iframe');
+                await preview.getByText(/short/).waitFor();
+                assert.deepEqual(await preview.locator('main p').allTextContents(), [
+                    'First',
+                    'Second',
+                ]);
+                await dialog.locator('.diff .added').filter({ hasText: 'Info' }).first().waitFor();
+            }
+            await chooseInsertion();
+            await shot('operations');
+            await button('Cancel').click();
+            assert.equal(await fs.readFile(source, 'utf8'), base);
+            await chooseInsertion();
+            await dialog.getByRole('button', { name: /Apply 1 change/ }).click();
+            await dialog.waitFor({ state: 'detached' });
+            assert.match(await fs.readFile(source, 'utf8'), /First.*Second.*<Info/s);
+            for (const index of [0, 1, 2]) {
+                await frame(index).getByText(/short/).waitFor();
+                assert.deepEqual(await frame(index).locator('main p').allTextContents(), [
+                    'Second',
+                    'First',
+                ]);
+            }
+            await button('Review layer').click();
+            await dialog.getByRole('checkbox').first().waitFor();
+            assert.equal(await dialog.getByRole('checkbox').count(), 1);
+        },
+    );
 }

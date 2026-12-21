@@ -2,6 +2,7 @@ import { type EntrySource, type NestedValues, targets } from '../../frameworks/v
 import { keyFor } from '../preview/session.ts';
 
 import type { Layer, Page } from '../../core/model.ts';
+import type { PendingOperations } from '../review/operations.ts';
 
 export function templateConflict(page: Page, layer: Layer, draft: EntrySource): string {
     const target = layer.source;
@@ -67,6 +68,7 @@ export function rebaseDrafts(
     version?: string,
     previousVersion?: string,
     positions?: Map<string, number>,
+    pendingOperations?: PendingOperations,
 ): void {
     const reviewed = page.nodes.find((currentLayer) => currentLayer.id === layer);
     const target = reviewed?.source;
@@ -95,7 +97,11 @@ export function rebaseDrafts(
         }
 
         if (structure && JSON.stringify(source.structure) === JSON.stringify(structure)) {
-            delete source.structure;
+            if (pendingOperations && version) {
+                source.structure = { version, steps: pendingOperations.steps };
+            } else {
+                delete source.structure;
+            }
         }
 
         if (! structure && source.structure && version) {
@@ -137,7 +143,7 @@ export function rebaseDrafts(
             }
 
             if (Object.keys(pending).length) {
-                next[ids.get(id) ?? id] = pending;
+                next[pendingOperations?.ids.get(id) ?? ids.get(id) ?? id] = pending;
             }
         }
 

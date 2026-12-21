@@ -20,6 +20,7 @@ import type { Canvas } from '../canvas/useCanvas';
 import type { GitHubAccess } from '../catalog/github';
 import type { useProjectFiles } from '../catalog/useProjectFiles';
 import type { EditorHost } from '../host';
+import type { PendingOperations } from './operations';
 
 interface ProjectReview {
     completePage: ComputedRef<Page>;
@@ -40,7 +41,12 @@ interface ProjectReview {
     changesApplied(next: Page, updates: Preview[], css?: boolean): void;
     openReviewOrExport(): void;
     review(id: string): void;
-    applied(preview: Preview, edits: NestedValues, positions?: Map<string, number>): void;
+    applied(
+        preview: Preview,
+        edits: NestedValues,
+        positions?: Map<string, number>,
+        pending?: PendingOperations,
+    ): void;
 }
 
 async function refreshUpdates(
@@ -302,7 +308,12 @@ export function useProjectReview(
         modal.value = 'review';
     }
 
-    function applied(preview: Preview, edits: NestedValues, positions?: Map<string, number>): void {
+    function applied(
+        preview: Preview,
+        edits: NestedValues,
+        positions?: Map<string, number>,
+        pending?: PendingOperations,
+    ): void {
         const previous = previewFor(reviewing.value!.source!)!;
         const current = completePage.value;
         rebaseDrafts(
@@ -314,6 +325,7 @@ export function useProjectReview(
             preview.version,
             previous.version,
             positions,
+            pending,
         );
         history.value = { current: splitReview(current), past: [], future: [] };
         childId.value = '';

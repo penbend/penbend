@@ -515,9 +515,24 @@ export default {
     releaseCopies: 'Release copies',
     keepCurrentFiles: 'Keep current files',
     restoreOriginals: 'Restore originals',
-    template: 'Template ·',
-    templateChangesApplyTogetherSelectAnyAdditionalText:
-        'Template changes apply together. Select any additional text, style or prop\n              edits below.',
+    template: 'Template',
+    operations: {
+        defaults: 'Change defaults',
+        extract: 'Extract',
+        swap: 'Replace with',
+        component: 'Insert',
+        insert: 'Insert',
+        nest: 'Move inside',
+        wrap: 'Wrap',
+        duplicate: 'Duplicate',
+        remove: 'Remove',
+        up: 'Move up',
+        down: 'Move down',
+    },
+    sourceChangedSubset:
+        'Source changed. Close this review and review the full draft against the latest version.',
+    reviewDependencies:
+        'Required imports follow the selected edits. Unchecked changes stay on the canvas.',
     selectAChangeToSeeTheDiffYou:
         'Select a change to see the diff. You can download all edits from Project changes.',
     selectAChangeToPreviewIt: 'Select a change to preview it.',

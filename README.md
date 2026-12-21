@@ -45,6 +45,8 @@ Switch sources in the logo menu. Each layer remembers its source. Penbend rememb
 
 Open **Components** and insert a component or page. Edit a draft, use **Check impact** to compare pages that use the component, then open **Vue** or **React** to inspect changes. Saving a design never applies a source patch.
 
+**Review layer** lets you select individual moves, insertions and other template changes. The preview and patch include required imports. If a move needs a new wrapper, include the wrapper first. Unchecked edits stay in the draft across linked widths after you apply.
+
 For Vue and React, **Properties** reads project-local prop types, including aliases and re-exports. Expand a known object or list to edit its fields. Top-level values stay in the design. Inside a page, literal props can be reviewed and applied to the caller. Dynamic bindings stay in code. Changing a shared literal default leaves explicit caller values in place.
 
 ### Automatic previews

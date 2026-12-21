@@ -123,7 +123,6 @@ function proposedEntry(
             } // Validated by patchEntry against the literal range.
 
             if (
-                typeof value === 'object' ||
                 (site.schema?.[key]
                     ? ! accepts(site.schema[key], value)
                     : ! Object.hasOwn(site.props ?? {}, key) ||

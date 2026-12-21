@@ -45,6 +45,8 @@ Switch sources in the logo menu. Each layer remembers its source. Penbend rememb
 
 Open **Components** and insert a component or page. Edit a draft, use **Check impact** to compare pages that use the component, then open **Vue** or **React** to inspect changes. Saving a design never applies a source patch.
 
+For Vue and React, **Properties** reads project-local prop types, including aliases and re-exports. Expand a known object or list to edit its fields. Top-level values stay in the design. Inside a page, literal props can be reviewed and applied to the caller. Dynamic bindings stay in code. Changing a shared literal default leaves explicit caller values in place.
+
 ### Automatic previews
 
 Connect a trusted Vite project with its dependencies installed and insert a page or component. Penbend reads common `src/main.*` and `src/App.*` patterns and uses the project's Vite aliases. The canvas and **Check impact** share the same setup.

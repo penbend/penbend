@@ -2,6 +2,7 @@ import { babelParse, compileScript, parse } from '@vue/compiler-sfc';
 
 import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
 import { encode } from '../../core/encode.ts';
+import { type LiteralRange, literalValue } from '../shared/literal.ts';
 import { itemProperty, repetition, type Repetition } from '../shared/repetition.ts';
 import { type EntrySource, type Site, targets } from './nested.ts';
 import { slotOutlets } from './slotOutlets.ts';
@@ -407,7 +408,39 @@ export function instrumentEntry(
                         currentAttribute.type === 7 && currentAttribute.exp?.type === 4
                             ? currentAttribute.exp.content.trim()
                             : '';
+                    let literal;
+                    let ranges: LiteralRange[] | undefined;
+
+                    if (
+                        /^[{[]/.test(value) &&
+                        currentAttribute.type === 7 &&
+                        ! currentAttribute.modifiers.length
+                    ) {
+                        try {
+                            const expression = babelParse('(' + value + ')').program.body[0];
+
+                            if (expression?.type === 'ExpressionStatement') {
+                                const offset = currentAttribute.loc.source.indexOf(value);
+                                const positions: LiteralRange[] = [];
+                                literal = literalValue(expression.expression, positions);
+
+                                if (offset >= 0) {
+                                    // The parser sees an extra opening parenthesis.
+                                    const start = currentAttribute.loc.start.offset + offset - 1;
+                                    ranges = positions.map((range) => ({
+                                        path: range.path,
+                                        start: start + range.start,
+                                        end: start + range.end,
+                                    }));
+                                }
+                            }
+                        } catch {
+                            // A dynamic binding remains controlled by the component.
+                        }
+                    }
+
                     const locked =
+                        literal === undefined &&
                         currentAttribute.type === 7 &&
                         (!! currentAttribute.modifiers.length ||
                             ! /^(?:true|false|-?\d+(?:\.\d+)?|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")$/.test(
@@ -416,6 +449,7 @@ export function instrumentEntry(
                     site.attrs.push({
                         key,
                         raw,
+                        ...(typeof literal === 'object' ? { literal, ranges } : {}),
                         locked,
                         start: currentAttribute.loc.start.offset,
                         end: currentAttribute.loc.end.offset,

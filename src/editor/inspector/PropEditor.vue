@@ -3,6 +3,7 @@ import { FolderOpen, RotateCcw } from '@lucide/vue';
 import { computed, ref, shallowRef } from 'vue';
 
 import { editInstance, editItemLabel, editSlot, templateId } from '../../core/instanceChanges';
+import { accepts, type PropShape } from '../../core/propShape';
 import { activeBreakpoint } from '../../core/utilities';
 import { targets } from '../../frameworks/vue/nested';
 import { InputControl, MetricField, SelectControl, ToolButton } from '../../ui';
@@ -19,6 +20,7 @@ import {
     slotInitial,
 } from '../preview/session';
 import BoxModel from './_BoxModel.vue';
+import StructuredProp from './_StructuredProp.vue';
 import ElementEditor from './ElementEditor.vue';
 
 import type { Instance, PropValue } from '../../core/model';
@@ -173,6 +175,33 @@ const targetSite = computed(() =>
 );
 const schema = computed(() => (props.child ? targetSite.value?.schema : entry.value?.schema));
 
+function supported(shape: PropShape): boolean {
+    if (shape.kind === 'array') {
+        return !! shape.item && supported(shape.item);
+    }
+
+    if (shape.kind === 'object') {
+        const members = Object.values(shape.members ?? {});
+
+        return members.length > 0 && members.every(supported);
+    }
+
+    return shape.kind !== 'unknown';
+}
+
+const structured = computed(() =>
+    Object.entries(schema.value ?? {}).flatMap(([name, shape]) => {
+        if (shape.kind !== 'object' && shape.kind !== 'array') {
+            return [];
+        }
+
+        const attribute = targetSite.value?.attrs.find((item) => item.key === name);
+        const initial = attribute?.literal ?? shape.initial;
+        const locked = !! attribute?.locked || (!! attribute && ! accepts(shape, attribute.literal));
+
+        return [{ name, shape, initial, locked, supported: supported(shape) }];
+    }),
+);
 const unresolved = computed(() =>
     Object.entries(schema.value ?? {})
         .filter(
@@ -471,6 +500,43 @@ function edit(field: Field, event: Event): void {
         </ToolButton>
       </div>
       <template v-if="!stale">
+        <details
+          v-for="field in structured"
+          :key="field.name"
+          class="min-w-0"
+        >
+          <summary class="cursor-pointer py-1">
+            {{ field.name }}{{ field.shape.required ? ' *' : '' }}
+          </summary>
+          <p
+            v-if="field.locked || !field.supported"
+            class="muted"
+          >
+            {{ field.locked ? $t('dynamicInputs') : $t('unsupportedShape') }}
+          </p>
+          <template v-if="!field.locked && field.supported">
+            <div class="row justify-end">
+              <span
+                v-if="!child"
+                class="muted grow"
+              >{{ $t('instanceSample') }}</span>
+              <ToolButton
+                variant="icon"
+                :tooltip="$t('reset') + ' ' + field.name"
+                :disabled="!(field.name in values)"
+                @click="update(field.name)"
+              >
+                <RotateCcw />
+              </ToolButton>
+            </div>
+            <StructuredProp
+              :shape="field.shape"
+              :value="values[field.name] ?? field.initial"
+              :label="field.name"
+              @edit="update(field.name,$event)"
+            />
+          </template>
+        </details>
         <p
           v-if="unresolved.length"
           class="muted break-words"

@@ -46,7 +46,8 @@ const groups = targets(entry).flatMap((site) => {
         const supported =
             !! site.element ||
             (key === '$text' && !! site.slotText) ||
-            site.props?.[key] === typeof value;
+            site.props?.[key] === typeof value ||
+            (typeof value === 'object' && !! site.schema?.[key]);
         const unsupportedReason = supported ? '' : 'Export only';
         const changed = patchEntry(entry, { [site.id]: { [key]: value } }).changes.length > 0;
         const utility = site.element?.classes?.fields.find((utility) => utility.key === key);

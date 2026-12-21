@@ -1,4 +1,5 @@
 import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
+import { type LiteralRange, literalValue } from '../shared/literal.ts';
 import { itemProperty, repetition, type Repetition } from '../shared/repetition.ts';
 import { type EntrySource, type Site, type TextSource } from '../vue/nested.ts';
 import { inspectReact, primitive } from './inspect.ts';
@@ -336,12 +337,12 @@ function scan(
             currentAttributes.set(key, currentAttribute);
 
             if (! native) {
+                const ranges: LiteralRange[] = [];
+                const literal = literalValue(attribute(currentAttribute), ranges);
                 const locked =
-                    ! editableProp(key) ||
-                    (!! currentAttribute.value &&
-                        primitive(attribute(currentAttribute)) === undefined);
+                    ! editableProp(key) || (!! currentAttribute.value && literal === undefined);
 
-                if (! locked) {
+                if (! locked && typeof literal !== 'object') {
                     const value = currentAttribute.value
                         ? primitive(attribute(currentAttribute))
                         : true;
@@ -357,6 +358,7 @@ function scan(
                 site.attrs.push({
                     key,
                     raw: key,
+                    ...(typeof literal === 'object' ? { literal, ranges } : {}),
                     start: currentAttribute.start!,
                     end: currentAttribute.end!,
                     locked,

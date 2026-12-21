@@ -1,10 +1,11 @@
 import { type StaticStyle, styleEdit } from '../../core/elementStyle.ts';
 import { encode } from '../../core/encode.ts';
+import { accepts, type PropSchema } from '../../core/propShape.ts';
 import { type ClassList, replaceUtilities, splitEdits } from '../../core/utilities.ts';
 import { type JSXSite, reactEdits } from '../react/patch.ts';
+import { literalEdits, type LiteralRange } from '../shared/literal.ts';
 
 import type { PropValue } from '../../core/model';
-import type { PropSchema } from '../../core/propShape.ts';
 
 export type NestedValues = Record<string, Record<string, PropValue>>;
 
@@ -47,7 +48,15 @@ export interface Site {
     line: number;
     start: number;
     insert: number;
-    attrs: { key: string; raw: string; locked: boolean; start: number; end: number }[];
+    attrs: {
+        key: string;
+        raw: string;
+        locked: boolean;
+        literal?: PropValue;
+        ranges?: LiteralRange[];
+        start: number;
+        end: number;
+    }[];
 }
 
 export interface EntrySource {
@@ -116,6 +125,54 @@ export function patchEntry(
                 ? JSON.stringify(value)
                 : encode(value).replaceAll('{', '&#123;').replaceAll('}', '&#125;');
             edits.push({ start: target.start, end: target.end, text });
+        }
+
+        if (! site.element) {
+            for (const [key, value] of Object.entries(changesForSite)) {
+                if (typeof value !== 'object') {
+                    continue;
+                }
+
+                const field = site.schema?.[key];
+                const attribute = site.attrs.find((item) => item.key === key);
+
+                if (
+                    ! field ||
+                    ! accepts(field, value) ||
+                    attribute?.locked ||
+                    (attribute && attribute.literal === undefined)
+                ) {
+                    throw new Error('Cannot replace a dynamic or unsupported object prop.');
+                }
+
+                if (attribute?.ranges && attribute.literal !== undefined) {
+                    edits.push(
+                        ...literalEdits(
+                            source,
+                            attribute.ranges,
+                            attribute.literal,
+                            value,
+                            entry.framework === 'react',
+                        ),
+                    );
+                    delete changesForSite[key];
+
+                    continue;
+                }
+
+                const raw = attribute?.raw ?? key;
+                const json = JSON.stringify(value).replaceAll('<', '\\u003c');
+                const text =
+                    entry.framework === 'react'
+                        ? raw + '={' + json + '}'
+                        : ':' + raw + '="' + encode(json) + '"';
+                edits.push(
+                    attribute
+                        ? { ...attribute, text }
+                        : { start: site.insert, end: site.insert, text: ' ' + text },
+                );
+                delete changesForSite[key];
+            }
         }
 
         if (entry.framework === 'react') {

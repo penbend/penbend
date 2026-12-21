@@ -92,6 +92,7 @@ export interface Canvas
 
 export function useCanvas(
     duplicateChild: () => void,
+    removeChild: () => void,
     reopen: () => void,
     dropFrame: () => boolean,
 ): Canvas {
@@ -280,6 +281,7 @@ export function useCanvas(
     const drag = useDrag(gestureOptions, gestures, dropFrame);
     useKeyboard(session, selectionState, tools, edits, targets, pointer, {
         duplicateChild,
+        removeChild,
         undo,
         fit,
         exitFocus: backFocus,

@@ -10,6 +10,7 @@ import type { CanvasHover } from './useHover';
 
 interface KeyboardActions {
     duplicateChild: () => void;
+    removeChild: () => void;
     undo: (step: -1 | 1) => void;
     fit: () => void;
     exitFocus: () => void;
@@ -23,7 +24,7 @@ export function useKeyboard(
     { duplicate, order, remove, textEdit }: CanvasEdits,
     { point, currentPath, altKey, deepKey }: CanvasHover,
     { interacting, cancelDrag, refresh }: CanvasCapture,
-    { duplicateChild, undo, fit, exitFocus, clearToast }: KeyboardActions,
+    { duplicateChild, removeChild, undo, fit, exitFocus, clearToast }: KeyboardActions,
 ): void {
     function selectSibling(event: KeyboardEvent): boolean {
         if (
@@ -235,7 +236,18 @@ export function useKeyboard(
                 return;
             }
 
-            if (key === 'delete' || key === 'backspace' || key.startsWith('arrow')) {
+            if (key === 'delete' || key === 'backspace') {
+                event.preventDefault();
+
+                // Removing a layer selects its parent. A held key must not remove that too.
+                if (! event.repeat) {
+                    removeChild();
+                }
+
+                return;
+            }
+
+            if (key.startsWith('arrow')) {
                 event.preventDefault();
 
                 return;

@@ -542,6 +542,30 @@ for (const framework of ['Vue', 'React']) {
         await frame(0).getByText('Second').waitFor();
     });
 
+    for (const key of ['Delete', 'Backspace']) {
+        test(framework + ' ' + key + ' removes only the selected layer of a connected page', async (t) => {
+            const { page, frame, source, base } = await workspace(t, framework === 'React', 'heading');
+            const layers = frame(0).locator('main > *');
+            const tags = () => layers.evaluateAll((nodes) => nodes.map((node) => node.localName));
+            const paragraph = page.locator('.layer-tree button.item').filter({ hasText: 'short' }).last();
+            await paragraph.click();
+            await page.keyboard.press(key);
+            await frame(0).getByText('short').waitFor({ state: 'detached' });
+            assert.deepEqual(await tags(), ['h1', 'span']);
+
+            // The parent is selected now. It is the root of the page, so it stays.
+            await page.keyboard.press(key);
+            await page.getByText('Select a movable layer in a Local Vite template to remove it.').waitFor();
+            assert.deepEqual(await tags(), ['h1', 'span']);
+            assert.equal(await page.locator('.world iframe').count(), 1);
+
+            await page.keyboard.press('ControlOrMeta+z');
+            await frame(0).getByText('short').waitFor();
+            assert.deepEqual(await tags(), ['h1', 'p', 'span']);
+            assert.equal(await fs.readFile(source, 'utf8'), base);
+        });
+    }
+
     test(framework + ' keeps component focus aligned with the preview width', async (t) => {
         const { page, button } = await workspace(t, framework === 'React', 'usage');
         await page.emulateMedia({ reducedMotion: 'reduce' });

@@ -53,7 +53,7 @@ export function useEditor(
         void listConflicts().catch(() => {});
     }
 
-    const canvas = useCanvas(duplicateChild, reopen, finishFrameDrop);
+    const canvas = useCanvas(duplicateChild, removeChild, reopen, finishFrameDrop);
     const renderPage = useComponentPreview(canvas);
     useProjectFonts(canvas.layer, renderPage);
     const templateEditing = useTemplateEditing(canvas, (source, focusId, consumedFrame) =>
@@ -105,6 +105,16 @@ export function useEditor(
         }
 
         void run({ kind: 'duplicate', id: site.value.id });
+    }
+
+    function removeChild(): void {
+        if (! site.value || ! destinations.value?.parent) {
+            toast('Select a movable layer in a Local Vite template to remove it.');
+
+            return;
+        }
+
+        void run({ kind: 'remove', id: site.value.id });
     }
 
     const frameDrop = computed(

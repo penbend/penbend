@@ -55,9 +55,13 @@ export const horizontalOverflow = shallowReactive(new Set<string>());
 export const childViews = shallowReactive(new Map<string, ChildView[]>());
 
 const layoutUtilities = new Set(
-    'flex grid block inline hidden relative absolute sticky fixed contents container group peer grow shrink truncate isolate'.split(
-        ' ',
-    ),
+    [
+        'flex grid block inline hidden relative absolute sticky static fixed contents container group peer',
+        'grow shrink truncate isolate visible invisible collapse table transform transition resize filter',
+        'uppercase lowercase capitalize italic underline overline antialiased outline',
+    ]
+        .join(' ')
+        .split(' '),
 );
 const utilityPrefixes = new Set(
     [

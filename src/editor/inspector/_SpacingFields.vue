@@ -35,6 +35,14 @@ function display(side: Side): string {
     return String(props.values[key] ?? props.styleValues[key] ?? '0px');
 }
 
+function pixels(side: Side): number {
+    // A drag can start before the preview reports a just-entered pixel value.
+    const value = display(side);
+    const measured = props.styleValues[property(side)];
+
+    return parseFloat(value.endsWith('px') ? value : (measured ?? '')) || 0;
+}
+
 function expression(side: Side): string | undefined {
     return metricLabel(props.design?.source[property(side)]);
 }
@@ -68,9 +76,7 @@ function marginText(side: Side, live?: number): string {
         return live + 'px';
     }
 
-    const measured = props.design && props.styleValues[property(side)];
-
-    return typing.value?.side === side ? typing.value.value : (measured ?? display(side));
+    return typing.value?.side === side ? typing.value.value : display(side);
 }
 
 function cancel(side: Side, event: KeyboardEvent): void {
@@ -127,7 +133,7 @@ function nudge(side: Side, event: KeyboardEvent): void {
         <MetricField
           :label="$t(kind) + (separate ? ' ' + side : '')"
           :short="separate ? side[0].toUpperCase() + side.slice(1) : undefined"
-          :value="parseFloat(styleValues[property(side)] ?? display(side)) || 0"
+          :value="pixels(side)"
           :expression="expression(side)"
           :inherited="design?.inherited.has(property(side)) || design?.inherited.has(kind)"
           :min="margin ? -9999.99 : 0"

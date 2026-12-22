@@ -254,6 +254,13 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     const page = await browser.newPage({viewport: {width: 1440, height: 980}});
     page.setDefaultTimeout(15000);
     const button = name => page.getByRole('button', {name, exact:true});
+    await page.addInitScript(() => {
+        window.addEventListener('message', event => {
+            if (window.pauseMeasurements && event.data?.preview && event.data.sites) {
+                event.stopImmediatePropagation();
+            }
+        }, true);
+    });
     await page.goto(server.url);
     await button('Browse components').click();
     await button('Add Sidebar to canvas').click();
@@ -298,9 +305,9 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     await button('Independent margin').click();
     const marginInput = label('Margin left');
     const marginLabel = marginInput.locator('..').locator('span');
-    const marginBox = await marginLabel.boundingBox();
     const dragMargin = async distance => {
-        await page.mouse.move(marginBox.x + 5, marginBox.y + 6);
+        await marginLabel.hover({ position: { x: 5, y: 6 } });
+        const marginBox = await marginLabel.boundingBox();
         await page.mouse.down();
         await page.mouse.move(marginBox.x + 5 + distance, marginBox.y + 6, { steps: 4 });
     };
@@ -313,11 +320,15 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     await page.mouse.up();
     await page.waitForFunction(() => document.querySelector('input[aria-label="Margin left"]')?.value === '0px');
 
+    // Drag before the iframe reports the typed margin back to the inspector.
+    await page.evaluate(() => window.pauseMeasurements = true);
     await marginInput.fill('-2.5px');
     await marginInput.press('Enter');
     await marginPreview('-2.5px');
+    assert.equal(await marginInput.inputValue(), '-2.5px');
     await dragMargin(10);
     await page.mouse.up();
+    await page.evaluate(() => window.pauseMeasurements = false);
     await marginPreview('7.5px');
     await page.keyboard.press('ControlOrMeta+z');
     await marginPreview('-2.5px');

@@ -43,9 +43,9 @@ npm start -- --files ~/Designs --project ~/Code/shop --css src/style.css --write
 
 Switch sources in the logo menu. Each layer remembers its source. Penbend remembers trusted folders per design library in `~/.penbend/libraries`. Normal launches restore them read-only. With explicit `--project` arguments, only those folders are loaded at startup. Use **Relink folder** on Home after moving a checkout to keep existing design references. **Forget folder** removes a connection and leaves the project and designs on disk. A CLI argument or launching inside that project can add it again. The optional `--css` and `--write` switches apply to the preceding project. The example above allows reviewed edits in shop and keeps ui read-only.
 
-Open **Components** and insert a component or page. Edit a draft, use **Check impact** to compare pages that use the component, then open **Vue** or **React** to inspect changes. Saving a design never applies a source patch.
+Open **Components** and insert a component or page. Edit a draft, use **Check impact** to compare pages that use the component, then open **Review** to inspect changes. Saving a design never applies a source patch.
 
-**Review layer** lets you select individual moves, insertions and other template changes. The preview and patch include required imports. If a move needs a new wrapper, include the wrapper first. Unchecked edits stay in the draft across linked widths after you apply.
+**Review** lets you select individual styles, moves, insertions and other template changes in each file. The preview and patch include required imports. If a move needs a new wrapper, include the wrapper first. Unchecked edits stay in the draft across linked widths after you apply.
 
 For Vue and React, **Properties** reads project-local prop types, including aliases and re-exports. Expand a known object or list to edit its fields. Top-level values stay in the design. Inside a page, literal props can be reviewed and applied to the caller. Dynamic bindings stay in code. Changing a shared literal default leaves explicit caller values in place.
 

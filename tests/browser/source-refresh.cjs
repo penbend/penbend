@@ -108,7 +108,7 @@ for (const framework of ['Vue', 'React']) {
         const save = frame(0).locator('button#save');
         const color = () => save.evaluate(node => getComputedStyle(node).color);
         assert.equal(await color(), 'rgb(255, 0, 0)');
-        await button('Review').click();
+        await page.locator('aside.right header').getByRole('button', { name: /^Review(?: \d+)?$/ }).click();
         const project = page.locator('dialog.project-changes');
         await project.locator('iframe').first().waitFor();
         const replacement = code.replace('id="save">Save', 'id="delete">Delete');
@@ -213,7 +213,7 @@ for (const framework of ['Vue', 'React']) {
             const review = button('Review latest source');
             const edit = (replacement) => fs.writeFile(source, replacement);
             const disk = () => fs.readFile(source, 'utf8');
-            await button('Review').click();
+            await page.locator('aside.right header').getByRole('button', { name: /^Review(?: \d+)?$/ }).click();
             const project = page.locator('dialog.project-changes');
             await project.locator('iframe').first().waitFor();
             await edit(code.replace('Welcome', 'Their title'));

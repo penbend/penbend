@@ -4,8 +4,8 @@ import {
     patchEntry,
     targets,
 } from '../../frameworks/shared/nested';
-import { type Step, templateDiff } from '../../frameworks/shared/structure';
-import { buildVariant, type Proposal, reviewVite } from '../preview/vite';
+import { type Step } from '../../frameworks/shared/structure';
+import { buildVariant, type Proposal } from '../preview/vite';
 import { type OperationPlan, splitOperations } from './operations';
 
 import type { Preview } from '../preview/session';
@@ -14,8 +14,7 @@ export interface PartialReview {
     plan: OperationPlan;
     subset: EntrySource;
     proposal: Proposal;
-    changes: ReturnType<typeof templateDiff>;
-    doc: string;
+    expected: string;
 }
 
 export async function reviewOperations(
@@ -77,13 +76,11 @@ export async function reviewOperations(
         structure: selection && { ...selection, reviewed: draft.version },
     };
     const patch = patchEntry(subset, edits);
-    const visual = await reviewVite(base, proposal, patch.code);
 
     return {
         plan,
         subset,
-        changes: templateDiff(base.entry!.source, patch.code),
-        proposal: { ...proposal, fingerprint: visual.fingerprint },
-        doc: visual.doc,
+        expected: patch.code,
+        proposal,
     };
 }

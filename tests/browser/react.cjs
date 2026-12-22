@@ -141,7 +141,7 @@ async function editNestedTitle(t, { compiler }) {
         assert.ok(await originalCard.evaluate(el => el.isConnected));
         await page.frameLocator('iframe').first().getByText('Colour studies').waitFor();
         await shot('react-page');
-        await button('Review').click();
+        await page.locator('aside.right header').getByRole('button', { name: /^Review(?: \d+)?$/ }).click();
         const review = page.locator('.project-changes');
         await review.frameLocator('iframe').first().getByText('Design workshop').waitFor();
         await shot('react-review');
@@ -152,11 +152,11 @@ async function editNestedTitle(t, { compiler }) {
         assert.equal(await fs.readFile(file, 'utf8'), original);
         assert.equal(await fs.readFile(config, 'utf8'), originalConfig);
         if (compiler) {
-            assert.equal(await button('Apply 1 file').count(), 0);
+            assert.equal(await page.locator('dialog.project-changes').getByRole('button', { name: /^Apply \d+ changes? to [^/]+\.(?:vue|tsx|jsx)$/ }).count(), 0);
             return;
         }
         await button('Show preview').click();
-        await button('Apply 1 file').click();
+        await page.locator('dialog.project-changes').getByRole('button', { name: /^Apply \d+ changes? to [^/]+\.(?:vue|tsx|jsx)$/ }).click();
         assert.equal(await fs.readFile(file, 'utf8'), original);
         await button('Confirm update').click();
         await button('Confirm update').waitFor({ state: 'detached' });

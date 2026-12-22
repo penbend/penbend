@@ -77,6 +77,7 @@ const {
     githubDrafts,
     pendingTheme,
     canReview,
+    count,
     reactActive,
     openReviewOrExport,
     review,
@@ -164,11 +165,10 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
       :actions="componentActions"
       :building="commandLoading || (busy && !child)"
       :busy="busy"
-      :show-review="showReview && !sourceChange"
+      :count="count"
       :can-export="!!(layers.length || changeDrafts.length || pendingTheme)"
       :has-project-changes="hasProjectChanges"
       :react="reactActive"
-      @review="review(selected)"
       @export="openReviewOrExport"
       @collapse="showInspector"
     />

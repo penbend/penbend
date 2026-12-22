@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { editInstance } from '../../core/instanceChanges';
 import { forExport, node } from '../../core/model';
@@ -15,6 +16,7 @@ import ReviewColors from './ReviewColors.vue';
 import type { Variant } from '../../core/model';
 import type { EditorSession } from '../useEditor';
 
+const { t } = useI18n();
 const { editor } = defineProps<{ editor: EditorSession }>();
 const {
     canvas,
@@ -56,7 +58,7 @@ const {
     themeId,
     initialReview,
     reviewing,
-    fromExport,
+    recoveryEdits,
     reactActive,
     synced,
     colorsApplied,
@@ -98,7 +100,7 @@ function importColor(name: string, value: string): void {
     library.value = false;
     tokenFilter.value = '';
     openTab('Theme');
-    toast('Copied --' + key + ' to ' + activeCanvas.value.name);
+    toast(t('copiedToken', { key, name: activeCanvas.value.name }));
 }
 
 function goToDraft(id: string): void {
@@ -113,7 +115,7 @@ function startExploration(name: string): void {
         id = createExploration(draft, selected.value, name).id;
     });
     goToDraft(id);
-    toast('Created ' + name + ' as an independent draft.');
+    toast(t('createdDraft', { name }));
 }
 
 function useVariant(variant: Variant): void {
@@ -228,10 +230,11 @@ function useVariant(variant: Variant): void {
   <ReviewChanges
     v-if="modal === 'review' && reviewing"
     :layer="reviewing"
+    :edits="recoveryEdits"
     :instance="canvas.reviewInstance(reviewing)"
     :page="completePage"
     @applied="applied"
-    @close="modal = fromExport ? 'export' : false"
+    @close="modal = false"
   />
   <ExportDialog
     v-if="modal === 'export'"

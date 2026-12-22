@@ -3,9 +3,9 @@ import { Diamond, Download, File, Files, X } from '@lucide/vue';
 import { computed, ref, shallowRef, watch } from 'vue';
 
 import { copy, type Layer, type Page } from '../../core/model';
-import { projectTheme, reviewColors } from '../../core/theme';
+import { reviewColors } from '../../core/theme';
 import { isReact } from '../../frameworks/adapter';
-import { patchEntry } from '../../frameworks/shared/nested';
+import { type NestedValues, patchEntry } from '../../frameworks/shared/nested';
 import { createdComponents } from '../../frameworks/shared/structure';
 import {
     ColorSwatch,
@@ -17,8 +17,11 @@ import {
 } from '../controls';
 import { newFonts } from '../fonts/project';
 import { keyFor, previewFor, previews, sourceChanges } from '../preview/session';
-import { type ChangeInput, combineDrafts } from '../preview/vite';
+import { type ChangeInput, combineDrafts, ReviewConflict } from '../preview/vite';
+import { choices, type ReviewChoices, themeFor } from './choices';
 import ImpactFrame from './ImpactFrame.vue';
+import { rebaseOperations } from './operations';
+import { type PartialReview, reviewOperations } from './partialReview';
 import { rebaseDrafts, templateConflict } from './rebase';
 
 import type { Preview } from '../preview/session';
@@ -34,11 +37,24 @@ const props = defineProps<{
 const emit = defineEmits<{
     close: [];
     export: [];
-    review: [id: string];
+    review: [id: string, edits: NestedValues];
     applied: [page: Page, updates: Preview[], css: boolean];
 }>();
 
-function prepare(layer: Layer): { input?: ChangeInput; reason?: string } {
+const excluded = ref<Record<string, string[]>>({});
+
+interface Option {
+    input?: ChangeInput;
+    reason?: string;
+    changes?: ReviewChoices;
+}
+
+function toggle(layer: string, id: string): void {
+    const list = excluded.value[layer] ?? [];
+    excluded.value[layer] = list.includes(id) ? list.filter((key) => key !== id) : [...list, id];
+}
+
+function prepare(layer: Layer): Option {
     const source = layer.source!;
     const base = previews.get(keyFor(source));
     const draft = previewFor(source);
@@ -52,14 +68,16 @@ function prepare(layer: Layer): { input?: ChangeInput; reason?: string } {
     }
 
     try {
-        const edits = source.nested ?? {};
+        const changes = choices(layer, excluded.value[layer.id]);
+        const edits = changes.edits;
         const expected = patchEntry(draft.entry, edits).code;
 
-        if (expected === base.entry?.source) {
+        if (! changes.items.length) {
             return { reason: 'No source changes.' };
         }
 
         return {
+            changes,
             input: {
                 base,
                 expected,
@@ -108,26 +126,26 @@ const selection = ref(
 );
 const selected = computed(() =>
     groups.value.flatMap((file, index) =>
-        file.options.filter((option) => option.layer.id === selection.value[index] && option.input),
+        file.options.filter(
+            (option) => option.layer.id === selection.value[index] && option.changes?.count,
+        ),
     ),
 );
 const project = computed(
     () => selected.value[0]?.layer.source?.vite ?? props.drafts[0]?.source?.vite,
 );
-const theme = computed(() => {
-    const active = [...previews.values()].filter(
-        (preview) => preview.source.vite === project.value,
-    );
-
-    return projectTheme(active).theme;
-});
+const theme = computed(() => themeFor(project.value));
 const overrides = computed(() => props.page.viteTokens?.[project.value ?? ''] ?? {});
 const colors = computed(() => (theme.value ? reviewColors(theme.value, overrides.value) : []));
 const selectedTokens = ref(
     colors.value.filter((color) => ! color.reason).map((color) => color.name),
 );
 const fonts = computed(() => [
-    ...new Set(selected.value.flatMap((option) => newFonts(option.layer.source))),
+    ...new Set(
+        selected.value.flatMap((option) =>
+            newFonts({ ...option.layer.source!, nested: option.changes!.edits }),
+        ),
+    ),
 ]);
 const importFonts = ref(true);
 const themeProposal = computed(() => {
@@ -155,10 +173,24 @@ const total = computed(
         selected.value.length +
         Number(!! themeProposal.value) +
         new Set(
-            selected.value.flatMap((option) =>
-                createdComponents(option.layer.source?.structure).map((file) => file.path),
-            ),
+            selected.value.flatMap(({ layer, changes }) => {
+                const structure = layer.source?.structure;
+
+                if (! structure || ! changes) {
+                    return [];
+                }
+
+                const steps = changes.checked.map((index) => structure.steps[index]);
+
+                return createdComponents({ ...structure, steps }).map((file) => file.path);
+            }),
         ).size,
+);
+const changeCount = computed(
+    () =>
+        selected.value.reduce((sum, option) => sum + option.changes!.count, 0) +
+        Object.keys(themeProposal.value?.edits ?? {}).length +
+        Number(!! themeProposal.value?.fonts?.length),
 );
 const showCSS = ref(false);
 const confirming = ref(false);
@@ -183,7 +215,12 @@ const blocked = computed(() => {
 const stale = computed(
     () => selected.value.find(({ layer }) => sourceChanges.has(keyFor(layer.source!)))?.layer,
 );
-const result = shallowRef<Awaited<ReturnType<typeof combineDrafts>>>();
+const result = shallowRef<
+    Awaited<ReturnType<typeof combineDrafts>> & {
+        inputs: ChangeInput[];
+        subsets: (PartialReview | undefined)[];
+    }
+>();
 const retry = ref(0);
 const error = ref('');
 const activePath = ref<string>();
@@ -202,30 +239,20 @@ function originalWidth(index: number): number {
 }
 
 const widths = computed(() => [...new Set([originalWidth(index.value), 390, 768, 1440])]);
-const includesDrawing = computed(() =>
-    selected.value.some((option) => createdComponents(option.layer.source?.structure).length),
-);
-const single = computed(
-    () =>
-        props.drafts.length === 1 &&
-        !! selected.value.length &&
-        ! includesDrawing.value &&
-        ! fonts.value.length &&
-        ! Object.keys(overrides.value).length,
-);
-const canApply = computed(
-    () =>
-        result.value?.writable &&
-        (!! result.value.stylesheet ||
-            selected.value.length > 1 ||
-            includesDrawing.value ||
-            !! props.initial ||
-            !! selected.value[0]?.layer.definitionVersion),
-);
+const canApply = computed(() => result.value?.writable);
+const partial = computed(() => selected.value.some((option) => option.changes?.partial));
 const fileCount = computed(() => {
     const count = (result.value?.files.length ?? 0) + Number(!! result.value?.stylesheet);
 
     return count + (count === 1 ? ' file' : ' files');
+});
+
+const destination = computed(() => {
+    if (result.value?.files.length === 1 && ! result.value.stylesheet) {
+        return result.value.files[0].path.split('/').at(-1);
+    }
+
+    return fileCount.value;
 });
 
 function showFile(index?: number): void {
@@ -282,7 +309,36 @@ watch(
         const timer = window.setTimeout(
             async () => {
                 try {
-                    const items = drafts.map((draft) => draft.input!);
+                    const items: ChangeInput[] = [];
+                    const subsets: (PartialReview | undefined)[] = [];
+
+                    for (const { layer, input, changes } of drafts) {
+                        if (signal.aborted) {
+                            return;
+                        }
+
+                        if (! changes!.partial) {
+                            items.push(input!);
+                            subsets.push(undefined);
+                            continue;
+                        }
+
+                        const source = layer.source!;
+                        const subset = await reviewOperations(
+                            input!.base,
+                            previewFor(source)!.entry!,
+                            source.structure!.steps,
+                            changes!.checked,
+                            changes!.edits,
+                        );
+                        items.push({
+                            base: input!.base,
+                            proposal: subset.proposal,
+                            expected: subset.expected,
+                        });
+                        subsets.push(subset);
+                    }
+
                     const plan = await combineDrafts(items, undefined, theme, signal);
 
                     if (signal.aborted) {
@@ -306,7 +362,7 @@ watch(
                         showCSS.value = false;
                     }
 
-                    result.value = plan;
+                    result.value = { ...plan, inputs: items, subsets };
                 } catch (currentError) {
                     if (! signal.aborted) {
                         error.value = String(currentError);
@@ -343,19 +399,26 @@ async function apply(): Promise<void> {
 
     try {
         const next = copy(props.page);
-        const drafts = selected.value.map((option) => option.input!);
+        const drafts = plan.inputs;
 
         for (const [index, currentOption] of selected.value.entries()) {
             const previous = previewFor(currentOption.layer.source!)!;
             const preview = plan.files[index].preview;
+            const subset = plan.subsets[index];
+            const pending =
+                subset &&
+                rebaseOperations(subset.plan, subset.subset, preview.entry!, previous.entry!);
+
             rebaseDrafts(
                 next,
                 currentOption.layer.id,
-                drafts[index].proposal.edits,
+                currentOption.changes!.edits,
                 previous.entry!,
                 preview.entry!,
                 preview.version,
                 previous.version,
+                undefined,
+                pending,
             );
         }
 
@@ -398,6 +461,20 @@ async function apply(): Promise<void> {
         );
     } catch (currentError) {
         result.value = undefined;
+
+        if (
+            currentError instanceof ReviewConflict &&
+            ! plan.stylesheet &&
+            ! plan.files.some((file) => file.created) &&
+            selected.value.length === 1 &&
+            ! partial.value
+        ) {
+            const option = selected.value[0];
+            emit('review', option.layer.id, option.changes!.edits);
+
+            return;
+        }
+
         error.value = String(currentError);
     } finally {
         applying.value = false;
@@ -453,9 +530,8 @@ function download(): void {
     </header>
     <div
       class="body"
-      :class="{ single }"
     >
-      <aside v-if="!single">
+      <aside>
         <h3>{{ $t('sourceFiles') }}</h3>
         <p v-if="groups.some((g) => g.options.length > 1)">
           {{ $t('chooseOneDraftPerFileLinkedWidthsCount') }}
@@ -465,7 +541,7 @@ function download(): void {
           :key="g.path"
           :disabled="applying"
         >
-          <label><InputControl
+          <label v-if="groups.length > 1"><InputControl
             variant="bare"
             type="checkbox"
             :aria-label="g.path"
@@ -478,6 +554,30 @@ function download(): void {
             "
           />{{ g.path.split('/').at(-1) }}</label>
           <p>{{ g.path }}</p>
+          <template
+            v-for="option in g.options"
+            :key="option.layer.id"
+          >
+            <template v-if="selection[i] === option.layer.id">
+              <label
+                v-for="item in option.changes?.items"
+                :key="item.id"
+                class="change"
+              >
+                <InputControl
+                  type="checkbox"
+                  variant="bare"
+                  :checked="!excluded[option.layer.id]?.includes(item.id)"
+                  @change="toggle(option.layer.id, item.id)"
+                />
+                <span>
+                  <template v-if="item.operation">{{ $t('operations.' + item.operation) }} </template>
+                  {{ item.name }}
+                  <code v-if="item.value">{{ item.value }}</code>
+                </span>
+              </label>
+            </template>
+          </template>
           <p
             v-for="file in newComponents(g.path)"
             :key="file.path"
@@ -489,7 +589,7 @@ function download(): void {
             v-if="g.options.length > 1"
             v-model="selection[i]"
             variant="bare"
-            :aria-label="'Choose draft for ' + g.path"
+            :aria-label="$t('chooseDraftForName', { name: g.path })"
           >
             <option value="">
               {{ $t('exclude') }}
@@ -557,7 +657,7 @@ function download(): void {
       </aside>
       <main :inert="applying">
         <template v-if="result && active">
-          <nav v-if="!single">
+          <nav>
             <ToolButton
               v-for="(file, i) in result.files"
               :key="file.path"
@@ -584,15 +684,9 @@ function download(): void {
             </ToolButton>
           </nav>
           <div
-            v-if="!diff || single"
+            v-if="!diff"
             class="tools"
           >
-            <ToolButton
-              v-if="single"
-              @click="diff = !diff"
-            >
-              {{ diff ? 'Show preview' : 'Show patch' }}
-            </ToolButton>
             <span v-if="active.related.length">{{
               'Includes ' + active.related.map((p) => p.split('/').at(-1)).join(', ')
             }}</span>
@@ -632,9 +726,9 @@ function download(): void {
           <pre
             v-if="diff"
           ><span
-v-for="(line,i) in (showCSS ? result.stylesheet?.patch??'' : active.patch).split('\n')"
-                 :key="i"
-:class="{del:line.startsWith('-'),add:line.startsWith('+')}"
+            v-for="(line, i) in (showCSS ? result.stylesheet?.patch ?? '' : active.patch).split('\n')"
+            :key="i"
+            :class="{ del: line.startsWith('-'), add: line.startsWith('+') }"
           >{{ line }}&#10;</span></pre>
         </template>
         <div
@@ -642,14 +736,20 @@ v-for="(line,i) in (showCSS ? result.stylesheet?.patch??'' : active.patch).split
           class="center"
           role="status"
         >
+          <p
+            v-if="stale && partial"
+            role="alert"
+          >
+            {{ $t('sourceChangedSubset') }}
+          </p>
           <div
-            v-if="stale"
+            v-if="stale && !partial"
             role="alert"
           >
             <p>{{ stale.name }} {{ $t('dot') }} {{ $t('draftPreserved') }}</p>
             <ToolButton
               v-if="!createdComponents(stale.source?.structure).length"
-              @click="emit('review', stale.id)"
+              @click="emit('review', stale.id, selected.find(o => o.layer.id === stale?.id)!.changes!.edits)"
             >
               {{ $t('resolveSource') }}
             </ToolButton>
@@ -711,21 +811,8 @@ v-for="(line,i) in (showCSS ? result.stylesheet?.patch??'' : active.patch).split
       <span v-if="allReady && !blocked">
         {{ result?.writable && result.files.some((f) => f.created)
           ? $t('applyingCreatesTheNewComponentsAndUpdatesThe')
-          : single ? $t('canvasReviewInputs') : canApply ? $t('onlyCheckedFilesWillChange') : $t('downloadAPatchWithoutWritingToTheProject') }}
+          : canApply ? $t('onlyCheckedFilesWillChange') : $t('downloadAPatchWithoutWritingToTheProject') }}
       </span>
-      <ToolButton
-        v-if="
-          active &&
-            !showCSS &&
-            !fonts.length &&
-            !selected[index]?.layer.definitionVersion &&
-            selected[index]?.input?.base.writable &&
-            !createdComponents(selected[index].layer.source?.structure).length
-        "
-        @click="emit('review', selected[index].layer.id)"
-      >
-        {{ $t('reviewThisFileAlone') }}
-      </ToolButton>
       <ToolButton
         :disabled="!allReady"
         @click="download"
@@ -738,7 +825,7 @@ v-for="(line,i) in (showCSS ? result.stylesheet?.patch??'' : active.patch).split
         :disabled="!allReady || !!blocked"
         @click="confirming = true"
       >
-        {{ $t('apply') }} {{ fileCount }}
+        {{ $t('applySelection', { count: changeCount, destination }, changeCount) }}
       </ToolButton>
     </footer>
   </DialogSurface>
@@ -897,9 +984,14 @@ pre {
 footer {
     justify-content: flex-end;
 }
-.body.single {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+.change {
+    margin-top: 8px;
+    min-height: 24px;
+}
+.change code {
+    display: block;
+    color: var(--subtle-ui);
+    font-size: 11px;
 }
 footer span {
     flex: 1;

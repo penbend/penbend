@@ -11,7 +11,7 @@ interface Props {
     actions: DropdownItem[];
     building: boolean;
     busy: boolean;
-    showReview: boolean;
+    count: number;
     canExport: boolean;
     hasProjectChanges: boolean;
     react: boolean;
@@ -20,7 +20,6 @@ interface Props {
 const { t } = useI18n();
 const props = defineProps<Props>();
 const emit = defineEmits<{
-    review: [];
     export: [];
     collapse: [];
 }>();
@@ -49,23 +48,13 @@ const exportTooltip = computed(() => {
         class="muted"
       >{{ $t('building') }}</span>
       <ToolButton
-        v-if="showReview"
-        :disabled="busy"
-        @click="emit('review')"
-      >
-        {{ $t('reviewSelection') }}
-      </ToolButton>
-      <ToolButton
         variant="primary"
         :disabled="!canExport || busy"
         :tooltip="exportTooltip"
         @click="emit('export')"
       >
-        <Code2 />{{ hasProjectChanges ? $t('review') : $t('exportAction') }}<span
-          v-if="hasProjectChanges"
-          class="draft-dot"
-          aria-hidden="true"
-        />
+        <Code2 />{{ hasProjectChanges ? $t('review') : $t('exportAction') }}
+        <span v-if="hasProjectChanges && count">{{ count }}</span>
       </ToolButton>
       <DropdownMenu
         v-if="actions.length"

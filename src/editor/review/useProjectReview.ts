@@ -3,16 +3,17 @@ import { computed, type ComputedRef, reactive, type Ref, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { forExport, type Layer, node, type Page } from '../../core/model';
+import { reviewColors } from '../../core/theme';
 import { isReact } from '../../frameworks/adapter.ts';
 import { type NestedValues, patchEntry } from '../../frameworks/shared/nested';
 import { createdComponents } from '../../frameworks/shared/structure';
 import { reviewPage, splitReview } from '../componentFocus';
-import { newFonts } from '../fonts/project';
 import { refreshConsumers } from '../preview/refreshConsumers';
 import { activate, type Preview, previewFor } from '../preview/session';
 import { usePreviewRestore } from '../preview/usePreviewRestore';
 import { useSourceRefresh } from '../preview/useSourceRefresh';
 import { loadCatalog, localCatalog } from '../preview/vite';
+import { reviewCount, themeFor } from './choices';
 import { savedConflicts } from './conflictStore';
 import { rebaseDrafts } from './rebase';
 
@@ -21,7 +22,6 @@ import type { DropdownItem } from '../controls';
 import type { EditorHost } from '../host';
 import type { GitHubAccess } from '../sidebar/github';
 import type { useProjectFiles } from '../sidebar/useProjectFiles';
-import type { PendingOperations } from './operations';
 
 interface ProjectReview {
     completePage: ComputedRef<Page>;
@@ -33,7 +33,8 @@ interface ProjectReview {
     initialReview: Ref<string | undefined>;
     reviewing: ComputedRef<Layer | undefined>;
     canReview: ComputedRef<boolean>;
-    fromExport: Ref<boolean>;
+    recoveryEdits: Ref<NestedValues | undefined>;
+    count: ComputedRef<number>;
     reactActive: ComputedRef<boolean>;
     projectActions: ComputedRef<DropdownItem[]>;
     synced(revision: string): void;
@@ -41,28 +42,23 @@ interface ProjectReview {
     colorsApplied(updates: Preview[], names: string[]): void;
     changesApplied(next: Page, updates: Preview[], css?: boolean): void;
     openReviewOrExport(): void;
-    review(id: string): void;
-    applied(
-        preview: Preview,
-        edits: NestedValues,
-        positions?: Map<string, number>,
-        pending?: PendingOperations,
-    ): void;
+    review(id: string, edits?: NestedValues): void;
+    applied(preview: Preview, edits: NestedValues, positions?: Map<string, number>): void;
 }
 
 async function refreshUpdates(
     updates: Preview[],
-    toast: (message: string) => void,
+    onFailure: (path: string) => void,
     css: boolean,
 ): Promise<void> {
     if (css) {
-        await refreshConsumers(updates[0], toast, true);
+        await refreshConsumers(updates[0], onFailure, true);
 
         return;
     }
 
     for (const update of updates) {
-        await refreshConsumers(update, toast);
+        await refreshConsumers(update, onFailure);
     }
 }
 
@@ -72,6 +68,12 @@ export function useProjectReview(
     busy: Ref<boolean>,
     files: ReturnType<typeof useProjectFiles>,
 ): ProjectReview {
+    const { t } = useI18n();
+
+    function onFailure(path: string): void {
+        toast(t('refreshFailed', { path }));
+    }
+
     const {
         h: history,
         basePage,
@@ -160,13 +162,13 @@ export function useProjectReview(
                         localCatalog.value = fresh;
                     }
                 })
-                .catch(() => toast('Refresh Local Vite to see new components.'));
+                .catch(() => toast(t('refreshForComponents')));
         }
 
         modal.value = false;
-        toast('Updated ' + (updates.length + Number(css)) + ' files');
+        toast(t('updatedFiles', { count: updates.length + Number(css) }));
 
-        void refreshUpdates(updates, toast, css);
+        void refreshUpdates(updates, onFailure, css);
     }
 
     const pendingTheme = computed(
@@ -201,11 +203,10 @@ export function useProjectReview(
         history.value = { current, past: [], future: [] };
         updates.forEach(activate);
         modal.value = false;
-        toast('Updated ' + updates[0].theme!.path);
+        toast(t('updatedPath', { path: updates[0].theme!.path }));
     }
 
     const reviewId = ref('');
-    const fromExport = ref(false);
 
     const reviewing = computed(() =>
         completePage.value.nodes.find((draft) => draft.id === reviewId.value),
@@ -293,34 +294,30 @@ export function useProjectReview(
         }
     }
 
-    function review(id: string): void {
-        const source = node(page.value, id)?.source;
+    const recoveryEdits = ref<NestedValues>();
+    const count = computed(() => {
+        const project = changeDrafts.value[0]?.source?.vite ?? pendingTheme.value;
+        const theme = project ? themeFor(project) : undefined;
+        const overrides = project ? history.value.current.viteTokens?.[project] : undefined;
+        const tokens = theme && overrides ? reviewColors(theme, overrides) : [];
+        const changes = reviewCount(changeDrafts.value, selected.value, layer.value?.linked, theme);
 
-        if (newFonts(source).length) {
-            return openChanges(id);
+        return changes + tokens.filter((token) => ! token.reason).length;
+    });
+
+    function review(id: string, edits?: NestedValues): void {
+        if (modal.value === 'export') {
+            openChanges(id);
+
+            return;
         }
 
-        if (createdComponents(source?.structure).length) {
-            const draftLayer = node(page.value, id)!;
-
-            return openChanges(
-                drawnDrafts.value.find(
-                    (item) => draftLayer.linked && item.linked === draftLayer.linked,
-                )?.id ?? id,
-            );
-        }
-
+        recoveryEdits.value = edits;
         reviewId.value = id;
-        fromExport.value = modal.value === 'export';
         modal.value = 'review';
     }
 
-    function applied(
-        preview: Preview,
-        edits: NestedValues,
-        positions?: Map<string, number>,
-        pending?: PendingOperations,
-    ): void {
+    function applied(preview: Preview, edits: NestedValues, positions?: Map<string, number>): void {
         const previous = previewFor(reviewing.value!.source!)!;
         const current = completePage.value;
         rebaseDrafts(
@@ -332,17 +329,14 @@ export function useProjectReview(
             preview.version,
             previous.version,
             positions,
-            pending,
         );
         history.value = { current: splitReview(current), past: [], future: [] };
         childId.value = '';
         activate(preview);
         modal.value = false;
-        toast('Updated ' + preview.source.path);
-        void refreshConsumers(preview, toast);
+        toast(t('updatedPath', { path: preview.source.path }));
+        void refreshConsumers(preview, onFailure);
     }
-
-    const { t } = useI18n();
 
     function newFilesLabel(): string {
         if (localCatalog.value?.pending) {
@@ -433,7 +427,8 @@ export function useProjectReview(
         initialReview,
         reviewing,
         canReview,
-        fromExport,
+        recoveryEdits,
+        count,
         reactActive,
         projectActions,
         synced,

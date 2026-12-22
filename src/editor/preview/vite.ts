@@ -37,7 +37,9 @@ export interface Catalog {
     skipped: number;
 }
 
-export class StaleFile extends Error {
+export class ReviewConflict extends Error {}
+
+export class StaleFile extends ReviewConflict {
     readonly disk: string;
     constructor(message: string, disk: string) {
         super(message);
@@ -69,6 +71,10 @@ async function request<T>(url: string, body?: object, signal?: AbortSignal): Pro
 
     if (response.status === 409 && typeof result.disk === 'string') {
         throw new StaleFile(result.error, result.disk);
+    }
+
+    if (response.status === 409) {
+        throw new ReviewConflict(result.error || result.message);
     }
 
     if (! response.ok) {

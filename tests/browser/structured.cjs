@@ -124,6 +124,10 @@ async function workspace(t, react, review) {
     const [{ id, config }] = folders.projects;
     const doc = createDocument();
     const canvas = doc.canvases[0].page;
+    if (review === 'styles') {
+        // An export-only token has no source declaration and cannot be applied.
+        canvas.viteTokens = { [id]: { '--color-removed': '#aabbcc' } };
+    }
     const layer = add(canvas, 'vue', 0, 0);
     layer.name = review ? 'Message' : 'Info';
     layer.source = { vite: id, path: 'Demo/' + (review ? sourcePath : childPath), values: {} };
@@ -302,14 +306,16 @@ for (const framework of ['Vue', 'React']) {
             await search.press('Escape');
         }
         assert.equal(await fs.readFile(source, 'utf8'), base);
-        await button('Review layer').click();
+        const title = page.locator('aside.right header span.truncate').first();
+        assert.ok((await title.boundingBox()).width >= 40);
+        await page.locator('aside.right header').getByRole('button', { name: /^Review \d+$/ }).click();
         const dialog = page.locator('dialog.project-changes');
         const include = dialog.getByRole('checkbox', { name: 'Import from Google Fonts' });
         await include.uncheck();
-        await button('Apply 1 file').waitFor();
+        await button('Apply 1 change to Message.' + (framework === 'Vue' ? 'vue' : 'tsx')).waitFor();
         await include.check();
         await dialog.frameLocator('iframe').first().locator('main[style*="DM Sans"]').waitFor();
-        await button('Apply 2 files').click();
+        await button('Apply 2 changes to 2 files').click();
         await button('Confirm update').click();
         await dialog.waitFor({ state: 'detached' });
         const css = join(source, '../..', framework === 'React' ? 'theme.css' : 'style.css');
@@ -361,12 +367,16 @@ for (const framework of ['Vue', 'React']) {
         await button('Reset typography').click();
         await frame(0).locator('main[style*="21px"]').waitFor({ state: 'detached' });
         assert.equal(await main.evaluate(node => getComputedStyle(node).fontSize), '17px');
+        await field('Font size').fill('22');
+        await field('Font size').press('Enter');
+        await frame(0).locator('main[style*="22px"]').waitFor();
         assert.equal(await fs.readFile(source, 'utf8'), base);
-        await button('Review layer').click();
-        const dialog = page.locator('dialog.review');
-        await button('Preview selection').click();
-        await dialog.frameLocator('iframe').locator('main[style*="12px"]').waitFor();
+        await page.locator('aside.right header').getByRole('button', { name: /^Review \d+$/ }).click();
+        const dialog = page.locator('dialog.project-changes');
+        await dialog.locator('label.change').filter({ hasText: 'font-size' }).getByRole('checkbox').uncheck();
+        await dialog.frameLocator('iframe').locator('main[style*="12px"]:not([style*="22px"])').waitFor();
         await dialog.getByRole('button', { name: /Apply \d+ change/ }).click();
+        await button('Confirm update').click();
         await dialog.waitFor({ state: 'detached' });
         const saved = await fs.readFile(source, 'utf8');
         assert.equal(saved.replace(/<main .*?>/, '<main>'), base);
@@ -374,6 +384,8 @@ for (const framework of ['Vue', 'React']) {
         assert.match(edited, /flex/);
         assert.match(edited, /gap.*12/);
         assert.doesNotMatch(edited, /font|width|height/);
+        await frame(0).locator('main[style*="22px"]').waitFor();
+        await page.locator('aside.right header').getByRole('button', { name: 'Review 1', exact: true }).waitFor();
     });
 
     test(
@@ -635,13 +647,13 @@ for (const framework of ['Vue', 'React']) {
         await title.fill('Header');
         await title.press('Tab');
         await frame(0).getByText(/Header Studio/).waitFor();
-        await button('Review layer').click();
-        const dialog = page.locator('dialog.review');
-        await button('Preview selection').click();
+        await page.locator('aside.right header').getByRole('button', { name: /^Review \d+$/ }).click();
+        const dialog = page.locator('dialog.project-changes');
         await dialog.frameLocator('iframe').getByText(/Header Studio/).waitFor();
         assert.equal(await fs.readFile(source, 'utf8'), base);
         await shot('caller');
         await dialog.getByRole('button', { name: /Apply 1 change/ }).click();
+        await button('Confirm update').click();
         await dialog.waitFor({ state: 'detached' });
         const saved = await fs.readFile(source, 'utf8');
         assert.equal(saved, base.replace('First', 'Header'));
@@ -649,15 +661,15 @@ for (const framework of ['Vue', 'React']) {
 
     test(framework + ' invalidates partial review when its source changes', async (t) => {
         const { page, button, source, base } = await workspace(t, framework === 'React', true);
-        const dialog = page.locator('dialog.review');
-        await button('Review layer').click();
+        const dialog = page.locator('dialog.project-changes');
+        await page.locator('aside.right header').getByRole('button', { name: /^Review \d+$/ }).click();
         await dialog.getByRole('checkbox').first().uncheck();
         await dialog.frameLocator('iframe').getByText(/short/).waitFor();
         const external = base.replace('First', 'New title');
         await fs.writeFile(source, external);
         await dialog.getByText(/Close this review and review the full draft/).waitFor();
         assert.equal(await dialog.getByRole('button', { name: /Apply 1 change/ }).count(), 0);
-        await button('Close').click();
+        await button('Close project changes').click();
         assert.equal(await fs.readFile(source, 'utf8'), external);
     });
 
@@ -669,9 +681,9 @@ for (const framework of ['Vue', 'React']) {
                 framework === 'React',
                 true,
             );
-            const dialog = page.locator('dialog.review');
+            const dialog = page.locator('dialog.project-changes');
             async function chooseInsertion() {
-                await button('Review layer').click();
+                await page.locator('aside.right header').getByRole('button', { name: /^Review \d+$/ }).click();
                 await dialog.getByRole('checkbox').first().uncheck();
                 const preview = dialog.frameLocator('iframe');
                 await preview.getByText(/short/).waitFor();
@@ -679,15 +691,17 @@ for (const framework of ['Vue', 'React']) {
                     'First',
                     'Second',
                 ]);
-                await dialog.locator('.diff .added').filter({ hasText: 'Info' }).first().waitFor();
+                await button('Show patch').click();
+                await dialog.locator('pre .add').filter({ hasText: 'Info' }).first().waitFor();
             }
             await chooseInsertion();
             await shot('operations');
-            await button('Cancel').click();
+            await button('Close project changes').click();
             assert.equal(await fs.readFile(source, 'utf8'), base);
             await chooseInsertion();
             await dialog.getByRole('button', { name: /Apply 1 change/ }).click();
-            await dialog.waitFor({ state: 'detached' });
+            await button('Confirm update').click();
+        await dialog.waitFor({ state: 'detached' });
             assert.match(await fs.readFile(source, 'utf8'), /First.*Second.*<Info/s);
             for (const index of [0, 1, 2]) {
                 await frame(index).getByText(/short/).waitFor();
@@ -696,7 +710,7 @@ for (const framework of ['Vue', 'React']) {
                     'First',
                 ]);
             }
-            await button('Review layer').click();
+            await page.locator('aside.right header').getByRole('button', { name: /^Review \d+$/ }).click();
             await dialog.getByRole('checkbox').first().waitFor();
             assert.equal(await dialog.getByRole('checkbox').count(), 1);
         },

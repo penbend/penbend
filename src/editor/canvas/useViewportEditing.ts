@@ -1,4 +1,5 @@
 import { computed, type ComputedRef, type Ref, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import {
     type Box,
@@ -51,6 +52,7 @@ function frameBreakpoint(width: number): Breakpoint | 'base' {
 }
 
 export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): ViewportEditing {
+    const { t } = useI18n();
     const {
         layer,
         selected,
@@ -191,7 +193,7 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
                 (candidate) => candidate.parent === current.id && candidate.slotName,
             )
         ) {
-            return toast('This component contains slot layers. Preview one size at a time.');
+            return toast(t('singleSlotPreview'));
         }
 
         manualScope.value = undefined;
@@ -237,7 +239,7 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
 
     function fork(): void {
         change((draft) => unlinkView(draft, node(draft, selected.value)!));
-        toast('This view now has an independent draft.');
+        toast(t('independentDraftCreated'));
     }
 
     function switchView(id: string): void {
@@ -246,7 +248,7 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
         pick(id, found ? key : '');
 
         if (key && ! found) {
-            toast('This layer is not visible at the selected width.');
+            toast(t('layerOutsideViewport'));
         }
     }
 
@@ -265,7 +267,7 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
         });
 
         if (consumedFrame) {
-            toast('Added to draft. Undo to move it back.');
+            toast(t('movedToDraft'));
         }
 
         focusAfterBuild.value =
@@ -296,9 +298,7 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
                     placed.y + placed.h > box.value.h + 1 &&
                     (! contentHeight.value || ! right.value)
                 ) {
-                    toast(
-                        'The layer extends below the preview. Increase the frame height to see it.',
-                    );
+                    toast(t('previewOverflow'));
                 }
             }
         },

@@ -1,4 +1,5 @@
 import { nextTick } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { canHug, fitFreeFrame } from '../../core/canvasSizing';
 import { insertAtSlot } from '../../core/directLayout';
@@ -58,6 +59,8 @@ export function useEdits(
     { box }: CanvasViewport,
     { measure, positionOf }: CanvasMeasurements,
 ): CanvasEdits {
+    const { t } = useI18n();
+
     function createToken(key: 'fill' | 'border', name: string, color: string): void {
         if (
             ! /^[a-z][\w-]{0,80}$/i.test(name) ||
@@ -348,7 +351,7 @@ export function useEdits(
             const fit = fitFreeFrame(page.value, item, handle, measure);
 
             if (! fit) {
-                return toast('Add content to fit this frame.');
+                return toast(t('emptyFrame'));
             }
 
             change((draft) => {

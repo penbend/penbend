@@ -43,7 +43,7 @@ const emit = defineEmits<{ library: [] }>();
       :key="d.project + d.path"
       variant="item"
       class="component-grip"
-      :aria-label="'Insert ' + d.path.split('/').at(-1)?.slice(0, -4) + ' draft'"
+      :aria-label="$t('insertNameDraft', { name: d.path.split('/').at(-1)?.slice(0, -4) })"
       :disabled="busy || localCatalog?.id !== d.project"
       @pointerdown.prevent="
         insertComponent(

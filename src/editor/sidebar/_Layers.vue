@@ -669,7 +669,7 @@ defineExpose({
       <ToolButton
         v-if="branches.length"
         variant="icon"
-        :tooltip="folded.size ? 'Expand all layers' : 'Collapse all layers'"
+        :tooltip="folded.size ? $t('expandAllLayers') : $t('collapseAllLayers')"
         @click="toggleAll"
       >
         <ChevronsUpDown v-if="folded.size" /><ChevronsDownUp v-if="! (folded.size)" />
@@ -716,7 +716,7 @@ defineExpose({
           v-if="r.branch"
           class="disclosure"
           :aria-expanded="!folded.has(r.key)"
-          :aria-label="(folded.has(r.key) ? 'Expand ' : 'Collapse ') + r.name"
+          :aria-label="folded.has(r.key) ? $t('expandNamedLayer', { name: r.name }) : $t('collapseNamedLayer', { name: r.name })"
           @click="toggle(r.key)"
         >
           <ChevronRight />
@@ -770,8 +770,8 @@ defineExpose({
             variant="icon"
             class="row-control"
             :class="{ persistent: r.locked }"
-            :aria-label="(r.locked ? 'Unlock ' : 'Lock ') + r.name"
-            :tooltip="r.locked ? 'Unlock layer' : 'Lock layer'"
+            :aria-label="r.locked ? $t('unlockNamedLayer', { name: r.name }) : $t('lockNamedLayer', { name: r.name })"
+            :tooltip="r.locked ? $t('unlockLayer') : $t('lockLayer')"
             @click="toggleFlag(r, 'locked')"
           >
             <LockKeyhole v-if="r.locked" /><LockKeyholeOpen v-if="! (r.locked)" />
@@ -780,8 +780,8 @@ defineExpose({
             variant="icon"
             class="row-control"
             :class="{ persistent: r.hidden }"
-            :aria-label="(r.hidden ? 'Show ' : 'Hide ') + r.name"
-            :tooltip="r.hidden ? 'Show on canvas' : 'Hide on canvas'"
+            :aria-label="r.hidden ? $t('showNamedLayer', { name: r.name }) : $t('hideNamedLayer', { name: r.name })"
+            :tooltip="r.hidden ? $t('showOnCanvas') : $t('hideOnCanvas')"
             @click="toggleFlag(r, 'hidden')"
           >
             <EyeOff v-if="r.hidden" /><Eye v-if="! (r.hidden)" />

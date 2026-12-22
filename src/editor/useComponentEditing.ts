@@ -1,4 +1,5 @@
 import { computed, type ComputedRef, type Ref, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { creationName, projectFolders } from '../core/creation';
 import { copy, type Instance, node, type Variant } from '../core/model';
@@ -88,6 +89,7 @@ export function useComponentEditing(
     openTab: (name: string) => void,
     insertVue: ReturnType<typeof useProjectFiles>['insertVue'],
 ): ComponentEditing {
+    const { t } = useI18n();
     const {
         layer,
         selected,
@@ -123,7 +125,7 @@ export function useComponentEditing(
 
                 if (base) {
                     void buildVariant(base, source.structure).catch(() =>
-                        toast('Could not reconnect ' + layer.name + '. Check the source file.'),
+                        toast(t('reconnectFailed', { name: layer.name })),
                     );
                 }
             }
@@ -418,7 +420,7 @@ export function useComponentEditing(
 
         for (const [key, value] of Object.entries(variant.values)) {
             if (typeof value === 'object') {
-                toast('Lists and objects stay on the instance.');
+                toast(t('instanceOnlyValues'));
 
                 return;
             }
@@ -431,7 +433,7 @@ export function useComponentEditing(
         if (failure.value) {
             toast(failure.value.slice(0, 180));
         } else {
-            toast('Shared defaults updated in draft. Explicit props stay unchanged.');
+            toast(t('sharedDefaultsUpdated'));
         }
     }
 

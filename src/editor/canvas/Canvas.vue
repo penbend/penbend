@@ -257,7 +257,7 @@ const trail = computed(() =>
         class="template-grip"
         :data-layer="box.id"
         :data-child="child.id"
-        :title="'Drag ' + child.name + ' to reorder or nest'"
+        :title="$t('dragToReorder', { name: child.name })"
       ><GripVertical />{{ busy ? 'Building…' : child.name }}</span>
       <span v-if="!destinations?.parent || pan || drawing">{{ child.name }}</span>
       <Spacing
@@ -318,7 +318,7 @@ const trail = computed(() =>
           <template v-if="axis === 'h'"> × </template>
           <ToolButton
             v-if="!canvas.resizing.value && canvas.sizeModes(axis).length > 1"
-            :aria-label="axis === 'w' ? 'Cycle width sizing' : 'Cycle height sizing'"
+            :aria-label="axis === 'w' ? $t('cycleWidthSizing') : $t('cycleHeightSizing')"
             :tooltip="
               (axis === 'w' ? 'Width' : 'Height') +
                 ' · ' +

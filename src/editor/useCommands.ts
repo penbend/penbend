@@ -44,6 +44,7 @@ import {
     type ShallowRef,
     shallowRef,
 } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { editInstance, templateId } from '../core/instanceChanges';
 import { editRow } from '../core/layerActions';
@@ -110,6 +111,7 @@ export interface CommandMenuState {
 }
 
 export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuState {
+    const { t } = useI18n();
     const menu = shallowRef<{ palette: boolean; x: number; y: number; at?: Point }>();
     const loading = ref(false);
     let disposed = false;
@@ -206,12 +208,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
         if (cut) {
             currentCanvas.remove();
         } else {
-            currentCanvas.toast(
-                'Copied ' +
-                    currentCanvas.selection.value.length +
-                    ' ' +
-                    (currentCanvas.multiple.value ? 'layers' : 'layer'),
-            );
+            currentCanvas.toast(t('copiedLayers', currentCanvas.selection.value.length));
         }
     }
 
@@ -371,7 +368,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
             icon: typeof Copy,
             run: () => void,
             key?: string,
-            group = 'Edit',
+            group = t('edit'),
             disabled = false,
         ): number {
             return list.push({ label, icon, run, key, group, disabled });
@@ -382,23 +379,23 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
             const name = currentCanvas.activeSlot.value;
 
             if (names.length) {
-                add(name ? 'Reset ' + name + ' slot' : 'Reset slots', Undo2, () =>
+                add(name ? t('resetNamedSlot', { name }) : t('resetSlots'), Undo2, () =>
                     currentCanvas.resetSlot(currentLayer.id, name),
                 );
             }
         }
 
         if (hooks.canExplore()) {
-            add('Explore variants', Diamond, hooks.explore);
+            add(t('exploreVariants'), Diamond, hooks.explore);
         }
 
         if (hooks.canExtract()) {
-            add('Create component', Component, hooks.extract, '⌘⌥K');
+            add(t('createComponent'), Component, hooks.extract, '⌘⌥K');
         }
 
         if (child) {
             if (editable(currentLayer?.source, child.componentPath, focus)) {
-                add('Edit component', Diamond, hooks.editComponent);
+                add(t('editComponent'), Diamond, hooks.editComponent);
             }
 
             if (child.element && currentLayer?.source) {
@@ -406,18 +403,18 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                 const source = currentLayer.source;
                 const values = source.nested?.[templateId(child.id)];
                 add(
-                    'Copy style',
+                    t('copyStyle'),
                     Paintbrush,
                     () => {
                         paint.value = undefined;
                         vuePaint.value = capturePaint(currentElement, values);
-                        currentCanvas.toast('Component style copied');
+                        currentCanvas.toast(t('componentStyleCopied'));
                     },
                     '⌘⌥C',
-                    'Style',
+                    t('style'),
                 );
                 add(
-                    'Paste style',
+                    t('pasteStyle'),
                     PaintBucket,
                     () => {
                         const changes = pastePaint(
@@ -432,11 +429,11 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                                 source: editInstance(source, child.id, changes),
                             });
                         } else {
-                            currentCanvas.toast('No compatible style changes at this breakpoint.');
+                            currentCanvas.toast(t('incompatibleStyle'));
                         }
                     },
                     '⌘⌥V',
-                    'Style',
+                    t('style'),
                     ! vuePaint.value,
                 );
             }
@@ -445,53 +442,62 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                 const neighbors = hooks.adjacent();
 
                 if (neighbors?.up) {
-                    add('Move earlier', ArrowUp, () => hooks.reorder('up'), '⌘[');
+                    add(t('moveEarlier'), ArrowUp, () => hooks.reorder('up'), '⌘[');
                 }
 
                 if (neighbors?.down) {
-                    add('Move later', ArrowDown, () => hooks.reorder('down'), '⌘]');
+                    add(t('moveLater'), ArrowDown, () => hooks.reorder('down'), '⌘]');
                 }
 
-                add('Duplicate layer', CopyPlus, hooks.duplicateChild, '⌘D');
-                add('Wrap in a div', Group, () => hooks.wrapChild(false), '⇧F');
-                add('Wrap in flex', Columns2, () => hooks.wrapChild(true), '⇧A');
-                add('Remove layer', Trash2, () => hooks.reorder('remove'), '⌫', 'Edit');
+                add(t('duplicateLayer'), CopyPlus, hooks.duplicateChild, '⌘D');
+                add(t('wrapInADiv'), Group, () => hooks.wrapChild(false), '⇧F');
+                add(t('wrapInFlex'), Columns2, () => hooks.wrapChild(true), '⇧A');
+                add(t('deleteLayer'), Trash2, () => hooks.reorder('remove'), '⌫', t('edit'));
             }
 
-            add('Select ' + currentLayer!.name, Layers, () => currentCanvas.pick(currentLayer!.id));
+            add(t('selectNamedLayer', { name: currentLayer!.name }), Layers, () =>
+                currentCanvas.pick(currentLayer!.id),
+            );
         } else {
             if (currentLayer) {
                 if (! root) {
-                    add('Cut', Scissors, () => copySelection(true), '⌘X');
+                    add(t('cut'), Scissors, () => copySelection(true), '⌘X');
                 }
 
-                add('Copy', Copy, () => copySelection(), '⌘C');
+                add(t('copy'), Copy, () => copySelection(), '⌘C');
             }
 
             if (! focus || ! focus.saved) {
-                add('Paste', Clipboard, () => paste(false, at), '⌘V', 'Edit', ! clipboard.value);
                 add(
-                    'Paste in place',
+                    t('paste'),
+                    Clipboard,
+                    () => paste(false, at),
+                    '⌘V',
+                    t('edit'),
+                    ! clipboard.value,
+                );
+                add(
+                    t('pasteInPlace'),
                     ClipboardPaste,
                     () => paste(true),
                     '⌘⇧V',
-                    'Edit',
+                    t('edit'),
                     ! clipboard.value,
                 );
             }
 
             if (currentLayer && ! root) {
-                add('Duplicate', CopyPlus, currentCanvas.duplicate, '⌘D');
+                add(t('duplicateLayer'), CopyPlus, currentCanvas.duplicate, '⌘D');
 
                 if (! many) {
-                    add('Rename', PenLine, hooks.rename, 'F2');
+                    add(t('rename'), PenLine, hooks.rename, 'F2');
                 }
             }
 
             if (currentLayer && ! currentLayer.source) {
                 if (! many) {
                     add(
-                        'Copy style',
+                        t('copyStyle'),
                         Paintbrush,
                         () => {
                             vuePaint.value = undefined;
@@ -499,15 +505,15 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                                 style: copy(currentLayer),
                                 tokens: copy(currentPage.tokens),
                             };
-                            currentCanvas.toast('Style copied');
+                            currentCanvas.toast(t('styleCopied'));
                         },
                         '⌘⌥C',
-                        'Style',
+                        t('style'),
                     );
                 }
 
                 add(
-                    'Paste style',
+                    t('pasteStyle'),
                     PaintBucket,
                     () => {
                         const clipboard = paint.value!;
@@ -522,7 +528,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                         );
                     },
                     '⌘⌥V',
-                    'Style',
+                    t('style'),
                     ! paint.value,
                 );
             }
@@ -536,15 +542,15 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                             node(currentPage, currentLayer.parent)?.layout === 'free'));
 
                 if (allow) {
-                    add('Group selection', Group, () => wrap('group'), '⌘G', 'Arrange');
-                    add('Frame selection', Scan, () => wrap('frame'), '⇧F', 'Arrange');
-                    add('Wrap in flex', Columns2, () => wrap('flex'), '⇧A', 'Arrange');
+                    add(t('groupSelection'), Group, () => wrap('group'), '⌘G', t('arrange'));
+                    add(t('frameSelection'), Scan, () => wrap('frame'), '⇧F', t('arrange'));
+                    add(t('wrapInFlex'), Columns2, () => wrap('flex'), '⇧A', t('arrange'));
                 }
 
                 if (! many) {
                     if (currentLayer.group) {
                         add(
-                            'Convert to frame',
+                            t('convertToFrame'),
                             Scan,
                             () =>
                                 currentCanvas.change((page) => {
@@ -556,7 +562,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                                     }
                                 }),
                             undefined,
-                            'Arrange',
+                            t('arrange'),
                         );
                     }
 
@@ -565,51 +571,51 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                         children(currentPage, currentLayer.id).length
                     ) {
                         add(
-                            currentLayer.group ? 'Ungroup' : 'Remove frame',
+                            currentLayer.group ? t('ungroup') : t('removeFrame'),
                             Ungroup,
                             unwrap,
                             '⌘⇧G',
-                            'Arrange',
+                            t('arrange'),
                         );
                     }
 
                     add(
-                        'Bring forward',
+                        t('bringForward'),
                         ArrowUp,
                         () => currentCanvas.order(1),
                         '⌘]',
-                        'Arrange',
+                        t('arrange'),
                         peers.at(-1)?.id === currentLayer.id,
                     );
                     add(
-                        'Send backward',
+                        t('sendBackward'),
                         ArrowDown,
                         () => currentCanvas.order(-1),
                         '⌘[',
-                        'Arrange',
+                        t('arrange'),
                         peers[0]?.id === currentLayer.id,
                     );
                 }
 
                 for (const flag of ['hidden', 'locked'] as const) {
                     add(
-                        flag === 'hidden' ? 'Hide' : 'Lock',
+                        flag === 'hidden' ? t('hide') : t('lock'),
                         flag === 'hidden' ? EyeOff : LockKeyhole,
                         () =>
                             currentCanvas.change((page) =>
                                 ids.forEach((id) => editRow(page, id, flag)),
                             ),
                         undefined,
-                        'Layer',
+                        t('layer'),
                     );
                 }
 
                 list.push({
-                    label: 'Delete',
+                    label: t('deleteLayer'),
                     icon: Trash2,
                     run: currentCanvas.remove,
                     key: '⌫',
-                    group: 'Layer',
+                    group: t('layer'),
                     danger: true,
                 });
             }
@@ -617,83 +623,89 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
 
         if (! currentLayer || menu.value?.palette || ! menu.value) {
             add(
-                'Undo',
+                t('undo'),
                 Undo2,
                 () => currentCanvas.undo(-1),
                 '⌘Z',
-                'Canvas',
+                t('canvas2'),
                 ! currentCanvas.h.value.past.length,
             );
             add(
-                'Redo',
+                t('redo'),
                 Redo2,
                 () => currentCanvas.undo(1),
                 '⌘⇧Z',
-                'Canvas',
+                t('canvas2'),
                 ! currentCanvas.h.value.future.length,
             );
-            add('Fit all', Maximize2, currentCanvas.fit, '1', 'Canvas');
+            add(t('fitAll'), Maximize2, currentCanvas.fit, '1', t('canvas2'));
 
             if (currentPage.nodes.some((item) => item.source && ! item.parent)) {
                 const backdrop = currentCanvas.transparentBackdrop;
                 add(
                     backdrop.value
-                        ? 'Use automatic preview backdrop'
-                        : 'Use transparent preview backdrop',
+                        ? t('useAutomaticPreviewBackdrop')
+                        : t('useTransparentPreviewBackdrop'),
                     PaintBucket,
                     () => {
                         backdrop.value = ! backdrop.value;
                     },
                     undefined,
-                    'Canvas',
+                    t('canvas2'),
                 );
             }
         }
 
         if (! menu.value?.palette) {
-            add('Search commands', Search, palette, '⌘K', 'Tools');
+            add(t('searchCommands'), Search, palette, '⌘K', t('tools'));
 
             return list;
         }
 
         if (focus) {
             add(
-                focus.parent ? 'Return to component' : 'Return to page',
+                focus.parent ? t('commandReturnToComponent') : t('commandReturnToPage'),
                 CornerUpLeft,
                 currentCanvas.backFocus,
                 'Esc',
-                'Canvas',
+                t('canvas2'),
             );
         }
 
         if (! focus?.saved) {
             for (const [kind, label, icon, key] of [
-                ['frame', 'Frame', Scan, 'F'],
-                ['rect', 'Rectangle', Square, 'R'],
-                ['circle', 'Ellipse', Circle, 'O'],
-                ['text', 'Text', Type, 'T'],
-                ['image', 'Image', Image, 'I'],
+                ['frame', t('commandFrame'), Scan, 'F'],
+                ['rect', t('commandRectangle'), Square, 'R'],
+                ['circle', t('commandEllipse'), Circle, 'O'],
+                ['text', t('commandText'), Type, 'T'],
+                ['image', t('image'), Image, 'I'],
             ] as const) {
-                add('Draw ' + label, icon, () => currentCanvas.tool(kind), key, 'Tools');
+                add(
+                    t('drawShape', { label }),
+                    icon,
+                    () => currentCanvas.tool(kind),
+                    key,
+                    t('tools'),
+                );
             }
         }
 
-        add('Toggle appearance', Sun, hooks.toggleTheme, undefined, 'View');
-        add('Show layers', Layers, () => hooks.tab('Design'), undefined, 'View');
+        add(t('toggleAppearance'), Sun, hooks.toggleTheme, undefined, t('commandView'));
+        add(t('showLayers'), Layers, () => hooks.tab('Design'), undefined, t('commandView'));
 
         if (! focus) {
             add(
-                'Project library',
+                t('projectLibrary'),
                 FolderOpen,
                 () => (currentCanvas.library.value = true),
                 undefined,
-                'Project',
+                t('project'),
             );
-            add('Components', Diamond, () => hooks.tab('Components'), undefined, 'Project');
-            add('Theme tokens', Palette, () => hooks.tab('Theme'), undefined, 'Project');
+            add(t('components'), Diamond, () => hooks.tab('Components'), undefined, t('project'));
+            add(t('themeTokens'), Palette, () => hooks.tab('Theme'), undefined, t('project'));
 
             if (currentPage.nodes.length) {
-                add('Review or export code', Code2, hooks.vue, undefined, 'Project');
+                add(t('reviewOrExportCode'), Code2, hooks.vue, undefined, t('project'));
             }
 
             const seen = new Set<string>();
@@ -708,7 +720,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                     label: source.path.split('/').at(-1)!,
                     detail: source.path,
                     icon: isPage ? File : Diamond,
-                    group: isPage ? 'Pages' : 'Components',
+                    group: isPage ? t('commandPages') : t('components'),
                     run: () => void insert(source, isPage),
                 });
             }
@@ -740,9 +752,9 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                 return list.push({
                     label,
                     color,
-                    group: 'Tokens',
+                    group: t('commandTokens'),
                     icon: Palette,
-                    detail: project ? 'Project · ' + color : 'Canvas · ' + color,
+                    detail: (project ? t('project') : t('canvas2')) + ' · ' + color,
                     run: () => hooks.tab('Theme', project ? label : label.slice(2)),
                 });
             }

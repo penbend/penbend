@@ -612,7 +612,7 @@ function use(token: Token, value: string): void {
                 v-if="canPlace"
                 class="component-grip"
                 :disabled="busy"
-                :tooltip="'Drag ' + entry.name + ' into a frame or component preview'"
+                :tooltip="$t('dragComponent', { name: entry.name })"
                 @pointerdown.prevent="emit('place', reference(entry), $event)"
                 @click="!$event.detail && emit('place', reference(entry))"
               >

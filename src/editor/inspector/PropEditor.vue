@@ -507,7 +507,7 @@ function edit(field: Field, event: Event): void {
             <InputControl
               type="text"
               maxlength="2000"
-              :aria-label="(name === 'default' ? 'Default' : name) + ' slot'"
+              :aria-label="$t('slotLabel', { name: name === 'default' ? $t('default') : name })"
               :value="source.slots?.[name] ?? initial"
               :placeholder="$t('addText')"
               @change="setSlot(name, initial, $event.target as HTMLInputElement)"
@@ -516,7 +516,7 @@ function edit(field: Field, event: Event): void {
           </label>
           <ToolButton
             variant="icon"
-            :tooltip="'Reset ' + name + ' slot'"
+            :tooltip="$t('resetNamedSlot', { name: name })"
             :disabled="!filledSlots?.includes(name) && source.slots?.[name] === undefined"
             @click="
               filledSlots?.includes(name) ? emit('resetSlot', name) : setSlot(name, initial)
@@ -545,7 +545,7 @@ function edit(field: Field, event: Event): void {
         <ToolButton
           variant="icon"
           class="self-end"
-          :tooltip="'Reset ' + name + ' slot'"
+          :tooltip="$t('resetNamedSlot', { name: name })"
           :disabled="!('$slot-' + name in values)"
           @click="update('$slot-' + name)"
         >
@@ -649,7 +649,7 @@ function edit(field: Field, event: Event): void {
         <ToolButton
           variant="icon"
           class="self-end"
-          :tooltip="'Reset ' + f.key"
+          :tooltip="$t('resetName', { name: f.key })"
           :disabled="!(f.key in values)"
           @click="update(f.key)"
         >

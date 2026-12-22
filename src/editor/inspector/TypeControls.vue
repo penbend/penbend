@@ -157,7 +157,7 @@ function select(key: TypeKey, event: Event): void {
         :expression="expression(key)"
         :empty="amount(key) === undefined"
         :value="amount(key) ?? defaultAmount(key)"
-        :placeholder="key === 'letter-spacing' ? '0' : 'Auto'"
+        :placeholder="key === 'letter-spacing' ? '0' : $t('auto')"
         :min="unitless(key) ? 0.01 : min"
         :max="unitless(key) ? 99 : max"
         :step="unitless(key) ? 0.01 : step"
@@ -184,8 +184,8 @@ function select(key: TypeKey, event: Event): void {
           v-for="[side, icon] in aligns"
           :key="side"
           variant="icon"
-          :tooltip="'Align text ' + side"
-          :aria-label="'Align text ' + side"
+          :tooltip="$t('alignTextName', { name: side })"
+          :aria-label="$t('alignTextName', { name: side })"
           :class="{
             on:
               values['text-align'] === side ||

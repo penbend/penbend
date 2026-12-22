@@ -97,7 +97,7 @@ function create(): void {
               <SelectControl
                 v-model="selected[i]"
                 variant="bare"
-                :aria-label="i ? 'Right draft' : 'Left draft'"
+                :aria-label="i ? $t('rightDraft') : $t('leftDraft')"
               >
                 <option value="">
                   {{ $t('loadedSource') }}

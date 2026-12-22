@@ -245,7 +245,7 @@ defineExpose({ componentEditor });
         <ToolButton
           v-if="!rootLocked"
           variant="icon"
-          :tooltip="$t('duplicate')"
+          :tooltip="$t('duplicateLayer')"
           @click="emit('duplicate')"
         >
           <Copy />
@@ -355,7 +355,7 @@ defineExpose({ componentEditor });
         <ToolButton
           v-if="!text"
           variant="icon"
-          :tooltip="layer.fill === 'transparent' ? 'Add fill' : 'Remove fill'"
+          :tooltip="layer.fill === 'transparent' ? $t('addFill') : $t('removeFill')"
           @click="
             emit('patch', {
               fill: layer.fill === 'transparent' ? 'var(--surface)' : 'transparent',
@@ -385,7 +385,7 @@ defineExpose({ componentEditor });
         <ToolButton
           variant="icon"
           class="ratio"
-          :tooltip="layer.proportional ? 'Unlink dimensions' : 'Link dimensions'"
+          :tooltip="layer.proportional ? $t('unlinkDimensions') : $t('linkDimensions')"
           :aria-pressed="!!layer.proportional"
           @click="emit('patch', { proportional: !layer.proportional })"
         >
@@ -447,7 +447,7 @@ defineExpose({ componentEditor });
         <ToolButton
           v-for="key in localOverrides"
           :key="key"
-          :tooltip="'Reset ' + prettyKey(key) + ' to Base'"
+          :tooltip="$t('resetNameToBase', { name: prettyKey(key) })"
           @click="emit('resetScope', key)"
         >
           {{ prettyKey(key) }} <RotateCcw />
@@ -483,7 +483,7 @@ defineExpose({ componentEditor });
         >{{ axis === 'widthMode' ? 'Width' : 'Height' }}
           <SelectControl
             v-option-preview="(v) => emit('preview', v ? { [axis]: v } : undefined)"
-            :aria-label="axis === 'widthMode' ? 'Width mode' : 'Height mode'"
+            :aria-label="axis === 'widthMode' ? $t('widthMode') : $t('heightMode')"
             :value="layer[axis] ?? 'fixed'"
             @change="sizeMode(axis, $event)"
           >
@@ -743,7 +743,7 @@ defineExpose({ componentEditor });
         </h4>
         <ToolButton
           variant="icon"
-          :tooltip="layer.stroke ? 'Remove stroke' : 'Add stroke'"
+          :tooltip="layer.stroke ? $t('removeStroke') : $t('addStroke')"
           @click="emit('patch', { stroke: layer.stroke ? 0 : 1 })"
         >
           <Minus v-if="layer.stroke" /><Plus v-if="! (layer.stroke)" />

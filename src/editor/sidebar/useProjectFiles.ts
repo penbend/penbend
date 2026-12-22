@@ -1,4 +1,5 @@
 import { computed, type ComputedRef, nextTick, type Ref, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { add, type Instance, placePreview, viewports } from '../../core/model';
 import { refreshConsumers } from '../preview/refreshConsumers';
@@ -37,6 +38,7 @@ export function useProjectFiles(
     connection: string | undefined,
     openTab: (name: string) => void,
 ): ProjectFiles {
+    const { t } = useI18n();
     const { addCentered, change, fit, h: history, layer, library, modal, pick, toast } = canvas;
     const { busy, insertion } = editing;
 
@@ -195,21 +197,13 @@ export function useProjectFiles(
         modal.value = false;
         localCatalog.value = undefined;
 
-        return reopenLibrary(
-            restored
-                ? 'Original files restored. Refresh previews before editing.'
-                : 'Recovery released. Project files were kept.',
-        );
+        return reopenLibrary(restored ? t('filesRestored') : t('recoveryReleased'));
     }
 
     function recovered(finished: boolean): Promise<void> {
         modal.value = false;
 
-        return reopenLibrary(
-            finished
-                ? 'Creation finished. Choose a file to insert.'
-                : 'Staging released. Existing files were kept.',
-        );
+        return reopenLibrary(finished ? t('creationFinished') : t('stagingReleased'));
     }
 
     function placeFiles(files: CreationResult['files'], spec: Creation): void {
@@ -274,21 +268,25 @@ export function useProjectFiles(
             const updated = files.find((file) => file.patch);
 
             if (updated) {
-                void refreshConsumers(updated.preview, toast);
+                void refreshConsumers(updated.preview, (path) =>
+                    toast(t('refreshFailed', { path })),
+                );
             }
 
             toast(
-                'Created ' +
-                    spec.component?.split('/').at(-1) +
-                    ' and updated ' +
-                    spec.insert.path.split('/').at(-1),
+                t('insertedComponent', {
+                    component: spec.component?.split('/').at(-1),
+                    page: spec.insert.path.split('/').at(-1),
+                }),
             );
         } else {
             toast(
-                'Created ' +
-                    files.map((file) => file.path.split('/').at(-1)).join(' and ') +
-                    ' in ' +
-                    project.name,
+                t('createdFiles', {
+                    files: files
+                        .map((file) => file.path.split('/').at(-1))
+                        .join(t('fileSeparator')),
+                    project: project.name,
+                }),
             );
         }
     }

@@ -71,7 +71,7 @@ function blurValue(value: number): string {
     </ToolButton>
     <ToolButton
       variant="icon"
-      :tooltip="hasBorder ? 'Remove border' : 'Add border'"
+      :tooltip="hasBorder ? $t('removeBorder') : $t('addBorder')"
       @click="toggleBorder"
     >
       <Minus v-if="hasBorder" />

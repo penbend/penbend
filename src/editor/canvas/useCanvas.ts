@@ -1,4 +1,5 @@
 import { computed, type ComputedRef, inject, type Ref, ref, useTemplateRef, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { canvasSnapshot } from '../../core/canvasFiles';
 import { componentHeight } from '../../core/canvasSizing';
@@ -96,6 +97,7 @@ export function useCanvas(
     reopen: () => void,
     dropFrame: () => boolean,
 ): Canvas {
+    const { t } = useI18n();
     const canvasHistory = ref<History>(history());
     const stage = useTemplateRef<HTMLElement>('stage');
     const transparentBackdrop = ref(false);
@@ -406,7 +408,7 @@ export function useCanvas(
         }
 
         if (draft.nodes[0]?.id !== working.value?.nodes[0]?.id) {
-            toast('Keep the component root.');
+            toast(t('keepComponentRoot'));
 
             return;
         }

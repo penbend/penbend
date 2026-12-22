@@ -238,7 +238,7 @@ function changeProjectColor(project: string, name: string, value?: string): void
           v-if="row.color"
           variant="bare"
           type="color"
-          :aria-label="'Token ' + row.name"
+          :aria-label="$t('tokenNameLabel', { name: row.name })"
           :value="row.value"
           @change="emit('token', row.name, $event)"
         />
@@ -247,7 +247,7 @@ function changeProjectColor(project: string, name: string, value?: string): void
           v-if="!row.color"
           type="number"
           class="grow min-w-0"
-          :aria-label="'Token ' + row.name"
+          :aria-label="$t('tokenNameLabel', { name: row.name })"
           :value="page.metrics?.[row.name]"
           step="any"
           :min="minimum(row.name)"

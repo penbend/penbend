@@ -67,7 +67,7 @@ const emit = defineEmits<{
     <hr>
     <ToolButton
       variant="icon"
-      :tooltip="'Search commands (' + shortcut('⌘K') + ')'"
+      :tooltip="$t('searchShortcut', { shortcut: shortcut('⌘K') })"
       :aria-label="$t('commandPalette')"
       @click="emit('palette')"
     >
@@ -90,7 +90,7 @@ const emit = defineEmits<{
     <ToolButton
       variant="icon"
       class="mt-auto"
-      :tooltip="light ? 'Use dark appearance' : 'Use light appearance'"
+      :tooltip="light ? $t('useDarkAppearance') : $t('useLightAppearance')"
       @click="emit('appearance')"
     >
       <Moon v-if="light" /><Sun v-if="!light" />

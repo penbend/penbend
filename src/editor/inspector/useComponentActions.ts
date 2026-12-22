@@ -59,7 +59,7 @@ export function useComponentActions(
             ! extracted.value
         ) {
             actions.push({
-                label: 'Open ' + child.value.componentPath.split('/').at(-1),
+                label: t('openFileLabel', { name: child.value.componentPath.split('/').at(-1) }),
                 icon: ArrowUpRight,
                 disabled: opening.value,
                 action: editing.open,

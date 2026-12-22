@@ -1,4 +1,5 @@
 import { computed, type ComputedRef, inject, type Ref, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import {
     type CanvasAction,
@@ -46,6 +47,7 @@ export function useStorage({
     toast,
     reopen,
 }: StorageOptions): CanvasStorage {
+    const { t } = useI18n();
     const file = inject(fileKey, null);
     const snapshot = inject(canvasSnapshot, null);
 
@@ -137,7 +139,7 @@ export function useStorage({
             pick('');
             tool();
             fit();
-            toast('Canvas cleared. Undo to restore it.');
+            toast(t('canvasCleared'));
 
             return;
         }

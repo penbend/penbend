@@ -3,7 +3,7 @@ import { renderVite } from './vite';
 
 export async function refreshConsumers(
     updated: Preview,
-    toast: (message: string) => void,
+    onFailure: (path: string) => void,
     all = false,
 ): Promise<void> {
     const path = updated.source.path.split('/').slice(1).join('/');
@@ -34,7 +34,7 @@ export async function refreshConsumers(
 
             activate(next);
         } catch {
-            toast('Saved. Check ' + item.source.path + ' and refresh previews.');
+            onFailure(item.source.path);
         }
     }
 }

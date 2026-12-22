@@ -34,7 +34,7 @@ async function apply(): Promise<void> {
 <template>
   <ReviewDialog
     v-slot="{ busy }"
-    :title="fields.some((f) => !f.value.startsWith('#')) ? 'Review tokens' : 'Review colors'"
+    :title="fields.some((f) => !f.value.startsWith('#')) ? $t('reviewTokens') : $t('reviewColors')"
     :path="projectName ? projectName + '/' + theme.path : theme.path"
     :read-only="!!reason"
     :count="selected.length"

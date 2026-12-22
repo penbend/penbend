@@ -174,7 +174,7 @@ function create(): void {
     >
       <ToolButton
         :aria-expanded="open"
-        :tooltip="'Edit ' + label.toLowerCase()"
+        :tooltip="$t('editName', { name: label.toLowerCase() })"
         class="swatch"
         type="button"
         variant="icon"
@@ -203,7 +203,7 @@ function create(): void {
     </ControlGroup>
     <ToolButton
       v-if="link && color"
-      :tooltip="project ? 'Detach ' + label.toLowerCase() + ' token' : 'Detach color token'"
+      :tooltip="project ? $t('detachNameToken', { name: label.toLowerCase() }) : $t('detachColorToken')"
       variant="icon"
       @click="pick(color)"
     >
@@ -211,7 +211,7 @@ function create(): void {
     </ToolButton>
     <ToolButton
       v-if="! (link && color)"
-      :tooltip="'Choose ' + label.toLowerCase() + ' token'"
+      :tooltip="$t('chooseNameToken', { name: label.toLowerCase() })"
       variant="icon"
       @click="toggle"
     >
@@ -220,7 +220,7 @@ function create(): void {
     <ToolButton
       v-if="project"
       :disabled="!reset"
-      :tooltip="'Reset ' + label.toLowerCase()"
+      :tooltip="$t('resetName', { name: label.toLowerCase() })"
       variant="icon"
       @click="emit('reset')"
     >
@@ -238,7 +238,7 @@ function create(): void {
       <div class="row">
         <strong class="grow">{{ label }}</strong>
         <ToolButton
-          :tooltip="'Close ' + label.toLowerCase() + ' picker'"
+          :tooltip="$t('closeNamePicker', { name: label.toLowerCase() })"
           variant="icon"
           @click="open = false"
         >
@@ -277,7 +277,7 @@ function create(): void {
         <ToolButton
           v-for="c in palette"
           :key="c"
-          :tooltip="'Use ' + c"
+          :tooltip="$t('useName', { name: c })"
           class="swatch"
           variant="icon"
           @click="pick(c)"

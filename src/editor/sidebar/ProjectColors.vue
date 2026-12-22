@@ -217,7 +217,7 @@ function rows(project: string, theme: Theme): ThemeRow[] {
     <div class="row">
       <h4
         class="grow"
-        :title="'Applies to all ' + theme.name + ' previews in this draft'"
+        :title="$t('appliesToPreviews', { name: theme.name })"
       >
         {{ theme.name }} {{ $t('designSystem') }}
       </h4>
@@ -257,7 +257,7 @@ function rows(project: string, theme: Theme): ThemeRow[] {
           <InputControl
             class="grow min-w-0"
             :value="row.value"
-            :aria-label="row.color ? row.name + ' hex' : 'Value of ' + row.name"
+            :aria-label="row.color ? $t('hexLabel', { name: row.name }) : $t('valueLabel', { name: row.name })"
             :maxlength="row.color ? 7 : 240"
             @input="($event.target as HTMLInputElement).setCustomValidity('')"
             @keydown.enter="($event.target as HTMLInputElement).blur()"
@@ -266,7 +266,7 @@ function rows(project: string, theme: Theme): ThemeRow[] {
           <ToolButton
             v-if="row.changed"
             variant="icon"
-            :tooltip="'Reset ' + row.name"
+            :tooltip="$t('resetName', { name: row.name })"
             @click="emit('color', project, row.name)"
           >
             <RotateCcw />

@@ -116,8 +116,8 @@ onUnmounted(() => {
       }"
     >
       <ToolButton
-        :aria-label="'Drag Vue ' + g.side"
-        :tooltip="g.side.startsWith('gap') ? 'Drag gap' : 'Drag ' + g.side + ' padding'"
+        :aria-label="$t('dragVueName', { name: g.side })"
+        :tooltip="g.side.startsWith('gap') ? $t('dragGap') : $t('dragNamePadding', { name: g.side })"
         :data-vue-spacing="g.side"
         :data-value="g.value"
         @pointerdown.left.stop.prevent="start($event, g, i)"

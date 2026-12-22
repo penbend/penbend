@@ -1,4 +1,5 @@
 import { computed, type ComputedRef, type InjectionKey, provide, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { validStyle } from '../../core/elementStyle';
 import { type Instance, type Layer, node, type Page } from '../../core/model';
@@ -31,6 +32,7 @@ export const componentPreview: InjectionKey<ScopeController> = Symbol('component
 // Editing uses the definition's existing history projection. Rendering stays
 // on the caller's page, including its responsive width, slots and live state.
 export function useComponentPreview(canvas: Canvas): ComputedRef<Page> {
+    const { t } = useI18n();
     const { focus, page, context, pick, selected, childId } = canvas;
     const scope = computed(() => {
         const current = focus.value;
@@ -43,7 +45,7 @@ export function useComponentPreview(canvas: Canvas): ComputedRef<Page> {
         return undefined;
     });
     provide(componentPreview, { active: scope, toast: canvas.toast });
-    track(canvas);
+    track(canvas, () => canvas.toast(t('reselectComponent')));
 
     watch(
         () => scope.value && childViews.get(scope.value.owner),
@@ -101,7 +103,7 @@ export function useComponentPreview(canvas: Canvas): ComputedRef<Page> {
     });
 }
 
-function track(canvas: Canvas): void {
+function track(canvas: Canvas, onChange: () => void): void {
     const caller = computed(() => {
         const active = canvas.focus.value;
         const page = canvas.context.value;
@@ -134,7 +136,7 @@ function track(canvas: Canvas): void {
 
         active.site = '';
         canvas.exitFocus();
-        canvas.toast('The source changed. Select the component again.');
+        onChange();
     });
 }
 

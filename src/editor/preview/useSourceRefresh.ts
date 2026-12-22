@@ -1,4 +1,5 @@
 import { onScopeDispose } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { activate, keyFor, type Preview, previews, restorePaused, sourceChanges } from './session';
 import { renderVite, sourceRevisions } from './vite';
@@ -37,6 +38,7 @@ function visibleProjects(layers: Layer[]): Map<string, Set<Preview>> {
 }
 
 export function useSourceRefresh(layers: () => Layer[], toast: (message: string) => void): void {
+    const { t } = useI18n();
     const delay = Number(
         document.querySelector<HTMLMetaElement>('meta[name=penbend-source-refresh]')?.content,
     );
@@ -81,7 +83,7 @@ export function useSourceRefresh(layers: () => Layer[], toast: (message: string)
         if (hasDraft(layers(), key)) {
             if (! same || previous.failure) {
                 sourceChanges.set(key, { base, files, revision });
-                toast(base.source.path + ' changed. Review your draft.');
+                toast(t('reviewChangedSource', { path: base.source.path }));
             }
 
             return;
@@ -111,7 +113,7 @@ export function useSourceRefresh(layers: () => Layer[], toast: (message: string)
                 sourceChanges.set(key, { base, files, revision, failure: true });
 
                 if (! same) {
-                    toast('Keeping the last working preview of ' + base.source.path);
+                    toast(t('lastPreview', { path: base.source.path }));
                 }
             }
         }

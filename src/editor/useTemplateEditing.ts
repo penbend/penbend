@@ -1,4 +1,5 @@
 import { computed, type ComputedRef, type Ref, ref, type ShallowRef, shallowRef, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { absolute, blockedLayer, type Instance, node, type Page, type Point } from '../core/model';
 import { type Site, targets } from '../frameworks/shared/nested';
@@ -43,6 +44,7 @@ export function useTemplateEditing(
     canvas: Canvas,
     changed: (source: Instance, focus: string, consumedFrame?: string) => void,
 ): TemplateEditing {
+    const { t } = useI18n();
     const { layer, box, selected, childId, begin, pan, drawing, position, capture, toast } = canvas;
     const source = computed(() => layer.value?.source);
     const entry = computed(
@@ -260,8 +262,8 @@ export function useTemplateEditing(
                 canvas.library.value = false;
                 toast(
                     source.value?.path === component.path
-                        ? 'A component cannot include itself.'
-                        : 'Select a frame or drag onto a frame or page.',
+                        ? t('recursiveComponent')
+                        : t('selectFrameTarget'),
                 );
 
                 return;
@@ -401,7 +403,7 @@ export function useTemplateEditing(
         }
 
         if (event.altKey && site.value?.tree?.duplicateBlocked) {
-            return toast('Cannot duplicate a layer with IDs, keys or refs.');
+            return toast(t('duplicateWithReferences'));
         }
 
         const movable = !! options.value?.parent;
@@ -458,7 +460,7 @@ export function useTemplateEditing(
                 if (active.target) {
                     void run(active.target.steps);
                 } else if (! movable) {
-                    toast('This template layer is fixed. Select a child to move it.');
+                    toast(t('fixedTemplateLayer'));
                 }
             },
         );

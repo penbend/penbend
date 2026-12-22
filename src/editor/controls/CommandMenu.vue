@@ -110,7 +110,7 @@ onMounted(() => {
 <template>
   <DialogSurface
     ref="dialog"
-    :aria-label="menu.palette ? 'Command palette' : 'Context menu'"
+    :aria-label="menu.palette ? $t('commandPalette') : $t('contextMenu')"
     :class="{ palette: menu.palette }"
     class="commands"
     tabindex="-1"

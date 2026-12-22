@@ -1,4 +1,5 @@
 import { computed, type ComputedRef, inject, nextTick, ref, type Ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { browserKey } from '../core/browserStorage.ts';
 import { canvasSnapshot } from '../core/canvasFiles';
@@ -45,6 +46,7 @@ export function useEditor(
     rename: () => void,
     browseProject = false,
 ): EditorSession {
+    const { t } = useI18n();
     const managedFile = inject(fileKey, null);
     const sourceProject = managedFile?.file.project;
     const snapshot = inject(canvasSnapshot, null);
@@ -93,13 +95,13 @@ export function useEditor(
 
     function duplicateChild(): void {
         if (! site.value || ! destinations.value?.parent) {
-            toast('Select a movable layer in a Local Vite template to duplicate it.');
+            toast(t('selectLayerToDuplicate'));
 
             return;
         }
 
         if (site.value.tree?.duplicateBlocked) {
-            toast('Cannot duplicate a layer with an ID, key, ref or unknown attributes.');
+            toast(t('duplicateUnsafe'));
 
             return;
         }
@@ -109,7 +111,7 @@ export function useEditor(
 
     function removeChild(): void {
         if (! site.value || ! destinations.value?.parent) {
-            toast('Select a movable layer in a Local Vite template to remove it.');
+            toast(t('selectLayerToDelete'));
 
             return;
         }
@@ -134,11 +136,11 @@ export function useEditor(
         const target = hit.target;
 
         if (! target) {
-            toast('Move over a supported page layer.');
+            toast(t('moveOverASupportedPageLayer'));
         } else if (! project || project.id !== hit.projectId) {
-            toast('Reconnect this page in Local Vite.');
+            toast(t('reconnectPage'));
         } else if (busy.value) {
-            toast('Wait for the current page change to finish.');
+            toast(t('pageChangePending'));
         } else {
             const before = history.value.current;
             // Let pointer capture release its temporary canvas before selecting the destination.
@@ -209,7 +211,7 @@ export function useEditor(
                 localStorage.setItem(browserKey('appearance'), light.value ? 'light' : 'dark');
             }
         } catch {
-            toast('Appearance changed for this session.');
+            toast(t('appearanceChanged'));
         }
     }
 

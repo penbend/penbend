@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Diamond, File, Plus, SquareArrowOutUpRight } from '@lucide/vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { SelectControl, ToolButton } from '../controls';
 import { activate, keyFor, previews, restoring } from '../preview/session';
@@ -8,6 +9,7 @@ import { type Catalog, localCatalog, renderVite } from '../preview/vite';
 
 import type { Instance } from '../../core/model';
 
+const { t } = useI18n();
 const props = defineProps<{
     catalog: Catalog;
     filter: string;
@@ -53,8 +55,8 @@ const sections = computed(() => {
     const stories = files.value.filter((entry) => story(entry.path)).length;
 
     return [
-        { key: 'components' as const, label: 'Components', count: files.value.length - stories },
-        { key: 'stories' as const, label: 'Stories', count: stories },
+        { key: 'components' as const, label: t('components'), count: files.value.length - stories },
+        { key: 'stories' as const, label: t('stories'), count: stories },
     ].filter((field) => field.count);
 });
 watch([section, folder, () => props.filter], () => {
@@ -233,8 +235,8 @@ async function add(source: Instance, page: boolean): Promise<void> {
         <ToolButton
           v-if="!focused"
           :class="{ item: group.type === 'page' }"
-          :tooltip="'Add ' + name + ' to canvas'"
-          :aria-label="'Add ' + name + ' to canvas'"
+          :tooltip="$t('addNameToCanvas', { name: name })"
+          :aria-label="$t('addNameToCanvas', { name: name })"
           :disabled="busy || !!pending || restoring.has(keyFor(source))"
           @click="add(source, group.type === 'page')"
         >

@@ -85,7 +85,7 @@ function insert(): void {
           variant="item"
           class="duplicate"
           :disabled="site.tree.duplicateBlocked"
-          :tooltip="$t('duplicateInTemplateCmdCtrlD')"
+          :tooltip="$t('duplicateLayer')"
           @click="run({ kind: 'duplicate', id })"
         >
           <Copy /> {{ $t('duplicate') }} <kbd class="muted ml-auto">{{ shortcut }}</kbd>
@@ -122,7 +122,7 @@ function insert(): void {
           <ToolButton
             variant="icon"
             class="remove"
-            :tooltip="$t('removeFromTemplate')"
+            :tooltip="$t('deleteLayer')"
             @click="run({ kind: 'remove', id })"
           >
             <Trash2 />

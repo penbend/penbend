@@ -24,7 +24,7 @@ const height = ref(440);
       <ToolButton
         v-for="(preset, i) in viewports"
         :key="preset.label"
-        :aria-label="'Create ' + preset.label + ' frame'"
+        :aria-label="$t('createNameFrame', { name: preset.label })"
         @click="emit('create', preset.label, preset.w, preset.h)"
       >
         <component :is="icons[i]" /> {{ preset.label }}

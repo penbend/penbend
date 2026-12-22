@@ -109,7 +109,7 @@ const items = computed(() =>
     modal
     class="lab"
     :class="{ small: mode === 'extract' }"
-    :aria-label="mode === 'extract' ? 'Create component' : 'Explore variants'"
+    :aria-label="mode === 'extract' ? $t('createComponent') : $t('exploreVariants')"
     @close="emit('close')"
   >
     <header class="row">

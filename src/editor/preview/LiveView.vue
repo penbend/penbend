@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CircleAlert, Unlink } from '@lucide/vue';
 import { computed, inject, onUnmounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { readTextHits, type TextHit, textTarget } from '../../core/directText';
 import { previewEdits } from '../../core/utilities';
@@ -29,6 +30,7 @@ import { buildVariant, sharedDocument } from './vite';
 
 import type { Instance, Layer } from '../../core/model';
 
+const { t } = useI18n();
 const props = defineProps<{
     candidate?: import('./session').Preview;
     layerId: string;
@@ -89,7 +91,7 @@ watch(
     () => drafts.value.blocked.join(', '),
     (names) => {
         if (names) {
-            controller?.toast(names + ' changed on disk. Your draft is still in Review.');
+            controller?.toast(t('sourcesChanged', { names }));
         }
     },
     { immediate: true },
@@ -531,7 +533,7 @@ watch(
           v-if="textTarget(c, hit, fields.get(key) ?? [])"
           :data-text-index="i"
           :data-page-slot="!c.element && hit.key.startsWith('$') ? hit.key : undefined"
-          :title="hoverChild === c.id ? 'Double-click to edit text' : undefined"
+          :title="hoverChild === c.id ? $t('doubleClickToEditText') : undefined"
           class="text-hit"
           :style="{
             left: hit.x - c.x + 'px',

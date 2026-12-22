@@ -302,7 +302,7 @@ const shadowed = computed(() =>
             class="grow"
             :class="{ changed: f.changed }"
             :title="design?.source[f.property]"
-            :aria-label="(fields ? 'Tailwind ' : '') + f.label"
+            :aria-label="fields ? $t('tailwindName', { name: f.label }) : f.label"
             :value="f.current?.value ?? ''"
             @change="select(f, $event)"
           >
@@ -325,7 +325,7 @@ const shadowed = computed(() =>
             v-if="f.changed"
             variant="icon"
             class="reset"
-            :tooltip="'Reset ' + f.label"
+            :tooltip="$t('resetName', { name: f.label })"
             @click="emit('change', edit(f))"
           >
             <RotateCcw />

@@ -24,7 +24,7 @@ const positions = [
     <ToolButton
       v-for="(label, index) in positions"
       :key="label"
-      :aria-label="'Align ' + label.toLowerCase()"
+      :aria-label="$t('alignName', { name: label.toLowerCase() })"
       :aria-pressed="active === index"
       :disabled="disabled?.[index]"
       :tooltip="label"

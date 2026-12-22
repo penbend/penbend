@@ -155,7 +155,7 @@ function toggleCorners(): void {
       </h4>
       <ToolButton
         variant="icon"
-        :tooltip="ratio ? 'Unlink dimensions' : 'Link dimensions'"
+        :tooltip="ratio ? $t('unlinkDimensions') : $t('linkDimensions')"
         :aria-pressed="!!ratio"
         @click="
           ratio = ratio
@@ -190,7 +190,7 @@ function toggleCorners(): void {
         v-option-preview="
           (v) => emit('preview', v === undefined ? undefined : { [k]: v || undefined })
         "
-        :aria-label="'CSS ' + k"
+        :aria-label="$t('cssName', { name: k })"
         :value="sizing(k)"
         :title="sizing(k)"
         :class="{ unknown: design && !sizing(k) }"
@@ -235,7 +235,7 @@ function toggleCorners(): void {
       <ToolButton
         v-if="k in values"
         variant="icon"
-        :tooltip="'Reset ' + k"
+        :tooltip="$t('resetName', { name: k })"
         @click="emit('edit', { [k]: undefined })"
       >
         <RotateCcw />
@@ -318,7 +318,7 @@ function toggleCorners(): void {
       <ToolButton
         v-if="quad"
         variant="icon"
-        :tooltip="independent ? 'Link corners' : 'Independent corners'"
+        :tooltip="independent ? $t('linkCorners') : $t('independentCorners')"
         :aria-pressed="!!independent"
         @click="toggleCorners"
       >

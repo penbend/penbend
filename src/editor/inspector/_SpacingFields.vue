@@ -164,7 +164,7 @@ function nudge(side: Side, event: KeyboardEvent): void {
         <ToolButton
           v-if="separate && property(side) in values"
           variant="icon"
-          :tooltip="'Reset ' + property(side)"
+          :tooltip="$t('resetName', { name: property(side) })"
           @click="emit('edit', patch(side))"
         >
           <RotateCcw />
@@ -184,7 +184,7 @@ function nudge(side: Side, event: KeyboardEvent): void {
       <ToolButton
         v-if="changed"
         variant="icon"
-        :tooltip="'Reset ' + kind"
+        :tooltip="$t('resetName', { name: kind })"
         @click="reset"
       >
         <RotateCcw />

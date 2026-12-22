@@ -120,7 +120,7 @@ const actions = [
         v-for="[name, axis, fraction, icon] in actions"
         :key="name"
         variant="icon"
-        :tooltip="'Align ' + name.toLowerCase()"
+        :tooltip="$t('alignName', { name: name.toLowerCase() })"
         @click="emit('align', axis, fraction)"
       >
         <component :is="icon" />

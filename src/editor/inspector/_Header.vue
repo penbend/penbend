@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Code2, Ellipsis, Layers } from '@lucide/vue';
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { type DropdownItem, DropdownMenu, ToolButton } from '../controls';
 import InspectorToggle from './InspectorToggle.vue';
@@ -16,6 +17,7 @@ interface Props {
     react: boolean;
 }
 
+const { t } = useI18n();
 const props = defineProps<Props>();
 const emit = defineEmits<{
     review: [];
@@ -25,10 +27,10 @@ const emit = defineEmits<{
 
 const exportTooltip = computed(() => {
     if (props.hasProjectChanges) {
-        return 'Review project changes';
+        return t('reviewProjectChanges');
     }
 
-    return props.react ? 'Export React' : 'Export Vue';
+    return props.react ? t('exportReact') : t('exportVue');
 });
 </script>
 

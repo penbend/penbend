@@ -224,7 +224,7 @@
     color: var(--ink-ui);
     background: var(--chrome);
     box-shadow:
-        0 2px 9px #0002,
+        0 2px 9px var(--shadow-panel),
         0 0 0 1px var(--divider);
 }
 .studio .canvas-dialog p {
@@ -245,8 +245,21 @@
     font-size: 12px;
 }
 @media (max-width: 899px) {
-    .studio .left {
+    .studio > .left {
         left: 39px;
+    }
+}
+@media (min-width: 680px) and (max-width: 899px) {
+    .studio:has(> .left) > .free-canvas {
+        margin-left: 225px;
+    }
+    .studio:has(> .right) > .free-canvas {
+        margin-right: 239px;
+    }
+}
+@media (max-width: 679px) {
+    .studio:has(> aside) > .free-canvas :is(.viewport-bar, .trail, .component-path, .float) {
+        display: none;
     }
 }
 

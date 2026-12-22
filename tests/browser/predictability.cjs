@@ -95,6 +95,44 @@ test('common actions preserve the selection and match the rendered result', asyn
         assert.equal(await page.locator('.lucide-maximize-2').count(), 1);
     });
 
+    await t.test('layer names and click targets survive narrow screens', async t => {
+        const { page, row } = await open(t, true);
+        assert.equal(await row('uppercase').count(), 0);
+        assert.equal(await row('div').count(), 1);
+        assert.equal(await row('10:00 Type in motion').count(), 1);
+        const targets = [
+            '.layer-tree button.disclosure',
+            'aside .tabs button',
+            'aside.right .paint button',
+            'aside.right button.reset',
+            'aside.right button.icon',
+        ];
+        for (const mode of ['dark', 'light']) {
+            if (mode === 'light') {
+                await page.setViewportSize({ width: 1440, height: 900 });
+                await page.getByRole('button', { name: 'Use light appearance' }).click();
+                await page.getByRole('button', { name: 'Open inspector', exact: true }).click();
+            }
+            const small = await page.locator(targets.join(',')).evaluateAll(buttons => buttons.flatMap(button => {
+                const { width, height } = button.getBoundingClientRect();
+                if (!width || (width >= 24 && height >= 24)) return [];
+                return [[button.className, width, height]];
+            }));
+            assert.deepEqual(small, []);
+            if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, mode + '-controls.png') });
+            for (const width of [820, 390]) {
+                await page.setViewportSize({ width, height: 800 });
+                await page.locator('aside.right').waitFor({ state: 'hidden', timeout: 1500 });
+                const left = await page.locator('aside.left').boundingBox();
+                for (const item of await page.locator('.trail, .viewport-bar').all()) {
+                    const box = await item.boundingBox();
+                    assert.ok(!box || box.x >= left.x + left.width);
+                }
+                if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, mode + '-small-' + width + '.png') });
+            }
+        }
+    });
+
     await t.test('undo and redo of a duplicate preserve editing context', async t => {
         const { page, key, field } = await open(t);
         await page.getByText('Start with a frame').click();

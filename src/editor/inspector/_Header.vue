@@ -35,8 +35,8 @@ const exportTooltip = computed(() => {
 </script>
 
 <template>
-  <header class="row justify-between">
-    <div class="row min-w-0">
+  <header class="row justify-between inspector-heading">
+    <div class="row grow min-w-0 canvas-title">
       <Layers />
       <span
         class="truncate"
@@ -81,3 +81,14 @@ const exportTooltip = computed(() => {
     </div>
   </header>
 </template>
+<style scoped>
+header.inspector-heading {
+    height: auto;
+    min-height: 48px;
+    flex-wrap: wrap;
+    padding-block: 7px;
+}
+.canvas-title {
+    flex-basis: 74px;
+}
+</style>

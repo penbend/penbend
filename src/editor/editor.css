@@ -223,7 +223,7 @@ main.pan:active {
     color: var(--success-ui);
 }
 @media (max-width: 899px) {
-    aside {
+    .studio > aside {
         position: absolute;
         inset-block: 0;
         box-shadow: 0 0 14px var(--shadow-panel);

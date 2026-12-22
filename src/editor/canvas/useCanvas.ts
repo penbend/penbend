@@ -1,4 +1,13 @@
-import { computed, type ComputedRef, inject, type Ref, ref, useTemplateRef, watch } from 'vue';
+import {
+    computed,
+    type ComputedRef,
+    inject,
+    onUnmounted,
+    type Ref,
+    ref,
+    useTemplateRef,
+    watch,
+} from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { canvasSnapshot } from '../../core/canvasFiles';
@@ -192,8 +201,18 @@ export function useCanvas(
     });
     const context = ref<Page>();
     let camera = { x: 0, y: 0, zoom: 1 };
-    const left = ref(innerWidth >= 900);
-    const right = ref(left.value);
+    const desktop = matchMedia('(min-width: 900px)');
+    const left = ref(desktop.matches);
+    const right = ref(desktop.matches);
+
+    function fitPanels(): void {
+        if (! desktop.matches && left.value) {
+            right.value = false;
+        }
+    }
+
+    desktop.addEventListener('change', fitPanels);
+    onUnmounted(() => desktop.removeEventListener('change', fitPanels));
     const tab = ref('Design');
     const drawing = ref<Kind>();
     const hand = ref(false);

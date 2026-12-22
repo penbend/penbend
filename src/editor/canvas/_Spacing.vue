@@ -179,7 +179,7 @@ onUnmounted(() => {
     transform: scale(calc(1 / var(--z))) translateY(-22px);
     padding: 4px 7px;
     background: var(--pink);
-    color: var(--action-ink, white);
+    color: var(--action-ink);
     white-space: nowrap;
     font-size: 12px;
     border-radius: 5px;

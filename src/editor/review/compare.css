@@ -5,11 +5,11 @@
     height: min(820px, 93vh);
     max-width: 96vw;
     max-height: 93vh;
-    border: 1px solid #0002;
+    border: 1px solid var(--shadow-panel);
     border-radius: 14px;
-    box-shadow: 0 20px 70px #0002;
+    box-shadow: 0 20px 70px var(--shadow-panel);
     overflow: hidden;
-    color: #242429;
+    color: var(--ink-ui);
     font:
         13px/1.45 -apple-system,
         BlinkMacSystemFont,
@@ -21,7 +21,7 @@
     flex-direction: column;
 }
 .impact::backdrop {
-    background: #24242755;
+    background: var(--modal-shade);
 }
 .bar,
 .navtitle,
@@ -36,7 +36,7 @@ button {
 .bar {
     height: 56px;
     padding: 0 18px;
-    border-bottom: 1px solid #dedede;
+    border-bottom: 1px solid var(--divider);
     flex-shrink: 0;
 }
 .bar strong {
@@ -45,7 +45,7 @@ button {
 }
 .filename {
     margin-right: auto;
-    color: #737379;
+    color: var(--subtle-ui);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -59,7 +59,7 @@ button {
 nav {
     padding: 18px 10px;
     overflow: auto;
-    border-right: 1px solid #dedede;
+    border-right: 1px solid var(--divider);
 }
 .navtitle {
     justify-content: space-between;
@@ -69,7 +69,7 @@ nav {
 small,
 nav p,
 footer {
-    color: #6b6b70;
+    color: var(--subtle-ui);
     font-size: 12px;
 }
 .page {
@@ -86,7 +86,7 @@ small {
     font-weight: 400;
 }
 .active {
-    background: #f0f0f2;
+    background: var(--surface);
     font-weight: 600;
 }
 nav p {
@@ -111,25 +111,25 @@ select {
     max-width: 210px;
     padding: 6px;
     border-radius: 6px;
-    border: 1px solid #ddd;
+    border: 1px solid var(--divider);
 }
 .size {
-    background: #ededee;
+    background: var(--surface);
     border-radius: 8px;
     padding: 3px;
     gap: 2px;
 }
 .size button {
     padding: 0 13px;
-    color: #666;
+    color: var(--subtle-ui);
 }
 .size [aria-pressed='true'] {
-    background: white;
-    box-shadow: 0 1px 3px #0002;
-    color: #202024;
+    background: var(--chrome);
+    box-shadow: 0 1px 3px var(--shadow-panel);
+    color: var(--ink-ui);
 }
 .stage {
-    background: #ededee;
+    background: var(--surface);
     flex: 1;
     padding: 20px 22px;
     overflow: auto;
@@ -145,7 +145,7 @@ select {
     margin: auto;
 }
 .problem {
-    color: #933;
+    color: var(--warning);
     overflow-wrap: anywhere;
 }
 footer {

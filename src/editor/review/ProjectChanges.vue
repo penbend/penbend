@@ -426,7 +426,6 @@ function download(): void {
 </script>
 <template>
   <DialogSurface
-    surface="chrome"
     modal
     class="project-changes"
     aria-labelledby="change-title"

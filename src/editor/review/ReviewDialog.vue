@@ -108,6 +108,6 @@ dialog {
     color: inherit;
 }
 dialog::backdrop {
-    background: #13132340;
+    background: var(--modal-shade);
 }
 </style>

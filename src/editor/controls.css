@@ -1,54 +1,4 @@
-/* Only the editor chrome inherits these colors. The canvas document retains
-   its own typography and tokens, even when switching appearances. */
-.studio {
-    --worktop: #1d1e20;
-    --chrome: #242527;
-    --divider: #343538;
-    --surface: #303134;
-    --over: #35363a;
-    --active: #404247;
-    --ink-ui: #e6e7ea;
-    --subtle-ui: #abadb4;
-    --icon-ui: #c2c4cb;
-    --component-ui: var(--color-accent);
-    --signal: var(--color-accent);
-    --warn: #ffc27b;
-    --warning: #ff9d96;
-    --success-ui: var(--color-positive);
-    --accent: var(--color-focus);
-    --action: var(--color-accent);
-    --action-ink: var(--color-on-accent);
-    --scheme: dark;
-    --tool-height: 25px;
-    --field-height: 26px;
-    --tool-radius: 5px;
-    --tool-gap: 6px;
-}
-.studio[data-appearance='light'] {
-    --worktop: #e8e9eb;
-    --chrome: #fafafa;
-    --divider: #e3e3e6;
-    --surface: #efeff1;
-    --over: #e9eaed;
-    --active: #dedfe4;
-    --ink-ui: #25262a;
-    --subtle-ui: #66676e;
-    --icon-ui: #53555a;
-    --component-ui: var(--color-violet);
-    --brand-mark: var(--color-violet);
-    --brand-text: var(--color-canvas);
-    --accent: var(--color-violet);
-    --signal: var(--color-violet);
-    --warn: #955010;
-    --warning: #ab3324;
-    --success-ui: var(--color-positive-ink);
-    --action: var(--color-violet);
-    --action-ink: var(--color-ink);
-    --scheme: light;
-}
 .studio :is(aside, .rail, .float, .component-path, .blank-tools, .library) {
-    --edge: var(--divider);
-    --panel: var(--chrome);
     color-scheme: var(--scheme);
     color: var(--ink-ui);
     font-size: 12px;
@@ -121,17 +71,17 @@
     padding: 2px 1px;
 }
 .studio aside input[type='color']::-webkit-color-swatch {
-    border: 1px solid #8885;
+    border: 1px solid var(--swatch-edge);
     border-radius: 4px;
 }
-.studio :is(aside, .library, dialog[data-surface='chrome']) .primary,
-.studio :is(aside, .library, dialog[data-surface='chrome']) .primary:hover {
+.studio :is(aside, .library, dialog[data-surface]) .primary,
+.studio :is(aside, .library, dialog[data-surface]) .primary:hover {
     color: var(--action-ink);
     background: var(--action);
     font-weight: 550;
     padding: 0 10px;
 }
-.studio :is(aside, .library, dialog[data-surface='chrome']) .primary:hover {
+.studio :is(aside, .library, dialog[data-surface]) .primary:hover {
     opacity: 0.86;
 }
 .studio :is(aside, .library) .tabs {
@@ -309,23 +259,23 @@ button:where([data-ui='tool'], :not([data-ui])) {
     font: inherit;
 }
 button:where([data-ui='tool'], :not([data-ui])):hover {
-    background: #0000000a;
+    background: var(--shadow-soft);
 }
 button:where([data-ui='tool'], :not([data-ui])):active {
-    background: #0001;
+    background: var(--shadow-soft);
 }
 button:where([data-ui='tool'], :not([data-ui])):disabled {
     opacity: 0.33;
     pointer-events: none;
 }
 button:where([data-ui='tool'], :not([data-ui])):focus-visible {
-    outline: 2px solid #78abfa;
+    outline: 2px solid var(--color-focus);
 }
 input:where([data-ui='input'], :not([data-ui])),
 select:where([data-ui='select'], :not([data-ui])) {
     min-width: 0;
     outline: 0;
-    color: #232326;
+    color: var(--ink-ui, var(--color-ink));
 }
 input[type='number'] {
     appearance: textfield;
@@ -346,23 +296,23 @@ input[type='color'] {
     display: flex;
     padding: 2px;
     border-radius: 7px;
-    background: #e6e6e6;
+    background: var(--surface, var(--color-raised));
     gap: 1px;
 }
 .tabs button {
     flex: 1;
     padding: 0 4px;
-    color: #707070;
+    color: var(--subtle-ui, var(--color-muted));
     min-height: var(--tool-height, 25px);
     font-size: 12px;
 }
 .tabs .on,
 .rail .on {
-    color: #222;
-    background: #fff;
+    color: var(--ink-ui, var(--color-ink));
+    background: var(--active, var(--color-selected));
     box-shadow:
-        0 1px 3px #0002,
-        0 0 0 1px #00000005;
+        0 1px 3px var(--shadow-panel),
+        0 0 0 1px var(--shadow-soft);
 }
 .item {
     width: 100%;
@@ -376,7 +326,7 @@ input[type='color'] {
     padding-left: 30px;
 }
 .item svg {
-    color: #747476;
+    color: var(--subtle-ui, var(--color-muted));
     width: 15px;
 }
 .item.selected {
@@ -389,19 +339,19 @@ input[type='color'] {
 }
 .control,
 .field {
-    background: #fdfdfd;
-    border: 1px solid #0001;
-    box-shadow: 0 1px 2px #0000000b;
+    background: var(--surface, var(--color-raised));
+    border: 1px solid var(--shadow-soft);
+    box-shadow: 0 1px 2px var(--shadow-soft);
     border-radius: 6px;
     height: 30px;
     padding: 0 8px;
     width: 100%;
-    color: #222;
+    color: var(--ink-ui, var(--color-ink));
     font-size: 13px;
     outline: none;
 }
 .field {
-    color: #777;
+    color: var(--subtle-ui, var(--color-muted));
 }
 .field input {
     width: 100%;
@@ -417,7 +367,7 @@ input[type='color'] {
     padding: 0 13px;
 }
 .primary:hover {
-    background: color-mix(in srgb, var(--color-violet) 90%, black);
+    background: color-mix(in srgb, var(--color-violet) 90%, var(--color-canvas));
 }
 .rail {
     display: flex;
@@ -441,7 +391,7 @@ input[type='color'] {
     height: 1px;
     border: 0;
     width: 21px;
-    background: #d5d5d5;
+    background: var(--divider, var(--color-line));
     margin: 6px 0;
 }
 .float,
@@ -450,11 +400,11 @@ input[type='color'] {
     left: 50%;
     transform: translateX(-50%);
     bottom: 15px;
-    background: #fafafaed;
+    background: var(--chrome, var(--color-surface));
     border-radius: 9px;
     box-shadow:
-        0 2px 6px #0001,
-        0 0 0 1px #0001;
+        0 2px 6px var(--shadow-soft),
+        0 0 0 1px var(--shadow-soft);
     padding: 4px;
     gap: 0;
 }
@@ -465,21 +415,21 @@ input[type='color'] {
 .float i {
     height: 16px;
     width: 1px;
-    background: #ddd;
+    background: var(--divider, var(--color-line));
     margin: 0 4px;
 }
 .toast {
     bottom: 70px;
     padding: 10px 15px;
-    background: #262626;
-    color: white;
+    background: var(--color-canvas);
+    color: var(--paper);
     white-space: nowrap;
 }
 .veil {
     position: fixed;
     inset: 0;
     z-index: 5;
-    background: #13132340;
+    background: var(--modal-shade);
     display: grid;
     place-items: center;
 }
@@ -522,13 +472,13 @@ input[type='color'] {
         #editor .select-menu,
         #editor select::picker(select) {
             padding: 4px;
-            background: #fff;
-            color: #25262a;
-            border: 1px solid #dcdce0;
+            background: var(--picker, var(--color-surface));
+            color: var(--ink-ui, var(--color-ink));
+            border: 1px solid var(--divider, var(--color-line));
             border-radius: 12px;
             box-shadow:
-                0 6px 18px #0002,
-                0 2px 4px #0001;
+                0 6px 18px var(--shadow-panel),
+                0 2px 4px var(--shadow-soft);
             font:
                 12px/1.35 -apple-system,
                 BlinkMacSystemFont,
@@ -538,16 +488,6 @@ input[type='color'] {
             scrollbar-width: thin;
             overscroll-behavior: contain;
             max-height: min(484px, 48dvh);
-        }
-        #editor .studio[data-appearance='dark'] .select-menu,
-        #editor .studio[data-appearance='dark'] select::picker(select),
-        #editor .ws select::picker(select) {
-            background: #292929;
-            color: #ededed;
-            border-color: #464646;
-            box-shadow:
-                0 6px 18px #0003,
-                0 2px 5px #0002;
         }
         #editor select option:disabled {
             opacity: 0.5;
@@ -607,23 +547,36 @@ input[type='color'] {
     }
 }
 
-:where(dialog[data-surface]) {
+dialog[data-surface] {
     margin: auto;
-    border: 1px solid #0002;
+    border: 1px solid var(--divider, var(--color-divider));
     border-radius: 14px;
-    color: inherit;
-    background: white;
-    box-shadow: 0 12px 64px #0002;
+    color: var(--ink-ui, var(--color-ink));
+    background: var(--chrome, var(--color-surface));
+    color-scheme: var(--scheme, dark);
+    box-shadow: 0 12px 64px var(--shadow-popup);
 }
-:where(dialog[data-surface])::backdrop {
-    background: #24242750;
+dialog[data-surface]::backdrop {
+    background: var(--modal-shade);
 }
-:where(dialog[data-surface='chrome']) {
+.studio dialog :is(input, select, textarea) {
     color: var(--ink-ui);
-    background: var(--chrome);
-    border-color: var(--divider);
-    box-shadow: 0 12px 64px #0005;
 }
-:where(dialog[data-surface='chrome'])::backdrop {
-    background: #12121766;
+.studio dialog :is(.field, .control, .tabs) {
+    color: var(--ink-ui);
+    background: var(--surface);
+    border-color: var(--divider);
+}
+.studio dialog .tabs button {
+    color: var(--subtle-ui);
+}
+.studio dialog .tabs button:is(.on,[aria-pressed='true']) {
+    color: var(--ink-ui);
+    background: var(--active);
+}
+.studio dialog .muted {
+    color: var(--subtle-ui);
+}
+.studio dialog button:not(.primary):hover {
+    background: var(--over);
 }

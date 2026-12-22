@@ -37,3 +37,84 @@
     --text-display--letter-spacing: -0.04em;
     --text-display--font-weight: 600;
 }
+
+/* Only the editor chrome inherits these colors. The canvas document retains
+   its own typography and tokens, even when switching appearances. */
+.studio {
+    --worktop: #1d1e20;
+    --chrome: #242527;
+    --picker: #292929;
+    --divider: #343538;
+    --surface: #303134;
+    --over: #35363a;
+    --active: #404247;
+    --ink-ui: #e6e7ea;
+    --subtle-ui: #abadb4;
+    --icon-ui: #c2c4cb;
+    --component-ui: var(--color-accent);
+    --signal: var(--color-accent);
+    --warn: #ffc27b;
+    --warning: #ff9d96;
+    --success-ui: var(--color-positive);
+    --accent: var(--color-focus);
+    --action: var(--color-accent);
+    --action-ink: var(--color-on-accent);
+    --scheme: dark;
+    --edge: var(--divider);
+    --panel: var(--chrome);
+    --tool-height: 25px;
+    --field-height: 26px;
+    --tool-radius: 5px;
+    --tool-gap: 6px;
+}
+.studio[data-appearance='light'] {
+    --worktop: #e8e9eb;
+    --chrome: #fafafa;
+    --picker: var(--paper);
+    --divider: #e3e3e6;
+    --surface: #efeff1;
+    --over: #e9eaed;
+    --active: #dedfe4;
+    --ink-ui: #25262a;
+    --subtle-ui: #66676e;
+    --icon-ui: #53555a;
+    --component-ui: var(--color-violet);
+    --brand-mark: var(--color-violet);
+    --brand-text: var(--color-canvas);
+    --accent: var(--color-violet);
+    --signal: var(--color-violet);
+    --warn: #955010;
+    --warning: #ab3324;
+    --success-ui: var(--color-positive-ink);
+    --action: var(--color-violet);
+    --action-ink: var(--color-ink);
+    --scheme: light;
+}
+
+.studio, dialog[data-surface] {
+    --added-bg: color-mix(in srgb, var(--success-ui) 14%, var(--chrome));
+    --removed-bg: color-mix(in srgb, var(--warning) 14%, var(--chrome));
+    --notice-bg: color-mix(in srgb, var(--warn) 14%, var(--chrome));
+    --info-bg: color-mix(in srgb, var(--signal) 14%, var(--chrome));
+}
+
+:root {
+    --shadow-soft: #0001;
+    --shadow-raised: #0003;
+    --shadow-panel: #0002;
+    --shadow-popup: #0005;
+    --modal-shade: #12121766;
+    --paper: white;
+    --guide: #ff537b;
+    --guide-active: #ec4667;
+    --guide-label: #d92d55;
+    --grip-color: #337bef;
+    --box-margin: #df9c50;
+    --box-border: #edcc68;
+    --box-padding: #46bd99;
+    --swatch-edge: #8886;
+    --danger-bg: #ae261d;
+    --danger-hover: #912118;
+    --edge: var(--color-line);
+    --panel: var(--color-surface);
+}

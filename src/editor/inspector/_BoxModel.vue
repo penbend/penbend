@@ -168,14 +168,14 @@ function visible(value: string): boolean {
     border-radius: 5px;
 }
 .margin {
-    --tone: #df9c50;
+    --tone: var(--box-margin);
     border-style: dashed;
 }
 .border {
-    --tone: #edcc68;
+    --tone: var(--box-border);
 }
 .padding {
-    --tone: #46bd99;
+    --tone: var(--box-padding);
 }
 .band span {
     position: absolute;

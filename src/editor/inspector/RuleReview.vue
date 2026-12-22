@@ -104,7 +104,6 @@ async function apply(): Promise<void> {
 <template>
   <DialogSurface
     modal
-    surface="chrome"
     class="impact"
     :aria-label="$t('checkImpact')"
     @cancel.prevent="!busy && emit('close')"
@@ -217,7 +216,7 @@ async function apply(): Promise<void> {
     font-size: 13px;
 }
 .impact::backdrop {
-    background: #0006;
+    background: var(--modal-shade);
 }
 .bar, .row, label {
     display: flex;

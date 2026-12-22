@@ -512,6 +512,6 @@ h4 {
     flex-shrink: 0;
     width: 18px;
     padding: 0;
-    color: var(--signal, #1858b1);
+    color: var(--signal);
 }
 </style>

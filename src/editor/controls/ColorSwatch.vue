@@ -12,7 +12,7 @@ withDefaults(defineProps<{ color?: string; size?: number }>(), { size: 16 });
 .color-chip {
     border-radius: 4px;
     display: block;
-    box-shadow: inset 0 0 0 1px #8886;
+    box-shadow: inset 0 0 0 1px var(--swatch-edge);
     flex: none;
 }
 </style>

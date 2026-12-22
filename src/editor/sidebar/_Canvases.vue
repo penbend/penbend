@@ -138,7 +138,6 @@ function submit(): void {
   </p>
   <DialogSurface
     ref="dialog"
-    surface="paper"
     class="canvas-dialog"
     aria-labelledby="canvas-heading"
     @keydown.stop
@@ -255,17 +254,17 @@ label {
 .canvas-dialog input {
     width: 100%;
     height: 34px;
-    background: #f6f6f7;
+    background: var(--surface, var(--color-raised));
     border: 1px solid var(--edge);
     padding: 0 9px;
     border-radius: 6px;
 }
 .canvas-dialog input:focus {
-    outline: 2px solid #78abfa;
+    outline: 2px solid var(--color-focus);
 }
 p {
     line-height: 1.55;
-    color: #646469;
+    color: var(--subtle-ui, var(--color-muted));
     overflow-wrap: anywhere;
 }
 footer {
@@ -278,16 +277,16 @@ footer {
 }
 .clear,
 .notice {
-    color: #ae261d;
+    color: var(--warning, var(--color-critical));
 }
 .clear {
     margin-right: auto;
 }
 .danger {
-    background: #ae261d;
-    color: white;
+    background: var(--danger-bg);
+    color: var(--paper);
 }
 .danger:hover {
-    background: #912118;
+    background: var(--danger-hover);
 }
 </style>

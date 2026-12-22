@@ -254,7 +254,6 @@ defineExpose({ available, show });
 <template>
   <DialogSurface
     ref="dialog"
-    surface="chrome"
     class="swap"
     :aria-label="$t('swapComponent')"
     @close="reset"

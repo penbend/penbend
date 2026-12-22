@@ -64,7 +64,6 @@ async function remove(): Promise<void> {
 </script>
 <template>
   <DialogSurface
-    surface="paper"
     modal
     class="archive"
     aria-labelledby="archive-title"
@@ -156,7 +155,7 @@ h2 {
 select {
     max-width: 100%;
     margin: 16px 0 2px;
-    background: #f4f4f5;
+    background: var(--surface);
     padding: 8px 10px;
     border-radius: 6px;
 }
@@ -167,11 +166,11 @@ footer {
 }
 footer span {
     margin-right: auto;
-    color: #666;
+    color: var(--subtle-ui);
     font-size: 12px;
 }
 .remove,
 p[role='alert'] {
-    color: #a62315;
+    color: var(--warning);
 }
 </style>

@@ -105,7 +105,6 @@ const items = computed(() =>
 </script>
 <template>
   <DialogSurface
-    surface="chrome"
     modal
     class="lab"
     :class="{ small: mode === 'extract' }"
@@ -369,7 +368,7 @@ code,
     grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
     align-content: start;
     padding: 16px;
-    background: #8881;
+    background: var(--surface);
     overflow: auto;
 }
 .sample {

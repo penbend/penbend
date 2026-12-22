@@ -127,7 +127,7 @@ function download(contents: string, suffix: string): void {
     margin-top: 16px;
 }
 .conflict > strong {
-    color: #94551c;
+    color: var(--warn);
 }
 .conflict p {
     margin: 8px 0;
@@ -145,10 +145,10 @@ function download(contents: string, suffix: string): void {
     flex-wrap: wrap;
 }
 .versions span {
-    color: #747478;
+    color: var(--subtle-ui);
 }
 pre {
-    background: #f5f5f6;
+    background: var(--surface);
     user-select: text;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -161,10 +161,10 @@ pre {
     overflow: auto;
 }
 .versions > div:nth-child(2) pre {
-    background: #fff4e3;
+    background: var(--notice-bg);
 }
 .versions > div:last-child pre {
-    background: #e8f4ee;
+    background: var(--added-bg);
 }
 .save {
     display: flex;
@@ -174,7 +174,7 @@ pre {
     flex-wrap: wrap;
 }
 .save button {
-    background: #f1f1f2;
+    background: var(--surface);
 }
 .save span {
     flex: 1;

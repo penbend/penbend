@@ -122,7 +122,7 @@ onBeforeUnmount(release);
     max-height: calc(100dvh - 16px);
     background: var(--chrome, var(--color-surface));
     color: var(--ink-ui, var(--color-ink));
-    box-shadow: 0 10px 38px #0003, 0 2px 6px #0002;
+    box-shadow: 0 10px 38px var(--shadow-raised), 0 2px 6px var(--shadow-panel);
     overflow: auto;
     scrollbar-width: thin;
 }

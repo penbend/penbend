@@ -4,7 +4,6 @@ import type { DialogHTMLAttributes, FunctionalComponent, VNode } from 'vue';
 
 type Props = DialogHTMLAttributes & {
     modal?: boolean;
-    surface?: 'paper' | 'chrome';
 };
 
 function show({ el: element }: VNode): void {
@@ -14,15 +13,12 @@ function show({ el: element }: VNode): void {
 }
 
 // Functional roots keep refs native, including for dialogs opened on demand.
-export const DialogSurface: FunctionalComponent<Props> = (
-    { modal, surface, ...attributes },
-    { slots },
-) =>
+export const DialogSurface: FunctionalComponent<Props> = ({ modal, ...attributes }, { slots }) =>
     h(
         'dialog',
         {
             'data-ui': 'dialog',
-            'data-surface': surface,
+            'data-surface': 'chrome',
             onVnodeMounted: modal !== undefined && modal !== false ? show : undefined,
             ...attributes,
         },

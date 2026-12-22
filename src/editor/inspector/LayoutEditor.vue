@@ -401,9 +401,9 @@ const shadowed = computed(() =>
     gap: 4px;
 }
 .tabs button[aria-pressed='true'] {
-    background: var(--active, white);
-    color: var(--ink-ui, #222);
-    box-shadow: 0 1px 3px #0002;
+    background: var(--active);
+    color: var(--ink-ui);
+    box-shadow: 0 1px 3px var(--shadow-panel);
 }
 .layout svg {
     width: 14px;
@@ -413,9 +413,9 @@ const shadowed = computed(() =>
     width: 18px;
     flex-shrink: 0;
     padding: 0;
-    color: var(--signal, #1858b1);
+    color: var(--signal);
 }
 .layout .control.changed {
-    color: var(--signal, #1858b1);
+    color: var(--signal);
 }
 </style>

@@ -13,11 +13,11 @@
     left: 50%;
     transform: translateX(-50%);
     padding: 4px 7px;
-    background: white;
+    background: var(--paper);
     border-radius: 10px;
     box-shadow:
-        0 2px 8px #0001,
-        0 0 0 1px #0002;
+        0 2px 8px var(--shadow-soft),
+        0 0 0 1px var(--shadow-panel);
     white-space: nowrap;
 }
 .component-path b {
@@ -25,18 +25,12 @@
     align-items: center;
     gap: 5px;
     font-weight: 600;
-    color: #a52a69;
+    color: var(--component-ui);
 }
 .component-path button:last-child {
     border-left: 1px solid var(--edge);
     margin-left: 6px;
     padding-left: 12px;
-}
-.draft-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #ff84c3;
 }
 .linked-outline {
     outline-style: dashed;
@@ -51,11 +45,11 @@
     flex: 1;
 }
 .view-tabs [aria-pressed='true'] {
-    background: white;
-    box-shadow: 0 1px 3px #0002;
+    background: var(--paper);
+    box-shadow: 0 1px 3px var(--shadow-panel);
 }
 .clip-warning {
-    color: #8e5410;
+    color: var(--warn);
 }
 
 .veil.placing {
@@ -79,7 +73,7 @@
 }
 .page-link:hover,
 .rail-link:hover {
-    background: #0000000a;
+    background: var(--shadow-soft);
 }
 .rail-link {
     justify-content: center;
@@ -133,7 +127,7 @@
 }
 .size-chip button:hover,
 .size-chip button:focus-visible {
-    background: #0003;
+    background: var(--shadow-raised);
 }
 .size-chip:is(:hover, :focus-within) button::before {
     content: attr(data-mode) ' ';
@@ -221,23 +215,24 @@
     transform: scale(calc(1 / var(--z))) translate(14px, 14px);
     padding: 5px 9px;
     background: var(--blue);
-    color: white;
+    color: var(--action-ink);
     font-weight: 500;
     border-radius: 5px;
-    box-shadow: 0 2px 6px #0002;
+    box-shadow: 0 2px 6px var(--shadow-panel);
     white-space: nowrap;
 }
 .template-hint::first-letter {
     text-transform: uppercase;
 }
 .template-hint.invalid {
-    background: #49494c;
+    background: var(--color-line);
+    color: var(--color-ink);
 }
 .free-canvas.draw {
     cursor: crosshair;
 }
 .item.pointed:not(.chosen):not(.selected) {
-    background: #0000000a;
+    background: var(--shadow-soft);
 }
 .free-canvas:not(.pan):not(.draw) .board-name {
     cursor: move;
@@ -249,14 +244,14 @@
     transform: scale(calc(1 / var(--z))) translateY(calc(-100% - 5px));
     font: 500 11px system-ui;
     background: var(--blue);
-    color: white;
+    color: var(--action-ink);
     border-radius: 4px;
     white-space: nowrap;
     padding: 2px 6px;
 }
 .file-error {
     padding: 10px;
-    color: #ea785f;
+    color: var(--warning, var(--color-critical));
     line-height: 1.55;
 }
 .free-canvas .hover-layer {
@@ -285,16 +280,16 @@
     pointer-events: none;
 }
 .blank-tools button {
-    border: 1px solid #0001;
-    background: #ffffffc9;
-    box-shadow: 0 1px 3px #0001;
+    border: 1px solid var(--shadow-soft);
+    background: var(--chrome, var(--color-surface));
+    box-shadow: 0 1px 3px var(--shadow-soft);
     padding: 0 12px;
     min-height: 36px;
     border-radius: 8px;
     pointer-events: auto;
 }
 .blank-tools button:hover {
-    background: white;
+    background: var(--paper);
 }
 .blank-tools svg {
     width: 16px;
@@ -309,10 +304,10 @@
 }
 kbd {
     font: 11px system-ui;
-    color: #757575;
+    color: var(--subtle-ui, var(--color-muted));
     padding: 1px 5px;
     border-radius: 4px;
-    background: #0000000a;
+    background: var(--shadow-soft);
 }
 .canvas-copy {
     resize: vertical;
@@ -325,7 +320,7 @@ kbd {
     padding: 2px;
 }
 .photo-choice.chosen {
-    outline: 2px solid #5194fa;
+    outline: 2px solid var(--color-focus);
 }
 .photo-choice img {
     width: 100%;
@@ -334,8 +329,9 @@ kbd {
     border-radius: 5px;
 }
 .vue-source {
-    background: #f6f7f7;
-    border: 1px solid #eee;
+    background: var(--surface);
+    color: var(--ink-ui);
+    border: 1px solid var(--divider, var(--color-line));
     padding: 14px;
     overflow: auto;
     max-height: 52vh;
@@ -346,9 +342,9 @@ kbd {
         monospace;
 }
 .overflow-notice button {
-    background: white;
+    background: var(--paper);
     border: 1px solid var(--edge);
 }
 .overflow-notice button:hover {
-    background: #e8e8ea;
+    background: var(--over);
 }

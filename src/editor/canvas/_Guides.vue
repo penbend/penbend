@@ -82,7 +82,7 @@ function line(guide: Guide): Record<string, string> {
 .canvas-guides {
     pointer-events: none;
     --px: calc(1px / var(--z));
-    --line: #ff537b;
+    --line: var(--guide);
 }
 .canvas-guides > div {
     position: absolute;
@@ -106,7 +106,7 @@ function line(guide: Guide): Record<string, string> {
     white-space: nowrap;
     background: var(--blue);
     padding: 3px 7px;
-    color: white;
+    color: var(--paper);
     font: 500 11px system-ui;
     border-radius: 4px;
 }
@@ -180,7 +180,7 @@ function line(guide: Guide): Record<string, string> {
     top: 100%;
 }
 .distance {
-    --line: #ec4667;
+    --line: var(--guide-active);
 }
 .distance span {
     position: absolute;
@@ -191,8 +191,8 @@ function line(guide: Guide): Record<string, string> {
         11px/16px ui-monospace,
         monospace;
     padding: 1px 5px;
-    background: #d92d55;
-    color: white;
+    background: var(--guide-label);
+    color: var(--paper);
     border-radius: 4px;
 }
 .distance.vertical span {

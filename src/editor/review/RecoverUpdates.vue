@@ -56,7 +56,6 @@ function download(file: (typeof record.files)[number]): void {
 </script>
 <template>
   <DialogSurface
-    surface="paper"
     modal
     class="update-recovery"
     aria-labelledby="recover-title"
@@ -173,7 +172,7 @@ h2 {
     font-weight: 600;
 }
 p {
-    color: #69696d;
+    color: var(--subtle-ui);
     line-height: 1.55;
     margin: 12px 0;
 }
@@ -186,7 +185,7 @@ footer {
 }
 .file {
     padding: 10px 12px;
-    background: #f4f4f5;
+    background: var(--surface);
     border-radius: 7px;
     justify-content: space-between;
     margin-bottom: 8px;
@@ -204,6 +203,6 @@ footer button:first-child {
     margin-right: auto;
 }
 .warn {
-    color: #a62315;
+    color: var(--warning);
 }
 </style>

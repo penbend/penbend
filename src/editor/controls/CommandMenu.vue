@@ -196,8 +196,8 @@ onMounted(() => {
     border: 1px solid var(--active);
     border-radius: 12px;
     box-shadow:
-        0 12px 40px #0003,
-        0 2px 6px #0001;
+        0 12px 40px var(--shadow-raised),
+        0 2px 6px var(--shadow-soft);
     width: 226px;
     max-width: calc(100vw - 16px);
     max-height: calc(100dvh - 16px);
@@ -215,7 +215,7 @@ onMounted(() => {
     border-radius: 15px;
 }
 .palette::backdrop {
-    background: #0003;
+    background: var(--shadow-raised);
 }
 .search,
 .results button,

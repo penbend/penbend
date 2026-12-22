@@ -677,13 +677,13 @@ function use(token: Token, value: string): void {
 summary,
 .token-line {
     padding: 10px 5px;
-    border-top: 1px solid #ececec;
+    border-top: 1px solid var(--divider, var(--color-line));
     overflow-wrap: anywhere;
 }
 summary {
     cursor: pointer;
 }
 summary:hover {
-    background: #f7f7f7;
+    background: var(--surface, var(--color-raised));
 }
 </style>

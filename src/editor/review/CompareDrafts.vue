@@ -183,7 +183,7 @@ form {
 }
 .choose select {
     flex: 1;
-    background: white;
+    background: var(--chrome);
 }
 .side {
     min-width: 0;

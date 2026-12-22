@@ -55,9 +55,9 @@ onUnmounted(() => window.removeEventListener('resize', place));
     max-width: min(250px, 90vw);
     white-space: normal;
     border-radius: var(--tool-radius, 5px);
-    color: var(--action-ink, #fff);
-    background: var(--action, #27282a);
-    box-shadow: 0 2px 6px #0002;
+    color: var(--action-ink);
+    background: var(--action, var(--color-canvas));
+    box-shadow: 0 2px 6px var(--shadow-panel);
     pointer-events: none;
     font: 12px/1.4 system-ui;
 }

@@ -207,7 +207,7 @@ onUnmounted(() => {
     align-items: center;
     gap: 8px;
     margin-bottom: 12px;
-    color: var(--preview-ink, #424247);
+    color: var(--preview-ink, var(--ink-ui));
     overflow-wrap: anywhere;
 }
 .caption strong {
@@ -216,26 +216,26 @@ onUnmounted(() => {
 }
 .caption span {
     font-size: 11px;
-    color: #805322;
-    background: #f8ecd5;
+    color: var(--warn);
+    background: var(--notice-bg);
     padding: 3px 8px;
     border-radius: 20px;
 }
 .caption .size-label {
-    background: var(--preview-label, #e2e2e4);
-    color: var(--preview-muted, #58585c);
+    background: var(--preview-label, var(--active));
+    color: var(--preview-muted, var(--subtle-ui));
     white-space: nowrap;
 }
 .caption .confirmed {
-    color: #246254;
-    background: #dbebe4;
+    color: var(--success-ui);
+    background: var(--added-bg);
 }
 .paper {
-    background: white;
+    background: var(--paper);
     border-radius: 4px;
     box-shadow:
-        0 1px 5px #0001,
-        0 0 0 1px #0001;
+        0 1px 5px var(--shadow-soft),
+        0 0 0 1px var(--shadow-soft);
     margin: auto;
     overflow: hidden;
 }
@@ -274,8 +274,8 @@ onUnmounted(() => {
     position: absolute;
     top: 50%;
     left: 50%;
-    background: white;
-    box-shadow: 0 0 0 1px #0001;
+    background: var(--paper);
+    box-shadow: 0 0 0 1px var(--shadow-soft);
 }
 .grab {
     cursor: grab;
@@ -295,7 +295,7 @@ iframe {
     max-width: none;
 }
 p {
-    color: #983b35;
+    color: var(--warning);
     overflow-wrap: anywhere;
 }
 </style>

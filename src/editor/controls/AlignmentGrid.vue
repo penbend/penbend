@@ -39,9 +39,9 @@ const positions = [
     display: grid;
     grid-template: repeat(3, 1fr) / repeat(3, 1fr);
     padding: 3px;
-    background: white;
+    background: var(--surface, var(--color-raised));
     border-radius: 7px;
-    box-shadow: 0 0 0 1px #0001;
+    box-shadow: 0 0 0 1px var(--shadow-soft);
 }
 .points button {
     min-height: 0;
@@ -54,7 +54,7 @@ const positions = [
     width: 4px;
     height: 4px;
     border-radius: 50%;
-    background: #a1a1aa;
+    background: var(--subtle-ui, var(--color-muted));
 }
 .points button:hover i,
 .points button[aria-pressed='true'] i {

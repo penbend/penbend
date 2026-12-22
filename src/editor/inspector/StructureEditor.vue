@@ -191,15 +191,15 @@ function insert(): void {
 }
 .tools button {
     flex-grow: 1;
-    background: white;
+    background: var(--surface);
     border: 1px solid var(--edge);
 }
 .tools button:hover,
 .item:hover {
-    background: #e8e8ea;
+    background: var(--over);
 }
 .remove {
-    color: #b33429;
+    color: var(--warning, var(--color-critical));
 }
 .item {
     border: 1px solid var(--edge);
@@ -207,9 +207,9 @@ function insert(): void {
 }
 .item.duplicate {
     justify-content: flex-start;
-    background: white;
+    background: var(--surface);
 }
 .item.duplicate:hover {
-    background: #e8e8ea;
+    background: var(--over);
 }
 </style>

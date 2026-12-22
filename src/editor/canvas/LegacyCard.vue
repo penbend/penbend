@@ -52,8 +52,8 @@ defineProps<{
 .photo svg {
     float: right;
     margin: 14px;
-    color: white;
-    filter: drop-shadow(0 1px 3px #0005);
+    color: var(--paper);
+    filter: drop-shadow(0 1px 3px var(--shadow-popup));
 }
 h2 {
     margin: var(--label-gap) 0 5px;

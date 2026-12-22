@@ -291,7 +291,7 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
 </template>
 <style scoped>
 .layout-handles {
-    --grip: #337bef;
+    --grip: var(--grip-color);
     pointer-events: none;
 }
 .spacing-zone {
@@ -324,7 +324,7 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
     border-radius: 4px;
     background: var(--grip);
     border: 1px solid white;
-    box-shadow: 0 0 2px #0003;
+    box-shadow: 0 0 2px var(--shadow-raised);
 }
 .horizontal {
     width: 24px;
@@ -344,16 +344,16 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
     width: 9px;
     height: 9px;
     border-radius: 50%;
-    background: white;
+    background: var(--paper);
     border: 1.5px solid var(--grip);
 }
 .hot {
-    --grip: #e33164;
+    --grip: var(--guide-active);
     z-index: 2;
 }
 .hot.round::after {
     background: var(--grip);
-    border-color: white;
+    border-color: var(--paper);
 }
 .layout-value {
     position: absolute;
@@ -361,8 +361,8 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
     left: 50%;
     transform: translateX(-50%);
     border-radius: 5px;
-    background: #d62d59;
-    color: white;
+    background: var(--guide-label);
+    color: var(--paper);
     padding: 3px 6px;
     font:
         11px/15px ui-monospace,

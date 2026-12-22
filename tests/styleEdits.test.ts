@@ -9,6 +9,11 @@ const gap = {
     current: 'gap-1',
     label: 'Gap',
     choices: ['gap-1', 'gap-2', 'gap-2!'],
+    compiled: Object.fromEntries(
+        ['gap-', 'w-', 'p-', 'pl-'].flatMap((prefix) =>
+            [0, 1, 2, 4, 6].map((step) => [prefix + step, `calc(var(--spacing) * ${step})`]),
+        ),
+    ),
     shadowed: false,
 };
 const context = { values: {}, utilities: [gap], spacing: 3.25 };
@@ -113,4 +118,24 @@ test('resetting linked padding clears shorthand and edge edits only at this widt
     assert.ok('tw-p' in changes && changes['tw-p'] === undefined);
     assert.ok('tw-pl' in changes && changes['tw-pl'] === undefined);
     assert.ok(! ('tw-md-p' in changes));
+});
+
+test('exact sizes follow the compiled project scale and preview root', () => {
+    const size = {
+        ...gap,
+        key: 'tw-size',
+        property: 'font-size',
+        current: 'text-4xl',
+        choices: ['text-xl', 'text-2xl', 'text-4xl'],
+        compiled: { 'text-xl': '1.25rem', 'text-2xl': '22px' },
+        rootSize: 20,
+    };
+    const project = { values: {}, utilities: [size] };
+    assert.deepEqual(planStyles(project, { 'font-size': '25px' }).changes, {
+        'tw-size': 'text-xl',
+    });
+    assert.deepEqual(planStyles(project, { 'font-size': '22px' }).changes, {
+        'tw-size': 'text-2xl',
+    });
+    assert.equal(planStyles(project, { 'font-size': '20px' }).conflict, 'font-size');
 });

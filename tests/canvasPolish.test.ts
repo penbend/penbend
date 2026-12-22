@@ -32,6 +32,12 @@ test('component measurements are transient and respect explicit canvas sizing', 
     }
 });
 
+function steps(prefix: string): Record<string, string> {
+    return Object.fromEntries(
+        [1, 2, 4, 6, 8].map((step) => [prefix + step, `calc(var(--spacing) * ${step})`]),
+    );
+}
+
 test('spacing prefers existing axis utilities, handles active breakpoints and respects inline values', () => {
     const padding = {
         key: 'tw-p',
@@ -39,6 +45,7 @@ test('spacing prefers existing axis utilities, handles active breakpoints and re
         property: 'padding',
         current: 'p-4',
         choices: ['p-2', 'p-4', 'p-6'],
+        compiled: steps('p-'),
         shadowed: false,
     };
     const px = { ...padding, property: 'padding-inline', key: 'tw-px', current: 'px-2' };
@@ -71,6 +78,7 @@ test('dragging a spacing grip preserves the active Tailwind priority', () => {
         property: 'gap',
         current: 'gap-2',
         choices: ['gap-2', 'gap-4', 'gap-2!', 'gap-4!'],
+        compiled: steps('gap-'),
         shadowed: false,
     };
 

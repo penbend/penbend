@@ -1,9 +1,15 @@
+import { overlaps } from './cssProperties.ts';
+
 import type { EntrySource, NestedValues } from '../frameworks/shared/nested.ts';
 import type { PropValue } from './model.ts';
 
 export type PreviewState = 'hover' | 'focus' | 'disabled';
 
 export interface Utility {
+    // CSS values and theme variables behind each class, without breakpoint or state.
+    compiled?: Record<string, string>;
+    tokens?: Record<string, string>;
+    rootSize?: number;
     state?: PreviewState;
     breakpoint?: string;
     media?: string;
@@ -52,6 +58,57 @@ export interface ClassList {
     end: number;
     value: string;
     fields: Utility[];
+    // Every CSS property that the element's Tailwind classes set.
+    classStyles?: string[];
+}
+
+export type ElementClasses = Required<Pick<ClassList, 'fields' | 'classStyles'>>;
+
+// A class can lose one property and still set another, as text-xl does beside leading-none.
+export interface OverriddenClass {
+    name: string;
+    property: string;
+}
+
+export function isOverridden(
+    classes: OverriddenClass[] | undefined,
+    name: string,
+    property: string,
+): boolean {
+    return !! classes?.some((entry) => entry.name === name && overlaps(entry.property, property));
+}
+
+// Read a compiled length in canvas pixels. Other values return NaN.
+export function lengthOf(
+    value: string,
+    sizes: { rem?: number; em?: number; step?: number },
+): number {
+    const product = /^calc\((.+) \* (-?[\d.]+)\)$/.exec(value);
+
+    if (product) {
+        return lengthOf(product[1], sizes) * Number(product[2]);
+    }
+
+    if (value === 'var(--spacing)') {
+        return sizes.step ?? NaN;
+    }
+
+    const [, amount, unit] = /^(-?(?:\d+\.?\d*|\.\d+))(px|rem|em)?$/.exec(value) ?? [];
+
+    if (unit === 'rem') {
+        return Number(amount) * (sizes.rem ?? NaN);
+    }
+
+    if (unit === 'em') {
+        return Number(amount) * (sizes.em ?? NaN);
+    }
+
+    return unit || Number(amount) === 0 ? Number(amount) : NaN;
+}
+
+// Breakpoints, states and priority do not change the value of a class.
+export function plainName(choice: string): string {
+    return choice.split(':').at(-1)!.replace(/!$/, '');
 }
 
 export function replaceUtilities(

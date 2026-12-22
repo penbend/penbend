@@ -248,37 +248,15 @@ window.startCanvas = function startCanvas(createRenderer) {
                 }
             }
             const selectors = new Map(Array.from(el.classList, name => ['.' + CSS.escape(name), name]))
-            const overriddenClasses = new Set()
+            const overriddenClasses = []
             for (const entry of entries) {
                 const name = selectors.get(entry.selector)
                 if (name && !entry.fromParent && !winners.has(entry)) {
-                    overriddenClasses.add(name)
+                    overriddenClasses.push({ name, property: entry.property })
                 }
             }
             for (const property of protectedProperties) {
                 stylesheetProperties.delete(property)
-            }
-            // A base ! would also suppress responsive, state and axis utilities.
-            for (const token of el.classList) {
-                const base = token.split(':').at(-1)
-                if (/^!?p[trblxyse]-/.test(base)) {
-                    stylesheetProperties.delete('padding')
-                }
-                if (base === token) {
-                    continue
-                }
-                if (/^!?p-/.test(base)) {
-                    stylesheetProperties.delete('padding')
-                }
-                if (/^!?gap-/.test(base)) {
-                    stylesheetProperties.delete('gap')
-                }
-                if (/^!?w-/.test(base)) {
-                    stylesheetProperties.delete('width')
-                }
-                if (/^!?h-/.test(base)) {
-                    stylesheetProperties.delete('height')
-                }
             }
             const winningRules = Array.from(winners)
             const rules = winningRules.filter(entry => !entry.fromParent || entry.spacing ||
@@ -302,7 +280,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 specified,
                 rules,
                 overridden,
-                overriddenClasses: Array.from(overriddenClasses),
+                overriddenClasses,
                 stylesheetProperties: Array.from(stylesheetProperties),
                 importantProperties: Array.from(importantProperties),
             }
@@ -461,9 +439,17 @@ window.startCanvas = function startCanvas(createRenderer) {
         }
         function componentLabel(el) {
             const direct = Array.from(el.childNodes).find(node => node.nodeType === Node.TEXT_NODE && node.data.trim())
-            const label = direct?.data || el.querySelector('strong')?.textContent ||
-                el.getAttribute('aria-label') || el.textContent
-            return label.trim().slice(0, 44)
+            const strong = el.querySelector('strong')
+            const label = direct?.data || (!strong && el.getAttribute('aria-label'))
+            if (label) return label.trim().slice(0, 44)
+
+            const walker = document.createTreeWalker(strong || el, NodeFilter.SHOW_TEXT)
+            let text = ''
+            while (text.length < 44 && walker.nextNode()) {
+                const part = walker.currentNode.data.trim()
+                if (part) text += (text ? ' ' : '') + part
+            }
+            return text.slice(0, 44)
         }
         function textBox(el, key) {
             const nodes = Array.from(el.childNodes).filter(
@@ -773,6 +759,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                         floating: (style.position === 'absolute' || style.position === 'fixed') &&
                             !(Number(style.zIndex) < 0),
                         spacing: spacingUnit(el),
+                        rootSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
                         label: el.childElementCount ? '' : (el.getAttribute('placeholder') || el.textContent.trim()).slice(0, 44),
                     })
                 } else {

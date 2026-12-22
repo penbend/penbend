@@ -2,6 +2,7 @@ import { shallowRef, type ShallowRef, toRaw, watch } from 'vue';
 
 import { type ElementStyle, styleKeys } from '../../core/elementStyle';
 
+import type { OverriddenClass } from '../../core/utilities';
 import type { ChildView } from '../preview/session';
 
 export interface Declaration {
@@ -29,7 +30,7 @@ export interface BoxModel {
     parentGap: string;
     rules: Declaration[];
     overridden?: Declaration[];
-    overriddenClasses: string[];
+    overriddenClasses: OverriddenClass[];
     stylesheetProperties: string[];
     importantProperties?: string[];
 }
@@ -80,7 +81,9 @@ function readBox(value: BoxModel | undefined): BoxModel | undefined {
     );
 
     const overriddenClasses = Array.isArray(value.overriddenClasses)
-        ? value.overriddenClasses.slice(0, 100).filter(shortText)
+        ? value.overriddenClasses
+              .slice(0, 100)
+              .filter((entry) => shortText(entry?.name) && shortText(entry?.property))
         : [];
 
     const stylesheetProperties = Array.isArray(value.stylesheetProperties)

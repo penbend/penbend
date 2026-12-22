@@ -1,9 +1,11 @@
 import { browserKey } from '../../core/browserStorage.ts';
-import { layoutFields } from '../../core/layout.ts';
+import { covers, overlaps } from '../../core/cssProperties.ts';
+import { isOverridden, lengthOf, plainName } from '../../core/utilities.ts';
 import { utilityStops } from '../canvas/spacing.ts';
 
+import type { ElementStyle } from '../../core/elementStyle.ts';
 import type { PropValue } from '../../core/model.ts';
-import type { Utility } from '../../core/utilities.ts';
+import type { OverriddenClass, Utility } from '../../core/utilities.ts';
 
 export type StyleChanges = Record<string, string | undefined>;
 
@@ -35,9 +37,11 @@ interface Context {
     values: Record<string, PropValue>;
     utilities?: Utility[];
     spacing?: number;
+    styleValues?: ElementStyle;
     importantProperties?: string[];
     stylesheetProperties?: string[];
-    overriddenClasses?: string[];
+    overriddenClasses?: OverriddenClass[];
+    classStyles?: string[];
     scope?: string;
     preference?: Preference;
 }
@@ -48,66 +52,56 @@ interface Plan {
     canOverride?: boolean;
 }
 
+// Compare the value of a class with a value from the panel, which reports
+// pixels to two decimals and opacity as a fraction.
+function hasValue(field: Utility, choice: string, value: string, context: Context): boolean {
+    const name = plainName(choice);
+    const compiled = field.compiled?.[name];
+
+    if (field.tokens?.[name] === value || compiled === value) {
+        return true;
+    }
+
+    if (! compiled) {
+        return false;
+    }
+
+    if (value.endsWith('px')) {
+        const pixels = lengthOf(compiled, {
+            rem: field.rootSize,
+            em: parseFloat(context.styleValues?.['font-size'] ?? ''),
+            step: context.spacing,
+        });
+
+        return Math.abs(pixels - parseFloat(value)) < 0.005;
+    }
+
+    if (field.property === 'opacity' && compiled.endsWith('%')) {
+        return parseFloat(compiled) / 100 === Number(value);
+    }
+
+    return Number(compiled) === Number(value);
+}
+
 function exactUtility(
     field: Utility,
     value: string,
     important: boolean,
-    spacing?: number,
+    context: Context,
 ): string | undefined {
-    const property = field.property;
-    const layout = layoutFields.find((entry) => entry.property === property);
-    const option = layout?.options.find(([css]) => css === value);
-    const sizes: Record<string, string> = {
-        auto: 'auto',
-        '100%': 'full',
-        'fit-content': 'fit',
-        'min-content': 'min',
-        'max-content': 'max',
-    };
+    const current = String(context.values[field.key] ?? field.current);
 
-    return field.choices.find((candidate) => {
-        if (candidate.endsWith('!') !== important) {
-            return false;
-        }
-
-        const name = candidate.split(':').at(-1)!.replace(/!$/, '');
-
-        if (option) {
-            return name === option[1];
-        }
-
-        if (property === 'color' || property === 'background-color') {
-            return value === 'var(--color-' + name.slice(name.indexOf('-') + 1) + ')';
-        }
-
-        if (! /^(gap|padding(?:-.+)?|height|width)$/.test(property)) {
-            return false;
-        }
-
-        const token = name.split('-').at(-1)!;
-
-        if (sizes[value]) {
-            return token === sizes[value];
-        }
-
-        const pixels = token === 'px' ? 1 : Number(token) * (spacing ?? NaN);
-
-        return Number.isFinite(pixels) && value === pixels + 'px';
-    });
+    // Two classes can have the same value. Keep the one that the element uses.
+    return [current, ...field.choices].find(
+        (choice) =>
+            field.choices.includes(choice) &&
+            choice.endsWith('!') === important &&
+            hasValue(field, choice, value, context),
+    );
 }
 
-function relatedProperties(property: string): string[] {
-    if (property === 'row-gap' || property === 'column-gap') {
-        return [property, 'gap'];
-    }
-
-    if (! property.startsWith('padding-')) {
-        return [property];
-    }
-
-    const horizontal = property === 'padding-left' || property === 'padding-right';
-
-    return [property, horizontal ? 'padding-inline' : 'padding-block', 'padding'];
+function setByClass(context: Context, property: string): boolean {
+    return !! context.classStyles?.some((name) => overlaps(name, property));
 }
 
 export function metricStops(context: Context, property: string): number[] {
@@ -126,14 +120,13 @@ export function metricStops(context: Context, property: string): number[] {
     const important = current.endsWith('!');
 
     if (! context.scope && ! current && context.preference !== 'tailwind') {
-        const related = relatedProperties(property);
         const existing = context.utilities?.some(
             (candidate) =>
-                related.includes(candidate.property) &&
+                overlaps(candidate.property, property) &&
                 (context.values[candidate.key] ?? candidate.current),
         );
 
-        if (! existing) {
+        if (! existing && ! setByClass(context, property)) {
             return [];
         }
     }
@@ -158,46 +151,56 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
     const fields = context.utilities?.filter((field) => ! field.state) ?? [];
     const scope = context.scope ?? '';
 
-    // Change the existing shorthand when all edges are linked. A single
-    // side must still use its own utility so its siblings stay untouched.
-    const sides = ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'];
-    const uniform = sides.every((side) => side in edits && edits[side] === edits['padding-top']);
-    const shorthand = fields.find(
-        (candidate) => candidate.property === 'padding' && (candidate.breakpoint ?? '') === scope,
-    );
-    const narrow = fields.some(
-        (candidate) =>
-            candidate.property.startsWith('padding-') &&
-            (candidate.breakpoint ?? '') === scope &&
-            (context.values[candidate.key] ?? candidate.current),
-    );
+    for (const kind of ['padding', 'margin']) {
+        // Change the existing shorthand when all edges are linked. A single
+        // side must still use its own utility so its siblings stay untouched.
+        const sides = ['top', 'right', 'bottom', 'left'].map((side) => kind + '-' + side);
+        const value = edits[sides[0]];
 
-    if (uniform && edits['padding-top'] === undefined) {
-        for (const field of fields) {
-            if (
-                /^padding(?:-|$)/.test(field.property) &&
-                (field.breakpoint ?? '') === scope &&
-                field.key in context.values
-            ) {
-                changes[field.key] = undefined;
-            }
+        if (! sides.every((side) => side in edits && edits[side] === value)) {
+            continue;
         }
-    } else if (
-        uniform &&
-        shorthand &&
-        ! narrow &&
-        ! shorthand.shadowed &&
-        ! sides.some((side) => side in context.values) &&
-        (scope ||
-            context.values[shorthand.key] ||
-            shorthand.current ||
-            context.preference === 'tailwind')
-    ) {
-        const value = edits['padding-top'];
-        const result = planStyles(context, { padding: value });
+
+        const spacingFields = fields.filter(
+            (candidate) =>
+                overlaps(candidate.property, kind) && (candidate.breakpoint ?? '') === scope,
+        );
+
+        if (value === undefined) {
+            for (const field of spacingFields) {
+                if (field.key in context.values) {
+                    changes[field.key] = undefined;
+                }
+            }
+
+            continue;
+        }
+
+        const shorthand = spacingFields.find((candidate) => candidate.property === kind);
+        const narrow = spacingFields.some(
+            (candidate) =>
+                candidate !== shorthand && (context.values[candidate.key] ?? candidate.current),
+        );
+
+        if (
+            ! shorthand ||
+            narrow ||
+            shorthand.shadowed ||
+            sides.some((side) => side in context.values) ||
+            ! (
+                scope ||
+                context.values[shorthand.key] ||
+                shorthand.current ||
+                context.preference === 'tailwind'
+            )
+        ) {
+            continue;
+        }
+
+        const result = planStyles(context, { [kind]: value });
 
         if (result.conflict) {
-            return { ...result, conflict: 'padding-top' };
+            return { ...result, conflict: sides[0] };
         }
 
         Object.assign(changes, result.changes);
@@ -219,10 +222,9 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
             continue;
         }
 
-        const related = relatedProperties(property);
         const sources = fields.filter(
             (candidate) =>
-                related.includes(candidate.property) &&
+                overlaps(candidate.property, property) &&
                 (context.values[candidate.key] ?? candidate.current),
         );
         const responsive = sources.some((candidate) => candidate.breakpoint && candidate.matches);
@@ -236,20 +238,23 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
             return { conflict: property, canOverride: false };
         }
 
-        const useUtility =
-            scope || (! inline && (sources.length || context.preference === 'tailwind'));
+        const styled = sources.length > 0 || setByClass(context, property);
+        const useUtility = scope || (! inline && (styled || context.preference === 'tailwind'));
 
         if (! useUtility) {
             changes[property] = value;
             continue;
         }
 
-        const name = field && exactUtility(field, value, important, context.spacing);
+        const name = field && exactUtility(field, value, important, context);
+        const hasOwnSide = context.classStyles?.some(
+            (name) => overlaps(name, property) && ! covers(name, property),
+        );
         const blocked =
             (! important && context.stylesheetProperties?.includes(cascadeKey)) ||
-            (current && context.overriddenClasses?.includes(current));
+            (current && isOverridden(context.overriddenClasses, current, property));
 
-        if (! field || ! name || inline || blocked || field.matches === false) {
+        if (! field || ! name || inline || blocked || hasOwnSide || field.matches === false) {
             return { conflict: property, canOverride: ! scope && ! important && ! protectedRule };
         }
 

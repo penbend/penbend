@@ -9,6 +9,7 @@ import { readChildren } from '../src/editor/preview/session.ts';
 import { type NestedValues, patchEntry } from '../src/frameworks/shared/nested.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { utilitiesFor } from './tailwindClasses.ts';
 
 test('inline layout captures computed styles and safely edits only supported layout values', () => {
     const { entry } = instrumentEntry(
@@ -72,10 +73,13 @@ test('verified Tailwind layout adds and replaces classes, including existing bre
     );
     assert.ok(fields.find((utility) => utility.key === 'tw-md-gap')?.choices.includes('md:gap-2'));
     assert.equal(dynamic.element?.classes, undefined);
-    assert.ok(
-        ! conflict.element?.classes?.fields.some((utility) =>
-            ['tw-display', 'tw-gap', 'tw-columns'].includes(utility.key),
+    const conflicting = conflict.element!.classes!.fields;
+    assert.ok(! conflicting.some((utility) => utility.key === 'tw-display'));
+    assert.deepEqual(
+        ['tw-gap', 'tw-columns'].map(
+            (key) => conflicting.find((utility) => utility.key === key)?.current,
         ),
+        ['gap-[3rem]', 'grid-cols-[1fr_auto]'],
     );
     const edits: NestedValues = {
         [main.id]: {
@@ -137,24 +141,20 @@ test('visual alignment follows flex direction, reverse wrapping and RTL', async 
     assert.deepEqual(alignmentAt(4, 'row-reverse', 'wrap'), { justify: 1, items: 1 });
 });
 
-test('mixed, important and arbitrary layout values do not get competing classes', async () => {
-    const { classFields, utilityFamilies } = await import('../src/frameworks/shared/tailwind.ts');
+test('mixed and important layout values get no competing classes, and a custom value is replaced', async () => {
     const source =
         'flex hidden flex-row !flex-col gap-[3rem] grid-cols-2 grid-cols-[2fr_auto] sm:grid-cols-3 sm:grid-cols-[1fr_auto] [align-items:baseline]';
-    const fields = classFields(source, undefined, utilityFamilies('', source), true);
-    assert.deepEqual(
-        fields
-            .filter((utility) =>
-                [
-                    'display',
-                    'flex-direction',
-                    'gap',
-                    'grid-template-columns',
-                    'align-items',
-                ].includes(utility.property),
-            )
-            .map((utility) => utility.key),
-        [],
+    const { fields } = (await utilitiesFor(source))(source, undefined, true);
+    const base = fields.filter((utility) => ! utility.breakpoint);
+
+    for (const property of ['display', 'flex-direction', 'grid-template-columns']) {
+        assert.ok(! fields.some((utility) => utility.property === property), property);
+    }
+
+    assert.equal(base.find((utility) => utility.key === 'tw-gap')?.current, 'gap-[3rem]');
+    assert.equal(
+        base.find((utility) => utility.key === 'tw-items')?.current,
+        '[align-items:baseline]',
     );
 });
 

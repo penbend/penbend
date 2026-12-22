@@ -8,7 +8,7 @@ import { itemProperty, repetition, type Repetition } from '../shared/repetition.
 import { signature } from '../shared/signature.ts';
 import { slotOutlets } from './slotOutlets.ts';
 
-import type { ClassList, Utility } from '../../core/utilities.ts';
+import type { ClassList, ElementClasses } from '../../core/utilities.ts';
 import type { ElementNode, TemplateChildNode } from '@vue/compiler-dom';
 
 function keyedLoop(node: ElementNode, expression: string): Repetition | undefined {
@@ -81,7 +81,7 @@ export function instrumentEntry(
         style?: StaticStyle,
         container?: boolean,
         root?: boolean,
-    ) => Utility[],
+    ) => ElementClasses,
     identities?: { name: string; id: string }[],
     resolved?: ReadonlyMap<string, string>,
     definition = false,
@@ -689,15 +689,15 @@ export function instrumentEntry(
                     const root = roots.length === 1 && roots[0] === node;
 
                     if (utilities && ! dynamic && ! attr && (container || root)) {
-                        const fields = utilities('', style, container, root);
+                        const styled = utilities('', style, container, root);
 
-                        if (fields.length) {
+                        if (styled.fields.length) {
                             classes = {
                                 value: '',
                                 attrStart: insert,
                                 start: insert,
                                 end: insert,
-                                fields,
+                                ...styled,
                                 missing: true,
                             };
                         }
@@ -706,15 +706,15 @@ export function instrumentEntry(
                         const value = loc.source.slice(1, -1);
 
                         if (/^["']/.test(loc.source) && ! value.includes('&')) {
-                            const fields = utilities(value, style, container, root);
+                            const styled = utilities(value, style, container, root);
 
-                            if (fields.length) {
+                            if (styled.fields.length || styled.classStyles.length) {
                                 classes = {
                                     value,
                                     attrStart: attr.loc.start.offset,
                                     start: loc.start.offset + 1,
                                     end: loc.end.offset - 1,
-                                    fields,
+                                    ...styled,
                                 };
                             }
                         }

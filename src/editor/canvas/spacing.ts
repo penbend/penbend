@@ -1,4 +1,4 @@
-import { utilityForCascade } from '../../core/utilities.ts';
+import { lengthOf, plainName, utilityForCascade } from '../../core/utilities.ts';
 
 import type { Box, PropValue } from '../../core/model';
 import type { Utility } from '../../core/utilities';
@@ -134,8 +134,8 @@ export function spacingField(
 export function utilityStops(field: Utility, unit = 4): { size: number; value: string }[] {
     return field.choices
         .flatMap((value) => {
-            const token = value.replace(/!$/, '').split('-').at(-1);
-            const size = token === 'px' ? 1 : Number(token) * unit;
+            const compiled = field.compiled?.[plainName(value)] ?? '';
+            const size = lengthOf(compiled, { rem: field.rootSize, step: unit });
 
             return Number.isFinite(size) ? [{ size, value }] : [];
         })

@@ -61,6 +61,8 @@ export interface Site {
 }
 
 export interface EntrySource {
+    compiled?: Record<string, string>;
+    tokens?: Record<string, string>;
     schema?: PropSchema;
     framework?: 'react' | 'vue';
     slots?: Record<string, string>;

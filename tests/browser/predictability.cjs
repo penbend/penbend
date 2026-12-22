@@ -66,6 +66,48 @@ test('common actions preserve the selection and match the rendered result', asyn
         await row('Notice').waitFor();
     });
 
+    await t.test('verified class edits fit the inspector and update the canvas', async t => {
+        const { page, field, row, key } = await open(t, true);
+        const frame = page.frameLocator('iframe').first();
+        await field('Gap').fill('20');
+        await key('Enter');
+        await frame.locator('.gap-5').waitFor();
+        const title = page.locator('aside.right header span.truncate').first();
+        assert.ok((await title.boundingBox()).width >= 40);
+        await row('h2').click();
+        // Wait for the measured cascade, which decides whether a class still applies.
+        await page.locator('aside.right').getByText('text-4xl', { exact: true }).first().waitFor();
+        await field('Font size').fill('20');
+        await key('Enter');
+        await frame.locator('h2.text-xl.leading-none').waitFor();
+        await field('Line height').fill('1.25');
+        await key('Enter');
+        await frame.locator('h2.text-xl.leading-tight').waitFor();
+        await row('aside').click();
+        await field('Corner radius').fill('12');
+        await key('Enter');
+        await frame.locator('aside.rounded-xl').waitFor();
+
+        // Keep the transient build state on screen while checking the longest header.
+        const header = page.locator('header.inspector-heading');
+        await header.evaluate(el => {
+            el.querySelector('.canvas-title span').textContent = 'A very long canvas title for a responsive project';
+            const status = document.createElement('span');
+            status.className = 'muted';
+            status.textContent = 'Building…';
+            el.lastElementChild.prepend(status);
+        });
+        for (const width of [1280, 1440, 1728, 1920]) {
+            await page.setViewportSize({ width, height: 900 });
+            const bounds = await header.boundingBox();
+            assert.ok((await title.boundingBox()).width >= 40);
+            for (const button of await header.getByRole('button').all()) {
+                const box = await button.boundingBox();
+                assert.ok(box.x + box.width <= bounds.x + bounds.width);
+            }
+        }
+    });
+
     await t.test('export uses the selected appearance', async t => {
         const { page, button } = await open(t);
         await page.getByText('Start with a frame').click();

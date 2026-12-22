@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmod, lstat, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
+import postcss from 'postcss';
+
 import { accepts, type PropSchema } from '../../core/propShape.ts';
 import { normalizedToken, type Theme } from '../../core/theme.ts';
 import { capabilities, isReact, sandboxBoot } from '../adapter.ts';
@@ -16,6 +18,7 @@ import { instrumentEntry } from '../vue/instrument.ts';
 import { vuePreview } from '../vue/preview.ts';
 import { declaredProps } from '../vue/props.ts';
 import { vueSetup } from '../vue/setup.ts';
+import { type CompiledClasses, readClasses } from './compiledClasses.ts';
 import { frameFiles } from './creation.ts';
 import { type EntrySource, type NestedValues, patchEntry, targets } from './nested.ts';
 import { previewBundle } from './previewBundle.ts';
@@ -37,7 +40,13 @@ import { canPreview } from './scan.ts';
 import { readStartupFile, startup } from './setup.ts';
 import { createdComponents } from './structure.ts';
 import { patchDeclaration } from './styleSources.ts';
-import { classFields, utilityFamilies } from './tailwind.ts';
+import {
+    classFields,
+    classValues,
+    compiledFamilies,
+    utilityFamilies,
+    verifyUtilities,
+} from './tailwind.ts';
 import { patchTheme } from './theme.ts';
 import { restructure } from './transform.ts';
 
@@ -351,15 +360,17 @@ export async function buildPreview(
                     'name' in plugin &&
                     plugin.name.startsWith('@tailwindcss/vite:generate'),
             );
-    const families = tailwind
-        ? utilityFamilies(
-              styleText!,
-              (await sourceOf(component)) + '\n' + (observation?.replacement ?? ''),
-          )
-        : [];
+    const classSource = tailwind
+        ? (await sourceOf(component)) + '\n' + (observation?.replacement ?? '')
+        : '';
+    const families = tailwind ? utilityFamilies(styleText!, classSource) : [];
+    let compiled: CompiledClasses | undefined;
+    let choices: ReturnType<typeof compiledFamilies> = [];
     const utilities = tailwind
         ? (value: string, style?: StaticStyle, container?: boolean, root?: boolean) =>
-              classFields(value, style, families, container, root)
+              compiled
+                  ? classFields(value, style, choices, compiled, container, root)
+                  : { fields: [], classStyles: [] }
         : undefined;
     const requested = new Map<string, string>();
     // Scan unpublished files too. Otherwise the first published component can
@@ -374,7 +385,7 @@ export async function buildPreview(
             extension: path.split('.').at(-1)!,
         }));
         candidates.push(
-            ...scanner.scanFiles(sources).filter((name) => /^[a-zA-Z0-9._:-]{1,120}$/.test(name)),
+            ...scanner.scanFiles(sources).filter((name) => /^[^\s"'\\{}]{1,120}$/.test(name)),
         );
     }
 
@@ -567,6 +578,11 @@ export async function buildPreview(
 
                     if (id !== component) {
                         return directChildren.has(id) ? markChild(text) : undefined;
+                    }
+
+                    // Tailwind's output decides what each class of the component does.
+                    if (tailwind && style) {
+                        await this.load({ id: style });
                     }
 
                     if (proposal && 'before' in proposal && proposal.before !== text) {
@@ -846,6 +862,11 @@ export async function buildPreview(
                     styles.references.set(path, result.entry.source);
                     original = result.entry;
 
+                    if (compiled) {
+                        verifyUtilities(compiled, requested);
+                        Object.assign(original, classValues(choices, compiled));
+                    }
+
                     return result.code;
                 },
                 async load(id): Promise<string | undefined> {
@@ -888,6 +909,16 @@ export async function buildPreview(
             styles.plugin,
             publicImages(root, loaded.config.publicDir),
             ...(loaded.config.plugins || []),
+            {
+                name: 'penbend-compiled-classes',
+                enforce: 'pre',
+                transform(code, id): void {
+                    if (tailwind && id === style) {
+                        compiled = readClasses(postcss.parse(code));
+                        choices = compiledFamilies(families, compiled, classSource);
+                    }
+                },
+            },
         ],
         build: {
             write: false,
@@ -911,7 +942,7 @@ export async function buildPreview(
         throw conflict ?? error;
     });
     const { script, sheet } = previewBundle(built, entry);
-    const { colors, theme } = styles.analyze(sheet, tailwind ? original : undefined, requested);
+    const { colors, theme } = styles.analyze(sheet);
 
     if (original) {
         watched.set(path, hash(original.source));

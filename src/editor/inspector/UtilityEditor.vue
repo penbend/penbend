@@ -3,6 +3,7 @@ import { ChevronRight, RotateCcw } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { covers } from '../../core/cssProperties';
 import { paddingReading } from '../../core/elementStyle';
 import { layoutFields } from '../../core/layout';
 import { inheritedUtility, type Utility } from '../../core/utilities';
@@ -29,9 +30,16 @@ const groups = computed(() => {
     const sections = new Map<string, Utility[]>();
 
     for (const field of props.fields) {
-        // Design can split uniform padding. Show an individual edge here
-        // once it exists in the source or draft.
-        if (/^tw-p[trbl]$/.test(field.key) && ! field.current && ! props.values[field.key]) {
+        // Design can split a shorthand. Show an individual side here once it
+        // exists in the source or draft.
+        const splits = props.fields.some(
+            (other) =>
+                other.property !== field.property &&
+                other.current &&
+                covers(other.property, field.property),
+        );
+
+        if (splits && ! field.current && ! props.values[field.key]) {
             continue;
         }
 
@@ -71,15 +79,15 @@ function groupName(
         return 'Size';
     }
 
-    if (property.startsWith('padding') || property === 'gap') {
+    if (/^(padding|margin|gap|row-gap|column-gap)/.test(property)) {
         return 'Spacing';
     }
 
-    if (property.startsWith('font-')) {
+    if (/^(font-|text-|line-height$|letter-spacing$)/.test(property)) {
         return 'Typography';
     }
 
-    if (['border-radius', 'color', 'background-color'].includes(property)) {
+    if (['border-radius', 'color', 'background-color', 'opacity'].includes(property)) {
         return 'Appearance';
     }
 
@@ -200,7 +208,7 @@ function emptyLabel(field: Utility): string {
           <ToolButton
             v-if="field.key in values || ((field.breakpoint || field.state) && field.current)"
             variant="icon"
-            :tooltip="'Reset ' + (field.current || field.label)"
+            :tooltip="$t('resetName', { name: (field.current || field.label) })"
             @click="emit('edit', field.key, field.key in values ? undefined : '')"
           >
             <RotateCcw />
@@ -215,7 +223,7 @@ function emptyLabel(field: Utility): string {
           <SelectControl
             v-option-preview="(v) => emit('preview', field.key, v)"
             :class="{ changed: field.key in values }"
-            :aria-label="'Tailwind ' + field.label"
+            :aria-label="$t('tailwindName', { name: field.label })"
             :title="field.choices[0]?.endsWith('!') ? $t('importantUtilityHint') : currentClass(field) || emptyLabel(field)"
             :value="values[field.key] ?? field.current"
             @change="select(field, $event)"
@@ -315,7 +323,7 @@ function emptyLabel(field: Utility): string {
     font-weight: 550;
 }
 .query.matched span {
-    color: var(--signal, #267059);
+    color: var(--signal);
 }
 .utility {
     display: grid;
@@ -331,7 +339,7 @@ function emptyLabel(field: Utility): string {
     min-width: 0;
 }
 .utility-name {
-    color: var(--subtle-ui, #68686c);
+    color: var(--subtle-ui);
     justify-content: space-between;
     font-size: 11.5px;
 }
@@ -339,7 +347,7 @@ function emptyLabel(field: Utility): string {
     flex: none;
     padding: 0;
     width: 15px;
-    color: var(--signal, #1858b1);
+    color: var(--signal);
 }
 .utility-value:last-child,
 .utility-value:has(+ .override) {
@@ -360,7 +368,7 @@ function emptyLabel(field: Utility): string {
     font-family: ui-monospace, monospace;
 }
 .utility-value .control.changed {
-    color: var(--signal, #1858b1);
+    color: var(--signal);
 }
 @container (max-width: 257px) {
     .pair {

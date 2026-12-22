@@ -6,11 +6,9 @@ import { previewTheme } from './previewTheme.ts';
 import { fileAt, linkedSource, type Project, sourcePath } from './project.ts';
 import { canPreview } from './scan.ts';
 import { markStyles } from './styleSources.ts';
-import { verifyUtilities } from './tailwind.ts';
 import { tokenUsage } from './theme.ts';
 
 import type { StyleSource } from '../../core/styleSource.ts';
-import type { EntrySource } from './nested.ts';
 import type { Plugin } from 'vite';
 
 interface StyleInputs {
@@ -25,11 +23,7 @@ interface PreviewStyles {
     plugin: Plugin;
     references: Map<string, string>;
     sources: StyleSource[];
-    analyze: (
-        sheet: string,
-        original: EntrySource | undefined,
-        requested: Map<string, string>,
-    ) => ReturnType<typeof previewTheme>;
+    analyze: (sheet: string) => ReturnType<typeof previewTheme>;
 }
 
 export function previewStyles(inputs: StyleInputs): PreviewStyles {
@@ -71,16 +65,8 @@ export function previewStyles(inputs: StyleInputs): PreviewStyles {
         },
     };
 
-    function analyze(
-        sheet: string,
-        original: EntrySource | undefined,
-        requested: Map<string, string>,
-    ): ReturnType<typeof previewTheme> {
+    function analyze(sheet: string): ReturnType<typeof previewTheme> {
         const compiled = postcss.parse(sheet);
-
-        if (original) {
-            verifyUtilities(compiled, original, requested);
-        }
 
         const tokens = styleSources.filter((source) => source.property.startsWith('--'));
 

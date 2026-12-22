@@ -55,9 +55,7 @@ const uniform = computed(() =>
 const separate = computed(() => expanded.value || ! uniform.value);
 const visible = computed(() => (separate.value ? sides : [sides[0]]));
 const changed = computed(
-    () =>
-        sides.some((side) => property(side) in props.values) ||
-        (! margin && 'padding' in props.values),
+    () => sides.some((side) => property(side) in props.values) || props.kind in props.values,
 );
 
 function patch(side: Side, value?: string): StyleChanges {

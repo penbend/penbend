@@ -4,7 +4,13 @@ import { computed, ref, watch } from 'vue';
 import { type ElementStyle } from '../../core/elementStyle';
 import { layoutFields } from '../../core/layout';
 import { typeKeys } from '../../core/typography';
-import { minWidth, type Utility, utilityForCascade } from '../../core/utilities';
+import {
+    isOverridden,
+    minWidth,
+    type OverriddenClass,
+    type Utility,
+    utilityForCascade,
+} from '../../core/utilities';
 import { ColorField, SelectControl, ToolButton } from '../controls';
 import DetailedStyles from './_DetailedStyles.vue';
 import ElementEffects from './_ElementEffects.vue';
@@ -39,7 +45,8 @@ const props = defineProps<{
     tokens: Record<string, string>;
     scope?: string;
     utilities?: Utility[];
-    overriddenClasses?: string[];
+    overriddenClasses?: OverriddenClass[];
+    classStyles?: string[];
     stylesheetProperties?: string[];
     importantProperties?: string[];
 }>();
@@ -190,8 +197,6 @@ function useInline(): void {
 }
 
 const blocked = computed(() => {
-    const classes = props.overriddenClasses ?? [];
-
     return (
         props.utilities?.flatMap((field) => {
             if (
@@ -204,7 +209,7 @@ const blocked = computed(() => {
 
             const name = String(props.values[field.key] ?? field.current);
 
-            return classes.includes(name) ? [name] : [];
+            return isOverridden(props.overriddenClasses, name, field.property) ? [name] : [];
         }) ?? []
     );
 });

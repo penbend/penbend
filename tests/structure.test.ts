@@ -201,7 +201,7 @@ test('flex wrappers use the project styling mode and leave plain wrappers unchan
         ),
     );
     assert.ok(
-        restructure(source, [wrap], () => []).entry.source.includes(
+        restructure(source, [wrap], () => ({ fields: [], classStyles: [] })).entry.source.includes(
             '<div class="flex"><p>Second</p></div>',
         ),
     );

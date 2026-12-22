@@ -6,7 +6,7 @@ import { parse } from '@babel/parser';
 import { reactComponent } from '../src/frameworks/react/inspect.ts';
 import { instrumentReact, markReactPropText } from '../src/frameworks/react/instrument.ts';
 import { patchEntry, targets } from '../src/frameworks/shared/nested.ts';
-import { classFields, utilityFamilies } from '../src/frameworks/shared/tailwind.ts';
+import { utilitiesFor } from './tailwindClasses.ts';
 
 function jsx(source: string): ReturnType<typeof parse> {
     return parse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
@@ -130,16 +130,13 @@ test('nested JSX literal edits preserve dynamic props, events and adjacent sourc
     assert.throws(() => patchEntry(entry, { stale: {} }), /source changed/);
 });
 
-test('React styles and Tailwind classes merge without rewriting untouched values', () => {
+test('React styles and Tailwind classes merge without rewriting untouched values', async () => {
     const source = `export default function App() {
         return <section className={'p-2 flex'} style={{ padding: 8, /* keep */ backgroundColor: 'var(--brand)', }}>
             <div>Text &amp; more</div>
         </section>
     }`;
-    const families = utilityFamilies('', source);
-    const { entry } = instrumentReact(source, (value, style, container, root) =>
-        classFields(value, style, families, container, root),
-    );
+    const { entry } = instrumentReact(source, await utilitiesFor(source));
     const [section, child] = entry.elements;
     assert.equal(section.element?.style?.value, 'padding: 8; background-color: var(--brand);');
     const { code } = patchEntry(entry, {

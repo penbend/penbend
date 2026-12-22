@@ -4,12 +4,21 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
+import { parse } from 'postcss';
+
 import { add, empty } from '../src/core/model.ts';
 import { previewEdits } from '../src/core/utilities.ts';
+import { planStyles } from '../src/editor/inspector/styleEdits.ts';
 import { rebaseDrafts } from '../src/editor/review/rebase.ts';
+import { readClasses } from '../src/frameworks/shared/compiledClasses.ts';
 import { patchEntry } from '../src/frameworks/shared/nested.ts';
-import { classFields, utilityFamilies } from '../src/frameworks/shared/tailwind.ts';
+import {
+    classValues,
+    compiledFamilies,
+    utilityFamilies,
+} from '../src/frameworks/shared/tailwind.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import { utilitiesFor } from './tailwindClasses.ts';
 
 const source = `<script setup lang="ts">const dark=false</script>
 <template>
@@ -24,18 +33,142 @@ const source = `<script setup lang="ts">const dark=false</script>
     </article>
 </template>`;
 
-test('single-edge padding can extend a uniform utility without competing with other rules', () => {
-    function offersLeftPadding(classes: string): boolean {
-        const families = utilityFamilies('', classes);
-        const fields = classFields(classes, undefined, families, true);
+test('single-edge padding extends an earlier class and never competes with a stronger one', async () => {
+    async function leftPadding(classes: string): Promise<string | undefined> {
+        const { fields } = (await utilitiesFor(classes))(classes);
 
-        return fields.some((field) => field.key === 'tw-pl' && field.choices.includes('pl-2'));
+        return fields.find((field) => field.key === 'tw-pl')?.current;
     }
 
-    assert.ok(offersLeftPadding('p-4 md:p-8'));
+    for (const classes of ['p-4 md:p-8', 'p-4 px-2', 'p-4 ps-2', 'p-4 p-6']) {
+        assert.equal(await leftPadding(classes), '', classes);
+    }
 
-    for (const classes of ['p-4!', 'p-4 p-6', 'p-4 ps-2', 'p-4 px-2', 'p-4 [padding-left:2px]']) {
-        assert.equal(offersLeftPadding(classes), false, classes);
+    assert.equal(await leftPadding('p-4 [padding-left:2px]'), '[padding-left:2px]');
+
+    for (const classes of ['p-4!', 'px-2!', 'pl-2 pl-4', 'md:p-8', 'flex']) {
+        assert.equal(await leftPadding(classes), undefined, classes);
+    }
+});
+
+test('important choices are offered only when they suppress no other class', async () => {
+    for (const [classes, expected] of [
+        ['p-4', true],
+        ['p-4!', true],
+        ['p-4 px-2', false],
+        ['p-4 md:p-8', false],
+        ['p-4 hover:pl-2', false],
+        ['p-4 md:gap-2', true],
+    ] as const) {
+        const { fields } = (await utilitiesFor(classes))(classes);
+        const padding = fields.find((field) => field.key === 'tw-p')!;
+        assert.equal(padding.choices.includes('p-6!'), expected, classes);
+    }
+});
+
+test('a design edit replaces the class that already controls the property', async (context) => {
+    const root = await mkdtemp(join(tmpdir(), 'canvas-tw-'));
+    context.after(() => rm(root, { recursive: true, force: true }));
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
+    await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+
+    function margins(value: string): Record<string, string> {
+        return Object.fromEntries(
+            ['top', 'right', 'bottom', 'left'].map((side) => ['margin-' + side, value]),
+        );
+    }
+
+    const cases: [classes: string, edits: Record<string, string>, expected: string | undefined][] =
+        [
+            ['text-xl leading-none', { 'line-height': '1.25' }, 'text-xl leading-tight'],
+            ['leading-6', { 'line-height': '32px' }, 'leading-8'],
+            ['leading-[1.1]', { 'line-height': '1.5' }, 'leading-normal'],
+            ['leading-none', { 'line-height': '1.23' }, undefined],
+            ['tracking-tight', { 'letter-spacing': '0px' }, 'tracking-normal'],
+            ['tracking-normal', { 'letter-spacing': '-0.5px' }, 'tracking-tight'],
+            ['tracking-[-0.02em]', { 'letter-spacing': '0.5px' }, 'tracking-wide'],
+            ['w-80 text-left', { 'text-align': 'center' }, 'w-80 text-center'],
+            ['italic', { 'font-style': 'normal' }, 'not-italic'],
+            ['underline', { 'text-decoration-line': 'none' }, 'no-underline'],
+            ['underline', { 'text-decoration-line': 'line-through' }, 'line-through'],
+            ['opacity-50', { opacity: '0.72' }, 'opacity-72'],
+            ['opacity-50', { opacity: '1' }, 'opacity-100'],
+            ['mt-4', { 'margin-top': '8px' }, 'mt-2'],
+            ['mt-4', { 'margin-top': '-8px' }, '-mt-2'],
+            ['-mt-2', { 'margin-top': '0px' }, 'mt-0'],
+            ['ml-auto', { 'margin-left': '4px' }, 'ml-1'],
+            ['m-4', margins('8px'), 'm-2'],
+            ['m-4', { 'margin-left': '8px' }, 'm-4 ml-2'],
+            ['mx-4', { 'margin-left': '8px' }, 'mx-4 ml-2'],
+            ['px-4', { 'padding-left': '24px' }, 'px-4 pl-6'],
+            ['flex gap-x-4 gap-y-2', { 'row-gap': '16px' }, 'flex gap-x-4 gap-y-4'],
+            ['font-sans', { 'font-family': 'var(--font-display)' }, 'font-display'],
+            ['font-sans font-bold', { 'font-weight': '400' }, 'font-sans font-normal'],
+            ['max-w-80', { 'max-width': '384px' }, 'max-w-96'],
+            ['max-w-[600px]', { 'max-width': '320px' }, 'max-w-80'],
+            ['text-[1.5rem]', { 'font-size': '20px' }, 'text-xl'],
+            ['border-[3px]', { 'border-width': '2px' }, 'border-2'],
+            ['shadow-sm', { 'box-shadow': 'none' }, 'shadow-none'],
+            ['flex gap-[3rem]', { gap: '16px' }, 'flex gap-4'],
+            ['bg-black/50', { 'background-color': 'var(--color-ink)' }, 'bg-ink'],
+            // Tailwind places these after the class that also sets the property.
+            ['size-5', { width: '48px' }, 'size-5 w-12'],
+            ['text-xl', { 'line-height': '1.25' }, 'text-xl leading-tight'],
+            ['border', { 'border-style': 'dashed' }, 'border border-dashed'],
+            // No choice has this effect, so the editor must ask first.
+            ['size-5', { width: '49px' }, undefined],
+            ['blur-sm', { filter: 'blur(12px)' }, undefined],
+            ['border-b', { 'border-width': '2px' }, undefined],
+            ['rounded-t-lg', { 'border-radius': '8px' }, undefined],
+            ['text-xl/6', { 'font-size': '24px' }, undefined],
+            ['inline-12', { width: '24px' }, undefined],
+            // One side has its own class, so a class for all sides would miss it.
+            ['rounded-lg rounded-r-3xl', { 'border-radius': '12px' }, undefined],
+            ['border border-x-4', { 'border-width': '2px' }, undefined],
+            ['flex hidden', { display: 'grid' }, undefined],
+            // A class for another style is no reason to ask.
+            ['size-5', { opacity: '0.5' }, 'inline'],
+        ];
+    const path = 'src/Styles.vue';
+    const template = cases.map(([classes]) => `<p class="${classes}">Text</p>`).join('\n');
+    await writeFile(join(root, path), `<template><main>\n${template}\n</main></template>`);
+    const { entry } = await buildPreview(await viteProject(root), path);
+    const [, ...elements] = entry!.elements;
+
+    for (const [index, [classes, edits, expected]] of cases.entries()) {
+        const site = elements[index];
+        const label = classes + ' ' + JSON.stringify(edits);
+        const plan = planStyles(
+            {
+                values: {},
+                utilities: site.element!.classes?.fields.map((field) => ({
+                    ...field,
+                    compiled: entry!.compiled,
+                    tokens: entry!.tokens,
+                    rootSize: 16,
+                })),
+                classStyles: site.element!.classes?.classStyles,
+                spacing: 4,
+                styleValues: { 'font-size': '20px' },
+            },
+            edits,
+        );
+
+        if (expected === 'inline') {
+            assert.deepEqual(plan.changes, edits, label);
+            continue;
+        }
+
+        if (! expected) {
+            assert.ok(plan.conflict, label);
+            continue;
+        }
+
+        const changes = plan.changes as Record<string, string>;
+        assert.ok(changes, label);
+        const { classes: result, nested } = previewEdits(entry, { [site.id]: changes });
+        assert.equal(result[site.id], expected, label);
+        assert.deepEqual(nested[site.id], {}, label);
     }
 });
 
@@ -54,6 +187,20 @@ test('static utility choices are compiled by Tailwind and preserve variants, whi
     const entry = before.entry!;
     const [card, heading, ambiguous, dynamic, inline] = entry.elements;
     const fields = card.element!.classes!.fields;
+    assert.equal(entry.compiled?.['rounded-xl'], '.75rem');
+    assert.equal(entry.compiled?.['text-xl'], '1.25rem');
+    assert.equal(entry.compiled?.['font-bold'], '700');
+
+    const scoped = readClasses(
+        parse(`
+            .nested { --radius-xl: 2rem }
+            :root { --radius-xl: .75rem }
+            @layer utilities { .rounded-xl { border-radius: var(--radius-xl) } }
+        `),
+    );
+    const scopedFamilies = compiledFamilies(utilityFamilies('', ''), scoped, '');
+    assert.equal(classValues(scopedFamilies, scoped).compiled?.['rounded-xl'], undefined);
+
     assert.ok(fields.find((utility) => utility.key === 'tw-p')?.choices.includes('p-12'));
     assert.ok(fields.find((utility) => utility.key === 'tw-bg')?.choices.includes('bg-moss'));
     assert.ok(fields.find((utility) => utility.key === 'tw-color')?.choices.includes('text-peach'));
@@ -62,7 +209,7 @@ test('static utility choices are compiled by Tailwind and preserve variants, whi
             .element!.classes!.fields.find((utility) => utility.key === 'tw-size')
             ?.choices.includes('text-4xl'),
     );
-    assert.ok(! ambiguous.element!.classes?.fields.length);
+    assert.ok(! ambiguous.element!.classes!.fields.some((field) => field.key === 'tw-p'));
     assert.ok(! dynamic.element!.classes?.fields.length);
     assert.ok(inline.element!.classes?.fields[0].shadowed);
     const aside = entry.elements[5].element!.classes!;
@@ -70,7 +217,7 @@ test('static utility choices are compiled by Tailwind and preserve variants, whi
         aside.fields.find((utility) => utility.key === 'tw-bg')?.choices.includes('bg-rose-700'),
     );
     assert.ok(aside.fields.find((utility) => utility.key === 'tw-p')?.choices.includes('p-8'));
-    assert.ok(! entry.elements[6].element?.classes?.fields.length);
+    assert.ok(! entry.elements[6].element!.classes!.fields.some((field) => field.key === 'tw-p'));
     assert.match(before.css, /\.p-12\s*\{/);
     assert.match(before.css, /\.text-4xl\s*\{/);
     const selected = { [card.id]: { 'tw-p': 'p-12', 'tw-bg': 'bg-moss' } };

@@ -1,17 +1,32 @@
+import { covers, overlaps } from '../../core/cssProperties.ts';
 import { layoutFields } from '../../core/layout.ts';
+import { resolvedValue } from './compiledClasses.ts';
 
 import type { StaticStyle } from '../../core/elementStyle.ts';
-import type { PreviewState, Utility } from '../../core/utilities.ts';
+import type { ElementClasses, PreviewState, Utility } from '../../core/utilities.ts';
+import type { CompiledClass, CompiledClasses } from './compiledClasses.ts';
 import type { EntrySource } from './nested.ts';
-import type { Root } from 'postcss';
+
+// Which elements can receive a first class of this family. Without an offer, a
+// family only changes or extends a class that the element already has.
+type Offer = 'container' | 'root';
 
 interface Family {
     state?: PreviewState;
     key: string;
+    // The family without a breakpoint or state.
+    base: string;
     label: string;
     property: string;
     choices: string[];
     breakpoint?: string;
+    offer?: Offer;
+}
+
+interface CompiledFamily extends Family {
+    condition: string;
+    media?: string;
+    firstOrder: number;
 }
 
 const spacing = '0 px 0.5 1 1.5 2 2.5 3 3.5 4 5 6 7 8 9 10 11 12 14 16 20 24 28 32';
@@ -45,8 +60,14 @@ export function utilityFamilies(css: string, source: string): Family[] {
     const colors = [...names].join(' ');
     const families: Family[] = [];
 
-    function add(key: string, label: string, property: string, choices: string[]): void {
-        families.push({ key: 'tw-' + key, label, property, choices });
+    function add(
+        key: string,
+        label: string,
+        property: string,
+        choices: string[],
+        offer?: Offer,
+    ): void {
+        families.push({ key: 'tw-' + key, base: 'tw-' + key, label, property, choices, offer });
     }
 
     for (const [suffix, axis, label] of [
@@ -58,13 +79,45 @@ export function utilityFamilies(css: string, source: string): Family[] {
         ['b', '-bottom', 'Bottom'],
         ['l', '-left', 'Left'],
     ]) {
-        add('p' + suffix, label, 'padding' + axis, prefix('p' + suffix, spacing));
+        add(
+            'p' + suffix,
+            label,
+            'padding' + axis,
+            prefix('p' + suffix, spacing),
+            suffix ? undefined : 'container',
+        );
     }
 
-    add('gap', 'Gap', 'gap', prefix('gap', spacing));
+    const negative = spacing.split(' ').filter((step) => step !== '0');
+
+    for (const [suffix, axis, label] of [
+        ['', '', 'Margin'],
+        ['x', '-inline', 'Horizontal margin'],
+        ['y', '-block', 'Vertical margin'],
+        ['t', '-top', 'Top margin'],
+        ['r', '-right', 'Right margin'],
+        ['b', '-bottom', 'Bottom margin'],
+        ['l', '-left', 'Left margin'],
+    ]) {
+        const name = 'm' + suffix;
+        add(
+            name,
+            label,
+            'margin' + axis,
+            [
+                ...prefix(name, 'auto ' + spacing),
+                ...negative.map((step) => '-' + name + '-' + step),
+            ],
+            suffix ? undefined : 'container',
+        );
+    }
+
+    add('gap', 'Gap', 'gap', prefix('gap', spacing), 'container');
+    add('gap-x', 'Column gap', 'column-gap', prefix('gap-x', spacing));
+    add('gap-y', 'Row gap', 'row-gap', prefix('gap-y', spacing));
     const sizes = 'auto full fit max min ' + spacing + ' 36 40 44 48 52 56 60 64 72 80 96';
-    add('width', 'Width', 'width', prefix('w', sizes));
-    add('height', 'Height', 'height', prefix('h', sizes));
+    add('width', 'Width', 'width', prefix('w', sizes), 'container');
+    add('height', 'Height', 'height', prefix('h', sizes), 'container');
 
     for (const [axis, property] of [
         ['w', 'width'],
@@ -77,6 +130,7 @@ export function utilityFamilies(css: string, source: string): Family[] {
                 name,
                 name,
                 prefix(bound + '-' + axis, sizes + ' none screen xs sm md lg xl 2xl'),
+                'container',
             );
         }
     }
@@ -86,32 +140,37 @@ export function utilityFamilies(css: string, source: string): Family[] {
         'Rows',
         'grid-template-rows',
         prefix('grid-rows', '1 2 3 4 5 6 7 8 9 10 11 12 none'),
+        'container',
     );
-    add('border-width', 'Border width', 'border-width', ['border', ...prefix('border', '0 2 4 8')]);
+    add(
+        'border-width',
+        'Border width',
+        'border-width',
+        ['border', ...prefix('border', '0 2 4 8')],
+        'container',
+    );
     add(
         'border-style',
         'Border style',
         'border-style',
         prefix('border', 'solid dashed dotted double hidden none'),
+        'container',
     );
-    add('border-color', 'Border color', 'border-color', prefix('border', colors));
-    add('overflow', 'Overflow', 'overflow', prefix('overflow', 'auto hidden clip visible scroll'));
-    add('shadow', 'Shadow', 'box-shadow', [
+    add('border-color', 'Border color', 'border-color', prefix('border', colors), 'container');
+    add(
+        'overflow',
+        'Overflow',
+        'overflow',
+        prefix('overflow', 'auto hidden clip visible scroll'),
+        'container',
+    );
+    add(
         'shadow',
-        ...prefix('shadow', '2xs xs sm md lg xl 2xl none'),
-    ]);
-
-    for (const match of source.matchAll(
-        /\b(w|h)-\[\d{1,4}(?:\.\d{1,3})?(?:px|rem|em|%|vh|vw|ch)\]/g,
-    )) {
-        const field = families.find(
-            (family) => family.key === (match[1] === 'w' ? 'tw-width' : 'tw-height'),
-        );
-
-        if (field && field.choices.length < 100 && ! field.choices.includes(match[0])) {
-            field.choices.push(match[0]);
-        }
-    }
+        'Shadow',
+        'box-shadow',
+        ['shadow', ...prefix('shadow', '2xs xs sm md lg xl 2xl none')],
+        'container',
+    );
 
     for (const field of layoutFields) {
         add(
@@ -119,27 +178,70 @@ export function utilityFamilies(css: string, source: string): Family[] {
             field.label,
             field.property,
             field.options.map(([, utility]) => utility),
+            'container',
         );
     }
 
-    add('rounded', 'Radius', 'border-radius', [
+    add(
         'rounded',
-        ...prefix('rounded', 'none xs sm md lg xl 2xl 3xl 4xl full'),
-    ]);
+        'Radius',
+        'border-radius',
+        ['rounded', ...prefix('rounded', 'none xs sm md lg xl 2xl 3xl 4xl full')],
+        'root',
+    );
     add(
         'size',
         'Font size',
         'font-size',
         prefix('text', 'xs sm base lg xl 2xl 3xl 4xl 5xl 6xl 7xl 8xl 9xl'),
+        'root',
     );
     add(
         'weight',
         'Weight',
         'font-weight',
         prefix('font', 'thin extralight light normal medium semibold bold extrabold black'),
+        'root',
     );
-    add('color', 'Text color', 'color', prefix('text', colors));
-    add('bg', 'Fill', 'background-color', prefix('bg', colors));
+    const fonts = new Set(['sans', 'serif', 'mono']);
+
+    for (const match of css.matchAll(/--font-(?!weight-)([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\s*:/g)) {
+        if (fonts.size >= 40) {
+            break;
+        }
+
+        fonts.add(match[1]);
+    }
+
+    add('font', 'Font', 'font-family', prefix('font', [...fonts].join(' ')));
+    add(
+        'leading',
+        'Line height',
+        'line-height',
+        prefix('leading', 'none tight snug normal relaxed loose 3 4 5 6 7 8 9 10 11 12 14 16 20'),
+    );
+    add(
+        'tracking',
+        'Letter spacing',
+        'letter-spacing',
+        prefix('tracking', 'tighter tight normal wide wider widest'),
+    );
+    add('align', 'Text align', 'text-align', prefix('text', 'left center right justify start end'));
+    add('italic', 'Italic', 'font-style', ['italic', 'not-italic']);
+    add('decoration', 'Decoration', 'text-decoration-line', [
+        'underline',
+        'line-through',
+        'overline',
+        'no-underline',
+    ]);
+    add(
+        'opacity',
+        'Opacity',
+        'opacity',
+        Array.from({ length: 101 }, (_, percent) => 'opacity-' + percent),
+    );
+    add('color', 'Text color', 'color', prefix('text', colors), 'root');
+    add('bg', 'Fill', 'background-color', prefix('bg', colors), 'root');
     // Support intentional breakpoint additions alongside existing responsive classes.
     const breakpoints = new Set(['sm', 'md', 'lg', 'xl', '2xl']);
 
@@ -151,13 +253,17 @@ export function utilityFamilies(css: string, source: string): Family[] {
         breakpoints.add(match[1]);
     }
 
-    const responsive = new Set(source.match(/\b[\w-]+:[\w.-]+/g) ?? []);
+    const used = new Set(source.match(/[\w:.%[\]-]+/g) ?? []);
+    // Compile breakpoints for the other families only when the component already
+    // uses them. Offering every step on every component would slow down each preview.
 
     for (const family of [...families]) {
+        const present = family.choices.some((name) => used.has(name));
+
         for (const breakpoint of breakpoints) {
             const choices = family.choices.map((name) => breakpoint + ':' + name);
 
-            if (! /^tw-p[trbl]$/.test(family.key) || choices.some((name) => responsive.has(name))) {
+            if (family.offer || present || choices.some((name) => used.has(name))) {
                 families.push({
                     ...family,
                     breakpoint,
@@ -209,250 +315,219 @@ export function utilityFamilies(css: string, source: string): Family[] {
     return families;
 }
 
-// Avoid adding a second competing base class over an unsupported or arbitrary value.
-const layoutPatterns: Record<string, RegExp> = {
-    'tw-display':
-        /^(?:block|inline|inline-block|(?:inline-)?(?:grid|flex|table)|table-.*|flow-root|contents|list-item|hidden)$/,
-    'tw-direction': /^flex-(?:col|row)(?:-reverse)?$/,
-    'tw-wrap': /^flex-(?:wrap|wrap-reverse|nowrap)$/,
-    'tw-columns': /^grid-cols-/,
-    'tw-justify': /^justify-(?!items-|self-)/,
-    'tw-items': /^items-/,
-    'tw-p': /^p[trblxyse]?-/,
-    'tw-gap': /^gap-/,
-    'tw-width': /^w-/,
-    'tw-height': /^h-/,
-    'tw-min-width': /^min-w-/,
-    'tw-min-height': /^min-h-/,
-    'tw-max-width': /^max-w-/,
-    'tw-max-height': /^max-h-/,
-    'tw-rows': /^grid-rows-/,
-    'tw-overflow': /^overflow-/,
-    'tw-shadow': /^shadow(?:-|$)/,
-    'tw-border-width': /^border(?:$|-\d|-\[|-[trblxyse](?:-|$))/,
-    'tw-border-color': /^border-(?!\d|solid$|dotted$|dashed$|double$|hidden$|none$)/,
-    'tw-border-style': /^border-(?:solid|dashed|dotted|double|hidden|none)$/,
-};
-// On a root with no existing choice, be conservative about custom utilities
-// such as text-brand and bg-[...]. Never add a second conflicting declaration.
-const appearancePatterns: Record<string, RegExp> = {
-    'tw-rounded': /^rounded(?:-|$)/,
-    'tw-bg': /^bg-/,
-    'tw-weight': /^font-/,
-    'tw-color': /^text-/,
-    'tw-size': /^text-/,
-};
+function setsProperty(entry: CompiledClass, property: string): boolean {
+    return [...entry.declarations.keys()].some((name) => overlaps(name, property));
+}
+
+// A class outside the menu, such as leading-[1.1], can be replaced when no other
+// style would disappear with it. For example, size-5 also sets the other axis.
+function replaceable(
+    entry: CompiledClass,
+    { choices, property }: Pick<Family, 'choices' | 'property'>,
+    { classes }: CompiledClasses,
+): boolean {
+    if (choices.includes(entry.name)) {
+        return true;
+    }
+
+    const own = entry.declarations.get(property);
+    const sample = classes.get(choices[0])!.declarations;
+
+    return (
+        !! own &&
+        ! own.important &&
+        [...entry.declarations].every(
+            ([name, { value }]) =>
+                name === property || name.startsWith('--') || sample.get(name)?.value === value,
+        )
+    );
+}
+
+// Keep the choices that the project's Tailwind really generates for the property,
+// and offer the custom values that the component already uses.
+export function compiledFamilies(
+    families: Family[],
+    compiled: CompiledClasses,
+    source: string,
+): CompiledFamily[] {
+    const { classes } = compiled;
+    const used = [...new Set(source.split(/[\s"'`]+/))].flatMap((name) => classes.get(name) ?? []);
+
+    return families.flatMap((family) => {
+        const choices = family.choices.filter((name) => {
+            const declaration = classes.get(name)?.declarations.get(family.property);
+
+            return declaration && declaration.important === name.endsWith('!');
+        });
+
+        if (! choices.length) {
+            return [];
+        }
+
+        const { condition } = classes.get(choices[0])!;
+        const custom = used.filter(
+            (entry) =>
+                entry.condition === condition &&
+                ! choices.includes(entry.name) &&
+                replaceable(entry, { ...family, choices }, compiled),
+        );
+        choices.push(...custom.slice(0, 40).map((entry) => entry.name));
+
+        const generated = choices.map((name) => classes.get(name)!);
+        const [{ media }] = generated;
+        const firstOrder = Math.min(...generated.map((entry) => entry.order));
+        const sameMedia = generated.every((entry) => entry.media === media);
+
+        return [
+            {
+                ...family,
+                choices,
+                condition,
+                firstOrder,
+                ...(family.breakpoint && media && sameMedia ? { media } : {}),
+            },
+        ];
+    });
+}
+
+// Tailwind's order decides between two classes. A new choice wins from an earlier
+// class that sets the whole property, but not from one that sets a single side.
+function winsFrom(order: number, other: CompiledClass, property: string): boolean {
+    return [...other.declarations].every(
+        ([name, { important }]) =>
+            ! overlaps(name, property) ||
+            (! important && covers(name, property) && other.order < order),
+    );
+}
 
 export function classFields(
     value: string,
     style: StaticStyle | undefined,
-    families: Family[],
+    families: CompiledFamily[],
+    compiled: CompiledClasses,
     container = false,
     root = false,
-): Utility[] {
-    const tokens = value.split(/\s+/);
-    const allowNew =
-        root || container || tokens.some((utility) => /^(?:inline-)?(?:grid|flex)$/.test(utility));
-    const declarations =
+): ElementClasses {
+    const used = [...new Set(value.split(/\s+/))].flatMap(
+        (name) => compiled.classes.get(name) ?? [],
+    );
+    const permanent = used.filter((entry) => ! entry.condition);
+    const layout = permanent.some((entry) =>
+        /^(?:inline-)?(?:grid|flex)$/.test(entry.declarations.get('display')?.value ?? ''),
+    );
+    const inline =
         style?.value
             .split(';')
-            .map((declaration) => declaration.split(':')[0].trim().toLowerCase()) ?? [];
+            .map((declaration) => declaration.split(':')[0].trim().toLowerCase())
+            .filter(Boolean) ?? [];
     const fields: Utility[] = [];
 
     for (const family of families) {
+        const { base, condition, firstOrder, offer, ...choice } = family;
         const { property } = family;
-        const shadowed = declarations.some(
-            (name) =>
-                name === property ||
-                property.startsWith(name + '-') ||
-                name.startsWith(property + '-'),
+        const related = used.filter(
+            (entry) => entry.condition === condition && setsProperty(entry, property),
         );
-        const matches = tokens.filter((token) => {
-            if (family.choices.includes(token)) {
-                return true;
-            }
+        const owners = related.filter((entry) => replaceable(entry, family, compiled));
 
-            const px = /^(p[trblxy]?|gap|rounded|text)-\[\d+(?:\.\d+)?px\]$/.exec(token);
+        if (owners.length > 1) {
+            continue;
+        }
 
-            return (
-                ! family.state &&
-                ! family.breakpoint &&
-                px &&
-                family.key === (px[1] === 'text' ? 'tw-size' : 'tw-' + px[1])
+        const [owner] = owners;
+        const others = related.filter((entry) => entry !== owner);
+
+        if (owner) {
+            const overruled = others.some((entry) =>
+                [...entry.declarations].some(
+                    ([name, { important }]) =>
+                        covers(name, property) && (important || entry.order > owner.order),
+                ),
             );
-        });
-        const familyKey = family.state
-            ? family.key.replace('tw-state-' + family.state + '-', 'tw-')
-            : family.key;
-        const baseKey = family.breakpoint
-            ? familyKey.replace('tw-' + family.breakpoint + '-', 'tw-')
-            : familyKey;
-        const variant = [family.breakpoint, family.state].filter(Boolean).join(':');
-        const scope = variant ? variant + ':' : '';
-        // A single, editable p-* can keep supplying the other three edges.
-        // Leave logical edges, axis overrides and important padding alone.
-        const uniform =
-            /^tw-p[trbl]$/.test(family.key) &&
-            fields.find((field) => field.key === 'tw-p')?.current;
-        const edgePattern = uniform && ! uniform.endsWith('!') ? /^p[trblxyse]-/ : undefined;
-        const pattern =
-            layoutPatterns[baseKey] ??
-            edgePattern ??
-            (root && ! matches.length ? appearancePatterns[baseKey] : undefined);
 
-        if (matches.length > 1) {
-            continue;
-        }
-
-        if (
-            ! matches.length &&
-            (variant ? ! fields.some((utility) => utility.key === baseKey) : ! allowNew || ! pattern)
-        ) {
-            continue;
-        }
-
-        if (variant && ! matches.length && ! pattern) {
-            const prefix = scope;
-            let similar;
-
-            if (baseKey === 'tw-bg') {
-                similar = 'bg-';
-            } else if (baseKey === 'tw-rounded') {
-                similar = 'rounded';
-            } else if (baseKey === 'tw-weight') {
-                similar = 'font-';
-            } else if (baseKey.startsWith('tw-p')) {
-                similar = baseKey.slice(3) + '-';
-            } else {
-                similar = 'text-';
+            if (overruled) {
+                continue;
             }
+        } else {
+            const extendsClass = condition
+                ? fields.some((field) => field.key === base)
+                : others.length > 0 ||
+                  (offer === 'container' && (container || root || layout)) ||
+                  (offer === 'root' && root);
 
-            if (
-                tokens.some(
-                    (utility) =>
-                        utility.startsWith(prefix + similar) ||
-                        utility.startsWith(prefix + '!' + similar),
-                )
-            ) {
+            if (! extendsClass || ! others.every((entry) => winsFrom(firstOrder, entry, property))) {
                 continue;
             }
         }
 
-        if (
-            pattern &&
-            tokens.some((token) => {
-                if (token === matches[0]) {
-                    return false;
-                }
+        // An important class would also suppress breakpoints, states and single sides.
+        const suppresses = used.some(
+            (entry) =>
+                entry !== owner &&
+                setsProperty(entry, property) &&
+                (entry.condition !== condition || ! winsFrom(Infinity, entry, property)),
+        );
+        const choices =
+            suppresses && ! owner?.name.endsWith('!')
+                ? family.choices.filter((name) => ! name.endsWith('!'))
+                : family.choices;
 
-                if (! token.startsWith(scope)) {
-                    return false;
-                }
-
-                const part = token.slice(scope.length).replace(/^!|!$/g, '');
-
-                // Existing axis overrides can coexist with a general padding class.
-                if (matches.length && baseKey === 'tw-p' && /^p[trblxyse]-/.test(part)) {
-                    return false;
-                }
-
-                return pattern.test(part) || part.startsWith('[' + property + ':');
-            })
-        ) {
-            continue;
-        }
-
-        const current = matches[0] ?? '';
-        fields.push({ ...family, current, shadowed });
+        fields.push({
+            ...choice,
+            choices,
+            current: owner?.name ?? '',
+            shadowed: inline.some((name) => overlaps(name, property)),
+        });
     }
 
-    return fields;
+    const classStyles = permanent.flatMap((entry) =>
+        [...entry.declarations.keys()].filter((name) => ! name.startsWith('--')),
+    );
+
+    return { fields, classStyles: [...new Set(classStyles)] };
 }
 
-// Keep only literal utilities emitted by the project's compiler for this CSS property.
-export function verifyUtilities(
-    root: Root,
-    entry: EntrySource,
-    requested: Map<string, string>,
-): void {
-    const generated = new Map<string, Set<string>>();
-    const media = new Map<string, string>();
-    root.walkRules((rule) => {
-        if (! rule.selector.startsWith('.')) {
-            return;
-        }
+// Store each value once per preview, even when hundreds of elements offer it.
+export function classValues(
+    families: CompiledFamily[],
+    { classes, variables }: CompiledClasses,
+): Pick<EntrySource, 'compiled' | 'tokens'> {
+    const compiled: Record<string, string> = {};
+    const tokens: Record<string, string> = {};
 
-        const token = rule.selector
-            .replace(/(?<!\\):(?:hover|focus|disabled)$/, '')
-            .slice(1)
-            .replace(/\\32 /g, '2')
-            .replace(/\\([!.:[\]])/g, '$1');
-
-        if (token.includes(':')) {
-            const queries: string[] = [];
-            let condition = rule.parent;
-
-            while (condition?.type === 'atrule' || condition?.type === 'rule') {
-                if (condition.type === 'atrule' && condition.name === 'media') {
-                    const width = condition.params
-                        .replace(/(?: and )?\(hover:\s*hover\)(?: and )?/g, '')
-                        .trim();
-
-                    if (width) {
-                        queries.push(width);
-                    }
-                }
-
-                condition = condition.parent;
-            }
-
-            const query = queries.join(' and ');
-            media.set(token, media.has(token) && media.get(token) !== query ? '' : query);
-        }
-
-        const properties = generated.get(token) ?? new Set<string>();
-
-        for (const node of rule.nodes) {
-            if (node.type === 'decl' && (! token.endsWith('!') || node.important)) {
-                properties.add(node.prop);
-            }
-        }
-
-        generated.set(token, properties);
-    });
-
-    for (const [token, property] of requested) {
-        if (! generated.get(token)?.has(property)) {
-            throw new Error('Tailwind did not generate the expected utility for ' + token + '.');
-        }
-    }
-
-    for (const site of entry.elements) {
-        const list = site.element?.classes;
-
-        if (! list) {
+    for (const family of families) {
+        if (family.condition) {
             continue;
         }
 
-        list.fields = list.fields.filter((field) => {
-            function available(name: string): boolean | undefined {
-                return generated.get(name)?.has(field.property);
+        for (const name of family.choices) {
+            const { declarations } = classes.get(name)!;
+            const { value } = declarations.get(family.property)!;
+            // Tailwind composes shadows from variables, so "none" never appears in its CSS.
+            const empty = declarations.get('--tw-shadow')?.value === '0 0 #0000';
+            const resolved = empty ? 'none' : resolvedValue(value, variables);
+
+            if (/^var\(--[\w-]+\)$/.test(value)) {
+                tokens[name] = value;
             }
 
-            field.choices = field.choices.filter(available);
-
-            if (field.breakpoint) {
-                const query = media.get(field.current || field.choices[0]);
-
-                if (query && field.choices.every((choice) => media.get(choice) === query)) {
-                    field.media = query;
-                }
+            if (resolved) {
+                compiled[name] = resolved;
             }
+        }
+    }
 
-            return (
-                (! field.current || available(field.current)) &&
-                field.choices.some((choice) => choice !== field.current)
-            );
-        });
+    return { compiled, tokens };
+}
+
+// Stop before a write when the project's Tailwind does not generate a chosen class.
+export function verifyUtilities(
+    { classes }: CompiledClasses,
+    requested: Map<string, string>,
+): void {
+    for (const [token, property] of requested) {
+        if (! classes.get(token)?.declarations.has(property)) {
+            throw new Error('Tailwind did not generate the expected utility for ' + token + '.');
+        }
     }
 }

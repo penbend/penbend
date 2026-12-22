@@ -700,6 +700,7 @@ function edit(field: Field, event: Event): void {
       :values="source.nested?.[templateId(styleTarget.id)] ?? {}"
       :scope="styleScope"
       :utilities="styleTarget.element.utilities"
+      :class-styles="styleTarget.element.classStyles"
       :box="box"
       :overridden-classes="box?.overriddenClasses"
       :important-properties="box?.importantProperties"

@@ -6,7 +6,7 @@ import { signature } from '../shared/signature.ts';
 import { inspectReact, primitive } from './inspect.ts';
 import { editableProp, type JSXSite } from './patch.ts';
 
-import type { ClassList, Utility } from '../../core/utilities.ts';
+import type { ClassList, ElementClasses } from '../../core/utilities.ts';
 import type { Expression, JSXAttribute, JSXElement, JSXEmptyExpression, Node } from '@babel/types';
 
 type Utilities = (
@@ -14,7 +14,7 @@ type Utilities = (
     style?: StaticStyle,
     container?: boolean,
     root?: boolean,
-) => Utility[];
+) => ElementClasses;
 
 interface Marker {
     at: number;
@@ -108,15 +108,15 @@ function classesFor(
         return;
     }
 
-    const fields = utilities(value, site.element?.style, container, root);
+    const styled = utilities(value, site.element?.style, container, root);
 
-    if (! fields.length) {
+    if (! styled.fields.length && ! styled.classStyles.length) {
         return;
     }
 
     return {
         value,
-        fields,
+        ...styled,
         attrStart: currentAttribute?.start ?? site.insert,
         start: currentAttribute?.value?.start ?? site.insert,
         end: currentAttribute?.value?.end ?? site.insert,

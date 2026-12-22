@@ -1,5 +1,5 @@
 import { typeKeys } from '../../core/typography.ts';
-import { inheritedUtility } from '../../core/utilities.ts';
+import { inheritedUtility, isOverridden } from '../../core/utilities.ts';
 
 import type { PropValue } from '../../core/model.ts';
 import type { Utility } from '../../core/utilities.ts';
@@ -54,7 +54,11 @@ export function designValues(
 
             const name = inheritedUtility(field, active, drafts);
 
-            if (typeof name === 'string' && name && ! box?.overriddenClasses.includes(name)) {
+            if (
+                typeof name === 'string' &&
+                name &&
+                ! isOverridden(box?.overriddenClasses, name, field.property)
+            ) {
                 inherited.add(field.property);
             }
         }

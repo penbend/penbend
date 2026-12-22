@@ -43,6 +43,7 @@ export interface ChildView extends Box {
         floating?: boolean;
         spacing?: number;
         utilities?: Utility[];
+        classStyles?: string[];
         style: ElementStyle;
         links: ElementStyle;
         depth: number;

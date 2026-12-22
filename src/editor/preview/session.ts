@@ -109,6 +109,7 @@ export function readChildren(
             floating?: unknown;
             classes?: unknown;
             spacing?: number;
+            rootSize?: number;
             fields?: unknown;
             style?: Record<string, unknown>;
             label?: unknown;
@@ -233,8 +234,15 @@ export function readChildren(
                 utilities: site.element.classes?.fields.map((field) => {
                     const matches = field.media && media?.[field.media];
 
-                    return typeof matches === 'boolean' ? { ...field, matches } : field;
+                    return {
+                        ...field,
+                        compiled: entry.compiled,
+                        tokens: entry.tokens,
+                        rootSize: hit.rootSize,
+                        matches: typeof matches === 'boolean' ? matches : undefined,
+                    };
                 }),
+                classStyles: site.element.classes?.classStyles,
                 style,
                 links: tokenLinks(site.element.style?.value ?? ''),
                 depth: site.element.depth,

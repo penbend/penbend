@@ -1017,7 +1017,12 @@ export async function buildPreview(
             },
             cssCodeSplit: false,
             manifest: false,
-            rolldownOptions: { input: entry, output: { codeSplitting: false } },
+            rolldownOptions: {
+                input: entry,
+                output: { codeSplitting: false },
+                // Load only the icons that a page uses, not all files of an icon package.
+                experimental: { lazyBarrel: true },
+            },
         },
     }).catch((error) => {
         throw conflict ?? error;

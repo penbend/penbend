@@ -10,7 +10,7 @@ import { buildPreview, indexProject, viteProject } from '../src/frameworks/share
 import { exportVue } from '../src/frameworks/vue/export.ts';
 import { projectTool } from '../src/mcp/project.ts';
 import { connections } from '../src/server/connections.ts';
-import { command } from '../src/server/server.ts';
+import { command } from '../src/server/projectCommand.ts';
 
 test('launch from a checkout, restart read-only and reattach a moved project without breaking design IDs', async (context) => {
     const home = await mkdtemp(join(tmpdir(), 'penbend-home-'));

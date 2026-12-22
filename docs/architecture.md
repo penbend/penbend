@@ -36,6 +36,8 @@ The host provides file identity and storage through `fileKey`. Changes go into t
 
 For connected Vite previews, the setup modules in `src/frameworks` inspect startup syntax without running the application entry. Vite resolves providers through the project's plugins and aliases. The generated module runs inside the same sandbox as the preview, with fresh per-frame storage. A project preview file replaces inference. Vite configuration and plugins still run locally and require trust.
 
+The local server builds the catalog and previews in a [process that stays open](../src/server/projectCommand.ts) for one minute, because a second build in the same process takes half the time. A package or environment change ends that process. Reviews and writes always run in a new process.
+
 Hosts can register read-only source folders in the local connection’s `links` array. Each entry supplies a simple `name`, a canonical absolute `root` and an optional project-relative `folder`. Vite resolves Vue imports and explicit re-exports within the connected roots. Drafts refer to `linked/<name>/<package-relative path>`. The server validates those paths against the registered folder and generates a separate patch relative to the package root. The host’s write permission never extends to linked sources.
 
 The server builds previews through the connected project's Vite config. The adapter in `src/frameworks/adapter.ts` declares each framework's capabilities. Vue SFCs and React JSX and TSX share draft structure operations, the review pipeline and recovery journals. The framework adapters interpret and patch their own syntax. A design save and a reviewed source write are separate actions.

@@ -6,7 +6,8 @@ const test = require('node:test');
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
 async function workspace(t, framework, draft) {
-    const { launch, command } = await import('../../src/server/server.ts');
+    const { launch } = await import('../../src/server/server.ts');
+    const { command } = await import('../../src/server/projectCommand.ts');
     const { connections } = await import('../../src/server/connections.ts');
     const { createLibrary } = await import('../../src/server/library.ts');
     const { createDocument } = await import('../../src/core/document.ts');

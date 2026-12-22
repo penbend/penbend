@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test, { type TestContext } from 'node:test';
+
+import { type Builder, createBuilder } from '../src/server/projectCommand.ts';
+
+interface Demo {
+    builder: Builder;
+    write: (path: string, text: string) => Promise<void>;
+    index: () => Promise<Record<string, unknown>>;
+    preview: (path?: string) => Promise<Record<string, unknown>>;
+    processes: () => Promise<string[]>;
+}
+
+// The Vite config of this project logs the process of each build.
+async function demo(context: TestContext): Promise<Demo> {
+    const directory = await realpath(await mkdtemp(join(tmpdir(), 'penbend-builder-')));
+    const root = join(directory, 'demo');
+    const log = join(directory, 'processes');
+    const config = join(directory, 'connection.json');
+    const builder = createBuilder();
+    context.after(async () => {
+        builder.close();
+        await rm(directory, { recursive: true, force: true });
+    });
+
+    function write(path: string, text: string): Promise<void> {
+        return writeFile(join(root, path), text);
+    }
+
+    await mkdir(join(root, 'src'), { recursive: true });
+    await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+    await write('package.json', '{ "dependencies": { "vue": "*" } }');
+    await write('src/Page.vue', '<template><p>First</p></template>');
+    await write(
+        'vite.config.ts',
+        `import { appendFileSync } from 'node:fs';
+        import vue from '@vitejs/plugin-vue';
+        appendFileSync(${JSON.stringify(log)}, process.pid + '\\n');
+        export default { plugins: [vue()] };`,
+    );
+    await writeFile(config, JSON.stringify({ root }));
+
+    function index(): Promise<Record<string, unknown>> {
+        return builder.build({ action: 'index' }, config, root);
+    }
+
+    const { id } = await index();
+
+    return {
+        builder,
+        write,
+        index,
+        preview: (path = 'src/Page.vue') =>
+            builder.build({ action: 'preview', id, path }, config, root),
+        processes: async () => (await readFile(log, 'utf8')).trim().split('\n'),
+    };
+}
+
+test('one process builds changed sources again', async (context) => {
+    const { write, index, preview, processes } = await demo(context);
+    assert.match(String((await preview()).js), /First/);
+    await write('src/Page.vue', '<template><p>Second</p></template>');
+    await write('src/Added.vue', '<template><p>Third</p></template>');
+
+    const changed = String((await preview()).js);
+    assert.match(changed, /Second/);
+    assert.doesNotMatch(changed, /First/);
+    assert.match(String((await preview('src/Added.vue')).js), /Third/);
+    assert.equal(((await index()).entries as unknown[]).length, 2);
+
+    const used = await processes();
+    assert.equal(used.length, 3);
+    assert.equal(new Set(used).size, 1);
+});
+
+test('a package change, a failed build and a closed host end the process', async (context) => {
+    const { builder, write, preview, processes } = await demo(context);
+    await preview();
+    await write('package-lock.json', '{}');
+    await preview();
+    await write('src/Page.vue', '<template><p>First</template>');
+    assert.ok((await preview()).error);
+    await write('src/Page.vue', '<template><p>Repaired</p></template>');
+    assert.match(String((await preview()).js), /Repaired/);
+
+    const [first, second, failed, last] = await processes();
+    assert.notEqual(first, second);
+    assert.equal(second, failed);
+    assert.notEqual(failed, last);
+
+    // Closing during a build must not leave a process behind.
+    const running = preview();
+    builder.close();
+    assert.match(String((await running).js), /Repaired/);
+
+    for (const id of new Set(await processes())) {
+        while (isRunning(Number(id))) {
+            await new Promise((done) => setTimeout(done, 20));
+        }
+    }
+});
+
+test('a third build at the same time starts a second process', async (context) => {
+    const { write, preview, processes } = await demo(context);
+    await write('src/Other.vue', '<template><p>Other</p></template>');
+    const [page, other, repeated] = await Promise.all([
+        preview(),
+        preview('src/Other.vue'),
+        preview(),
+    ]);
+    assert.match(String(page.js), /First/);
+    assert.match(String(other.js), /Other/);
+    assert.match(String(repeated.js), /First/);
+    assert.equal(new Set(await processes()).size, 2);
+
+    // A failed build ends its process, but not the build that waits behind it.
+    await write('src/Broken.vue', '<template><p>Broken</template>');
+    const [broken, waiting] = await Promise.all([preview('src/Broken.vue'), preview()]);
+    assert.ok(broken.error);
+    assert.match(String(waiting.js), /First/);
+});
+
+function isRunning(id: number): boolean {
+    try {
+        process.kill(id, 0);
+
+        return true;
+    } catch {
+        return false;
+    }
+}

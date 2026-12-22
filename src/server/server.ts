@@ -1,12 +1,11 @@
-import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import { extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { type SourceLink, viteProject } from '../frameworks/shared/project.ts';
 import { createLibrary, limit, RevisionConflict } from './library.ts';
+import { command, createBuilder } from './projectCommand.ts';
 import { sourceStatus } from './sourceStatus.ts';
 
 import type { Connected, connections } from './connections.ts';
@@ -75,46 +74,6 @@ async function body(request: IncomingMessage): Promise<LocalRequest> {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function command(input: object, config: string): Promise<Record<string, unknown>> {
-    const script = './vite-command.ts';
-    const entry = import.meta.url.endsWith('.js') ? script.replace(/\.ts$/, '.js') : script;
-    const file = fileURLToPath(new URL(entry, import.meta.url));
-
-    return new Promise<Record<string, unknown>>((resolve, reject) => {
-        const { PATH, HOME, TMPDIR, USERPROFILE, SystemRoot } = process.env;
-        const child = execFile(
-            process.execPath,
-            [file, config],
-            {
-                timeout: 60000,
-                maxBuffer: 64 * 1024 * 1024,
-                env: { PATH, HOME, TMPDIR, USERPROFILE, SystemRoot },
-            },
-            (currentError, stdout) => {
-                try {
-                    const result = JSON.parse(
-                        stdout.split('\nCANVAS_RESULT ').at(-1)!.trim().split('\n')[0],
-                    );
-
-                    if (currentError && ! result.error) {
-                        throw currentError;
-                    }
-
-                    resolve(result);
-                } catch {
-                    reject(
-                        Error(
-                            'Project command failed. Check the connected folder and its dependencies.',
-                        ),
-                    );
-                }
-            },
-        );
-        child.stdin?.on('error', reject);
-        child.stdin?.end(JSON.stringify(input));
-    });
-}
-
 export async function launch({
     dir: currentDirectory,
     dist,
@@ -125,6 +84,7 @@ export async function launch({
 }: Options): Promise<{ url: string; close: () => void }> {
     const root = await realpath(currentDirectory);
     const library = createLibrary(root);
+    const builder = createBuilder();
     const token = randomBytes(32).toString('hex');
     const page = (await readFile(join(dist, 'index.html'), 'utf8')).replace('__TOKEN__', token);
     let url = '';
@@ -302,7 +262,12 @@ export async function launch({
                 return reply(200, { revisions });
             }
 
-            const result = await command({ ...data, action }, project.config);
+            const input = { ...data, action };
+            // Reviews and writes always run in a new process.
+            const result =
+                action === 'index' || action === 'preview'
+                    ? await builder.build(input, project.config, project.root ?? root)
+                    : await command(input, project.config);
 
             if (result.conflict) {
                 return reply(409, result);
@@ -350,6 +315,7 @@ export async function launch({
         url,
         close: () => {
             server.close();
+            builder.close();
             folders?.cleanup();
         },
     };

@@ -425,23 +425,34 @@ export function useCanvas(
     // Only structural edits that change the selection need a history bookmark.
     // Keep these local to the session, outside the serialized design.
     interface Bookmark {
-        before: string[];
-        after: string[];
+        layers: string[];
+        child: string;
     }
 
-    const bookmarks = new WeakMap<Page, Bookmark>();
+    const bookmarks = new WeakMap<Page, { before: Bookmark; after: Bookmark }>();
+
+    function bookmark(): Bookmark {
+        return { layers: selection.value, child: childId.value };
+    }
+
+    function matches(saved: Bookmark): boolean {
+        return (
+            saved.child === childId.value &&
+            saved.layers.length === selection.value.length &&
+            saved.layers.every((id, index) => id === selection.value[index])
+        );
+    }
 
     function change(edit: (draft: Page) => void): void {
-        const before = selection.value;
+        const before = bookmark();
         const previous = canvasHistory.value.current;
         const draft = copy(basePage.value);
         edit(draft);
         saveEdit(draft);
-        const after = selection.value;
         const current = canvasHistory.value.current;
 
-        if (previous !== current && before.join('/') !== after.join('/')) {
-            bookmarks.set(current, { before, after });
+        if (previous !== current && ! matches(before)) {
+            bookmarks.set(current, { before, after: bookmark() });
         }
     }
 
@@ -452,15 +463,18 @@ export function useCanvas(
             before?.linked && page.value.nodes.find((item) => item.linked === before.linked);
         const history = canvasHistory.value;
         const target = step === -1 ? history.current : history.future.at(-1);
-        const bookmark = target && bookmarks.get(target);
-        const from = step === -1 ? bookmark?.after : bookmark?.before;
-        const to = step === -1 ? bookmark?.before : bookmark?.after;
-        const restore = to && selection.value.join('/') === from?.join('/');
+        const saved = target && bookmarks.get(target);
+        const from = step === -1 ? saved?.after : saved?.before;
+        const to = step === -1 ? saved?.before : saved?.after;
+        const restore = from && to && matches(from);
         const group = selectionState.multiple.value;
         travel(history, step);
 
         if (restore) {
-            selectionState.pickMany(to.filter((id) => node(page.value, id)));
+            selectionState.pickMany(
+                to.layers.filter((id) => node(page.value, id)),
+                to.child,
+            );
         } else if (group) {
             selectionState.pickMany(selection.value);
         }

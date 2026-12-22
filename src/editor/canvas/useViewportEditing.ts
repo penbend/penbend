@@ -71,12 +71,6 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
         childViews.get(selected.value)?.find((view) => view.id === childId.value),
     );
 
-    watch(child, (visible) => {
-        if (! visible) {
-            childId.value = '';
-        }
-    });
-
     const contentHeight = computed(() =>
         layer.value?.source && previewFor(layer.value.source)?.isPage
             ? expandedHeight(layer.value.h, childViews.get(selected.value) ?? [])
@@ -232,7 +226,7 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
                 focusAfterBuild.value = childId.value
                     ? { layer: id, id: childId.value }
                     : undefined;
-                pick(id);
+                pick(id, childId.value);
             } else if (id !== current.id) {
                 switchView(id);
             }
@@ -260,41 +254,43 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
         const samePreview =
             layer.value?.source && previewFor(layer.value.source) === previewFor(source);
 
-        if (consumedFrame) {
-            change((draft) => {
-                setSource(draft, node(draft, selected.value)!, source);
+        change((draft) => {
+            setSource(draft, node(draft, selected.value)!, source);
+
+            if (consumedFrame) {
                 removeTree(draft, consumedFrame);
-            });
-            toast('Added to draft. Undo to move it back.');
-        } else {
-            patch({ source });
-        }
+            }
 
-        if (samePreview) {
             childId.value = focus;
-            focusAfterBuild.value = undefined;
+        });
 
-            return;
+        if (consumedFrame) {
+            toast('Added to draft. Undo to move it back.');
         }
 
-        childId.value = '';
-        focusAfterBuild.value = focus ? { layer: selected.value, id: focus } : undefined;
+        focusAfterBuild.value =
+            ! samePreview && focus ? { layer: selected.value, id: focus } : undefined;
     }
 
     watch(
         () => childViews.get(selected.value),
         (rows) => {
-            const focus = focusAfterBuild.value;
-
-            if (! focus || ! rows?.length) {
+            // Rebuilding a preview temporarily removes its rows, including the undo target.
+            if (! rows) {
                 return;
             }
 
-            const placed = rows.find((view) => view.id === focus.id);
+            const placed = child.value;
+            const focus = focusAfterBuild.value;
+            focusAfterBuild.value = undefined;
 
-            if (selected.value === focus.layer && placed) {
-                childId.value = focus.id;
+            if (! placed) {
+                childId.value = '';
 
+                return;
+            }
+
+            if (focus?.layer === selected.value && focus.id === placed.id) {
                 if (
                     box.value &&
                     placed.y + placed.h > box.value.h + 1 &&
@@ -305,8 +301,6 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
                     );
                 }
             }
-
-            focusAfterBuild.value = undefined;
         },
     );
 

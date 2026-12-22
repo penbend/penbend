@@ -549,6 +549,7 @@ for (const framework of ['Vue', 'React']) {
             const tags = () => layers.evaluateAll((nodes) => nodes.map((node) => node.localName));
             const paragraph = page.locator('.layer-tree button.item').filter({ hasText: 'short' }).last();
             await paragraph.click();
+            assert.match(await paragraph.getAttribute('class'), /\bselected\b/);
             await page.keyboard.press(key);
             await frame(0).getByText('short').waitFor({ state: 'detached' });
             assert.deepEqual(await tags(), ['h1', 'span']);
@@ -562,6 +563,14 @@ for (const framework of ['Vue', 'React']) {
             await page.keyboard.press('ControlOrMeta+z');
             await frame(0).getByText('short').waitFor();
             assert.deepEqual(await tags(), ['h1', 'p', 'span']);
+            assert.match(await paragraph.getAttribute('class'), /\bselected\b/);
+
+            await page.keyboard.press('ControlOrMeta+Shift+z');
+            await frame(0).getByText('short').waitFor({ state: 'detached' });
+            assert.deepEqual(await tags(), ['h1', 'span']);
+            await page.keyboard.press('ControlOrMeta+z');
+            await frame(0).getByText('short').waitFor();
+            assert.match(await paragraph.getAttribute('class'), /\bselected\b/);
             assert.equal(await fs.readFile(source, 'utf8'), base);
         });
     }

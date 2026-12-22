@@ -633,27 +633,47 @@ export function loadTargets(catalog: Catalog, path: string): Promise<InsertionTa
     }>('/vite-targets', { id: catalog.id, path });
 }
 
-export async function sharedDocument(
-    base: Preview,
-    source: Instance,
-    definitions: Layer[],
-): Promise<string> {
-    const shared = definitions.map((layer) => ({
-        path: projectPath(layer.source!),
-        version: layer.definitionVersion,
-        edits: layer.source!.nested ?? {},
-        structure: layer.source!.structure,
-    }));
-    const result = await request<ViteResult>('/vite-preview', {
-        id: source.vite,
-        path: projectPath(source),
-        structure: source.structure,
-        shared,
-    });
+// The last build with edits in shared components, for each preview. Views of one page
+// at several widths need the same build, and so does a canvas that opens again.
+const sharedBuilds = new WeakMap<Preview, { key: string; document: Promise<string> }>();
+
+async function buildShared(base: Preview, input: object): Promise<string> {
+    const result = await request<ViteResult>('/vite-preview', input);
 
     if (result.version !== base.version) {
         throw new Error('The saved page changed. Refresh previews before editing.');
     }
 
     return previewDocument(result);
+}
+
+export function sharedDocument(
+    base: Preview,
+    source: Instance,
+    definitions: Layer[],
+): Promise<string> {
+    const input = {
+        id: source.vite,
+        path: projectPath(source),
+        structure: source.structure,
+        shared: definitions.map((layer) => ({
+            path: projectPath(layer.source!),
+            version: layer.definitionVersion,
+            edits: layer.source!.nested ?? {},
+            structure: layer.source!.structure,
+        })),
+    };
+    const key = JSON.stringify(input);
+    const last = sharedBuilds.get(base);
+
+    if (last?.key === key) {
+        return last.document;
+    }
+
+    const document = buildShared(base, input);
+    sharedBuilds.set(base, { key, document });
+    // A failed build must not stop the next try.
+    document.catch(() => sharedBuilds.delete(base));
+
+    return document;
 }

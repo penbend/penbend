@@ -1015,7 +1015,7 @@ export async function buildPreview(
             write: false,
             emptyOutDir: false,
             copyPublicDir: false,
-            minify: ! proposal && ! observation && ! virtual,
+            minify: ! observation,
             cssMinify: false,
             sourcemap: false,
             lib: {

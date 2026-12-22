@@ -665,6 +665,57 @@ for (const framework of ['Vue', 'React']) {
         await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
     });
 
+    test(framework + ' opens with one build and one page of the edited component', async t => {
+        const { page, frame } = await workspace(t, framework === 'React', 'shared-texts');
+        await page.locator('.layer-tree').getByText('Info', { exact: true }).first().dblclick();
+        await page.locator('.world .site[data-site-name="button"] .text-hit').dblclick();
+        await frame(0).getByRole('textbox').fill('Close');
+        const saved = page.waitForResponse('**/local/save');
+        await page.keyboard.press('Enter');
+        await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
+        await saved;
+
+        // The page arrives before its component, the slowest order.
+        const builds = [];
+        await page.route('**/vite-preview', async route => {
+            const { path, shared } = route.request().postDataJSON();
+            builds.push(shared ? 'edited' : 'saved');
+            if (! shared && path.includes('Info')) await new Promise(done => setTimeout(done, 600));
+            await route.continue();
+        });
+        await page.addInitScript(() => {
+            window.pages = new Set();
+            new MutationObserver(() => document.querySelectorAll('.world iframe').forEach(view => window.pages.add(view)))
+                .observe(document, { childList: true, subtree: true });
+        });
+        await page.reload();
+        await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
+        assert.ok(await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).isVisible());
+        assert.deepEqual(builds, ['saved', 'saved', 'edited']);
+        assert.equal(await page.evaluate(() => window.pages.size), 1);
+    });
+
+    test(framework + ' keeps the saved page usable when its edits do not build', async t => {
+        const { page, frame } = await workspace(t, framework === 'React', 'shared-texts');
+        await page.locator('.layer-tree').getByText('Info', { exact: true }).first().dblclick();
+        await page.locator('.world .site[data-site-name="button"] .text-hit').dblclick();
+        await frame(0).getByRole('textbox').fill('Close');
+        const saved = page.waitForResponse('**/local/save');
+        await page.keyboard.press('Enter');
+        await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
+        await saved;
+        await page.route('**/vite-preview', route =>
+            route.request().postDataJSON().shared
+                ? route.fulfill({ status: 422, json: { error: 'No build for these edits.' } })
+                : route.continue(),
+        );
+        await page.reload();
+        await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
+        await page.locator('.world').getByText('No build for these edits.').waitFor();
+        await frame(0).locator('button').first().waitFor();
+        await page.waitForFunction(() => document.querySelectorAll('.layer-tree .tree-line').length > 2);
+    });
+
     test(framework + ' font picker discovers project families and applies a Google font through review', async t => {
         const { page, frame, button, source, base, shot } = await workspace(t, framework === 'React', 'fonts');
         const requests = [];

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CircleAlert, Unlink } from '@lucide/vue';
-import { computed, inject, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { computed, inject, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { readTextHits, type TextHit, textTarget } from '../../core/directText';
@@ -97,10 +97,23 @@ watch(
     },
     { immediate: true },
 );
-const doc = computed(() => composed.value || preview.value?.document);
 // A changed document loads out of sight behind the page on screen, and replaces
 // that page after it reports its layers.
 const documents = shallowRef<{ id: number; html: string }[]>([]);
+// Which edits need a build is only known after these components are restored.
+const restoringDrafts = computed(() =>
+    dependencies.value.some(({ source }) => source && restoring.has(keyFor(source))),
+);
+const composing = computed(() => !! dependencies.value.length && ! composed.value);
+const composeFailed = ref(false);
+const doc = computed(() => {
+    // The first page on screen already has the edits in its shared components.
+    if (composing.value && ! composeFailed.value && ! documents.value.length) {
+        return;
+    }
+
+    return composed.value || preview.value?.document;
+});
 const onScreen = ref(false);
 const frame = ref<HTMLIFrameElement>();
 const fonts = inject(chosenFonts);
@@ -118,6 +131,7 @@ const loading = computed(() => {
 
     return (
         !! doc.value ||
+        composing.value ||
         restoring.has(key.value) ||
         (!! props.source.structure && previews.has(key.value))
     );
@@ -127,9 +141,7 @@ const pending = computed(() => {
         return loading.value;
     }
 
-    const composing = !! dependencies.value.length && ! composed.value;
-
-    return composing || ! onScreen.value || documents.value.length > 1;
+    return composing.value || ! onScreen.value || documents.value.length > 1;
 });
 watch(
     pending,
@@ -468,11 +480,18 @@ watch(
                     definitionVersion,
                 ]),
             ),
+        restoringDrafts,
     ],
     ([base], _, cleanup) => {
+        composeFailed.value = false;
+
         if (! base || ! dependencies.value.length) {
             composed.value = '';
 
+            return;
+        }
+
+        if (restoringDrafts.value) {
             return;
         }
 
@@ -486,8 +505,11 @@ watch(
                     composed.value = document;
                 }
             })
-            .catch((currentError) => {
+            .catch(async (currentError) => {
                 if (! stale) {
+                    composeFailed.value = true;
+                    // The saved page loads first, because a new document clears the error.
+                    await nextTick();
                     error.value = String(currentError);
                 }
             });

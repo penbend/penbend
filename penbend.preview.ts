@@ -2,18 +2,20 @@ import { type App, type VNode } from 'vue';
 import { createI18n } from 'vue-i18n';
 
 import en from './src/editor/locales/en';
-import { previewEditor } from './src/editor/preview/example';
 
 interface PreviewContext {
     path: string;
     wrap?: (render: () => VNode) => VNode;
 }
 
-function setup(app: App, context: PreviewContext): void {
-    const root = 'src/editor/';
-
-    if (context.path.startsWith(root)) {
-        previewEditor(app, context, context.path.slice(root.length));
+async function setup(app: App, context: PreviewContext): Promise<void> {
+    // Controls do not need the example, which contains the full editor.
+    if (
+        import.meta.env.PENBEND_PATH.startsWith('src/editor/') &&
+        ! import.meta.env.PENBEND_PATH.startsWith('src/editor/controls/')
+    ) {
+        const { previewEditor } = await import('./src/editor/preview/example');
+        previewEditor(app, context, context.path.slice('src/editor/'.length));
     }
 
     app.use(createI18n({ legacy: false, locale: 'en', messages: { en } }));

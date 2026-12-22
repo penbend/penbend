@@ -2,7 +2,7 @@
 import { Minus, Plus, RotateCcw } from '@lucide/vue';
 import { computed } from 'vue';
 
-import { borderKeys, computedColor, type ElementStyle } from '../../core/elementStyle';
+import { borderKeys, borderValue, computedColor, type ElementStyle } from '../../core/elementStyle';
 import { ColorField, MetricField, SelectControl, ToolButton } from '../controls';
 
 import type { PropValue } from '../../core/model';
@@ -24,7 +24,10 @@ const shadows = [
 ];
 const hasBorderEdit = computed(() => borderKeys.some((key) => key in props.values));
 const borderWidth = computed(() => props.styleValues['border-width'] ?? '0px');
-const borderStyle = computed(() => props.styleValues['border-style'] ?? 'none');
+const borderStyle = computed(() => borderValue(props.styleValues, 'border-style') ?? '');
+const borderColor = computed(() =>
+    computedColor(borderValue(props.styleValues, 'border-color') ?? ''),
+);
 const hasBorder = computed(() => ! /^(0px\s*)+$/.test(borderWidth.value));
 const shadow = computed(() =>
     String(props.values['box-shadow'] ?? props.styleValues['box-shadow'] ?? 'none'),
@@ -115,8 +118,8 @@ function blurValue(value: number): string {
     <ColorField
       project
       :label="$t('strokeColor')"
-      :value="String(values['border-color'] ?? computedColor(styleValues['border-color'] ?? 'currentColor'))"
-      :resolved="styleValues['border-color']"
+      :value="String(values['border-color'] ?? (borderColor || $t('mixed')))"
+      :resolved="borderColor"
       :tokens="tokens"
       :reset="'border-color' in values"
       @edit="emit('edit', { 'border-color': $event })"

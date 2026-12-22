@@ -82,6 +82,24 @@ export function computedColor(value: string): string {
     return /^rgba\([\d,\s]+,\s*0\)$/.test(value) ? 'transparent' : value;
 }
 
+// CSS leaves out equal sides: top, right, bottom, left.
+function sides(value = ''): string[] {
+    const [top, right = top, bottom = top, left = right] = value.split(/ (?![^(]*\))/);
+
+    return [top, right, bottom, left];
+}
+
+// Every side has a color and a style, also a side without a border.
+export function borderValue(
+    style: ElementStyle,
+    key: 'border-color' | 'border-style',
+): string | undefined {
+    const widths = sides(style['border-width']);
+    const values = new Set(sides(style[key]).filter((_, side) => parseFloat(widths[side]) > 0));
+
+    return values.size === 1 ? [...values][0] : undefined;
+}
+
 export function tokenLinks(css: string): ElementStyle {
     const links: ElementStyle = {};
 

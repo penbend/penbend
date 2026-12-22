@@ -210,6 +210,7 @@ export function readChildren(
                     value.length <=
                         (key === 'grid-template-columns' ||
                         key === 'box-shadow' ||
+                        key === 'border-color' ||
                         key === 'font-family'
                             ? 256
                             : 80)

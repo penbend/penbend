@@ -123,6 +123,10 @@ async function workspace(t, react, review) {
             ? `import Info from '../components/Info';export default function Message(){return <Info options={{ title: 'First' }} links={[{label:'Studio'}]} />}`
             : `<script setup>import Info from '../components/Info.vue';</script><template><Info :options="{ title: 'First' }" :links="[{label:'Studio'}]" /></template>`;
     }
+    if (review === 'border') {
+        base = '<template><main><p style="border-bottom:1px solid #336699">short</p>' +
+            '<i style="border:1px solid #336699;border-top-color:#ff0000">long</i></main></template>';
+    }
     if (review === 'layers') {
         await fs.writeFile(join(root, 'src/controls.ts'), `
             import { h } from 'vue'
@@ -283,6 +287,23 @@ test('a chosen option fits on one line beside its reset button', async t => {
         return element.scrollHeight / element.clientHeight;
     });
     assert.equal(lines, 1);
+});
+
+test('the border fields describe the sides that have a border', async t => {
+    const { page, frame } = await workspace(t, false, 'border');
+    const row = name => page.locator('.layer-tree').getByRole('button', { name });
+    const color = page.getByLabel('Stroke color', { exact: true });
+    const style = page.getByLabel('Border style', { exact: true });
+    await row(/^p short/).click();
+    await color.waitFor();
+    assert.equal(await color.inputValue(), '#336699');
+    assert.equal(await style.inputValue(), 'solid');
+    await color.fill('#ff8800');
+    await page.keyboard.press('Enter');
+    await frame(0).locator('p[style*="255, 136, 0"]').waitFor();
+    assert.equal(await frame(0).locator('p').evaluate(element => getComputedStyle(element).borderWidth), '0px 0px 1px');
+    await row(/^i long/).click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Stroke color"]')?.value === 'Mixed');
 });
 
 test('layer diamonds identify components that open on double-click', async t => {

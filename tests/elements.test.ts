@@ -8,6 +8,7 @@ import { createSSRApp } from 'vue';
 import * as Vue from 'vue';
 import { renderToString } from 'vue/server-renderer';
 
+import { borderValue } from '../src/core/elementStyle.ts';
 import { add, empty } from '../src/core/model.ts';
 import { bundlePreview } from '../src/editor/preview/compile.ts';
 import { rebaseDrafts } from '../src/editor/review/rebase.ts';
@@ -255,6 +256,27 @@ test('the inspector reports exact sRGB values, keeps saved token links and ignor
     assert.equal(view.componentPath, undefined);
     assert.deepEqual(view.element?.style, { color: '#f7f6f1', 'background-color': 'transparent' });
     assert.equal(view.element?.links.color, 'var(--color-shell)');
+});
+
+test('a border reports the color and style of the sides that have one', () => {
+    function color(width: string, value: string): string | undefined {
+        return borderValue({ 'border-width': width, 'border-color': value }, 'border-color');
+    }
+
+    const [ink, line] = ['rgb(248, 247, 242)', 'rgba(255, 255, 255, 0.1)'];
+
+    assert.equal(color('1px', line), line);
+    assert.equal(color('0px 0px 1px', `${ink} ${ink} ${line}`), line);
+    assert.equal(color('0px 1px', `${ink} ${line}`), line);
+    assert.equal(color('0px 0px 0px 2px', `${ink} ${ink} ${ink} ${line}`), line);
+    assert.equal(color('1px', `${ink} ${line}`), undefined);
+    assert.equal(
+        borderValue(
+            { 'border-width': '0px 0px 1px', 'border-style': 'none none solid' },
+            'border-style',
+        ),
+        'solid',
+    );
 });
 
 test('style writes reject empty, conflicting and unsupported values', () => {

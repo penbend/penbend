@@ -44,9 +44,7 @@ while (args.length) {
             url.protocol !== 'https:' &&
             ! (
                 url.protocol === 'http:' &&
-                ['localhost', '127.0.0.1', 'penbend.test', 'design-tool.test'].includes(
-                    url.hostname,
-                )
+                ['localhost', '127.0.0.1', 'penbend.test'].includes(url.hostname)
             )
         ) {
             throw new Error('Use an HTTPS or local Cloud URL.');

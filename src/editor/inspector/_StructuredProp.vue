@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from '@lucide/vue';
 import { computed, ref, resolveComponent } from 'vue';
 
 import { accepts, emptyValue, type PropShape } from '../../core/propShape';
-import { InputControl, SelectControl, ToolButton } from '../controls';
+import { DecimalInput, InputControl, SelectControl, ToolButton } from '../controls';
 
 import type { PropObject, PropValue } from '../../core/model';
 
@@ -53,7 +53,7 @@ function input(event: Event): void {
     if (props.shape.kind === 'boolean') {
         commit(control.checked);
     } else if (props.shape.kind === 'number') {
-        commit(props.shape.options ? Number(control.value) : control.valueAsNumber);
+        commit(control.value ? Number(control.value) : NaN);
     } else {
         commit(control.value);
     }
@@ -143,9 +143,9 @@ function input(event: Event): void {
           :value="option"
         >{{ option }}</option>
       </SelectControl>
-      <InputControl
+      <component
+        :is="shape.kind === 'number' ? DecimalInput : InputControl"
         v-if="!shape.options && shape.kind !== 'boolean'"
-        :type="shape.kind === 'number' ? 'number' : 'text'"
         :value="String(value ?? '')"
         :aria-label="label"
         @change="input"

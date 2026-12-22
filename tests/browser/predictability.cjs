@@ -95,6 +95,17 @@ test('common actions preserve the selection and match the rendered result', asyn
         assert.equal(await page.locator('.lucide-maximize-2').count(), 1);
     });
 
+    await t.test('decimal fields use a dot and accept a comma and arrow keys', async t => {
+        const { page, field } = await open(t, true);
+        const size = field('Corner radius');
+        await page.locator('.layer-tree').getByText('aside', {exact:true}).click();
+        assert.equal(await size.getAttribute('inputmode'), 'decimal');
+        await size.fill('12,5');
+        assert.equal(await size.inputValue(), '12.5');
+        await size.press('ArrowUp');
+        assert.equal(await size.inputValue(), '13.5');
+    });
+
     await t.test('layer names and click targets survive narrow screens', async t => {
         const { page, row } = await open(t, true);
         assert.equal(await row('uppercase').count(), 0);

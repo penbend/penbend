@@ -1,3 +1,4 @@
+export { default as DecimalInput } from './DecimalInput.vue';
 export { DialogSurface } from './DialogSurface';
 export { InputControl, SelectControl, TextareaControl } from './inputs';
 export { default as Alert } from './Alert.vue';

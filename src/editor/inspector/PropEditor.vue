@@ -18,6 +18,7 @@ import { accepts, type PropShape } from '../../core/propShape';
 import { activeBreakpoint } from '../../core/utilities';
 import { targets } from '../../frameworks/shared/nested';
 import {
+    DecimalInput,
     type DropdownItem,
     InputControl,
     MetricField,
@@ -400,7 +401,7 @@ function edit(field: Field, event: Event): void {
     const input = event.target as HTMLInputElement;
 
     if (field.kind === 'number') {
-        const value = field.options ? Number(input.value) : input.valueAsNumber;
+        const value = input.value ? Number(input.value) : NaN;
         update(field.key, Number.isFinite(value) ? value : undefined);
     } else {
         update(field.key, field.kind === 'boolean' ? input.checked : input.value);
@@ -602,9 +603,8 @@ function edit(field: Field, event: Event): void {
           @preview="previewNumber(f.key, $event)"
           @edit="update(f.key, $event)"
         >
-          <InputControl
-            type="number"
-            :value="live ?? values[f.key] ?? f.initial ?? ''"
+          <DecimalInput
+            :value="String(live ?? values[f.key] ?? f.initial ?? '')"
             @change="edit(f, $event)"
           />
         </MetricField>

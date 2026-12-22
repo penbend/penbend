@@ -36,6 +36,7 @@ import { textStyle, typePatch } from '../../core/typography';
 import {
     AlignmentGrid,
     ColorField,
+    DecimalInput,
     hexColor,
     InputControl,
     MetricField,
@@ -149,7 +150,7 @@ function columnGap(value?: number): Partial<Layer> | undefined {
 function limit(key: (typeof limits)[number], event: Event): void {
     const input = event.target as HTMLInputElement;
     const value =
-        input.value === '' ? null : Math.min(9999, Math.max(0, Math.round(input.valueAsNumber)));
+        input.value === '' ? null : Math.min(9999, Math.max(0, Math.round(Number(input.value))));
     input.value = value === null ? '' : String(value);
     emit('patch', { [key]: value });
 }
@@ -528,11 +529,10 @@ defineExpose({ componentEditor });
             @preview="previewMetric(key, $event)"
             @edit="emit('patch', { [key]: $event })"
           >
-            <InputControl
+            <DecimalInput
               variant="bare"
-              type="number"
-              min="0"
-              max="9999"
+              :min="0"
+              :max="9999"
               :aria-label="prettyKey(key)"
               :placeholder="$t('none')"
               :value="live ?? layer[key] ?? ''"

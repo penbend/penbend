@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 
 import ControlGroup from './ControlGroup.vue';
+import DecimalInput from './DecimalInput.vue';
 import { InputControl } from './inputs';
 import { useFieldDrag } from './useInspectorDrag';
 
@@ -51,9 +52,9 @@ function cancel(event: KeyboardEvent): void {
 
 function change(event: Event): void {
     const input = event.target as HTMLInputElement;
-    const numericValue = input.valueAsNumber;
+    const numericValue = input.value ? Number(input.value) : NaN;
 
-    if (! input.value && ! input.validity.badInput) {
+    if (! input.value) {
         emit('reset');
     }
 
@@ -72,7 +73,8 @@ function nudge(event: KeyboardEvent): void {
 
     event.preventDefault();
     const input = event.target as HTMLInputElement;
-    const value = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : p.value;
+    const value =
+        input.value && Number.isFinite(Number(input.value)) ? Number(input.value) : p.value;
     const next =
         event.key === 'ArrowUp'
             ? p.stops.find((stop) => stop > value)
@@ -153,7 +155,7 @@ function start(event: PointerEvent, slider = false): void {
       class="truncate"
     >{{ expression }}</strong>
     <slot :live="live">
-      <InputControl
+      <DecimalInput
         :aria-label="label"
         :disabled="disabled"
         :max="max"
@@ -161,7 +163,6 @@ function start(event: PointerEvent, slider = false): void {
         :placeholder="mixed ? $t('mixed') : placeholder"
         :step="step"
         :value="live ?? typing ?? (mixed || empty ? '' : value)"
-        type="number"
         variant="bare"
         @blur="typing = undefined"
         @change="change"

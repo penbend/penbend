@@ -231,6 +231,34 @@ test('a shared Tailwind preview keeps the inline gap and selection through cance
     assert.equal(await root.getAttribute('aria-current'), 'true');
 });
 
+for (const react of [false, true]) {
+    test((react ? 'React' : 'Vue') + ' keeps the options in place while hovering previews one', async t => {
+        const { page, frame } = await workspace(t, react, 'scope');
+        const rows = page.locator('.layer-tree button.item');
+        await rows.filter({ hasText: 'Info' }).last().dblclick();
+        await rows.filter({ hasText: 'button' }).first().click();
+        const align = page.getByLabel('Align items', { exact: true });
+        await align.locator('option:checked').filter({ hasText: 'normal' }).waitFor({ state: 'attached' });
+        await align.click();
+        const center = align.locator('option[value="center"]');
+        const place = await center.boundingBox();
+        const applied = async value => frame(0).locator('button').first().evaluate(
+            (element, value) => new Promise(done => {
+                const check = () => getComputedStyle(element).alignItems === value ? done() : setTimeout(check, 20);
+                check();
+            }), value);
+        await center.hover();
+        await applied('center');
+        await page.waitForTimeout(300);
+        assert.deepEqual(await center.boundingBox(), place);
+        await page.keyboard.press('Escape');
+        await applied('normal');
+        await align.selectOption('center');
+        await applied('center');
+        await align.locator('option:checked').filter({ hasText: 'Center' }).waitFor({ state: 'attached' });
+    });
+}
+
 test('layer diamonds identify components that open on double-click', async t => {
     const { page } = await workspace(t, false, 'layers');
     const row = name => page.locator('.layer-tree button.item').filter({ hasText: name });

@@ -38,6 +38,7 @@ const {
     breakpoint,
     clearBreakpoint,
     activeCanvas,
+    documentPage,
     page,
     selected,
     selection,
@@ -360,7 +361,7 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
       :root-locked="!!focus && !layer.parent"
       :layer="inspectorLayer ?? layer"
       :rendered="box"
-      :page="page"
+      :page="documentPage"
       @scope="breakpoint = $event"
       @bind-metric="bindSelected"
       @reset-scope="clearBreakpoint"

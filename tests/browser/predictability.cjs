@@ -313,6 +313,25 @@ test('common actions preserve the selection and match the rendered result', asyn
         assert.equal(await backdrop(), 'rgba(0, 0, 0, 0)');
     });
 
+    await t.test('canvas colors stay in place while hovering previews one', async t => {
+        const { page, button, field, key } = await open(t);
+        await page.getByText('Start with a frame').click();
+        await field('Custom fill').fill('#cc0000');
+        await key('Enter');
+        await key('ControlOrMeta+d');
+        await field('Custom fill').fill('#0000cc');
+        await key('Enter');
+        await page.locator('.layer-tree button.item').first().click();
+        assert.equal((await field('Custom fill').inputValue()).toLowerCase(), '#cc0000');
+        await button('Choose fill token').click();
+        const other = page.locator('.palette').getByRole('button').nth(1);
+        const place = await other.boundingBox();
+        await other.hover();
+        await page.waitForTimeout(300);
+        assert.equal(await page.locator('.palette').getByRole('button').count(), 2);
+        assert.deepEqual(await other.boundingBox(), place);
+    });
+
     await t.test('empty canvas keeps a single insert guide', async t => {
         const { page } = await open(t);
         assert.equal(await page.locator('.tool-guide').count(), 0);

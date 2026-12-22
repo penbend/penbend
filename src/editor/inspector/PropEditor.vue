@@ -37,6 +37,7 @@ import {
     restoring,
     slotInitial,
 } from '../preview/session';
+import { previewsOption } from '../review/optionPreview';
 import BoxModel from './_BoxModel.vue';
 import SourceView from './_SourceView.vue';
 import StructuredProp from './_StructuredProp.vue';
@@ -138,8 +139,7 @@ watch(
 );
 
 function previewMetrics(changes?: Record<string, string | undefined>): void {
-    const previewsUtility = changes && Object.keys(changes).some((key) => key.startsWith('tw-'));
-    pickerTarget.value = previewsUtility ? styleTarget.value : undefined;
+    pickerTarget.value = previewsOption.value ? styleTarget.value : undefined;
     emit('preview', changes ? withChanges(changes) : undefined);
 }
 

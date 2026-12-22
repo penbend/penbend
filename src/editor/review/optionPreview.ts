@@ -1,10 +1,13 @@
-import type { ObjectDirective } from 'vue';
+import { type ObjectDirective, ref } from 'vue';
 
 // Customizable native pickers dispatch pointer events on options. A cancelled
 // picker doesn't dispatch change, so also monitor its open state during preview.
 type Show = (value?: string) => void;
 
 const cleanups = new WeakMap<HTMLSelectElement, () => void>();
+// True while the canvas shows the option under the pointer.
+export const previewsOption = ref(false);
+
 export const vOptionPreview: ObjectDirective<HTMLSelectElement, Show> = {
     mounted(element, binding): void {
         if (! CSS.supports('selector(select:open)')) {
@@ -18,6 +21,7 @@ export const vOptionPreview: ObjectDirective<HTMLSelectElement, Show> = {
             cancelAnimationFrame(frame);
 
             if (previous !== undefined) {
+                previewsOption.value = false;
                 binding.value();
             }
 
@@ -49,6 +53,7 @@ export const vOptionPreview: ObjectDirective<HTMLSelectElement, Show> = {
 
             cancelAnimationFrame(frame);
             previous = option.value;
+            previewsOption.value = true;
             binding.value(previous);
             check();
         }

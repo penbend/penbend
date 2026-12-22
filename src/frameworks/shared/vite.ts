@@ -500,7 +500,12 @@ export async function buildPreview(
 
     const built = await build({
         ...loaded.config,
-        define: { ...loaded.config.define, 'process.env.NODE_ENV': JSON.stringify('production') },
+        define: {
+            ...loaded.config.define,
+            'process.env.NODE_ENV': JSON.stringify('production'),
+            // A setup file can leave out imports that only other components need.
+            'import.meta.env.PENBEND_PATH': JSON.stringify(path),
+        },
         configFile: false,
         root,
         mode: env.mode,

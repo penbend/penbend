@@ -38,6 +38,24 @@ test('preview configuration and transitive Vue dependencies are discoverable wit
     assert.ok(indirect.dependencies.includes('src/components/Track.vue'));
     assert.ok(! indirect.entry?.sites.some((site) => site.componentPath === card));
 });
+test('a preview leaves out the setup code that only other components need', async (context) => {
+    const project = await fixture(context);
+    await writeFile(join(project.root, 'sample.ts'), 'export const event = \'Sample for the board\'');
+    await writeFile(
+        join(project.root, 'penbend.preview.ts'),
+        `export default async app => {
+            if (import.meta.env.PENBEND_PATH.startsWith('src/pages/')) {
+                const { event } = await import('./sample');
+                app.provide('event', event);
+            }
+        }`,
+    );
+    const page = await engine.buildPreview(project, board);
+    assert.match(page.js, /Sample for the board/);
+    const component = await engine.buildPreview(project, card);
+    assert.doesNotMatch(component.js, /Sample for the board/);
+    assert.ok(! component.watched!.some(([path]) => path === 'sample.ts'));
+});
 test('a shared change can be rendered in direct and indirect pages without writing any files', async (context) => {
     const project = await fixture(context);
     const base = await engine.buildPreview(project, card);

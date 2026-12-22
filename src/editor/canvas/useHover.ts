@@ -1,6 +1,6 @@
 import { computed, type ComputedRef, type Ref, ref } from 'vue';
 
-import { distances, type Guide } from '../../core/geometry';
+import { distances, type Guide, hasArea } from '../../core/geometry';
 import {
     resolveTarget,
     type SelectionMode,
@@ -51,6 +51,15 @@ export function useHover(
         return selectionPath(page.value, target, childViews.get(target.layer));
     }
 
+    // A click passes a wrapper without an area and selects the layer that it shows.
+    function reachable(path: SelectionTarget[]): SelectionTarget[] {
+        return path.filter(({ layer, child }, index) => {
+            const view = childViews.get(layer)?.find((view) => view.id === child);
+
+            return index === path.length - 1 || ! view || hasArea(view);
+        });
+    }
+
     const currentPath = computed(() => pathFor({ layer: selected.value, child: childId.value }));
 
     function resolve(
@@ -58,7 +67,7 @@ export function useHover(
         mode: SelectionMode,
     ): SelectionTarget | undefined {
         if (target && ! blockedLayer(page.value, target.layer)) {
-            return resolveTarget(pathFor(target), currentPath.value, mode);
+            return resolveTarget(reachable(pathFor(target)), reachable(currentPath.value), mode);
         }
     }
 
@@ -142,7 +151,7 @@ export function useHover(
 
         const site = childViews.get(target.layer)?.find((view) => view.id === target.child);
 
-        if (site) {
+        if (site && hasArea(site)) {
             return { x: base.x + site.x, y: base.y + site.y, w: site.w, h: site.h };
         }
     }

@@ -14,6 +14,7 @@ import { computed, nextTick, ref, shallowRef, toRaw, useTemplateRef, watch } fro
 import { useI18n } from 'vue-i18n';
 
 import { editText, textName, textTarget, type TextTarget } from '../../core/directText';
+import { hasArea } from '../../core/geometry';
 import { editInstance, editSlot, templateId } from '../../core/instanceChanges';
 import { accepts, type PropShape } from '../../core/propShape';
 import { activeBreakpoint } from '../../core/utilities';
@@ -82,7 +83,7 @@ const renderedTarget = computed(() => {
 
     const roots = childViews
         .get(props.owner)
-        ?.filter((site) => site.element?.depth === 0 && ! site.slot);
+        ?.filter((site) => site.element?.depth === 0 && ! site.slot && hasArea(site));
 
     return roots?.length === 1 ? roots[0] : undefined;
 });

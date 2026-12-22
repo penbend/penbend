@@ -165,7 +165,7 @@ export function readChildren(
 
         const { x, y, w: width, h: height } = hit;
 
-        if (! [x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) {
+        if (! [x, y, width, height].every(Number.isFinite) || width < 0 || height < 0) {
             return;
         }
 

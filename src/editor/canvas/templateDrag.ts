@@ -1,3 +1,4 @@
+import { hasArea } from '../../core/geometry.ts';
 import { type EntrySource, type Site, targets } from '../../frameworks/shared/nested.ts';
 import { destinations, type Step } from '../../frameworks/shared/structure.ts';
 import { markupText } from '../../frameworks/shared/texts.ts';
@@ -115,10 +116,11 @@ function flow(
 
 export function dropTarget(
     entry: EntrySource,
-    views: Hit[],
+    layers: Hit[],
     item: string | { path: string } | { frame: true },
     point: Point,
 ): DropTarget | undefined {
+    const views = layers.filter(hasArea);
     const sites = targets(entry);
     const source = sites.find((site) => site.id === item);
     const options = source && destinations(entry, source);

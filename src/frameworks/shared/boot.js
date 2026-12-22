@@ -839,6 +839,11 @@ window.startCanvas = function startCanvas(createRenderer) {
             }
             return measuredTexts.get(id) ?? []
         }
+        // An element with display: contents has no box, but its children can show.
+        function isRendered(el) {
+            const parent = getComputedStyle(el).display === 'contents' && el.parentElement
+            return parent ? isRendered(parent) : el.getClientRects().length > 0
+        }
         function measuredSites(entries) {
             const sites = []
             const layers = layersOf(entries)
@@ -848,7 +853,8 @@ window.startCanvas = function startCanvas(createRenderer) {
                 const el = nodeOf(vm)
                 if (!el?.getBoundingClientRect || !el.isConnected) continue
                 const { x, y, width: w, height: h } = renderer.boundsFor?.(vm, el) ?? el.getBoundingClientRect()
-                if (!w || !h) continue
+                // The layer list shows the page at its current width.
+                if (!w && !h && !isRendered(el)) continue
                 if (id.includes('~')) rows.push({ el, index: sites.length })
                 const box = { id, x, y, w, h }
                 const fields = renderer.fieldsFor(vm, id)

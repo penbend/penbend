@@ -127,6 +127,21 @@ async function workspace(t, react, review) {
         base = '<template><main><p style="border-bottom:1px solid #336699">short</p>' +
             '<i style="border:1px solid #336699;border-top-color:#ff0000">long</i></main></template>';
     }
+    if (review === 'unseen') {
+        const styled = (tag, css, text) => react
+            ? `<${tag} className="${css[0]}" style={{${css[1]}}}>${text}</${tag}>`
+            : `<${tag} class="${css[0]}" style="${css[2]}">${text}</${tag}>`;
+        const markup = '<main>' + styled('header', ['bar', "display:'flex',alignItems:'center'", 'display:flex;align-items:center'],
+            '<b>short</b>' + styled('div', ['spacer', 'flex:1', 'flex:1'], '') +
+            styled('i', ['menu', "display:'none'", 'display:none'], '<u>Menu</u>') +
+            styled('div', ['group', "display:'contents'", 'display:contents'], '<button>Import</button><button>Create</button>')) +
+            '<em>Small</em><strong>Large</strong></main>';
+        await fs.appendFile(join(root, react ? 'src/theme.css' : 'src/style.css'),
+            '\n@media (width < 640px) { strong { display: none } }\n@media (width >= 640px) { em { display: none } }\n');
+        base = react
+            ? 'export default function Message(){return ' + markup + '}'
+            : '<template>' + markup + '</template>';
+    }
     if (review === 'layers') {
         await fs.writeFile(join(root, 'src/controls.ts'), `
             import { h } from 'vue'
@@ -305,6 +320,40 @@ test('the border fields describe the sides that have a border', async t => {
     await row(/^i long/).click();
     await page.waitForFunction(() => document.querySelector('[aria-label="Stroke color"]')?.value === 'Mixed');
 });
+
+for (const react of [false, true]) {
+    test((react ? 'React' : 'Vue') + ' lists the elements that the page shows at the current width', async t => {
+        const { page, frame } = await workspace(t, react, 'unseen');
+        const rows = page.locator('.layer-tree .tree-line');
+        const row = name => page.locator('.layer-tree').getByRole('button', { name });
+        const names = () => rows.evaluateAll(lines => lines.map(line => line.innerText.trim().replace(/\s+/g, ' ')));
+        // The wrapper of the buttons and the spacer are a part of the layout. The hidden menu is not.
+        const header = ['Message', 'main', 'header', 'b short', 'spacer', 'div', 'button Import', 'button Create'];
+        await row(/^em/).waitFor();
+        assert.deepEqual(await names(), [...header, 'em Small']);
+        assert.equal(await page.locator('.layer-tree .tree-line.muted').count(), 0);
+
+        await row(/^Message/).click();
+        await page.getByRole('button', { name: 'Desktop', exact: true }).click();
+        await row(/^strong/).waitFor();
+        assert.deepEqual(await names(), [...header, 'strong Large']);
+        await page.getByRole('button', { name: 'Mobile', exact: true }).click();
+        await row(/^em/).waitFor();
+        assert.deepEqual(await names(), [...header, 'em Small']);
+
+        // An empty flexible element has a width, so the canvas can point at it.
+        await row(/^spacer/).click();
+        await page.locator('.selection > span').filter({ hasText: 'div' }).waitFor();
+        await page.getByLabel('Width', { exact: true }).first().waitFor();
+
+        // A click on the canvas still passes a wrapper that has no box.
+        await row(/^header/).click();
+        await frame(0).getByText('Import').waitFor();
+        const place = await page.locator('.world [data-site-name="button"]').first().boundingBox();
+        await page.mouse.dblclick(place.x + 4, place.y + 4);
+        await row(/^button Import/).and(page.locator('[aria-current=true]')).waitFor();
+    });
+}
 
 test('layer diamonds identify components that open on double-click', async t => {
     const { page } = await workspace(t, false, 'layers');

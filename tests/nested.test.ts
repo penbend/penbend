@@ -123,4 +123,6 @@ test('ordinary TypeScript generics still preview and bindings stay locked in the
         ['label'],
     );
     assert.deepEqual(readChildren(entry, [{ id, x: Infinity, y: 0, w: 20, h: 30 }]), []);
+    assert.deepEqual(readChildren(entry, [{ id, x: 0, y: 0, w: -1, h: 30 }]), []);
+    assert.equal(readChildren(entry, [{ id, x: 0, y: 0, w: 0, h: 0 }]).length, 1);
 });

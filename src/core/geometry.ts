@@ -244,6 +244,11 @@ export function snap(
     };
 }
 
+// An empty or hidden layer exists, but the pointer cannot reach it.
+export function hasArea(box: Box): boolean {
+    return box.w > 0 && box.h > 0;
+}
+
 export function distances(first: Box, second: Box): Guide[] {
     const lines: Guide[] = [];
 

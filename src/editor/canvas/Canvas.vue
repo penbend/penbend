@@ -243,7 +243,7 @@ const trail = computed(() =>
       }"
     />
     <div
-      v-if="box && child && !activeText"
+      v-if="box && child && (child.w || child.h) && !activeText"
       class="selection"
       :style="{
         left: box.x + child.x + 'px',

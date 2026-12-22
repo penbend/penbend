@@ -135,6 +135,11 @@ test('reversed rows map visual edges back to the correct source order', () => {
     assert.deepEqual(target.marker, { x: 320, y: 155, w: 0, h: 50 });
 });
 
+test('a hidden neighbor has no place, so it does not reverse the drop', () => {
+    const hidden = views.map((view) => (view.id === beta.id ? rect(beta.id, 0, 0, 0, 0) : view));
+    assert.equal(dropTarget(entry, hidden, one.id, { x: 90, y: 200 })?.placement, 'after');
+});
+
 test('a drawn frame gets a placement without inventing a component path or mutating a template', () => {
     for (const [x, y] of [
         [15, 11],

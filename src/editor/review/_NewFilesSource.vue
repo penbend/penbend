@@ -49,20 +49,20 @@ function lineClass(line: string): string | undefined {
 
 <style scoped>
 .source-pane .badge.existing {
-    color: #334e80;
-    background: #e6edf9;
+    color: var(--signal);
+    background: var(--info-bg);
 }
 .diff span {
     display: block;
     min-height: 1.55em;
 }
 .diff .addition {
-    background: #dff4e6;
-    color: #124a35;
+    background: var(--added-bg);
+    color: var(--success-ui);
 }
 .diff .deletion {
-    background: #ffe5e2;
-    color: #772517;
+    background: var(--removed-bg);
+    color: var(--warning);
 }
 .source-pane button {
     white-space: nowrap;
@@ -72,7 +72,7 @@ function lineClass(line: string): string | undefined {
     display: flex;
     align-items: center;
     gap: 9px;
-    color: #56565e;
+    color: var(--subtle-ui);
     overflow-wrap: anywhere;
 }
 pre {
@@ -85,6 +85,6 @@ pre {
     font:
         12px/1.65 ui-monospace,
         monospace;
-    color: #2d3f39;
+    color: var(--ink-ui);
 }
 </style>

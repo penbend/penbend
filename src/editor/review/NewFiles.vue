@@ -1,47 +1,22 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, Diamond, Download, File, FilePlus2, X } from '@lucide/vue';
+import { ArrowLeft, ArrowRight, FilePlus2, X } from '@lucide/vue';
 import { computed, ref, shallowRef, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
-import { browserKey } from '../../core/browserStorage.ts';
-import {
-    type ComponentInputs,
-    type Creation,
-    creationKey,
-    projectFolders,
-    reactExtension,
-} from '../../core/creation';
 import { unusedNames } from '../../core/creationDrafts';
-import { copy, type Layer, type Page } from '../../core/model';
-import { isReact } from '../../frameworks/adapter.ts';
-import { isolate } from '../../frameworks/shared/export';
-import {
-    DialogSurface,
-    InputControl,
-    SegmentedControl,
-    SelectControl,
-    TextareaControl,
-    ToolButton,
-} from '../controls';
-import {
-    type Catalog,
-    loadInputs,
-    type CreationPlan as Plan,
-    planCreation,
-    recoverFiles,
-} from '../preview/vite';
+import { copy } from '../../core/model';
+import { DialogSurface, SelectControl, ToolButton } from '../controls';
+import { type CreationPlan as Plan, planCreation, recoverFiles } from '../preview/vite';
+import NewFilesForm from './_NewFilesForm.vue';
 import NewFilesPreview from './_NewFilesPreview.vue';
-import { newCreationForm, restoreCreationForm } from './creationForm';
+import NewFilesToolbar from './_NewFilesToolbar.vue';
+import { type CreationContext, useCreationForm } from './useCreationForm';
 import { useCreationVersions } from './useCreationVersions';
-import { insertionFields, usePageInsertion } from './usePageInsertion';
 
-const props = defineProps<{
-    react?: boolean;
-    catalog: Catalog;
-    page: Page;
-    selected?: Layer;
-    canvasId: string;
-    anchor?: Creation['insert'];
-}>();
+import type { Creation } from '../../core/creation';
+
+const { t } = useI18n();
+const props = defineProps<CreationContext>();
 const emit = defineEmits<{
     close: [];
     recovered: [finished: boolean];
@@ -86,89 +61,16 @@ async function recover(operation: 'finish' | 'release'): Promise<void> {
     }
 }
 
-const pages = projectFolders(project.folders, 'page');
-const components = projectFolders(project.folders, 'component');
-const paths = project.entries.map((entry) => entry.path.slice(project.name.length + 1));
-const reactProject = props.anchor
-    ? isReact(props.anchor.path)
-    : props.react ||
-      (! paths.some((path) => path.endsWith('.vue')) &&
-          (paths.some(isReact) || !! project.stack?.includes('React')));
-const initialExtension = reactProject
-    ? (props.anchor?.path.slice(-4) ?? reactExtension(paths))
-    : '.vue';
-const available = project.entries.filter(
-    (entry) =>
-        entry.type === 'component' &&
-        (reactProject
-            ? isReact(entry.path)
-            : entry.path.endsWith('.vue') && /(^|\/)components\//i.test(entry.path)),
-);
-const frames = props.page.nodes.filter((layer) => layer.kind === 'frame');
-const chosen = props.selected?.kind === 'frame' ? props.selected : undefined;
-const baseKey = browserKey('creation.') + project.id + (reactProject ? '.react' : '');
-const storageKey =
-    baseKey +
-    (props.canvasId === 'playground' ? '' : '.' + props.canvasId) +
-    (props.anchor ? '.insertion' : '');
-const defaults = { pages, components, paths, initialExtension, chosen };
-const form = ref(newCreationForm(defaults));
-const extension = computed(() => {
-    if (reactProject) {
-        if (form.value.extension === '.jsx') {
-            return '.jsx';
-        }
-
-        return '.tsx';
-    }
-
-    return '.vue';
-});
+const busy = ref(false);
+const failure = ref('');
+const draft = useCreationForm(props, failure);
+const { design, restored, reset, storageKey, reactProject, paths, problem } = draft;
+const { draftProblem } = draft.target;
+const reviewed = shallowRef<Creation>();
+const versions = useCreationVersions(draft.baseKey + '.options', reviewed, failure);
+const { options, selectedOption, option, currentName, forget } = versions;
 const confirming = ref(false);
 const sourceView = ref(false);
-const {
-    insertion,
-    layer: targetLayer,
-    layers: targetLayers,
-    pagePaths,
-    chooseLayer,
-    choosePage,
-    problem: insertionProblem,
-    draftProblem,
-} = usePageInsertion(project, props.page, form, reactProject);
-const inputs = shallowRef<ComponentInputs>();
-const inputError = ref('');
-const values = ref<Record<string, string | boolean | number>>({});
-const slots = ref<Record<string, string>>({});
-
-function toggleProp(name: string, type: string, on: boolean): void {
-    if (! on) {
-        delete values.value[name];
-    } else {
-        const fallback = type === 'number' ? 0 : false;
-        values.value[name] = type === 'string' ? '' : fallback;
-    }
-}
-
-function setSlot(name: string, value: string): void {
-    if (value) {
-        slots.value[name] = value;
-    } else {
-        delete slots.value[name];
-    }
-}
-
-function clearInputs(): void {
-    values.value = {};
-    slots.value = {};
-}
-
-const restored = ref(false);
-const snapshot = shallowRef<Page>();
-const failure = ref('');
-const reviewed = shallowRef<Creation>();
-const { options, selectedOption, option, label, sameKind, currentName, save, forget } =
-    useCreationVersions(baseKey + '.options', reviewed, failure);
 const comparing = shallowRef<{ plan: Plan; name: string; design: Creation }>();
 const savedPage = ref(false);
 const showCreationActions = computed(() => ! pending && ! savedPage.value && ! comparing.value);
@@ -182,9 +84,11 @@ const comparison = computed(() => {
 
     if (savedPage.value && preview.isPage && plan.value?.baseline) {
         return [
-            { label: 'Saved page', doc: plan.value.baseline },
+            { label: t('savedPage'), doc: plan.value.baseline },
             {
-                label: 'With ' + reviewed.value?.component?.split('/').at(-1)?.slice(0, -4),
+                label: t('withName', {
+                    name: reviewed.value?.component?.split('/').at(-1)?.slice(0, -4),
+                }),
                 doc: preview.document,
             },
         ];
@@ -210,21 +114,8 @@ function compareSavedPage(): void {
     savedPage.value = true;
 }
 
-const snapshotId = 'saved-frame';
-const showingSnapshot = computed(() => form.value.frame === snapshotId && !! snapshot.value);
-const warning = ref('');
-
 function load(creation: Creation): void {
-    const spec = unusedNames(creation, paths);
-    warning.value =
-        spec.page !== creation.page || spec.component !== creation.component
-            ? 'Some names were taken. Suggested new filenames are shown below.'
-            : '';
-    values.value = copy(spec.values ?? {});
-    slots.value = copy(spec.slots ?? {});
-    snapshot.value = spec.frame;
-    form.value = restoreCreationForm(spec, defaults, snapshotId);
-    restored.value = false;
+    draft.load(creation);
     selectedOption.value = '';
 }
 
@@ -279,186 +170,6 @@ function useAlternative(): void {
     comparing.value = undefined;
 }
 
-try {
-    const raw = localStorage.getItem(storageKey);
-
-    if (raw) {
-        const saved = { ...insertionFields(), extension: initialExtension, ...JSON.parse(raw) };
-
-        if (
-            Object.keys(form.value).every((key) => typeof saved[key] === 'string') &&
-            ['Both', 'Page', 'Component'].includes(saved.mode)
-        ) {
-            if (saved.frame === snapshotId && saved.snapshot?.nodes?.[0]) {
-                snapshot.value = saved.snapshot;
-            }
-
-            values.value = saved.values ?? {};
-            slots.value = saved.slots ?? {};
-            delete saved.slots;
-            delete saved.values;
-            delete saved.snapshot;
-            form.value = saved;
-            restored.value = true;
-        }
-    }
-} catch {
-    /* Browser storage is optional. */
-}
-
-if (props.anchor) {
-    const same =
-        props.anchor.path === form.value.intoPage &&
-        props.anchor.id === form.value.intoLayer &&
-        props.anchor.version === form.value.intoVersion;
-    form.value.mode = 'Component';
-
-    if (! same) {
-        Object.assign(form.value, insertionFields(props.anchor));
-    }
-}
-
-const hasPage = computed(() => form.value.mode !== 'Component');
-const hasComponent = computed(() => form.value.mode !== 'Page');
-watch(
-    () => form.value.include,
-    async (path, _, cleanup) => {
-        inputs.value = undefined;
-        inputError.value = '';
-
-        if (! path) {
-            return;
-        }
-
-        let stale = false;
-        cleanup(() => (stale = true));
-
-        try {
-            const result = await loadInputs(project, path);
-
-            if (! stale) {
-                inputs.value = result;
-            }
-        } catch (error) {
-            if (! stale) {
-                inputError.value = String(error);
-            }
-        }
-    },
-    { immediate: true },
-);
-const frame = computed(() =>
-    hasComponent.value && form.value.frame
-        ? frames.find((layer) => layer.id === form.value.frame)
-        : undefined,
-);
-const design = computed<Creation>(() => {
-    const {
-        heading,
-        title,
-        description,
-        accent,
-        pageFolder,
-        componentFolder,
-        page,
-        component,
-        include,
-    } = form.value;
-    const selected = frame.value && isolate(props.page, frame.value.id);
-    const canvas =
-        hasComponent.value && showingSnapshot.value
-            ? copy(snapshot.value!)
-            : selected &&
-              copy({
-                  serial: selected.serial,
-                  nodes: selected.nodes,
-                  tokens: selected.tokens,
-                  metrics: selected.metrics,
-              });
-
-    if (canvas) {
-        for (const layer of canvas.nodes) {
-            if (layer.source) {
-                delete layer.source.stylesheet;
-            }
-        }
-    }
-
-    return {
-        heading,
-        title,
-        description,
-        accent,
-        page: hasPage.value ? pageFolder + '/' + page.trim() + extension.value : undefined,
-        component: hasComponent.value
-            ? componentFolder + '/' + component.trim() + extension.value
-            : undefined,
-        include: hasPage.value && include ? include : undefined,
-        values:
-            hasPage.value && include && Object.keys(values.value).length ? values.value : undefined,
-        slots:
-            hasPage.value && include && Object.keys(slots.value).length ? slots.value : undefined,
-        frame: canvas,
-        insert: insertion.value,
-    };
-});
-const problem = computed(() => {
-    const formValues = form.value;
-
-    if (insertionProblem.value) {
-        return insertionProblem.value;
-    }
-
-    if (
-        (hasPage.value && ! pages.includes(formValues.pageFolder)) ||
-        (hasComponent.value && ! components.includes(formValues.componentFolder))
-    ) {
-        return 'Choose an existing project folder for each file.';
-    }
-
-    if (hasPage.value && formValues.include) {
-        if (inputError.value) {
-            return inputError.value;
-        }
-
-        if (! inputs.value) {
-            return 'Reading component inputs…';
-        }
-
-        const missing = inputs.value.required.find((key) => ! (key in values.value));
-
-        if (missing) {
-            return Object.hasOwn(inputs.value.props, missing)
-                ? 'Set the required ' + missing + ' prop.'
-                : 'Required prop ' +
-                      missing +
-                      ' needs an unsupported value. Choose a different component.';
-        }
-    }
-
-    if (hasComponent.value && formValues.frame && ! showingSnapshot.value && ! frame.value) {
-        return 'The original frame is missing. Choose another frame.';
-    }
-
-    for (const name of [
-        hasPage.value && formValues.page,
-        hasComponent.value && formValues.component,
-    ]) {
-        if (name !== false && ! /^[A-Z][a-zA-Z0-9]*$/.test(name.trim())) {
-            return 'Use a name like StudioGuide, without the ' + extension.value + ' extension.';
-        }
-    }
-
-    for (const path of [design.value.page, design.value.component]) {
-        if (path && paths.some((currentPath) => creationKey(path) === creationKey(currentPath))) {
-            return path + ' already exists. Choose another name.';
-        }
-    }
-
-    return '';
-});
-const busy = ref(false);
-const saved = ref(true);
 const plan = shallowRef<Plan>();
 const active = ref(0);
 const width = ref(768);
@@ -473,37 +184,6 @@ function close(): void {
     }
 }
 
-function reset(): void {
-    clearInputs();
-    snapshot.value = undefined;
-    warning.value = '';
-    form.value = newCreationForm(defaults);
-    restored.value = false;
-    failure.value = '';
-}
-
-watch(
-    [form, values, slots],
-    () => {
-        failure.value = '';
-
-        try {
-            localStorage.setItem(
-                storageKey,
-                JSON.stringify({
-                    ...form.value,
-                    values: values.value,
-                    slots: slots.value,
-                    snapshot: showingSnapshot.value ? snapshot.value : undefined,
-                }),
-            );
-            saved.value = true;
-        } catch {
-            saved.value = false;
-        }
-    },
-    { deep: true },
-);
 watch([active, width, plan], () => {
     confirming.value = false;
     sourceView.value = false;
@@ -600,26 +280,9 @@ async function create(): Promise<void> {
         busy.value = false;
     }
 }
-
-function download(patch = false): void {
-    if (! file.value) {
-        return;
-    }
-
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(
-        new Blob([patch ? plan.value!.patch : file.value.code], {
-            type: 'text/plain;charset=utf-8',
-        }),
-    );
-    link.download = patch ? 'penbend.patch' : file.value.path.split('/').at(-1)!;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-}
 </script>
 <template>
   <DialogSurface
-    surface="paper"
     modal
     class="new-files"
     :class="{ reviewing: plan }"
@@ -727,404 +390,24 @@ function download(patch = false): void {
           {{ $t('delete') }}
         </ToolButton>
       </div>
-      <p
-        v-if="warning"
-        class="muted"
-      >
-        {{ warning }}
-      </p>
-      <SegmentedControl class="modes">
-        <ToolButton
-          v-for="mode in ['Page', 'Component', 'Both']"
-          :key="mode"
-          :disabled="
-            busy ||
-              (mode !== 'Page' && !components.length) ||
-              (mode !== 'Component' && !pages.length)
-          "
-          :class="{ on: form.mode === mode }"
-          :aria-pressed="form.mode === mode"
-          @click="form.mode = mode"
-        >
-          {{ mode === 'Both' ? 'Page + component' : mode }}
-        </ToolButton>
-      </SegmentedControl>
-      <fieldset :disabled="busy">
-        <label v-if="reactProject">
-          {{ $t('sourceFiles') }}
-          <SelectControl
-            v-model="form.extension"
-            variant="bare"
-            :aria-label="$t('sourceFiles')"
-          >
-            <option
-              v-for="format in ['.tsx', '.jsx']"
-              :key="format"
-              :value="format"
-            >
-              {{ format === '.tsx' ? 'TypeScript (.tsx)' : 'JavaScript (.jsx)' }}
-            </option>
-          </SelectControl>
-        </label>
-        <template v-if="hasPage">
-          <div class="paths">
-            <label>{{ $t('pageFolder') }}<SelectControl
-              v-model="form.pageFolder"
-              variant="bare"
-              :aria-label="$t('pageFolder')"
-            >
-              <option
-                v-for="p in pages"
-                :key="p"
-              >{{ p }}</option>
-            </SelectControl></label>
-            <label>{{ $t('pageName') }}<span class="filename"><InputControl
-              v-model="form.page"
-              variant="bare"
-              :aria-label="$t('pageName')"
-              maxlength="80"
-            /><span>{{ extension }}</span></span></label>
-          </div>
-          <label>{{ $t('pageHeading') }}<InputControl
-            v-model="form.heading"
-            variant="bare"
-            maxlength="240"
-          /></label>
-          <label>{{ $t('existingComponent') }}<SelectControl
-            v-model="form.include"
-            variant="bare"
-            :aria-label="$t('existingComponent')"
-            @change="clearInputs"
-          >
-            <option value="">{{ $t('none') }}</option>
-            <option
-              v-for="item in available"
-              :key="item.path"
-              :value="item.path.slice(project.name.length + 1)"
-            >
-              {{ item.path.slice(project.name.length + 1) }}
-            </option>
-          </SelectControl></label>
-          <details
-            v-if="inputs && (Object.keys(inputs.props).length || inputs.slots.length)"
-            :open="!!inputs.required.length"
-          >
-            <summary>{{ reactProject ? 'Component props and children' : $t('componentPropsAndSlots') }}</summary>
-            <div
-              v-for="(type, key) in inputs.props"
-              :key="key"
-              class="instance-input"
-            >
-              <label><InputControl
-                variant="bare"
-                type="checkbox"
-                :aria-label="'Set ' + key"
-                :checked="key in values"
-                @change="
-                  toggleProp(
-                    key,
-                    type,
-                    ($event.target as HTMLInputElement).checked,
-                  )
-                "
-              />{{ key }}{{ inputs.required.includes(key) ? ' *' : '' }}</label>
-              <template v-if="key in values">
-                <SelectControl
-                  v-if="type === 'boolean'"
-                  v-model="values[key]"
-                  variant="bare"
-                  :aria-label="'Prop ' + key"
-                >
-                  <option :value="true">
-                    {{ $t('true') }}
-                  </option>
-                  <option :value="false">
-                    {{ $t('false') }}
-                  </option>
-                </SelectControl>
-                <InputControl
-                  v-if="! (type === 'boolean') && (type === 'number')"
-                  v-model.number="values[key]"
-                  variant="bare"
-                  :aria-label="'Prop ' + key"
-                  type="number"
-                  step="any"
-                />
-                <InputControl
-                  v-if="! (type === 'boolean') && ! (type === 'number')"
-                  v-model="values[key]"
-                  variant="bare"
-                  :aria-label="'Prop ' + key"
-                  maxlength="2000"
-                />
-              </template>
-              <span
-                v-if="! (key in values)"
-                class="muted"
-              >{{
-                inputs.required.includes(key) ? 'Required' : 'Use default'
-              }}</span>
-            </div>
-            <div
-              v-for="key in inputs.slots"
-              :key="'slot-' + key"
-              class="instance-input"
-            >
-              <label>{{ reactProject ? 'Children' : $t('slot') + ' ' + key }}</label>
-              <InputControl
-                variant="bare"
-                :placeholder="$t('useFallback')"
-                :aria-label="reactProject ? 'Children' : 'Slot ' + key"
-                maxlength="2000"
-                :value="slots[key]"
-                @input="setSlot(key, ($event.target as HTMLInputElement).value)"
-              />
-            </div>
-          </details>
-        </template>
-        <hr v-if="hasPage && hasComponent">
-        <template v-if="hasComponent">
-          <div class="paths">
-            <label>{{ $t('componentFolder') }}<SelectControl
-              v-model="form.componentFolder"
-              variant="bare"
-              :aria-label="$t('componentFolder')"
-            >
-              <option
-                v-for="p in components"
-                :key="p"
-              >{{ p }}</option>
-            </SelectControl></label>
-            <label>{{ $t('componentName') }}<span class="filename"><InputControl
-              v-model="form.component"
-              variant="bare"
-              :aria-label="$t('componentName')"
-              maxlength="80"
-            /><span>{{ extension }}</span></span></label>
-          </div>
-          <label>{{ $t('startFrom') }}<SelectControl
-            v-model="form.frame"
-            variant="bare"
-            :aria-label="$t('startFrom')"
-          >
-            <option value="">{{ $t('titleAndDescription') }}</option>
-            <option
-              v-if="snapshot"
-              :value="snapshotId"
-            >
-              {{ $t('savedFrame') }} {{ snapshot.nodes[0].name }}
-            </option>
-            <option
-              v-for="n in frames"
-              :key="n.id"
-              :value="n.id"
-            >
-              {{ n.name }} {{ $t('dot') }} {{ n.w }} × {{ n.h }}
-            </option>
-          </SelectControl></label>
-          <p
-            v-if="frame || showingSnapshot"
-            class="muted"
-          >
-            {{ $t('textLayerNamesBecomePropsSavedProjectComponents') }}
-          </p>
-          <div
-            v-if="! (frame || showingSnapshot)"
-            class="title-color"
-          >
-            <label>{{ $t('title') }}<InputControl
-              v-model="form.title"
-              variant="bare"
-              maxlength="240"
-            /></label>
-            <label>{{ $t('fill') }}<InputControl
-              v-model="form.accent"
-              variant="bare"
-              type="color"
-            /></label>
-          </div>
-        </template>
-        <label v-if="hasComponent ? !frame && !showingSnapshot : !form.include">{{ $t('description') }}<TextareaControl
-          v-model="form.description"
-          variant="bare"
-          maxlength="2000"
-          rows="2"
-        />
-        </label>
-        <template v-if="form.mode === 'Component' && (pagePaths.length || form.intoPage)">
-          <hr>
-          <label>{{ $t('addToPage') }}<SelectControl
-            variant="bare"
-            :aria-label="$t('addToPage')"
-            :value="form.intoPage"
-            @change="choosePage(($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">{{ $t('noneCreateComponentOnly') }}</option>
-            <option
-              v-for="path in pagePaths"
-              :key="path"
-              :value="path"
-            >
-              {{ path }}
-            </option>
-          </SelectControl></label>
-          <div
-            v-if="form.intoPage && targetLayers.length"
-            class="paths insert-at"
-          >
-            <label>{{ $t('pageLayer') }}<SelectControl
-              variant="bare"
-              :aria-label="$t('pageLayer')"
-              :value="targetLayer?.id ?? ''"
-              @change="chooseLayer(($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">{{ $t('chooseALayer') }}</option>
-              <option
-                v-for="target in targetLayers"
-                :key="target.id"
-                :value="target.id"
-              >
-                {{ target.name }} {{ $t('line3') }} {{ target.line }}
-              </option>
-            </SelectControl></label>
-            <label>{{ $t('position') }}<SelectControl
-              v-model="form.placement"
-              variant="bare"
-              :aria-label="$t('position')"
-              :disabled="!targetLayer"
-            >
-              <option
-                v-if="targetLayer?.inside"
-                value="inside"
-              >{{ $t('insideAtEnd') }}</option>
-              <option
-                v-if="targetLayer?.sibling"
-                value="before"
-              >{{ $t('before') }}</option>
-              <option
-                v-if="targetLayer?.sibling"
-                value="after"
-              >{{ $t('after') }}</option>
-            </SelectControl></label>
-          </div>
-        </template>
-      </fieldset>
-      <p
-        v-if="insertion && !problem"
-        class="muted"
-      >
-        {{ $t('reviewTheImportAndPlacementIn') }} {{ insertion.path }} {{ $t('beforeUpdatingThePage') }}
-      </p>
-      <p
-        v-if="problem"
-        :class="problem === 'Choose a layer on the existing page.' ? 'muted' : 'error'"
-        role="alert"
-      >
-        {{ problem }}
-      </p>
-      <p
-        v-if="!saved"
-        class="error"
-      >
-        {{ $t('browserStorageUnavailableKeepThisWindowOpen') }}
-      </p>
-      <p class="muted">
-        {{ $t('reviewRunsThisProjectSViteConfigurationAnd') }}
-      </p>
+      <NewFilesForm
+        :draft="draft"
+        :busy="busy"
+        :project-name="project.name"
+      />
     </div>
     <template v-if="!pending && plan && file">
-      <nav>
-        <ToolButton
-          v-for="(f, i) in plan.files"
-          :key="f.path"
-          :aria-pressed="active === i"
-          :tooltip="f.path"
-          @click="active = i"
-        >
-          <component :is="f.preview.isPage ? File : Diamond" />{{ f.path.split('/').at(-1) }}
-        </ToolButton>
-        <ToolButton
-          v-if="!comparison"
-          class="download"
-          @click="download(false)"
-        >
-          <Download />{{ $t('downloadFile') }}
-        </ToolButton>
-        <ToolButton
-          v-if="!comparison && count > 1"
-          :disabled="!allReady"
-          @click="download(true)"
-        >
-          <Download />{{ $t('downloadPatch') }}
-        </ToolButton>
-      </nav>
-      <div class="versions bar">
-        <form
-          class="versions"
-          @submit.prevent="save"
-        >
-          <InputControl
-            v-model="label"
-            variant="bare"
-            :aria-label="$t('versionName')"
-            :placeholder="$t('nameThisVersion')"
-            maxlength="48"
-          />
-          <ToolButton
-            type="submit"
-            :disabled="busy || !label.trim()"
-          >
-            {{ $t('saveVersion') }}
-          </ToolButton>
-        </form>
-        <span
-          v-if="currentName !== 'Current draft'"
-          class="badge"
-        >{{ currentName }} {{ $t('saved') }}</span>
-        <ToolButton
-          v-if="file.patch && plan.baseline && !comparison"
-          class="choose"
-          :disabled="busy"
-          @click="compareSavedPage"
-        >
-          {{ $t('compareSavedPage') }}
-        </ToolButton>
-        <div
-          v-if="sameKind.length && !comparison"
-          class="versions choose"
-        >
-          <SelectControl
-            v-model="selectedOption"
-            variant="bare"
-            :aria-label="$t('compareWith')"
-            :disabled="busy"
-          >
-            <option value="">
-              {{ $t('compareWith2') }}
-            </option>
-            <option
-              v-for="o in sameKind"
-              :key="o.name"
-              :value="o.name"
-            >
-              {{ o.name }}
-            </option>
-          </SelectControl>
-          <ToolButton
-            :disabled="busy || !option"
-            @click="compare"
-          >
-            {{ busy ? 'Checking…' : 'Compare' }}
-          </ToolButton>
-        </div>
-        <ToolButton
-          v-if="comparison"
-          class="choose"
-          @click="showSource"
-        >
-          {{ $t('backToSource') }}
-        </ToolButton>
-      </div>
+      <NewFilesToolbar
+        v-model:active="active"
+        :versions="versions"
+        :plan="plan"
+        :busy="busy"
+        :comparison="!!comparison"
+        :all-ready="!!allReady"
+        @compare="compare"
+        @compare-saved-page="compareSavedPage"
+        @show-source="showSource"
+      />
       <NewFilesPreview
         v-model:width="width"
         v-model:source-view="sourceView"
@@ -1291,8 +574,7 @@ function download(patch = false): void {
     height: min(820px, 93dvh);
 }
 header,
-footer,
-nav {
+footer {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1307,8 +589,7 @@ h2 {
     font-size: 16px;
     font-weight: 600;
 }
-header button,
-.download {
+header button {
     margin-left: auto;
 }
 .settings {
@@ -1322,120 +603,23 @@ header button,
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    background: #f4f4f5;
+    background: var(--surface);
     padding: 12px;
     gap: 8px;
     border-radius: 6px;
     overflow-wrap: anywhere;
 }
-fieldset {
-    display: grid;
-    gap: 14px;
-    min-width: 0;
-}
-details {
-    border-radius: 8px;
-    background: #f6f6f7;
-    padding: 11px 12px;
-}
-summary {
-    cursor: pointer;
-    font-size: 12px;
-    font-weight: 500;
-}
-.instance-input {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: center;
-    margin-top: 8px;
-    gap: 7px;
-    min-height: 26px;
-}
-.instance-input label {
-    align-items: center;
-    flex-direction: row;
-    overflow-wrap: anywhere;
-}
-.instance-input input[type='checkbox'] {
-    width: 14px;
-    min-height: 14px;
-}
-.instance-input select,
-.instance-input input:not([type='checkbox']) {
-    background: white;
-}
-.paths,
-.title-color {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-}
-.title-color {
-    grid-template-columns: 1fr 58px;
-}
-label {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    color: #56565c;
-    font-size: 12px;
-    min-width: 0;
-}
-input,
-select,
-textarea,
-.filename {
-    color: #222;
+select {
+    color: var(--ink-ui);
     border-radius: 6px;
-    border: 1px solid #dcdce0;
-    background: #fafafa;
+    border: 1px solid var(--divider);
+    background: var(--chrome);
     font-size: 13px;
     min-height: 34px;
     padding: 6px 9px;
     width: 100%;
     min-width: 0;
 }
-input[type='color'] {
-    padding: 4px;
-    cursor: pointer;
-}
-textarea {
-    resize: vertical;
-    min-height: 50px;
-}
-.filename {
-    display: flex;
-    align-items: center;
-    padding: 0 10px 0 0;
-    color: #888;
-}
-.filename input {
-    border: 0;
-    background: transparent;
-    min-height: 32px;
-}
-hr {
-    margin: 2px 0;
-    border-color: var(--edge);
-}
-.tabs {
-    padding: 3px;
-    display: flex;
-}
-.tabs button {
-    flex: 1;
-}
-.modes button:last-child {
-    flex: 1.55;
-}
-nav {
-    padding: 12px 18px;
-}
-nav button[aria-pressed='true'] {
-    background: #ededee;
-    font-weight: 500;
-}
-
 .versions {
     display: flex;
     align-items: center;
@@ -1445,31 +629,6 @@ nav button[aria-pressed='true'] {
 .versions button {
     white-space: nowrap;
     flex-shrink: 0;
-}
-.versions.bar {
-    padding: 9px 20px;
-    flex-wrap: wrap;
-    border-top: 1px solid var(--edge);
-}
-.bar input,
-.bar select {
-    width: 180px;
-}
-.choose {
-    margin-left: auto;
-}
-.bar .badge {
-    max-width: 180px;
-    text-overflow: ellipsis;
-    overflow: hidden;
-    white-space: nowrap;
-}
-.badge {
-    color: #21624c;
-    background: #e1f3eb;
-    border-radius: 5px;
-    padding: 3px 7px;
-    font-size: 11px;
 }
 .note,
 .notice {
@@ -1485,17 +644,5 @@ footer {
 }
 footer button:first-child {
     margin-right: auto;
-}
-@media (max-width: 800px) {
-    .choose {
-        margin-left: 0;
-    }
-    .paths {
-        grid-template-columns: 1fr;
-    }
-    .modes {
-        height: auto;
-        flex-wrap: wrap;
-    }
 }
 </style>

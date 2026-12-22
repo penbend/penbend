@@ -67,7 +67,7 @@ const empty = {};
 <style scoped>
 .comparison {
     flex: 1;
-    background: #eeeeef;
+    background: var(--worktop);
     min-height: 0;
     display: flex;
     flex-direction: column;
@@ -76,7 +76,7 @@ const empty = {};
 }
 .comparison .tabs {
     align-self: center;
-    background: #e2e2e4;
+    background: var(--active);
 }
 .pair {
     display: grid;
@@ -106,20 +106,20 @@ const empty = {};
     min-width: 0;
 }
 .source-pane :deep(.badge) {
-    color: #21624c;
-    background: #e1f3eb;
+    color: var(--success-ui);
+    background: var(--added-bg);
     border-radius: 5px;
     padding: 3px 7px;
     font-size: 11px;
 }
 .preview-pane {
-    background: #eeeeef;
+    background: var(--worktop);
     padding: 14px 18px 0;
     gap: 12px;
 }
 .preview-pane .tabs {
     align-self: center;
-    background: #e2e2e4;
+    background: var(--active);
 }
 .preview-pane .tabs :deep(button) {
     padding-inline: 13px;

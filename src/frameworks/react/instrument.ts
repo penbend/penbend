@@ -219,7 +219,7 @@ function scan(
     const bindings = component && ! direct ? readBindings(component.body) : [];
     const result = { entry, edits, imports, expressions, bindings };
 
-    if (! component || /\$canvas(?:Node|Root)\b|data-canvas-prop\b/.test(source)) {
+    if (! component || /\$canvas(?:Node|Root|Use)\b|data-canvas-prop\b/.test(source)) {
         return result;
     }
 
@@ -274,6 +274,8 @@ function scan(
     }
 
     const version = signature(source);
+    // The page reads the root and the text of these elements, but they are not layers.
+    const unlisted = new Set<Site>();
 
     function siteFor(node: JSXElement, depth: number, root: boolean): Site | undefined {
         const opening = node.openingElement;
@@ -307,6 +309,7 @@ function scan(
 
         for (const currentAttribute of opening.attributes) {
             if (currentAttribute.type === 'JSXSpreadAttribute' && direct && native) {
+                unlisted.add(site);
                 continue;
             }
 
@@ -362,8 +365,12 @@ function scan(
             const styleAttr = currentAttributes.get('style');
             const style = styleAttr && styleObject(styleAttr, jsx);
 
-            if (styleAttr && ! style && ! direct) {
-                return;
+            if (styleAttr && ! style) {
+                if (! direct) {
+                    return;
+                }
+
+                unlisted.add(site);
             }
 
             site.element = { depth, style };
@@ -574,7 +581,7 @@ function scan(
         slot = false,
         loop?: Repetition,
     ): boolean {
-        if (node.type === 'CallExpression' && ! direct && ! loop) {
+        if (node.type === 'CallExpression' && ! loop) {
             mappedRow(node, depth, parent, slot);
 
             return true;
@@ -618,11 +625,11 @@ function scan(
         const root = node === component!.render;
         const site = siteFor(node, depth, root);
         let suffix = '';
-        let ordinal = 0;
+        let address = '';
 
         if (site) {
             const group = site.element ? entry.elements : entry.sites;
-            ordinal = entry.sites.length + entry.elements.length;
+            const ordinal = entry.sites.length + entry.elements.length;
 
             if (identities && identities[ordinal]?.name !== site.name) {
                 throw new Error('Cannot safely match layers after this edit.');
@@ -636,7 +643,11 @@ function scan(
                 site.repeated = true;
             }
 
-            group.push(site);
+            const listed = ! unlisted.has(site);
+
+            if (listed) {
+                group.push(site);
+            }
 
             if (parent) {
                 site.selectionParent = parent.id;
@@ -654,6 +665,9 @@ function scan(
                 }
             }
 
+            const id = direct ? version + ':' + (listed ? ordinal : 's' + site.start) : site.id;
+            address = loop ? `window.$canvasItem('${id}', ${loop.key})` : `'${id}'`;
+
             if (! direct) {
                 edits.push({
                     at: site.start,
@@ -667,17 +681,21 @@ function scan(
                     (loop ? ', ' + loop.key : '') +
                     ')' +
                     (child ? '}' : '');
-            } else if (root && site.element) {
-                edits.push({ at: site.start, text: 'window.$canvasRoot(' });
-                suffix = ')';
-            }
+            } else if (! site.element) {
+                edits.push({
+                    at: site.start,
+                    text: (child ? '{' : '') + `window.$canvasUse(${address}, `,
+                });
+                suffix = ', ' + JSON.stringify(site.name) + ')' + (child ? '}' : '');
+            } else {
+                if (root) {
+                    edits.push({ at: site.start, text: 'window.$canvasRoot(' });
+                    suffix = ')';
+                }
 
-            if (direct && site.element) {
-                const marker = version + ':' + ordinal;
-                const text = loop
-                    ? ` data-canvas-scope={window.$canvasItem('${marker}', ${loop.key})}`
-                    : ` data-canvas-scope="${marker}"`;
-                edits.push({ at: site.insert, text });
+                if (listed) {
+                    edits.push({ at: site.insert, text: ` data-canvas-scope={${address}}` });
+                }
             }
 
             layers.add(site.start);
@@ -726,8 +744,6 @@ function scan(
 
         if (site) {
             // Close each text after the layers inside it.
-            const id = direct ? version + ':' + ordinal : site.id;
-            const address = loop ? `window.$canvasItem('${id}', ${loop.key})` : `'${id}'`;
             readAttributes(node, { site, address });
             readTexts(node, { site, address });
             const props = site.texts?.flatMap((text) => text.prop ?? []);

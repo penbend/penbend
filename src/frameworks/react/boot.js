@@ -57,6 +57,31 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
                 return h(Site.Provider, { value: null }, element)
             })
 
+        // Remember where the code of an opened component uses another component.
+        const uses = new WeakMap()
+        window.$canvasUse = (address, node, name) => {
+            const fields = Object.entries(node.props)
+                .map(([key, value]) => ({ key, kind: typeof value }))
+                .filter(({ kind }) => ['string', 'number', 'boolean'].includes(kind))
+            uses.set(node.props, { address, fields: describe(name, fields, node.props) })
+            return node
+        }
+        // React has no public link from an element to the components that render it.
+        // Without this private one, the layer tree only misses their rows.
+        function usesAt(el) {
+            const link = Object.keys(el).find((key) => key.startsWith('__reactFiber$'))
+            const found = new Set()
+            let fiber = el[link]?.return
+            while (fiber && !(fiber.stateNode instanceof Element)) {
+                const use = uses.get(fiber.memoizedProps)
+                // A component with several root elements keeps the first one.
+                if (use && !use.el?.isConnected) use.el = el
+                if (use?.el === el) found.add(use)
+                fiber = fiber.return
+            }
+            return Array.from(found, (use) => ({ vm: use, address: use.address }))
+        }
+
         window.useCanvasDraft = () => React.useContext(Draft)
         window.$canvasNode = (template, node, name, draft, key) => {
             const id = window.$canvasItem(template, key)
@@ -121,12 +146,12 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
 
         return {
             fields: describe(path.split('/').pop().replace(/\.[jt]sx$/, ''), fields),
-            nodeOf: (el) => el,
-            definitionAt(el) {
+            nodeOf: (vm) => (vm instanceof Element ? vm : vm?.el),
+            marksAt(el) {
                 const address = el.getAttribute('data-canvas-scope')
-                if (address) return { vm: el, address }
+                return address ? [...usesAt(el), { vm: el, address }] : usesAt(el)
             },
-            fieldsFor: (_, id) => components.get(id),
+            fieldsFor: (vm, id) => vm.fields ?? components.get(id),
             beforeMeasure(refs) {
                 projected.clear()
                 const text = current.slots?.default

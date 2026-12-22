@@ -31,15 +31,15 @@ test('React reads aliased props and children only on the requested export', () =
     const code = markReactPropText(source, 'Card');
     jsx(code);
     assert.match(code, /window\.\$canvasRoot\(<article/);
-    assert.match(code, /<h2 data-canvas-scope="[a-z0-9]+:1" data-canvas-prop="label">/);
-    assert.match(code, /<p data-canvas-scope="[a-z0-9]+:2" data-canvas-prop="children">/);
+    assert.match(code, /<h2 data-canvas-scope=\{'[a-z0-9]+:0'\} data-canvas-prop="label">/);
+    assert.match(code, /<p data-canvas-scope=\{'[a-z0-9]+:1'\} data-canvas-prop="children">/);
     assert.ok(code.endsWith(source.slice(source.indexOf('export default'))));
     const both = markReactPropText(source, new Set(['default', 'Card']));
     jsx(both);
     assert.equal(both.match(/window\.\$canvasRoot/g)?.length, 2);
     assert.match(
         both,
-        /<p data-canvas-scope="[a-z0-9]+:0" data-canvas-prop="label">\{window\.\$canvasText\([^{}]+props\.label\)\}<\/p>/,
+        /<p data-canvas-scope=\{'[a-z0-9]+:0'\} data-canvas-prop="label">\{window\.\$canvasText\([^{}]+props\.label\)\}<\/p>/,
     );
     const { entry } = instrumentReact(source);
     assert.equal(entry.elements[0].texts?.[0].prop, 'label');
@@ -50,6 +50,27 @@ test('React reads aliased props and children only on the requested export', () =
     );
     assert.deepEqual(projected.entry.slots, { default: '' });
     assert.match(projected.code, /data-canvas-prop="children"/);
+});
+
+test('an opened component numbers its layers like its own preview', () => {
+    const source = `
+        import Badge from './Badge';
+        export default function List({ items, title, look, ...rest }) {
+            return <ul {...rest}><b style={look}>{title}</b><Badge />
+                {items.map((item) => <li key={item.id}>{item.name}</li>)}<p>End</p></ul>;
+        }
+    `;
+    const code = markReactPropText(source);
+    jsx(code);
+    const layers = targets(instrumentReact(source).entry).map((site) => site.name);
+    assert.deepEqual(layers, ['Badge', 'li', 'p']);
+    assert.match(code, /window\.\$canvasUse\('[a-z0-9]+:0', <Badge \/>, "Badge"\)/);
+    assert.match(code, /<li [^<]+scope=\{window\.\$canvasItem\('[a-z0-9]+:1', item\.id\)\}>/);
+    assert.match(code, /<p data-canvas-scope=\{'[a-z0-9]+:2'\}>/);
+
+    // The page still needs the root and the text of the elements that are not a layer.
+    assert.match(code, /window\.\$canvasRoot\(<ul \{\.\.\.rest\}>/);
+    assert.match(code, /<b style=\{look\} data-canvas-prop="title">/);
 });
 
 test('JSX wraps preview sites only, preserves imports and tracks stable selection and structure', () => {

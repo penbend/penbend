@@ -64,11 +64,14 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
             range.setEndBefore(anchor)
             return range.getBoundingClientRect()
         }
-        const definitions = new WeakMap()
+        // A wrapper component and the component inside it can share one element.
+        const marks = new WeakMap()
         function mark(vnode, address) {
             const vm = vnode.component?.proxy ?? vnode.el
             const element = nodeOf(vm)
-            if (element instanceof Element) definitions.set(element, { vm, address })
+            if (!(element instanceof Element)) return
+            if (!marks.has(element)) marks.set(element, new Map())
+            marks.get(element).set(address, { vm, address })
         }
         const nested = Vue.shallowRef({})
         const classes = Vue.shallowRef({})
@@ -118,7 +121,7 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
             fields: describe(component.props, undefined, component.__name),
             nodeOf,
             boundsFor,
-            definitionAt: (element) => definitions.get(element),
+            marksAt: (element) => marks.get(element)?.values() ?? [],
             isFragment: (vm) => !(vm instanceof Element) && !(vm?.$el instanceof Element),
             fieldsFor(vm, id) {
                 if (vm instanceof Element || nodeOf(vm).getAttribute('data-canvas-root') === id) return

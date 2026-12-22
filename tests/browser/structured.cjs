@@ -118,6 +118,30 @@ async function workspace(t, react, review) {
             ? "import Info from '../components/Info';export default function Message(){return " + markup + "}"
             : "<script setup>import Info from '../components/Info.vue';</script><template>" + markup + "</template>";
     }
+    if (review === 'nested') {
+        const write = (name, code) => fs.writeFile(join(root, childPath.replace('Info', name)), code);
+        const list = react
+            ? '{colors.map(color => <u key={color}>{color}</u>)}'
+            : '<u v-for="color in colors" :key="color">{{ color }}</u>';
+        const markup = '<article><h3>short</h3><Badge label="One" />' + list + '<Tip><Badge label="Two" /></Tip><Pair /></article>';
+        const script = ['Badge', 'Tip', 'Pair'].map(name => `import ${name} from './${name}${react ? '' : '.vue'}';`).join('') +
+            "const colors = ['Red', 'Blue'];";
+        if (react) {
+            await write('Badge', 'export default function Badge({label="None",tone="calm"}){return <b title={tone}>{label}</b>}');
+            await write('Tip', "import {memo,forwardRef} from 'react';export default memo(forwardRef(({children},ref)=>children))");
+            await write('Pair', 'export default function Pair(){return <><i>Left</i><i>Right</i></>}');
+            await write('Info', script + 'export default function Info(){return ' + markup + '}');
+        } else {
+            await write('Badge', '<script setup>defineProps({label:{type:String,default:"None"},tone:{type:String,default:"calm"}})</script><template><b :title="tone">{{ label }}</b></template>');
+            await write('Tip', '<template><slot /></template>');
+            await write('Pair', '<template><i>Left</i><i>Right</i></template>');
+            await write('Info', '<script setup>' + script + '</script><template>' + markup + '</template>');
+        }
+        const page = '<main><Info /><Info /></main>';
+        base = react
+            ? "import Info from '../components/Info';export default function Message(){return " + page + "}"
+            : "<script setup>import Info from '../components/Info.vue';</script><template>" + page + "</template>";
+    }
     if (review === 'usage') {
         base = react
             ? `import Info from '../components/Info';export default function Message(){return <Info options={{ title: 'First' }} links={[{label:'Studio'}]} />}`
@@ -501,6 +525,34 @@ for (const framework of ['Vue', 'React']) {
         await page.locator('.world .site[data-site-name="b"] .text-hit').dblclick();
         await page.getByText('Not saved to code. This text comes from data or a calculation.').first().waitFor();
         assert.equal(await frame(0).getByRole('textbox').count(), 0);
+        assert.equal(await fs.readFile(source, 'utf8'), base);
+    });
+
+    test(framework + ' lists the components inside an opened component', async t => {
+        const { page, frame, source, base } = await workspace(t, framework === 'React', 'nested');
+        const rows = page.locator('.layer-tree .tree-line');
+        const names = () => rows.evaluateAll(lines => lines.map(line => line.innerText.trim().replace(/\s+/g, ' ')));
+        await rows.filter({ hasText: 'Info' }).first().dblclick();
+        await rows.filter({ hasText: 'h3' }).waitFor();
+        await rows.filter({ hasText: 'Pair' }).waitFor();
+        assert.deepEqual(
+            (await names()).map(name => name.split(' ')[0]),
+            ['Info', 'article', 'h3', 'Badge', 'u', 'u', 'Tip', 'Badge', 'Pair'],
+        );
+
+        await rows.filter({ hasText: 'Badge' }).last().click();
+        const box = await page.locator('.selection').boundingBox();
+        const badge = await frame(0).getByText('Two').first().boundingBox();
+        assert.ok(Math.abs(box.x - badge.x) < 2 && Math.abs(box.width - badge.width) < 2);
+
+        const inspector = page.locator('aside.right');
+        const label = inspector.getByRole('textbox', { name: 'label', exact: true });
+        assert.equal(await label.inputValue(), 'Two');
+        assert.equal(await inspector.getByRole('textbox', { name: 'tone', exact: true }).inputValue(), 'calm');
+        await label.fill('Changed');
+        await label.press('Enter');
+        await frame(0).getByText('Changed').nth(1).waitFor();
+        assert.deepEqual(await frame(0).locator('b').allTextContents(), ['One', 'Changed', 'One', 'Changed']);
         assert.equal(await fs.readFile(source, 'utf8'), base);
     });
 

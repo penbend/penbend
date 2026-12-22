@@ -762,17 +762,17 @@ window.startCanvas = function startCanvas(createRenderer) {
             const root = nodeOf(owner)
             if (!(root instanceof Element)) return
             for (const element of [root, ...root.querySelectorAll('*')]) {
-                const mark = renderer.definitionAt(element)
-                if (!mark) continue
-                const [key, repeat] = mark.address.split(/~(.*)/s)
-                yield { element, key, repeat, vm: mark.vm, address: mark.address }
+                for (const { vm, address } of renderer.marksAt(element)) {
+                    const [key, repeat] = address.split(/~(.*)/s)
+                    yield { element, key, repeat, vm, address }
+                }
             }
         }
 
         // A shared edit affects every use, but selection stays in the chosen one.
         function collectScope() {
             localRefs.clear()
-            if (!renderer.definitionAt) return
+            if (!renderer.marksAt) return
             if (!scope && !styles && !styled.size) return
             const duplicates = new Set()
             const current = new Map()

@@ -173,7 +173,7 @@ test('style writes rebase only template drafts that share the current baseline',
     assert.match(draft.entry.source, /<footer><p style="color: #123456;">{{ title }}/);
 });
 
-test('inserting children cannot orphan pending plain text edits in this or another copy', () => {
+test('a pending text edit survives new children, and a text without a place blocks the change', () => {
     const template = '<template><main><div>Original</div></main></template>';
     const base = instrumentEntry(template).entry;
     const id = base.elements[1].id;
@@ -182,7 +182,9 @@ test('inserting children cannot orphan pending plain text edits in this or anoth
         steps: [{ kind: 'insert', id, tag: 'span', text: 'Extra' }] as Step[],
     };
     const draft = restructure(template, structure.steps).entry;
-    const nested = { [id]: { $text: 'Pending' } };
+    const kept = resolveDraft(base, draft, structure, { [id]: { $text: 'Pending' } }, id);
+    assert.match(patchEntry(draft, kept.nested).code, /<div>Pending\s*<span>Extra<\/span>/);
+    const nested = { [id]: { '$text.1': 'Pending' } };
     assert.throws(() => resolveDraft(base, draft, structure, nested, id), /text edit/i);
     const page = empty();
     const layer = add(page, 'vue', 0, 0);

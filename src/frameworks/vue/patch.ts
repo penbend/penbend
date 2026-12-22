@@ -11,11 +11,7 @@ interface Edit {
     text: string;
 }
 
-export function vueEdits(
-    site: Site,
-    changesForSite: Record<string, PropValue>,
-    hasPriorEdits: boolean,
-): Edit[] {
+export function vueEdits(site: Site, changesForSite: Record<string, PropValue>): Edit[] {
     const edits: Edit[] = [];
 
     if (site.element) {
@@ -31,7 +27,7 @@ export function vueEdits(
             });
         }
 
-        if (Object.keys(styles).length || (! hasPriorEdits && ! edits.length)) {
+        if (Object.keys(styles).length) {
             edits.push(styleEdit(site.insert, site.element.style, styles));
         }
     } else {

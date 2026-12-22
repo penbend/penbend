@@ -1,4 +1,6 @@
+import { moveItemLabels } from '../../core/instanceChanges.ts';
 import { type EntrySource, type NestedValues, targets } from '../../frameworks/shared/nested.ts';
+import { keepsTexts } from '../../frameworks/shared/texts.ts';
 import { keyFor } from '../preview/session.ts';
 
 import type { Layer, Page } from '../../core/model.ts';
@@ -41,9 +43,7 @@ export function templateConflict(page: Page, layer: Layer, draft: EntrySource): 
 
         if (
             Object.entries(source.nested ?? {}).some(
-                ([id, edits]) =>
-                    edits.$text !== undefined &&
-                    available.get(id)?.element?.text?.kind !== 'literal',
+                ([id, edits]) => ! keepsTexts(available.get(id), edits),
             )
         ) {
             return (
@@ -89,6 +89,10 @@ export function rebaseDrafts(
         }
     }
 
+    function newId(id: string): string | undefined {
+        return pendingOperations?.ids.get(id) ?? ids.get(id);
+    }
+
     for (const n of page.nodes) {
         const source = n.source;
 
@@ -127,6 +131,8 @@ export function rebaseDrafts(
             n.definitionVersion = version;
         }
 
+        moveItemLabels(source, newId);
+
         if (! source.nested) {
             continue;
         }
@@ -143,7 +149,7 @@ export function rebaseDrafts(
             }
 
             if (Object.keys(pending).length) {
-                next[pendingOperations?.ids.get(id) ?? ids.get(id) ?? id] = pending;
+                next[newId(id) ?? id] = pending;
             }
         }
 

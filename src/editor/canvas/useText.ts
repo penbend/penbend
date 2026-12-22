@@ -1,11 +1,14 @@
-import { computed, type ComputedRef, onBeforeUnmount, type Ref, shallowRef } from 'vue';
+import { computed, type ComputedRef, nextTick, onBeforeUnmount, type Ref, shallowRef } from 'vue';
+import { useI18n } from 'vue-i18n';
 
-import { editText, textTarget, type TextTarget } from '../../core/directText';
+import { editText, textName, textTarget, type TextTarget } from '../../core/directText';
 import { type Instance, type Layer, node, type Page } from '../../core/model';
+import { targets } from '../../frameworks/shared/nested';
 import { editable } from '../componentFocus';
 import { startInlineEdit } from '../preview/inlineEdit';
 import { type ChildView, fields, keyFor, previewFor, slotInitial } from '../preview/session';
 
+import type { SelectionTarget } from '../../core/layerSelection';
 import type { Canvas } from './useCanvas';
 
 interface InlineSlot {
@@ -19,32 +22,32 @@ interface InlineText {
     sidebarPage: ComputedRef<Page>;
     inspectorLayer: ComputedRef<Layer | undefined>;
     doubleClick(event: MouseEvent): void;
+    editRow(target: SelectionTarget, key: string): Promise<void>;
 }
 
 function textLabel(
     target: TextTarget,
     source: Instance,
     child: ChildView,
-    pageSlot: boolean,
+    unsaved: string,
 ): string {
+    const name = textName(target, !! child.element);
+
     if (target.scope === 'item') {
-        return 'Label · Preview only';
-    }
-
-    if (pageSlot) {
-        return (target.key === '$text' ? 'Default' : target.key.slice(6)) + ' slot';
-    }
-
-    if (target.scope === 'literal') {
-        return 'Text · ' + source.path.split('/').at(-1);
+        return name + ' · ' + unsaved;
     }
 
     if (target.scope === 'instance') {
-        return target.key + ' · Instance only';
+        return name + ' · Instance only';
     }
 
-    return child.name + ' · ' + target.key;
+    return (
+        (child.element ? name : child.name + ' · ' + name) + ' · ' + source.path.split('/').at(-1)
+    );
 }
+
+// Explain a design-only text once for each component.
+const explained = new Set<string>();
 
 export function useText(
     canvas: Canvas,
@@ -66,8 +69,16 @@ export function useText(
         focus,
         textEdit,
     } = canvas;
+    const { t } = useI18n();
     const inlineSlot = shallowRef<InlineSlot>();
     const activeText = shallowRef<() => void>();
+
+    function explain(source: Instance, { reason }: TextTarget): void {
+        if (reason) {
+            explained.add(source.path);
+            toast(t('notSavedToCode') + '. ' + t('textReason.' + reason));
+        }
+    }
 
     function startTextEdit(
         element: Element,
@@ -112,10 +123,17 @@ export function useText(
             }
 
             try {
-                const next = editText(source, target, value);
+                const entry = previewFor(source)?.entry;
+                const next = editText(source, target, value, entry && targets(entry));
 
-                if (next !== source) {
-                    canvas.commitText(id, next, target.scope === 'slot' ? sizing : {});
+                if (next === source) {
+                    return;
+                }
+
+                canvas.commitText(id, next, target.scope === 'slot' ? sizing : {});
+
+                if (! explained.has(source.path)) {
+                    explain(source, target);
                 }
             } catch (error) {
                 toast((error as Error).message);
@@ -164,6 +182,7 @@ export function useText(
             scope: 'slot',
             id: hit.layer,
             key,
+            field: key,
             initial,
             value: source.slots?.[key] ?? initial,
             x: slot.offsetLeft,
@@ -222,34 +241,63 @@ export function useText(
             return textEdit(id);
         }
 
-        const index = element?.closest<HTMLElement>('[data-text-index]')?.dataset.textIndex;
-        const source = layer.value?.source;
+        // The space beside a text belongs to it when the layer has no other text.
+        const view = child.value;
+        const [only, second] = view?.element ? view.texts.filter((item) => ! item.hidden) : [];
+        const text =
+            element?.closest<HTMLElement>('[data-text-index]') ??
+            (only && ! second ? textElement(hit, only.key) : undefined);
 
-        if (index === undefined && editable(source, child.value?.componentPath, focus.value)) {
-            return void editComponent();
+        if (text) {
+            return editHit(text);
         }
 
-        if (index === undefined || ! source || ! child.value) {
-            return;
+        if (editable(layer.value?.source, child.value?.componentPath, focus.value)) {
+            void editComponent();
+        } else if (view?.element?.fixedText) {
+            toast(t('textFixed'));
         }
+    }
 
-        const target = textTarget(
-            child.value,
-            child.value.texts[Number(index)],
-            fields.get(keyFor(source)) ?? [],
+    function textElement(target: SelectionTarget, key: string): HTMLElement | undefined {
+        const index = child.value?.texts.findIndex((hit) => hit.key === key);
+
+        return (
+            document.querySelector<HTMLElement>(
+                `[data-layer="${target.layer}"] [data-child="${CSS.escape(target.child)}"] [data-text-index="${index}"]`,
+            ) ?? undefined
         );
+    }
 
-        if (! target) {
+    function editHit(element: HTMLElement): void {
+        const source = layer.value?.source;
+        const view = child.value;
+        const hit = view?.texts[Number(element.dataset.textIndex)];
+        const target = source && view && textTarget(view, hit, fields.get(keyFor(source)) ?? []);
+
+        // A shared component has no design of its own that can keep this text.
+        if (source && target?.scope === 'item' && focus.value) {
+            return explain(source, target);
+        }
+
+        if (target) {
+            const label = textLabel(target, source, view, t('notSavedToCode'));
+            startTextEdit(element, source, target, label);
+        }
+    }
+
+    // A text row in the layer tree starts the same edit as a double-click on the canvas.
+    async function editRow(target: SelectionTarget, key: string): Promise<void> {
+        if (busy.value) {
             return;
         }
+
+        pick(target.layer, target.child);
+        await nextTick();
+        const element = textElement(target, key);
 
         if (element) {
-            startTextEdit(
-                element,
-                source,
-                target,
-                textLabel(target, source, child.value, !! pageSlot),
-            );
+            editHit(element);
         }
     }
 
@@ -288,5 +336,6 @@ export function useText(
         sidebarPage,
         inspectorLayer,
         doubleClick,
+        editRow,
     };
 }

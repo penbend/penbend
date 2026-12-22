@@ -826,9 +826,14 @@ export default {
     slots: 'Slots',
     dropALayerIntoThisSlot: 'Drop a layer into this slot',
     addText: 'Add text',
-    itemLabel: 'Label · Preview only',
-    repeatLabelScope:
-        'This label changes only in this preview. Other settings apply to every item in the loop.',
+    notSavedToCode: 'Not saved to code',
+    textFixed: 'Edit this text in the code or in its own component.',
+    sharedText: 'Every place that uses this text changes.',
+    textReason: {
+        data: 'This text comes from data or a calculation.',
+        several: 'The same text is in more than one place in the code.',
+        changed: 'The app changes this text before it shows it.',
+    },
     repeatScope: 'Settings apply to every item in the loop.',
     resetText: 'Reset text',
     restoringPreview: 'Restoring preview…',

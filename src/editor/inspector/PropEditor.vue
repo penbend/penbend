@@ -13,7 +13,8 @@ import {
 import { computed, nextTick, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { editInstance, editItemLabel, editSlot, templateId } from '../../core/instanceChanges';
+import { editText, textName, textTarget, type TextTarget } from '../../core/directText';
+import { editInstance, editSlot, templateId } from '../../core/instanceChanges';
 import { accepts, type PropShape } from '../../core/propShape';
 import { activeBreakpoint } from '../../core/utilities';
 import { targets } from '../../frameworks/shared/nested';
@@ -66,17 +67,6 @@ const definitions = computed(() => props.child?.fields ?? fields.get(key.value))
 const values = computed(() =>
     props.child ? (props.source.nested?.[templateId(props.child.id)] ?? {}) : props.source.values,
 );
-const itemLabel = computed(() => props.child?.texts.find((hit) => hit.key === '$item'));
-
-function changeItemLabel(event?: Event): void {
-    if (! props.child) {
-        return;
-    }
-
-    const input = event?.target as HTMLInputElement | undefined;
-    emit('update', editItemLabel(props.source, props.child.id, input?.value ?? ''));
-}
-
 const entry = computed(() => previewFor(props.source)?.entry);
 // A component instance has two editing targets. Its props belong to the
 // instance, while styles belong to the single, rendered template root.
@@ -201,29 +191,42 @@ function setSlot(name: string, initial: string, input?: HTMLInputElement): void 
     emit('update', next);
 }
 
-const namedLabels = computed(
-    () => entry.value?.sites.find((site) => site.id === props.child?.id)?.namedTexts,
-);
-const literal = computed(() => {
-    const slot = entry.value?.sites.find((site) => site.id === props.child?.id)?.slotText;
+// The same list as the canvas. A prop of a child already has its own field.
+const texts = computed(() => {
+    const child = props.child;
 
-    if (slot) {
-        return slot.value;
-    }
+    return (child?.texts ?? []).flatMap((hit) => {
+        const target = textTarget(child!, hit, fields.get(key.value) ?? []);
 
-    const text = entry.value?.elements.find((site) => site.id === props.child?.id)?.element?.text;
-
-    return text?.kind === 'literal' ? text.value : undefined;
+        return target && target.scope !== 'nested' ? [target] : [];
+    });
 });
 
-function changeLiteral(event: Event, key = '$text', initial = literal.value): void {
-    const input = event.target as HTMLInputElement;
-    const value = input.value.trim();
-    input.value = value || String(values.value[key] ?? initial);
+function changeText(target: TextTarget, event?: Event): void {
+    const input = event?.target as HTMLInputElement | undefined;
+    const value = input?.value.trim();
 
-    if (value) {
-        update(key, value === initial ? undefined : value);
+    if (input && ! value) {
+        input.value = target.value;
+
+        return;
     }
+
+    try {
+        emit('update', editText(props.source, target, value, entry.value && targets(entry.value)));
+    } catch (error) {
+        if (! input) {
+            throw error;
+        }
+
+        input.setCustomValidity((error as Error).message);
+        input.reportValidity();
+        input.value = target.value;
+    }
+}
+
+function isChanged({ scope, field, initial, value }: TextTarget): boolean {
+    return scope === 'instance' ? field in props.source.values : value !== initial;
 }
 
 const targetSite = computed(() =>
@@ -465,28 +468,6 @@ function edit(field: Field, event: Event): void {
         class="muted truncate"
         :title="source.path"
       >{{ $t('slot') }} {{ child.slot }}</span>
-      <div
-        v-if="child && itemLabel"
-        class="row"
-      >
-        <label class="prop grow min-w-0">
-          <span>{{ $t('itemLabel') }}</span>
-          <InputControl
-            type="text"
-            maxlength="2000"
-            :value="itemLabel.value"
-            @change="changeItemLabel"
-          />
-        </label>
-        <ToolButton
-          variant="icon"
-          :tooltip="$t('resetText')"
-          :disabled="!source.itemLabels?.[child.id]"
-          @click="changeItemLabel()"
-        >
-          <RotateCcw />
-        </ToolButton>
-      </div>
       <template v-if="outlets">
         <h4>{{ $t('slots') }}</h4>
         <div
@@ -530,52 +511,40 @@ function edit(field: Field, event: Event): void {
           {{ $t('props') }}
         </h4>
       </template>
-      <div
-        v-for="(label, name) in namedLabels"
-        :key="name"
-        v-memo="[child?.id, label.value, values['$slot-' + name]]"
-        class="row"
-      >
-        <label class="prop grow min-w-0">{{ name }} {{ $t('slot2') }}
-          <InputControl
-            maxlength="2000"
-            :value="values['$slot-' + name] ?? label.value"
-            @change="changeLiteral($event, '$slot-' + name, label.value)"
-          />
-        </label>
-        <ToolButton
-          variant="icon"
-          class="self-end"
-          :tooltip="$t('resetNamedSlot', { name: name })"
-          :disabled="!('$slot-' + name in values)"
-          @click="update('$slot-' + name)"
-        >
-          <RotateCcw />
-        </ToolButton>
-      </div>
       <!-- Re-measuring the iframe must not rewrite uncommitted input values. -->
       <div
-        v-if="literal && !stale"
-        v-memo="[literal, values.$text]"
-        class="row"
+        v-for="target in stale ? [] : texts"
+        :key="target.id + target.key"
+        v-memo="[target.id, target.field, target.value, target.initial, target.reason, values]"
       >
-        <label class="prop grow min-w-0">{{ child?.element ? 'Text' : 'Slot text' }}
-          <InputControl
-            type="text"
-            maxlength="2000"
-            :value="values.$text ?? literal"
-            @change="changeLiteral($event)"
-          />
-        </label>
-        <ToolButton
-          variant="icon"
-          class="self-end"
-          :tooltip="$t('resetText')"
-          :disabled="!('$text' in values)"
-          @click="update('$text')"
+        <div class="row">
+          <label class="prop grow min-w-0">
+            <span class="truncate">{{ textName(target, !!child?.element) }}</span>
+            <InputControl
+              type="text"
+              maxlength="2000"
+              :value="target.value"
+              :disabled="shared && target.scope === 'item'"
+              @input="($event.target as HTMLInputElement).setCustomValidity('')"
+              @change="changeText(target, $event)"
+            />
+          </label>
+          <ToolButton
+            variant="icon"
+            class="self-end"
+            :tooltip="$t('resetText')"
+            :disabled="!isChanged(target)"
+            @click="changeText(target)"
+          >
+            <RotateCcw />
+          </ToolButton>
+        </div>
+        <p
+          v-if="target.reason"
+          class="muted"
         >
-          <RotateCcw />
-        </ToolButton>
+          {{ $t('notSavedToCode') }}. {{ $t('textReason.' + target.reason) }}
+        </p>
       </div>
       <p v-if="restoring.has(key) && !previews.has(key)">
         {{ $t('restoringPreview') }}
@@ -727,7 +696,7 @@ function edit(field: Field, event: Event): void {
       v-if="activeTool === 'viewSource' && child?.repeated"
       class="muted"
     >
-      {{ itemLabel ? $t('repeatLabelScope') : $t('repeatScope') }}
+      {{ $t('repeatScope') }}
     </p>
     <template v-if="activeTool === 'viewSource' && !stale">
       <p

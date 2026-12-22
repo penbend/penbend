@@ -89,6 +89,8 @@ test('Vue runtime merges visual edits with existing declarations and reset resto
         const app = createSSRApp(Function('Vue', 'return ' + bundle.factory)(Vue));
         app.config.globalProperties.$canvasRef = () => () => {};
 
+        app.config.globalProperties.$canvasText = (_: string, __: string, value: unknown) => value;
+
         app.config.globalProperties.$canvasProps = (id: string) => {
             if (! override) {
                 return {};

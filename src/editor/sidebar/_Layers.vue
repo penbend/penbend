@@ -34,6 +34,7 @@ import { type ComponentFocus, editable } from '../componentFocus';
 import { InputControl, ToolButton, TreeRow, useInspectorDrag } from '../controls';
 import { type ChildView, childViews, previewFor, slotInitial } from '../preview/session';
 
+import type { TextHit } from '../../core/directText';
 import type { SelectionTarget } from '../../core/layerSelection';
 import type { Step } from '../../frameworks/shared/structure';
 
@@ -56,6 +57,7 @@ const emit = defineEmits<{
     moveLayers: [ids: string[], dest: Destination];
     context: [event: MouseEvent, target: SelectionTarget];
     edit: [];
+    editText: [target: SelectionTarget, key: string];
     hover: [target?: SelectionTarget];
 }>();
 const icons = {
@@ -67,6 +69,10 @@ const icons = {
     vue: Layers,
     card: Layers,
 };
+
+function visibleTexts(child: ChildView): TextHit[] {
+    return child.texts.filter((hit) => hit.key.startsWith('$') && ! hit.hidden);
+}
 
 function siteIcon(child: ChildView, opensDefinition: boolean): LucideIcon {
     if (opensDefinition) {
@@ -95,7 +101,7 @@ function siteIcon(child: ChildView, opensDefinition: boolean): LucideIcon {
         return Image;
     }
 
-    if (child.texts.length || /^h[1-6]$/.test(tag)) {
+    if (visibleTexts(child).length || /^h[1-6]$/.test(tag)) {
         return Type;
     }
 
@@ -114,6 +120,12 @@ type Row = SelectionTarget & {
     branch: boolean;
     frame?: boolean;
     outlet?: string;
+    // The key of a text inside the layer.
+    text?: string;
+    // The text of a layer that has only one, so it has no row of its own.
+    ownText?: string;
+    // The position in the code. Texts and layers with one parent share this order.
+    start?: number;
     dim?: boolean;
     fixed?: boolean;
     hidden?: boolean;
@@ -198,30 +210,58 @@ const rows = computed(() => {
             });
         }
 
-        for (const currentChild of childViews.get(currentLayer.id) ?? []) {
+        const children = childViews.get(currentLayer.id) ?? [];
+        const parents = new Set(children.map((child) => child.parentId));
+
+        for (const currentChild of children) {
             const opensDefinition = editable(
                 currentLayer.source,
                 currentChild.componentPath,
                 props.focus,
             );
             const title = currentChild.name + ' · line ' + currentChild.line;
+            const texts = visibleTexts(currentChild);
+            // One text without other layers is the layer itself.
+            const ownRows = texts.length > 1 || parents.has(currentChild.id);
             append({
                 key: key + '/' + currentChild.id,
                 parent: currentChild.parentId ? key + '/' + currentChild.parentId : key,
                 layer: currentLayer.id,
                 child: currentChild.id,
+                start: currentChild.start,
                 dim: !! slots,
                 opensDefinition,
+                ownText: ownRows ? undefined : texts[0]?.key,
                 icon: siteIcon(currentChild, opensDefinition),
                 name: currentChild.classLabel ?? currentChild.name,
                 title: opensDefinition ? title + ' · Double-click to edit component' : title,
                 hint:
+                    (currentChild.element?.label || ownRows ? undefined : texts[0]?.value) ??
                     currentChild.element?.label ??
                     currentChild.slotLabel ??
                     String(
                         currentChild.fields.find((field) => field.kind === 'string')?.initial ?? '',
                     ),
             });
+
+            if (! ownRows) {
+                continue;
+            }
+
+            for (const { key: text, value, start } of texts) {
+                append({
+                    key: key + '/' + currentChild.id + '/text/' + text,
+                    parent: key + '/' + currentChild.id,
+                    layer: currentLayer.id,
+                    child: currentChild.id,
+                    text,
+                    start,
+                    dim: !! slots,
+                    icon: Type,
+                    name: value,
+                    title: 'Double-click to edit text',
+                });
+            }
         }
     }
 
@@ -244,6 +284,10 @@ const rows = computed(() => {
     );
 
     for (const [key, items] of groups) {
+        if (items.some((row) => row.text)) {
+            items.sort((one, other) => (one.start ?? 0) - (other.start ?? 0));
+        }
+
         if (! key || ! lookup.get(key)?.outlet) {
             continue;
         }
@@ -293,6 +337,7 @@ const active = computed(
             (row) =>
                 row.layer === props.selected &&
                 row.child === props.childId &&
+                ! row.text &&
                 (row.outlet ?? '') === props.activeSlot,
         )?.key,
 );
@@ -323,8 +368,12 @@ async function startRename(row: Row): Promise<void> {
 }
 
 function doubleClick(row: Row): void {
+    const text = row.text ?? row.ownText;
+
     if (row.opensDefinition) {
         emit('edit');
+    } else if (text) {
+        emit('editText', row, text);
     } else if (! row.child) {
         void startRename(row);
     }
@@ -434,7 +483,7 @@ function templateDestination(event: PointerEvent, source: Row): Cue | undefined 
 
     const target = rows.value.lookup.get(line.dataset.key!);
 
-    if (! target?.child || target.layer !== source.layer || target.blocked) {
+    if (! target?.child || target.text || target.layer !== source.layer || target.blocked) {
         return;
     }
 
@@ -557,7 +606,7 @@ function destination(event: PointerEvent): Cue | undefined {
 function beginDrag(event: PointerEvent, row: Row): void {
     suppressClick = false;
 
-    if (event.button !== 0 || row.outlet || row.fixed || row.blocked) {
+    if (event.button !== 0 || row.outlet || row.text || row.fixed || row.blocked) {
         return;
     }
 
@@ -745,7 +794,7 @@ defineExpose({
               !r.child &&
               (r.outlet ? active === r.key : !activeSlot && selection.includes(r.layer)),
             selected: active === r.key && !!r.child,
-            pointed: !r.outlet && r.layer === pointed?.layer && r.child === pointed.child,
+            pointed: !r.outlet && !r.text && r.layer === pointed?.layer && r.child === pointed.child,
           }"
           :aria-current="active === r.key ? 'true' : undefined"
           :tooltip="r.title"

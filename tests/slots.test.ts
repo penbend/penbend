@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { patchEntry } from '../src/frameworks/shared/nested.ts';
+import { markupText } from '../src/frameworks/shared/texts.ts';
 import { restructure } from '../src/frameworks/shared/transform.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
 
@@ -52,8 +53,8 @@ test('plain default slot text stays separate from component props and bindings',
 <template><Button variant="primary">  Send &amp; save  </Button><Button>{{ label }}</Button></template>`;
     const { entry, code } = instrumentEntry(source);
     const [plain, bound] = entry.sites;
-    assert.equal(plain.slotText?.value, 'Send & save');
-    assert.match(code, /\$canvasSlot\(/);
+    assert.equal(markupText(plain)?.value, 'Send & save');
+    assert.match(code, /\$canvasText\(/);
     const patch = patchEntry(entry, {
         [plain.id]: { variant: 'outline', $text: 'New <label> {{x}}' },
     });
@@ -82,8 +83,8 @@ test('page slot edits and component props patch their original ranges together',
         '<script setup>import Button from "./Button.vue";import Icon from "./Icon.vue"</script><template><main><Button><template #icon>Star</template><template #default><Icon label="Old" />Send</template></Button></main></template>';
     const { entry } = instrumentEntry(source);
     const [button, icon] = entry.sites;
-    assert.equal(button.namedTexts?.icon.value, 'Star');
-    assert.equal(button.slotText?.value, 'Send');
+    assert.equal(markupText(button, '$slot-icon')?.value, 'Star');
+    assert.equal(markupText(button)?.value, 'Send');
     assert.equal(
         patchEntry(entry, {
             [button.id]: { $text: 'Save & close', '$slot-icon': 'Moon' },

@@ -54,7 +54,9 @@ test('comparison separates loaded source, live edits, stale edits, and disconnec
     assert.throws(() => resolveDraft(source), /Reconnect/);
     activate({ source, entry, document: 'BASE', isPage: true });
     source.nested = { [entry.elements[0].id]: { $text: 'Edited' } };
-    assert.equal(resolveDraft(source).overrides?.texts[entry.elements[0].id], 'Edited');
+    assert.deepEqual(resolveDraft(source).overrides?.texts[entry.elements[0].id], {
+        $text: { Original: 'Edited' },
+    });
     assert.deepEqual(resolveDraft(source, true).values, {});
     assert.equal(resolveDraft(source, true).overrides, undefined);
     source.nested = { old: { $text: 'Stale' } };

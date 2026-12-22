@@ -56,13 +56,20 @@ export async function inspectFile(path: string, text: string): Promise<Entry | u
     return item;
 }
 
-export function canPreview(path: string): boolean {
-    const parts = path.toLowerCase().split(/[\\/]/);
+function inProject(path: string): boolean {
+    return path
+        .toLowerCase()
+        .split(/[\\/]/)
+        .every((part) => part && ! part.startsWith('.') && ! ignored.has(part));
+}
 
-    return (
-        /\.(vue|css|js|ts|jsx|tsx)$/i.test(path) &&
-        parts.every((part) => part && ! part.startsWith('.') && ! ignored.has(part))
-    );
+export function canPreview(path: string): boolean {
+    return /\.(vue|css|js|ts|jsx|tsx)$/i.test(path) && inProject(path);
+}
+
+// Scripts and language files can hold the text of a component.
+export function holdsText(path: string): boolean {
+    return /\.([jt]sx?|json)$/i.test(path) && inProject(path);
 }
 
 function pagePath(path: string): boolean {

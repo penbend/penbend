@@ -1,3 +1,4 @@
+import { textName } from '../../core/directText';
 import { projectTheme, type Theme } from '../../core/theme';
 import { type NestedValues, patchEntry, targets } from '../../frameworks/shared/nested';
 import { newFonts } from '../fonts/project';
@@ -66,7 +67,9 @@ export function choices(layer: Layer, excluded: string[] = []): ReviewChoices {
 
                 const id = site.id + '.' + key;
                 const utility = site.element?.classes?.fields.find((field) => field.key === key);
-                const name = site.name + ' · ' + (utility?.label ?? key);
+                const text = site.texts?.find((item) => item.key === key.split(':')[0]);
+                const label = text ? textName(text, !! site.element) : (utility?.label ?? key);
+                const name = site.name + ' · ' + label;
                 items.push({ id, name, value: utility ? String(value) : JSON.stringify(value) });
 
                 if (! excluded.includes(id)) {

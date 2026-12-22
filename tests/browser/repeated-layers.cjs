@@ -70,7 +70,7 @@ for (const [extension, source] of Object.entries(fixtures)) {
         await page.waitForFunction(() => window.messages.some(message => message.sites?.length));
         const hits = await page.evaluate(() => window.messages.find(message => message.sites?.length).sites);
         const recent = hits.find(hit => hit.label === 'Recent');
-        assert.equal(recent.texts.find(text => text.key === '$item').value, 'Recent');
+        assert.equal(recent.texts.find(text => text.key === '$text').value, 'Recent');
         const box = await page.evaluate(id => new Promise(resolve => {
             const {port1, port2} = new MessageChannel();
             port1.onmessage = event => resolve(event.data);

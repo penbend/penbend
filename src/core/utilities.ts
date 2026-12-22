@@ -1,6 +1,7 @@
+import { placeAddress, placeFor } from '../frameworks/shared/texts.ts';
 import { overlaps } from './cssProperties.ts';
 
-import type { EntrySource, NestedValues } from '../frameworks/shared/nested.ts';
+import type { EntrySource, NestedValues, Site } from '../frameworks/shared/nested.ts';
 import type { PropValue } from './model.ts';
 
 export type PreviewState = 'hover' | 'focus' | 'disabled';
@@ -166,53 +167,62 @@ export function splitEdits(values: Record<string, PropValue>): {
     return { utilities, styles };
 }
 
+// For each layer and text: the text in the code and its draft.
+type TextDrafts = Record<string, Record<string, Record<string, string>>>;
+
+// A draft follows its place in the code, so every layer with that text shows it.
+function textDrafts(sites: Site[], values: NestedValues): TextDrafts {
+    const drafts = new Map<string, string>();
+    const texts: TextDrafts = {};
+
+    for (const site of sites) {
+        for (const [key, value] of Object.entries(values[site.id] ?? {})) {
+            const place = placeFor(site, key);
+
+            if (place && typeof value === 'string') {
+                drafts.set(placeAddress(place), value);
+            }
+        }
+    }
+
+    for (const site of drafts.size ? sites : []) {
+        for (const { key, places } of site.texts ?? []) {
+            for (const place of places) {
+                const draft = drafts.get(placeAddress(place));
+
+                if (draft !== undefined) {
+                    ((texts[site.id] ??= {})[key] ??= {})[place.value] = draft;
+                }
+            }
+        }
+    }
+
+    return texts;
+}
+
 // Send separate class and style bindings so Vue retains the real cascade and responsive variants.
 export interface PreviewEdits {
     nested: { [x: string]: Record<string, PropValue> };
     classes: Record<string, string>;
-    texts: Record<string, string>;
+    texts: TextDrafts;
 }
 
 export function previewEdits(entry: EntrySource | undefined, values: NestedValues): PreviewEdits {
-    const nested = { ...values };
     const classes: Record<string, string> = {};
-    const texts: Record<string, string> = {};
-
-    for (const site of entry?.sites ?? []) {
-        const edits = { ...values[site.id] };
-
-        for (const name of Object.keys(site.namedTexts ?? {})) {
-            const key = '$slot-' + name;
-            const value = edits[key];
-
-            if (typeof value === 'string') {
-                texts[site.id + ':' + name] = value;
-                delete edits[key];
-                nested[site.id] = edits;
-            }
-        }
-
-        if (! site.slotText || typeof edits?.$text !== 'string') {
-            continue;
-        }
-
-        const { $text, ...other } = edits;
-        texts[site.id] = $text;
-        nested[site.id] = other;
-    }
+    const texts = textDrafts([...(entry?.sites ?? []), ...(entry?.elements ?? [])], values);
+    const nested = Object.fromEntries(
+        Object.entries(values).map(([id, edits]) => [
+            id,
+            Object.fromEntries(Object.entries(edits).filter(([key]) => ! key.startsWith('$'))),
+        ]),
+    );
 
     for (const site of entry?.elements ?? []) {
         if (! values[site.id]) {
             continue;
         }
 
-        const { utilities, styles } = splitEdits(values[site.id]);
-
-        if (typeof styles.$text === 'string' && site.element?.text?.kind === 'literal') {
-            texts[site.id] = styles.$text;
-        }
-
-        delete styles.$text;
+        const { utilities, styles } = splitEdits(nested[site.id]);
         nested[site.id] = styles;
 
         if (Object.keys(utilities).length) {

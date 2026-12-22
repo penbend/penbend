@@ -1,13 +1,13 @@
 import { shallowRef } from 'vue';
 
-import { previewEdits } from '../../core/utilities';
+import { type PreviewEdits, previewEdits } from '../../core/utilities';
 import { type NestedValues, patchEntry } from '../../frameworks/shared/nested';
 import { createdComponents, type Structure } from '../../frameworks/shared/structure';
 import { sandboxDocument, sandboxStyles } from './document';
 import { activate, type Preview, previewFor, rememberVariant, restorePaused } from './session';
 
 import type { ComponentInputs, Creation } from '../../core/creation.ts';
-import type { Instance, Layer, PropValue } from '../../core/model';
+import type { Instance, Layer } from '../../core/model';
 import type { StyleSource } from '../../core/styleSource';
 import type { Entry } from '../../frameworks/shared/scan';
 
@@ -246,13 +246,7 @@ export function openLibrary({ catalog, previews }: OpeningLibrary): void {
 
 export interface PageComparison {
     lines: number[] | undefined;
-    overrides:
-        | {
-              nested: { [x: string]: Record<string, PropValue> };
-              classes: Record<string, string>;
-              texts: Record<string, string>;
-          }
-        | undefined;
+    overrides: PreviewEdits | undefined;
     relation: 'direct' | 'indirect' | 'dynamic' | 'none';
     measurable: boolean | undefined;
     before: string | undefined;
@@ -330,30 +324,6 @@ export interface Proposal {
     fingerprint?: string;
 }
 
-export async function reviewVite(
-    preview: Preview,
-    proposal: Proposal,
-    expected: string,
-): Promise<{ doc: string; fingerprint: string }> {
-    const source = preview.source;
-    const result = await request<ViteResult & { fingerprint: string }>('/vite-review', {
-        ...proposal,
-        id: source.vite,
-        path: projectPath(source),
-    });
-
-    if (result.entry?.source !== expected || ! result.fingerprint) {
-        throw new Error(
-            'The compiled source differs from the diff. Refresh previews and review again.',
-        );
-    }
-
-    return {
-        doc: makePreview(source, preview.isPage, result, false).document,
-        fingerprint: result.fingerprint,
-    };
-}
-
 export async function sourceRevisions(
     id: string,
     paths: string[],
@@ -368,19 +338,11 @@ export async function sourceRevisions(
     return revisions;
 }
 
-export async function renderVite(
-    source: Instance,
-    isPage: boolean,
-    apply?: Proposal,
-): Promise<Preview> {
-    const result = await request<ViteResult & { writable: boolean }>(
-        apply ? '/vite-apply' : '/vite-preview',
-        {
-            ...apply,
-            id: source.vite,
-            path: projectPath(source),
-        },
-    );
+export async function renderVite(source: Instance, isPage: boolean): Promise<Preview> {
+    const result = await request<ViteResult & { writable: boolean }>('/vite-preview', {
+        id: source.vite,
+        path: projectPath(source),
+    });
 
     return makePreview(source, isPage, result, result.writable);
 }
@@ -529,7 +491,8 @@ export interface CombinedDrafts {
     patch: string;
     writable: boolean;
     fingerprint: string;
-    stylesheet: { path: string; patch: string } | undefined;
+    // Changed files without a preview, for example a language file or a stylesheet.
+    others: { path: string; patch: string }[];
     files: {
         preview: Preview;
         path: string;
@@ -567,6 +530,7 @@ export async function combineDrafts(
         patch: string;
         writable: boolean;
         fingerprint: string;
+        texts: { path: string; patch: string }[];
         stylesheet?: { path: string; patch: string };
     }>(fingerprint ? '/vite-batch' : '/vite-changes', { id, files, fingerprint, theme }, signal);
 
@@ -588,7 +552,7 @@ export async function combineDrafts(
         patch: result.patch,
         writable: result.writable,
         fingerprint: result.fingerprint,
-        stylesheet: result.stylesheet,
+        others: [...result.texts, ...(result.stylesheet ? [result.stylesheet] : [])],
         files: result.files.map((file, index) => {
             let preview: Preview;
 

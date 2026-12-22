@@ -72,7 +72,10 @@ test('React preview reports live text, nested props, styles and projected childr
         slots: { default: 'Draft' },
         slotLayers: [{ id: 'icon', name: 'default', before: true, w: 17, h: 12 }],
         nested: { [badge]: { label: 'New' }, [paragraph]: { 'padding-top': '7px' } },
-        texts: { [badge]: 'Draft', [paragraph]: 'Changed' },
+        texts: {
+            [badge]: { $text: { Saved: 'Draft' } },
+            [paragraph]: { $text: { Static: 'Changed' } },
+        },
         classes: { [paragraph]: 'accent' },
         media: ['(min-width: 1px)'],
     });

@@ -5,27 +5,31 @@ import { type ClassList } from '../../core/utilities.ts';
 import { type JSXSite, reactEdits } from '../react/patch.ts';
 import { vueEdits } from '../vue/patch.ts';
 import { literalEdits, type LiteralRange } from './literal.ts';
+import {
+    applyEdits,
+    type FileEdit,
+    placeAddress,
+    placeFor,
+    type SiteText,
+    validText,
+    writeText,
+} from './texts.ts';
 
 import type { PropValue } from '../../core/model';
 
 export type NestedValues = Record<string, Record<string, PropValue>>;
 
-export type TextSource =
-    | { kind: 'literal'; start: number; end: number; value: string; close: number }
-    | { kind: 'prop'; key: string };
-
 export interface Site {
     schema?: PropSchema;
     repeated?: boolean;
-    itemLabel?: boolean;
+    // Every visible text that belongs to this layer, in source order.
+    texts?: SiteText[];
     jsx?: JSXSite;
     importName?: string;
     selectionParent?: string;
     slot?: string;
-    namedTexts?: Record<string, Extract<TextSource, { kind: 'literal' }>>;
     emptySlots?: string[];
     slotTemplates?: Record<string, number | null>;
-    slotText?: Extract<TextSource, { kind: 'literal' }>;
     tree?: {
         parent: number;
         index: number;
@@ -39,7 +43,6 @@ export interface Site {
         depth: number;
         style?: StaticStyle;
         classes?: ClassList;
-        text?: TextSource;
     };
     componentPath?: string;
     componentEnd?: number;
@@ -48,6 +51,7 @@ export interface Site {
     name: string;
     line: number;
     start: number;
+    end: number;
     insert: number;
     attrs: {
         key: string;
@@ -66,6 +70,8 @@ export interface EntrySource {
     schema?: PropSchema;
     framework?: 'react' | 'vue';
     slots?: Record<string, string>;
+    // Other project files that hold a text of this component.
+    files?: Record<string, string>;
     source: string;
     sites: Site[];
     elements: Site[];
@@ -75,14 +81,43 @@ export function targets(entry: EntrySource): Site[] {
     return [...entry.sites, ...entry.elements].sort((first, second) => first.start - second.start);
 }
 
-export function patchEntry(
-    entry: EntrySource,
-    values: NestedValues,
-): { changes: { id: string; line: number; before: string; after: string }[]; code: string } {
+export interface SourceChange {
+    id: string;
+    path?: string;
+    line: number;
+    before: string;
+    after: string;
+}
+
+// Show the complete line of a text that is not in the markup of its layer.
+function lineChange(source: string, edit: FileEdit, id: string): SourceChange {
+    const start = source.lastIndexOf('\n', edit.start - 1) + 1;
+    const next = source.indexOf('\n', edit.end);
+    const before = source.slice(start, next < 0 ? undefined : next);
+
+    return {
+        id,
+        path: edit.path,
+        line: source.slice(0, start).split('\n').length,
+        before,
+        after: applyEdits(before, [{ ...edit, start: edit.start - start, end: edit.end - start }]),
+    };
+}
+
+export interface EntryPatch {
+    changes: SourceChange[];
+    code: string;
+    // Edits in other files, for example a translation.
+    files: FileEdit[];
+}
+
+export function patchEntry(entry: EntrySource, values: NestedValues): EntryPatch {
     const { source } = entry;
     const sites = targets(entry);
-    const changes: { id: string; line: number; before: string; after: string }[] = [];
-    const replacements: { start: number; end: number; text: string }[] = [];
+    const changes: SourceChange[] = [];
+    const replacements: FileEdit[] = [];
+    // Layers can share one text, so keep one edit for each place.
+    const shared = new Map<string, FileEdit>();
 
     for (const id of Object.keys(values)) {
         if (! sites.some((site) => site.id === id)) {
@@ -97,37 +132,46 @@ export function patchEntry(
             continue;
         }
 
-        const edits: { start: number; end: number; text: string }[] = [];
+        if (site.element && ! Object.keys(values[site.id]).length) {
+            throw new Error('Choose a style or text to change.');
+        }
+
+        const edits: FileEdit[] = [];
         let end = site.jsx?.openingEnd ?? source.indexOf('>', site.insert) + 1;
         const changesForSite = { ...values[site.id] };
 
-        for (const key of Object.keys(changesForSite)) {
-            if (key !== '$text' && ! key.startsWith('$slot-')) {
+        for (const [key, value] of Object.entries(changesForSite)) {
+            if (! key.startsWith('$')) {
                 continue;
             }
 
-            const target =
-                key === '$text'
-                    ? (site.element?.text ?? site.slotText)
-                    : site.namedTexts?.[key.slice(6)];
-            const value = changesForSite[key];
+            const place = placeFor(site, key);
 
-            if (
-                target?.kind !== 'literal' ||
-                typeof value !== 'string' ||
-                value.length > 2000 ||
-                ! value.trim() ||
-                /[\0\n\r]/.test(value)
-            ) {
+            if (! place || ! validText(value)) {
                 throw new Error('Unsupported text edit.');
             }
 
             delete changesForSite[key];
-            end = Math.max(end, target.close);
-            const text = site.jsx?.textExpression
-                ? JSON.stringify(value)
-                : encode(value).replaceAll('{', '&#123;').replaceAll('}', '&#125;');
-            edits.push({ start: target.start, end: target.end, text });
+            const edit = writeText(place, value);
+
+            if (! place.path && place.start > site.start && place.end < site.end) {
+                end = site.end;
+                edits.push(edit);
+                continue;
+            }
+
+            const address = placeAddress(place);
+            const previous = shared.get(address);
+
+            if (previous && previous.text !== edit.text) {
+                throw new Error('Two layers use the text “' + place.value + '”. Change it once.');
+            }
+
+            if (! previous) {
+                const file = place.path ? (entry.files?.[place.path] ?? '') : source;
+                shared.set(address, edit);
+                changes.unshift(lineChange(file, edit, site.id));
+            }
         }
 
         if (! site.element) {
@@ -178,21 +222,20 @@ export function patchEntry(
             }
         }
 
-        if (entry.framework === 'react') {
-            edits.push(...reactEdits(site, changesForSite));
-        } else {
-            edits.push(...vueEdits(site, changesForSite, edits.length > 0));
+        if (Object.keys(changesForSite).length) {
+            const write = entry.framework === 'react' ? reactEdits : vueEdits;
+            edits.push(...write(site, changesForSite));
         }
 
         const before = source.slice(site.start, end);
-        let after = before;
-
-        for (const currentEdit of edits.sort((first, second) => second.start - first.start)) {
-            after =
-                after.slice(0, currentEdit.start - site.start) +
-                currentEdit.text +
-                after.slice(currentEdit.end - site.start);
-        }
+        const after = applyEdits(
+            before,
+            edits.map((edit) => ({
+                ...edit,
+                start: edit.start - site.start,
+                end: edit.end - site.start,
+            })),
+        );
 
         if (before !== after) {
             changes.unshift({ id: site.id, line: site.line, before, after });
@@ -203,11 +246,8 @@ export function patchEntry(
 
     // A component label can follow a child with its own edits. Keep every
     // offset relative to the original source until all ranges are collected.
-    let code = source;
+    const written = [...shared.values()];
+    const code = applyEdits(source, [...replacements, ...written.filter((edit) => ! edit.path)]);
 
-    for (const edit of replacements.sort((first, second) => second.start - first.start)) {
-        code = code.slice(0, edit.start) + edit.text + code.slice(edit.end);
-    }
-
-    return { changes, code };
+    return { changes, code, files: written.filter((edit) => edit.path) };
 }

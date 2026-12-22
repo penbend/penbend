@@ -1,4 +1,12 @@
-import { type EntrySource, type NestedValues, type Site, targets } from './nested.ts';
+import {
+    type EntryPatch,
+    type EntrySource,
+    type NestedValues,
+    type Site,
+    type SourceChange,
+    targets,
+} from './nested.ts';
+import { keepsTexts } from './texts.ts';
 
 import type { Page, PropValue } from '../../core/model.ts';
 
@@ -115,12 +123,8 @@ export function resolveDraft(
             selected = id;
         }
 
-        if (
-            values[site.id]?.$text !== undefined &&
-            ! site.slotText &&
-            site.element?.text?.kind !== 'literal'
-        ) {
-            throw new Error('Apply or reset the text edit before adding children to this layer.');
+        if (! keepsTexts(site, values[site.id])) {
+            throw new Error('Apply or reset the text edit before you change this layer.');
         }
 
         if (values[site.id]) {
@@ -162,10 +166,12 @@ export function destinations(entry: EntrySource, site: Site): Destinations | und
 }
 
 // Group dependent edits and show the actual changed range, including removed nodes.
-export function templateDiff(
-    before: string,
-    after: string,
-): { id: string; line: number; before: string; after: string }[] {
+// A template draft has one diff for the component. Texts in other files keep their own.
+export function patchDiff(before: string, { code, changes }: EntryPatch): SourceChange[] {
+    return [...templateDiff(before, code), ...changes.filter((change) => change.path)];
+}
+
+export function templateDiff(before: string, after: string): SourceChange[] {
     if (before === after) {
         return [];
     }

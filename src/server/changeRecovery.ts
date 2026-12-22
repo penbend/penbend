@@ -3,7 +3,8 @@ import { link, lstat, open, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { destination } from '../frameworks/shared/destination.ts';
-import { linkedSource } from '../frameworks/shared/project.ts';
+import { indexable, linkedSource, textFile } from '../frameworks/shared/project.ts';
+import { holdsText } from '../frameworks/shared/scan.ts';
 import {
     checkInputs,
     fileAt,
@@ -84,7 +85,8 @@ async function readJournal(project: Project, storage: string): Promise<Journal |
         journal.files.some(
             (change) =>
                 ! /^\.penbend-[a-f0-9-]{36}\.tmp$/.test(change.stage) ||
-                (! /\.(vue|[jt]sx)$/.test(change.path) &&
+                (! indexable(change.path) && ! (holdsText(change.path) && change.before !== null)) ||
+                (change.path.endsWith('.css') &&
                     ! (change.path === project.css && change.before !== null)) ||
                 (change.before === null
                     ? change.original !== null
@@ -112,7 +114,11 @@ async function contents(file: string): Promise<string> {
 async function targetPath(project: Project, item: Change): Promise<string> {
     return item.before === null
         ? destination(project, item.path, false, true)
-        : fileAt(project.root, item.path);
+        : existingFile(project, item.path);
+}
+
+function existingFile(project: Project, path: string): Promise<string> {
+    return indexable(path) ? fileAt(project.root, path) : textFile(project.root, path);
 }
 
 async function inspect(
@@ -345,10 +351,13 @@ export async function applyChanges(
         project,
         [
             ...plan.files.filter((file) => file.created),
-            ...proposals.map((proposal, index) => ({
-                ...plan.files[index],
-                originalVersion: proposal.version,
-            })),
+            // A text can be in another file only. The component then stays the same.
+            ...proposals.flatMap((proposal, index) =>
+                plan.files[index].patch
+                    ? [{ ...plan.files[index], originalVersion: proposal.version }]
+                    : [],
+            ),
+            ...plan.texts,
             ...(plan.stylesheet ? [plan.stylesheet] : []),
         ],
         allowed,
@@ -394,7 +403,7 @@ export async function publishReviewed(
 
             await destination(project, currentFile.path, false);
         } else {
-            before = await contents(await fileAt(project.root, currentFile.path));
+            before = await contents(await existingFile(project, currentFile.path));
 
             if (hash(before) !== currentFile.originalVersion) {
                 throw new SourceConflict(currentFile.path + ' changed during review.');

@@ -192,7 +192,8 @@ const changeCount = computed(
         Object.keys(themeProposal.value?.edits ?? {}).length +
         Number(!! themeProposal.value?.fonts?.length),
 );
-const showCSS = ref(false);
+// The path of a changed file without a preview.
+const otherPath = ref<string>();
 const confirming = ref(false);
 const applying = ref(false);
 const blocked = computed(() => {
@@ -241,31 +242,34 @@ function originalWidth(index: number): number {
 const widths = computed(() => [...new Set([originalWidth(index.value), 390, 768, 1440])]);
 const canApply = computed(() => result.value?.writable);
 const partial = computed(() => selected.value.some((option) => option.changes?.partial));
-const fileCount = computed(() => {
-    const count = (result.value?.files.length ?? 0) + Number(!! result.value?.stylesheet);
-
-    return count + (count === 1 ? ' file' : ' files');
-});
-
+// A text can be in another file only, so its component does not change.
 const destination = computed(() => {
-    if (result.value?.files.length === 1 && ! result.value.stylesheet) {
-        return result.value.files[0].path.split('/').at(-1);
-    }
+    const { files = [], others = [] } = result.value ?? {};
+    const changed = [...files.filter((file) => file.patch), ...others];
 
-    return fileCount.value;
+    return changed.length === 1 ? changed[0].path.split('/').at(-1) : changed.length + ' files';
 });
 
-function showFile(index?: number): void {
-    if (index !== undefined) {
-        activePath.value = result.value?.files[index].path;
+function showFile(path: string): void {
+    if (otherPath.value) {
+        diff.value = false;
     }
 
-    if (showCSS.value || index === undefined) {
-        diff.value = index === undefined;
-    }
-
-    showCSS.value = index === undefined;
+    otherPath.value = undefined;
+    activePath.value = path;
 }
+
+function showOther(path: string): void {
+    otherPath.value = path;
+    diff.value = true;
+}
+
+const other = computed(() => result.value?.others.find((file) => file.path === otherPath.value));
+const patch = computed(() => (other.value ?? active.value)?.patch ?? '');
+// Tell the user which visible changes stay behind.
+const unsaved = computed(() => [
+    ...new Set(props.page.nodes.flatMap((layer) => Object.values(layer.source?.itemLabels ?? {}))),
+]);
 
 function newComponents(path: string): {
     preview: Preview;
@@ -357,9 +361,12 @@ watch(
                         activePath.value = plan.files[first].path;
                     }
 
-                    if (showCSS.value && ! plan.stylesheet) {
+                    if (
+                        otherPath.value &&
+                        ! plan.others.some((file) => file.path === otherPath.value)
+                    ) {
                         diff.value = false;
-                        showCSS.value = false;
+                        otherPath.value = undefined;
                     }
 
                     result.value = { ...plan, inputs: items, subsets };
@@ -464,7 +471,7 @@ async function apply(): Promise<void> {
 
         if (
             currentError instanceof ReviewConflict &&
-            ! plan.stylesheet &&
+            ! plan.others.length &&
             ! plan.files.some((file) => file.created) &&
             selected.value.length === 1 &&
             ! partial.value
@@ -651,6 +658,15 @@ function download(): void {
             <p>{{ color.reason || color.previous + ' → ' + color.value }}</p>
           </template>
         </fieldset>
+        <fieldset v-if="unsaved.length">
+          <h3>{{ $t('notSavedToCode') }}</h3>
+          <p
+            v-for="text in unsaved"
+            :key="text"
+          >
+            {{ text }}
+          </p>
+        </fieldset>
         <p>
           {{ $t('canvasReviewInputs') }}
         </p>
@@ -661,22 +677,23 @@ function download(): void {
             <ToolButton
               v-for="(file, i) in result.files"
               :key="file.path"
-              :aria-pressed="!showCSS && index === i"
-              @click="showFile(i)"
+              :aria-pressed="!other && index === i"
+              @click="showFile(file.path)"
             >
               <component :is="file.preview.isPage ? File : Diamond" />{{
                 file.path.split('/').at(-1)
               }}
             </ToolButton>
             <ToolButton
-              v-if="result.stylesheet"
-              :aria-pressed="showCSS"
-              @click="showFile()"
+              v-for="file in result.others"
+              :key="file.path"
+              :aria-pressed="other === file"
+              @click="showOther(file.path)"
             >
-              {{ result.stylesheet.path.split('/').at(-1) }}
+              {{ file.path.split('/').at(-1) }}
             </ToolButton>
             <ToolButton
-              v-if="!showCSS"
+              v-if="!other"
               class="switch"
               @click="diff = !diff"
             >
@@ -723,10 +740,16 @@ function download(): void {
               />
             </div>
           </div>
+          <p
+            v-if="other && !other.path.endsWith('.css')"
+            class="muted px-5 pt-4"
+          >
+            {{ $t('sharedText') }}
+          </p>
           <pre
             v-if="diff"
           ><span
-            v-for="(line, i) in (showCSS ? result.stylesheet?.patch ?? '' : active.patch).split('\n')"
+            v-for="(line, i) in patch.split('\n')"
             :key="i"
             :class="{ del: line.startsWith('-'), add: line.startsWith('+') }"
           >{{ line }}&#10;</span></pre>
@@ -785,7 +808,7 @@ function download(): void {
       v-if="confirming"
       class="confirm"
     >
-      <span>{{ $t('applyChangesTo') }} {{ fileCount }} {{ $t('onDiskAndClearCanvasUndoHistoryThis') }}</span>
+      <span>{{ $t('applyChangesTo') }} {{ destination }} {{ $t('onDiskAndClearCanvasUndoHistoryThis') }}</span>
       <ToolButton @click="confirming = false">
         {{ $t('cancel') }}
       </ToolButton>

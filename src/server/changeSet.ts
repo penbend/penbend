@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { relative } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { googleImport } from '../core/googleFonts.ts';
 import { normalizedToken } from '../core/theme.ts';
@@ -12,6 +12,7 @@ import {
     checkInputs,
     fileAt,
     hash,
+    patchTexts,
     type Project,
     reviewPreview,
     SourceConflict,
@@ -28,11 +29,11 @@ export interface Proposal {
     structure?: Structure;
 }
 
-function validPath(path: string, allowCSS = false): void {
+function validPath(path: string, allowOther = false): void {
     if (
         typeof path !== 'string' ||
-        ! /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(vue|jsx|tsx|css)$/.test(path) ||
-        (! allowCSS && path.endsWith('.css'))
+        ! /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(vue|[jt]sx?|json|css)$/.test(path) ||
+        (! allowOther && ! /\.(vue|jsx|tsx)$/.test(path))
     ) {
         throw new Error('Use simple project-relative component paths for patch export.');
     }
@@ -181,14 +182,26 @@ export interface ReviewedChanges {
     }[];
     patch: string;
     fingerprint: string;
-    stylesheet:
-        | {
-              path: string;
-              originalVersion: string;
-              patch: string;
-              preview: { entry: { source: string }; inputs: never[] };
-          }
-        | undefined;
+    stylesheet: ReviewedFile | undefined;
+    // Other files that hold a changed text, for example a language file.
+    texts: ReviewedFile[];
+}
+
+// A changed file without a preview of its own.
+interface ReviewedFile {
+    path: string;
+    originalVersion: string;
+    patch: string;
+    preview: { entry: { source: string }; inputs: never[] };
+}
+
+function reviewedFile(path: string, before: string, code: string): ReviewedFile {
+    return {
+        path,
+        originalVersion: hash(before),
+        patch: patchFile(path, before, code),
+        preview: { entry: { source: code }, inputs: [] },
+    };
 }
 
 export async function reviewChanges(
@@ -224,13 +237,15 @@ export async function reviewChanges(
     const virtual = new Map<string, string>();
     const proposed: { path: string; version?: string; before: string | null; code: string }[] = [];
     const additions: typeof proposed = [];
+    const singles: CompiledPreview[] = [];
+    const texts: ReviewedFile[] = [];
 
     for (const { path, version, edits, structure } of proposals) {
         const file = await componentFile(project, path);
         const before = await readFile(file, 'utf8');
 
         if (hash(before) !== version) {
-            throw new SourceConflict(path + ' changed on disk. Refresh and review again.');
+            throw new SourceConflict(path + ' changed on disk. Refresh and review again.', before);
         }
 
         const components = await frameFiles(project, structure, path);
@@ -275,8 +290,23 @@ export async function reviewChanges(
         }
 
         const code = single.entry!.source;
+        singles.push(single);
         virtual.set(file, code);
         proposed.push({ path, version, before, code });
+    }
+
+    for (const [path, { before, code }] of await patchTexts(project, singles)) {
+        if (paths.has(path.toLowerCase())) {
+            throw new Error('Save the draft of ' + path + ' first. It also holds a changed text.');
+        }
+
+        paths.add(path.toLowerCase());
+        virtual.set(join(project.root, path), code);
+        texts.push(reviewedFile(path, before, code));
+    }
+
+    if (paths.size > 6) {
+        throw new Error('Review up to six files including the files that hold a text.');
     }
 
     proposed.push(...additions);
@@ -287,7 +317,7 @@ export async function reviewChanges(
             throw new Error('Use the connected stylesheet.');
         }
 
-        if (proposed.length >= 6) {
+        if (paths.size >= 6) {
             throw new Error('Select up to six files including the stylesheet.');
         }
 
@@ -329,12 +359,7 @@ export async function reviewChanges(
             code = header + imports.join(newline) + newline + code.slice(header.length);
         }
 
-        stylesheet = {
-            path,
-            originalVersion: theme.version,
-            patch: patchFile(path, before, code),
-            preview: { entry: { source: code }, inputs: [] },
-        };
+        stylesheet = reviewedFile(path, before, code);
     }
 
     const files = [];
@@ -404,13 +429,16 @@ export async function reviewChanges(
         }
     }
 
-    const patch = files.map((file) => file.patch).join('') + (stylesheet?.patch ?? '');
+    const patch = [...files, ...texts, ...(stylesheet ? [stylesheet] : [])]
+        .map((file) => file.patch)
+        .join('');
     const fingerprint = hash(
         JSON.stringify([
             project.id,
             patch,
             proposals.map((proposal) => proposal.version),
             stylesheet?.originalVersion,
+            texts.map((file) => file.originalVersion),
             files.map((file) => [
                 file.path,
                 file.preview.version,
@@ -421,5 +449,5 @@ export async function reviewChanges(
         ]),
     );
 
-    return { files, patch, fingerprint, stylesheet };
+    return { files, patch, fingerprint, stylesheet, texts };
 }

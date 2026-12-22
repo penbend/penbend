@@ -16,7 +16,7 @@ import {
     viteProject,
 } from '../frameworks/shared/vite.ts';
 import { applyChanges, pendingChanges, resolveChanges } from './changeRecovery.ts';
-import { reviewChanges } from './changeSet.ts';
+import { reviewChanges, type ReviewedChanges } from './changeSet.ts';
 import { buildImpact } from './impact.ts';
 import {
     createFiles,
@@ -235,12 +235,16 @@ try {
                 throw new Error('Unknown preview action.');
         }
 
-        if ('stylesheet' in result && result.stylesheet) {
-            const { path, patch } = result.stylesheet;
-            respond({ ...result, stylesheet: { path, patch }, writable: canWrite() });
-        } else {
-            respond({ ...result, writable: canWrite() });
-        }
+        // The client needs only the patch of a file without a preview.
+        const { stylesheet, texts } = result as Partial<ReviewedChanges>;
+        const [css, ...others] = [stylesheet, ...(texts ?? [])].map(
+            (file) => file && { path: file.path, patch: file.patch },
+        );
+        respond({
+            ...result,
+            ...(texts ? { stylesheet: css, texts: others } : {}),
+            writable: canWrite(),
+        });
     }
 } catch (error) {
     respond({

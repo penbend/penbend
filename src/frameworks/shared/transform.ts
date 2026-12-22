@@ -7,9 +7,11 @@ import { instrumentEntry } from '../vue/instrument.ts';
 import { promoteDefaults } from '../vue/props.ts';
 import { type EntrySource, type Site, targets } from './nested.ts';
 import { destinations, duplicateId, type Step, tags } from './structure.ts';
+import { markupText } from './texts.ts';
 
 import type { PropSchema } from '../../core/propShape.ts';
 import type { ComponentImports } from './componentImports.ts';
+import type { Instrumented } from './textPlaces.ts';
 
 function transform(
     entry: EntrySource,
@@ -223,23 +225,15 @@ function transform(
             }
 
             if (step.slotKey !== undefined) {
-                let slot;
+                const slot = typeof step.slotKey === 'string' && markupText(selected, step.slotKey);
 
-                if (step.slotKey === '$text') {
-                    slot = selected.slotText;
-                } else if (typeof step.slotKey === 'string' && step.slotKey.startsWith('$slot-')) {
-                    slot = selected.namedTexts?.[step.slotKey.slice(6)];
-                } else {
-                    slot = undefined;
-                }
-
-                if (slot?.kind !== 'literal' || typeof step.beforeLabel !== 'boolean') {
+                if (! slot || typeof step.beforeLabel !== 'boolean') {
                     throw new Error('Choose a static slot label.');
                 }
 
                 let at = step.beforeLabel ? slot.start : slot.end;
 
-                if (selected.jsx?.textExpression) {
+                if (slot.quote) {
                     const open = source.lastIndexOf('{', slot.start);
                     const close = source.indexOf('}', slot.end);
 
@@ -247,8 +241,8 @@ function transform(
                         open < selected.insert ||
                         close < 0 ||
                         close >= end ||
-                        source.slice(open + 1, slot.start).trim() ||
-                        source.slice(slot.end, close).trim()
+                        source.slice(open + 1, slot.start - 1).trim() ||
+                        source.slice(slot.end + 1, close).trim()
                     ) {
                         throw new Error('Choose a simple text child.');
                     }
@@ -439,7 +433,7 @@ export function restructure(
     react = false,
     resolved?: ReadonlyMap<string, string>,
     schema?: PropSchema,
-): { entry: EntrySource; code: string; imports: Map<string, string> } {
+): Instrumented {
     if (! Array.isArray(steps) || ! steps.length || steps.length > 60) {
         throw new Error('Review up to 60 template operations at once.');
     }

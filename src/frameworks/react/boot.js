@@ -1,7 +1,7 @@
 // Bundled with the project's own React runtime. The instrumented JSX only
 // runs inside this frame and never changes the component files on disk.
 window.mountReact = function (Component, React, createRoot, fields, setup, path) {
-    window.startCanvas(({ canvasRef, fail, committed, pageLabels, projected, projectedLayers }) => {
+    window.startCanvas(({ canvasRef, fail, committed, projected, projectedLayers }) => {
         const { createElement: h, cloneElement } = React
         const container = document.getElementById('preview')
         const root = createRoot(container, { onUncaughtError: fail })
@@ -61,19 +61,14 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
         window.$canvasNode = (template, node, name, draft, key) => {
             const id = window.$canvasItem(template, key)
             const edits = draft.nested?.[template] ?? {}
-            const text = draft.texts?.[template]
             const props = {}
-            if (typeof text === 'string') props.children = text
             if (name) {
-                const child = cloneElement(node, { ...edits, ...props })
+                const child = cloneElement(node, edits)
                 const definitions = window.$canvasFields?.[template]
                 // Unresolved imports, e.g. third-party controls, may depend
                 // on their parent's ability to inspect their element type.
                 if (!Array.isArray(definitions)) return child
                 components.set(id, describe(name, definitions, child.props))
-                if (typeof child.props.children === 'string')
-                    pageLabels.set(id, new Map([['$text', child.props.children.trim()]]))
-                else pageLabels.delete(id)
                 return h(Site.Provider, { key: node.key ?? undefined, value: id }, child)
             }
             if (draft.classes?.[template] !== undefined) props.className = draft.classes[template]
@@ -139,7 +134,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
                 // A nested component may display the same label as the entry.
                 // Only use the entry's own outlets when locating editable text.
                 const matches = Array.from(refs)
-                    .filter(([id, el]) => !components.has(id) && el.getAttribute('data-canvas-prop') === 'children')
+                    .filter(([id, el]) => !components.has(id) && el.matches('[data-canvas-prop~=children]'))
                     .map(([, el]) => el)
                     .flatMap((el) => Array.from(el.childNodes))
                     .filter((node) => node.nodeType === Node.TEXT_NODE && node.data === text)

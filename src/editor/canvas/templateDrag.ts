@@ -1,5 +1,6 @@
 import { type EntrySource, type Site, targets } from '../../frameworks/shared/nested.ts';
 import { destinations, type Step } from '../../frameworks/shared/structure.ts';
+import { markupText } from '../../frameworks/shared/texts.ts';
 import { outletAt } from '../../frameworks/vue/slotOutlets.ts';
 
 import type { Box, Point } from '../../core/model';
@@ -140,7 +141,7 @@ export function dropTarget(
 
     if (typeof item !== 'string' && ! hit.element) {
         const label = box.texts?.find(
-            (textHit) => textHit.key.startsWith('$') && contains(textHit, point),
+            (textHit) => markupText(hit, textHit.key) && contains(textHit, point),
         );
         const deltaX = (point.x - box.x) / box.w;
         const deltaY = (point.y - box.y) / box.h;
@@ -151,20 +152,13 @@ export function dropTarget(
         const slotKey =
             label?.key ??
             (empty ? '$empty-' + empty : undefined) ??
-            (hit.slotText && point.x > box.x + box.w * 0.18 && point.x < box.x + box.w * 0.82
+            (markupText(hit) && point.x > box.x + box.w * 0.18 && point.x < box.x + box.w * 0.82
                 ? '$text'
                 : undefined);
 
         if (slotKey) {
-            let name;
-
-            if (slotKey === '$text') {
-                name = 'default';
-            } else if (slotKey.startsWith('$empty-')) {
-                name = slotKey.slice(7);
-            } else {
-                name = slotKey.slice(6);
-            }
+            const [part] = slotKey.split('.');
+            const name = part === '$text' ? 'default' : part.replace(/^\$(?:empty|slot)-/, '');
 
             const beforeLabel = point.x < (label ?? box).x + (label ?? box).w / 2;
             const target = { id: hit.id, placement: 'inside' as const, slotKey, beforeLabel };

@@ -2,19 +2,21 @@ import {
     type EntrySource,
     type NestedValues,
     patchEntry,
+    type SourceChange,
     targets,
 } from '../../frameworks/shared/nested';
-import { type Structure, templateDiff } from '../../frameworks/shared/structure';
+import { patchDiff, type Structure } from '../../frameworks/shared/structure';
 import { matchSites } from '../preview/componentUsage';
 import { keyFor, type Preview } from '../preview/session';
-import { buildVariant, type Proposal, reviewVite } from '../preview/vite';
+import { buildVariant, type ChangeInput, combineDrafts } from '../preview/vite';
 import { reconcile } from './reconcile';
 
 import type { Layer, Page } from '../../core/model';
 
 export interface UpdatedReview {
-    proposal: Proposal;
-    changes: ReturnType<typeof templateDiff>;
+    draft: ChangeInput;
+    fingerprint: string;
+    changes: SourceChange[];
     positions: Map<string, number>;
     doc: string;
 }
@@ -98,7 +100,7 @@ export async function reconcilePreview(
     const { edits, positions } = reconcile(entry, next, selected);
     checkOtherDrafts(page, layer, positions);
     const patch = patchEntry(next, edits);
-    const changes = structure ? templateDiff(latest.entry.source, patch.code) : patch.changes;
+    const changes = structure ? patchDiff(latest.entry.source, patch) : patch.changes;
 
     if (! changes.length) {
         throw new Error('These changes are already on disk.');
@@ -109,12 +111,14 @@ export async function reconcilePreview(
         version: latest.version,
         structure: structure && { ...structure, reviewed: draft.version },
     };
-    const visual = await reviewVite(latest, proposal, patch.code);
+    const change = { base: latest, proposal, expected: patch.code };
+    const review = await combineDrafts([change]);
 
     return {
         changes,
         positions,
-        doc: visual.doc,
-        proposal: { ...proposal, fingerprint: visual.fingerprint },
+        doc: review.files[0].doc,
+        draft: change,
+        fingerprint: review.fingerprint,
     };
 }

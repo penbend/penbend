@@ -43,7 +43,7 @@ for (const [framework, source] of [
                 y: index * 30,
                 id: button.id + '~s' + index,
                 label: value,
-                texts: [{ ...box, value, key: '$item' }],
+                texts: [{ ...box, value, original: value, key: '$text' }],
             })),
         ]);
         assert.equal(rows.length, 3);

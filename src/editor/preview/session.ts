@@ -113,6 +113,7 @@ export function readChildren(
             fields?: unknown;
             style?: Record<string, unknown>;
             label?: unknown;
+            fixedText?: unknown;
             texts?: unknown;
         }
     >();
@@ -181,6 +182,7 @@ export function readChildren(
                 : {}),
             parentId: parent?.id,
             level: parent ? parent.level + 1 : 0,
+            start: site.start,
             texts: readTextHits(site, hit.texts),
             x,
             y,
@@ -247,6 +249,7 @@ export function readChildren(
                 links: tokenLinks(site.element.style?.value ?? ''),
                 depth: site.element.depth,
                 label: typeof hit.label === 'string' ? hit.label.slice(0, 44) : '',
+                fixedText: hit.fixedText === true,
             };
         }
 

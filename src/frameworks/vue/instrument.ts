@@ -4,12 +4,28 @@ import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
 import { encode } from '../../core/encode.ts';
 import { type LiteralRange, literalValue } from '../shared/literal.ts';
 import { type EntrySource, type Site, targets } from '../shared/nested.ts';
-import { itemProperty, repetition, type Repetition } from '../shared/repetition.ts';
+import { repetition, type Repetition } from '../shared/repetition.ts';
 import { signature } from '../shared/signature.ts';
+import {
+    type Binding,
+    bindPattern,
+    type Instrumented,
+    literalPlaces,
+    readBindings,
+    type TextExpression,
+    textParts,
+} from '../shared/textPlaces.ts';
+import { addText, textPlace } from '../shared/texts.ts';
 import { slotOutlets } from './slotOutlets.ts';
 
 import type { ClassList, ElementClasses } from '../../core/utilities.ts';
-import type { ElementNode, TemplateChildNode } from '@vue/compiler-dom';
+import type { Expression } from '@babel/types';
+import type {
+    DirectiveNode,
+    ElementNode,
+    SimpleExpressionNode,
+    TemplateChildNode,
+} from '@vue/compiler-dom';
 
 function keyedLoop(node: ElementNode, expression: string): Repetition | undefined {
     const item = expression.match(
@@ -74,6 +90,40 @@ export function nativeSwitch(node: ElementNode): boolean {
     }
 }
 
+// Give a parsed part of the file the same positions as the file itself.
+function offsetAt(start: number): { startIndex: number; startLine: number; startColumn: number } {
+    return { startIndex: start, startLine: 1, startColumn: start };
+}
+
+function scriptString(value: string): string {
+    return JSON.stringify(value).replace(
+        /[<>&{}']/g,
+        (character) => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0'),
+    );
+}
+
+function inAttribute(text: string): string {
+    return encode(text).replaceAll('\'', '&#39;');
+}
+
+// Vue renders these elements once, so the canvas cannot follow them.
+function isFrozen(node: ElementNode): boolean {
+    // The Vue parser removes v-pre from the attribute list.
+    return (
+        /^<(?:[^>"']|"[^"]*"|'[^']*')*?\sv-pre(?=[\s/>])/.test(node.loc.source) ||
+        node.props.some(
+            (attribute) => attribute.type === 7 && ['once', 'memo'].includes(attribute.name),
+        )
+    );
+}
+
+function directive(node: ElementNode, name: string): DirectiveNode | undefined {
+    return node.props.find((prop): prop is DirectiveNode => prop.type === 7 && prop.name === name);
+}
+
+// These attributes show text. Other attributes only change how an element works.
+const textAttributes = new Set(['placeholder', 'title', 'alt', 'aria-label', 'label']);
+
 export function instrumentEntry(
     source: string,
     utilities?: (
@@ -85,18 +135,22 @@ export function instrumentEntry(
     identities?: { name: string; id: string }[],
     resolved?: ReadonlyMap<string, string>,
     definition = false,
-): { entry: EntrySource; code: string; imports: Map<string, string> } {
+): Instrumented {
     const entry: EntrySource = { source, sites: [], elements: [] };
     const imports = new Map(resolved);
+    const expressions: TextExpression[] = [];
+    const bindings: Binding[] = [];
+    const untouched = { entry, code: source, imports, expressions, bindings };
     const importedTags = new Set<string>();
     const { descriptor } = parse(source);
     const template = descriptor.template;
     const script = descriptor.scriptSetup;
 
-    if (! template?.ast || template.lang || /\$canvas(?:Ref|Root|Props|Class|Slot)/.test(source)) {
-        return { entry, code: source, imports };
+    if (! template?.ast || template.lang || /\$canvas(?:Ref|Root|Props|Class|Text)/.test(source)) {
+        return untouched;
     }
 
+    const markup = { start: template.loc.start.offset, end: template.loc.end.offset };
     const slots = slotOutlets(template.ast.children);
 
     if (Object.keys(slots).length) {
@@ -108,6 +162,7 @@ export function instrumentEntry(
     try {
         ast = babelParse(script?.content ?? '', {
             sourceType: 'module',
+            ...offsetAt(script?.loc.start.offset ?? 0),
             plugins:
                 script?.lang === 'ts'
                     ? ['typescript', 'decorators-legacy']
@@ -115,8 +170,10 @@ export function instrumentEntry(
         });
     } catch {
         // Nonstandard script syntax can still be handled by the project's Vite plugins.
-        return { entry, code: source, imports };
+        return untouched;
     }
+
+    bindings.push(...readBindings(ast.program.body));
 
     for (const stmt of ast.program.body) {
         if (stmt.type !== 'ImportDeclaration' || stmt.importKind === 'type') {
@@ -140,11 +197,11 @@ export function instrumentEntry(
 
     const version = signature(template.content + (script?.content ?? ''));
     // Let Vue distinguish a prop from a similarly named setup variable.
-    let bindings: ReturnType<typeof compileScript>['bindings'];
+    let kinds: ReturnType<typeof compileScript>['bindings'];
 
     if (script && template.content.includes('{{')) {
         try {
-            bindings = compileScript(descriptor, { id: 'canvas-text' }).bindings;
+            kinds = compileScript(descriptor, { id: 'canvas-text' }).bindings;
         } catch {
             /* Unknown bindings stay read-only. */
         }
@@ -178,98 +235,34 @@ export function instrumentEntry(
         }
     }
 
-    function textSource(
-        node: ElementNode,
-        slotContent = false,
-    ): NonNullable<Site['element']>['text'] {
-        if (
-            ['textarea', 'option', 'title', 'pre'].includes(node.tag) ||
-            node.props.some(
-                (attribute) =>
-                    attribute.type === 7 &&
-                    (['text', 'html', 'model'].includes(attribute.name) ||
-                        (attribute.name === 'bind' &&
-                            attribute.arg?.type === 4 &&
-                            ['textContent', 'innerHTML', 'text-content', 'inner-html'].includes(
-                                attribute.arg.content,
-                            ))),
-            )
-        ) {
-            return;
-        }
+    // Vue names the component's own props. A setup variable can have the same name.
+    function ownProp(expression: string): string | undefined {
+        const match = /^(?:([\w$]+)\.)?([a-zA-Z][\w]*)$/.exec(expression);
 
-        const parts = node.children.filter(
-            (child) => child.type === 5 || (child.type === 2 && child.content.trim()),
-        );
-
-        if (parts.length !== 1) {
-            return;
-        }
-
-        const part = parts[0];
-
-        if (
-            part.type === 2 &&
-            (slotContent || node.children.length === 1) &&
-            part.content.trim().length <= 2000
-        ) {
-            const raw = part.loc.source;
-            const start = part.loc.start.offset + raw.length - raw.trimStart().length;
-            const end = part.loc.end.offset - raw.length + raw.trimEnd().length;
-
-            return {
-                kind: 'literal',
-                start,
-                end,
-                value: part.content.trim(),
-                close: node.loc.end.offset,
-            };
-        }
-
-        if (part.type !== 5 || part.content.type !== 4 || ! bindings) {
-            return;
-        }
-
-        const match = /^(?:([\w$]+)\.)?([a-zA-Z][\w]*)$/.exec(part.content.content.trim());
-
-        if (! match) {
+        if (! match || ! kinds || (match[1] && ! propObjects.has(match[1]))) {
             return;
         }
 
         const [, owner, name] = match;
+        const key = ! owner && kinds[name] === 'props-aliased' ? kinds.__propsAliases?.[name] : name;
 
-        if (owner && ! propObjects.has(owner)) {
-            return;
-        }
-
-        const key =
-            ! owner && bindings[name] === 'props-aliased' ? bindings.__propsAliases?.[name] : name;
-
-        if (key && bindings[key] === 'props' && ! (key in Object.prototype)) {
-            return { kind: 'prop', key };
-        }
-
-        // A setup binding can supply a preview label without a writable source range.
-        if (
-            ! definition &&
-            ! slotContent &&
-            ! owner &&
-            node.children.length === 1 &&
-            ! loops.has(node.loc.start.offset) &&
-            typeof bindings[name] === 'string' &&
-            bindings[name].startsWith('setup-')
-        ) {
-            labelsByStart.set(node.loc.start.offset, {
-                start: part.content.loc.start.offset,
-                end: part.content.loc.end.offset,
-                value: name,
-            });
-        }
+        return key && kinds[key] === 'props' && ! (key in Object.prototype) ? key : undefined;
     }
 
     // Slot content belongs to this file but is projected by another component.
     // Separate counters preserve existing IDs outside slots on reconnect.
-    const counts = { leaf: 0, loop: 0, e: 0, c: 0, se: 0, sc: 0, re: 0, rc: 0, imported: 0 };
+    const counts = {
+        leaf: 0,
+        loop: 0,
+        svg: 0,
+        e: 0,
+        c: 0,
+        se: 0,
+        sc: 0,
+        re: 0,
+        rc: 0,
+        imported: 0,
+    };
     const existingRefs = new Set<number>();
 
     function nextId(key: keyof typeof counts): string {
@@ -279,7 +272,6 @@ export function instrumentEntry(
     const roots = template.ast.children.filter((node) => node.type === 1);
 
     const loops = new Map<number, Repetition>();
-    const labelsByStart = new Map<number, { start: number; end: number; value: string }>();
 
     // Assign existing site IDs before walking newly supported native switch children.
     const switchChildren: (() => void)[] = [];
@@ -295,25 +287,15 @@ export function instrumentEntry(
                 continue;
             }
 
-            // The Vue parser removes v-pre from the attribute list.
-            if (/^<(?:[^>"']|"[^"]*"|'[^']*')*?\sv-pre(?=[\s/>])/.test(node.loc.source)) {
+            if (isFrozen(node)) {
                 continue;
             }
 
-            if (
-                node.props.some(
-                    (attribute) =>
-                        attribute.type === 7 && ['once', 'memo'].includes(attribute.name),
-                )
-            ) {
-                continue;
-            }
-
-            const directive = node.props.find((prop) => prop.type === 7 && prop.name === 'for');
+            const list = directive(node, 'for');
             let loop = inherited;
 
-            if (directive?.type === 7) {
-                loop = keyedLoop(node, directive.exp?.loc.source ?? '');
+            if (list) {
+                loop = keyedLoop(node, list.exp?.loc.source ?? '');
 
                 if (inherited || ! loop) {
                     continue;
@@ -321,22 +303,7 @@ export function instrumentEntry(
             }
 
             if (loop) {
-                const offset = node.loc.start.offset;
-                loops.set(offset, loop);
-                const labels = node.children.filter((child) => child.type === 5);
-                const label = labels[0];
-
-                if (labels.length === 1 && label?.type === 5) {
-                    const value = label.content.loc.source.trim();
-
-                    if (itemProperty(loop.item, value)) {
-                        labelsByStart.set(offset, {
-                            start: label.content.loc.start.offset,
-                            end: label.content.loc.end.offset,
-                            value,
-                        });
-                    }
-                }
+                loops.set(node.loc.start.offset, loop);
             }
 
             // Vite previews can observe the vnode without taking over a static template ref.
@@ -387,6 +354,7 @@ export function instrumentEntry(
                     id: '',
                     line: node.loc.start.line,
                     start,
+                    end: node.loc.end.offset,
                     insert,
                     attrs: [],
                 };
@@ -541,52 +509,6 @@ export function instrumentEntry(
                         site.slotTemplates = slots;
                     }
 
-                    const text = textSource(node, true);
-
-                    if (text?.kind === 'literal') {
-                        site.slotText = text;
-                    }
-
-                    for (const child of node.children) {
-                        if (
-                            child.type !== 1 ||
-                            child.tag !== 'template' ||
-                            child.props.length !== 1
-                        ) {
-                            continue;
-                        }
-
-                        const directive = child.props[0];
-
-                        if (
-                            directive.type !== 7 ||
-                            directive.name !== 'slot' ||
-                            directive.exp ||
-                            directive.arg?.type !== 4 ||
-                            ! directive.arg.isStatic
-                        ) {
-                            continue;
-                        }
-
-                        const key = directive.arg.content;
-
-                        if (! /^[a-zA-Z][\w-]{0,80}$/.test(key) || key in Object.prototype) {
-                            continue;
-                        }
-
-                        const label = textSource(child, true);
-
-                        if (label?.kind !== 'literal') {
-                            continue;
-                        }
-
-                        if (key === 'default') {
-                            site.slotText = label;
-                        } else {
-                            (site.namedTexts ??= {})[key] = label;
-                        }
-                    }
-
                     entry.sites.push(site);
                 }
 
@@ -621,7 +543,7 @@ export function instrumentEntry(
                 wrapper ||
                 leaf ||
                 ((node.tagType === 0 || native) &&
-                    node.ns === 0 &&
+                    (node.ns === 0 || node.tag === 'svg') &&
                     /^[a-z][a-z0-9]*$/.test(node.tag) &&
                     ! ['script', 'style', 'template'].includes(node.tag))
             ) {
@@ -725,6 +647,8 @@ export function instrumentEntry(
                     if (leaf) {
                         // New imports must not renumber stored native or repeated edits.
                         id = nextId('leaf');
+                    } else if (node.tag === 'svg') {
+                        id = nextId('svg');
                     } else if (loop) {
                         id = nextId('loop');
                     } else if (hasRef) {
@@ -739,12 +663,13 @@ export function instrumentEntry(
                         ...(slot ? { slot } : {}),
                         line: node.loc.start.line,
                         start,
+                        end: node.loc.end.offset,
                         insert,
                         attrs: [],
                         element:
                             wrapper || leaf
                                 ? { depth, style, classes, forwarded: leaf ? 'leaf' : 'container' }
-                                : { depth, style, classes, text: textSource(node) },
+                                : { depth, style, classes },
                     });
                 }
             }
@@ -779,10 +704,6 @@ export function instrumentEntry(
     for (const site of ordered) {
         if (loops.has(site.start)) {
             site.repeated = true;
-        }
-
-        if (labelsByStart.has(site.start)) {
-            site.itemLabel = true;
         }
     }
 
@@ -896,54 +817,221 @@ export function instrumentEntry(
     const edits: { start: number; end: number; text: string }[] = [];
     const scope = definition ? signature(source) : '';
 
+    // A row reports its own key, so the same template can show a different text in each row.
+    function addressOf(site: Site): string {
+        const id = definition ? scope + ':' + ordered.indexOf(site) : site.id;
+        const loop = loops.get(site.start);
+
+        return loop ? `$canvasItem('${id}', ${loop.key})` : `'${id}'`;
+    }
+
+    // Read each expression on its own. The project's plugins can support more syntax.
+    function parseExpression(node: SimpleExpressionNode, suffix = ''): Expression | undefined {
+        const { start, end } = node.loc;
+
+        // An HTML entity in the expression changes the positions.
+        if (source.slice(start.offset, end.offset) !== node.content) {
+            return;
+        }
+
+        try {
+            const [statement] = babelParse('(' + node.content + ')' + suffix, {
+                plugins: ['typescript'],
+                ...offsetAt(start.offset - 1),
+            }).program.body;
+
+            return statement?.type === 'ExpressionStatement' ? statement.expression : undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
+    function addExpression(
+        site: Site,
+        prefix: string,
+        node: SimpleExpressionNode,
+        attribute = false,
+    ): void {
+        const { start, end } = node.loc;
+        const expression = parseExpression(node);
+        const parts = expression ? textParts(expression) : [undefined];
+
+        for (const part of parts) {
+            const fixed = part?.type === 'TemplateElement' && (part.value.cooked ?? '');
+
+            if (fixed !== false && ! fixed.trim()) {
+                continue;
+            }
+
+            const range = { start: part?.start ?? start.offset, end: part?.end ?? end.offset };
+            const text = addText(site, prefix, {
+                ...range,
+                prop: fixed ? undefined : ownProp(source.slice(range.start, range.end).trim()),
+                places: part ? literalPlaces(part, { code: source, markup }) : [],
+            });
+            const call = `$canvasText(${addressOf(site)}, '${text.key}', `;
+            const open = fixed ? '${' + call + scriptString(fixed) + ')}' : call;
+
+            if (part && ! text.prop && ! text.places.length) {
+                expressions.push({ text, node: part });
+            }
+
+            edits.push({
+                start: range.start,
+                end: fixed ? range.end : range.start,
+                text: attribute ? inAttribute(open) : open,
+            });
+
+            if (! fixed) {
+                edits.push({ start: range.end, end: range.end, text: ')' });
+            }
+        }
+    }
+
+    function addFixed(
+        site: Site,
+        prefix: string,
+        start: number,
+        end: number,
+        value: string,
+    ): string {
+        const place = textPlace(source, start, end, value);
+        const text = addText(site, prefix, { start: place.start, end: place.end, places: [place] });
+
+        return `$canvasText(${addressOf(site)}, '${text.key}', ${scriptString(value)})`;
+    }
+
+    function readAttributes(node: ElementNode, site: Site): void {
+        for (const attribute of node.props) {
+            if (attribute.type === 6) {
+                if (site.element && textAttributes.has(attribute.name) && attribute.value) {
+                    const { start, end } = attribute.value.loc;
+                    const quoted = /^["']/.test(attribute.value.loc.source) ? 1 : 0;
+                    const value = attribute.value.content;
+
+                    if (value.trim()) {
+                        const call = addFixed(
+                            site,
+                            '$attr-' + attribute.name,
+                            start.offset + quoted,
+                            end.offset - quoted,
+                            value,
+                        );
+                        edits.push({
+                            start: attribute.loc.start.offset,
+                            end: attribute.loc.end.offset,
+                            text: ':' + attribute.name + '="' + inAttribute(call) + '"',
+                        });
+                    }
+                }
+
+                continue;
+            }
+
+            if (attribute.exp?.type !== 4) {
+                continue;
+            }
+
+            if (['text', 'html'].includes(attribute.name)) {
+                addExpression(site, '$text', attribute.exp, true);
+            } else if (
+                attribute.name === 'bind' &&
+                attribute.arg?.type === 4 &&
+                attribute.arg.isStatic
+            ) {
+                const name = attribute.arg.content;
+                const shows = site.element
+                    ? textAttributes.has(name)
+                    : site.attrs.some((item) => item.key === camel(name) && item.locked);
+
+                if (shows) {
+                    const key = '$attr-' + (site.element ? name : camel(name));
+                    addExpression(site, key, attribute.exp, true);
+                }
+            }
+        }
+    }
+
+    // A text belongs to the nearest layer around it. Library components and SVG
+    // are not layers, but their texts are still visible.
+    function readTexts(nodes: TemplateChildNode[], owner?: Site, prefix = '$text'): void {
+        for (const node of nodes) {
+            if (node.type === 2 && owner && node.content.trim()) {
+                const { start, end } = node.loc;
+                const call = addFixed(owner, prefix, start.offset, end.offset, node.content);
+                edits.push({
+                    start: start.offset,
+                    end: end.offset,
+                    text: '{{ ' + call + ' }}',
+                });
+            }
+
+            if (node.type === 5 && owner && node.content.type === 4) {
+                addExpression(owner, prefix, node.content);
+            }
+
+            if (node.type !== 1 || ['script', 'style'].includes(node.tag) || isFrozen(node)) {
+                continue;
+            }
+
+            const site = byStart.get(node.loc.start.offset);
+            const slot = directive(node, 'slot');
+
+            bindings.push(...aliases(node));
+
+            if (site) {
+                readAttributes(node, site);
+            }
+
+            let key = site ? '$text' : prefix;
+
+            if (! site && slot?.arg?.type === 4 && slot.arg.isStatic) {
+                key = slot.arg.content === 'default' ? '$text' : '$slot-' + slot.arg.content;
+            }
+
+            readTexts(node.children, site ?? owner, key);
+        }
+    }
+
+    // The names that v-for and v-slot add inside an element.
+    function aliases(node: ElementNode): Binding[] {
+        const range = { start: node.loc.start.offset, end: node.loc.end.offset };
+        const loop = directive(node, 'for')?.forParseResult;
+        const list = loop?.source.type === 4 ? parseExpression(loop.source) : undefined;
+        const names = [
+            { alias: loop?.value, value: { node: list, keys: ['*'] } },
+            { alias: loop?.key },
+            { alias: loop?.index },
+            { alias: directive(node, 'slot')?.exp },
+        ];
+
+        return names.flatMap(({ alias, value }) => {
+            const pattern = alias?.type === 4 ? parseExpression(alias, ' => 0') : undefined;
+
+            return pattern?.type === 'ArrowFunctionExpression'
+                ? pattern.params.flatMap((param) => bindPattern(param, range, value))
+                : [];
+        });
+    }
+
+    readTexts(template.ast.children);
+
     for (let index = ordered.length - 1; index >= 0; index--) {
-        const { start, insert, id, element, slotText: plain, namedTexts } = ordered[index];
-        const loop = loops.get(start);
+        const { start, insert, id, element, texts } = ordered[index];
+        const address = addressOf(ordered[index]);
 
         if (definition) {
             // Observe the actual vnode without taking over refs or passing extra props to controls.
-            const marker = scope + ':' + index;
-            const key = loop ? `$canvasItem('${marker}', ${loop.key})` : `'${marker}'`;
-            const track = `$canvasMark($event, ${key})`;
+            const track = `$canvasMark($event, ${address})`;
+            const props = element && texts?.flatMap((text) => text.prop ?? []);
             let text = ` @vue:mounted="${track}" @vue:updated="${track}"`;
 
-            if (element?.text?.kind === 'prop') {
-                text += ' data-canvas-prop="' + element.text.key + '"';
+            if (props?.length) {
+                text += ' data-canvas-prop="' + props.join(' ') + '"';
             }
 
             edits.push({ start: insert, end: insert, text });
             continue;
-        }
-
-        const labels = Object.entries(namedTexts ?? {}).map(([name, label]) => ({ name, label }));
-
-        if (plain) {
-            labels.push({ name: 'default', label: plain });
-        }
-
-        for (const { name, label: slotText } of labels) {
-            // Keep the text node and the original slot layout. No wrapper enters the component.
-            const fallback = JSON.stringify(slotText.value).replace(
-                /[<>&{}]/g,
-                (character) => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0'),
-            );
-            const key = name === 'default' ? id : id + ':' + name;
-            edits.push({
-                start: slotText.start,
-                end: slotText.end,
-                text: '{{ $canvasSlot(\'' + key + '\', ' + fallback + ') }}',
-            });
-        }
-
-        const address = loop ? `$canvasItem('${id}', ${loop.key})` : `'${id}'`;
-        const itemLabel = labelsByStart.get(start);
-
-        if (itemLabel) {
-            edits.push({
-                start: itemLabel.start,
-                end: itemLabel.end,
-                text: `$canvasLabel(${address}, ${itemLabel.value})`,
-            });
         }
 
         let reference = existingRefs.has(start)
@@ -977,7 +1065,7 @@ export function instrumentEntry(
         code = code.slice(0, edit.start) + edit.text + code.slice(edit.end);
     }
 
-    return { entry, code, imports };
+    return { entry, code, imports, expressions, bindings, markup };
 }
 
 // Only direct imports need text hit areas. Their props still belong to the
@@ -991,15 +1079,11 @@ export function markPropText(source: string): string {
     let code = source;
 
     for (const site of entry.elements.reverse()) {
-        const text = site.element?.text;
+        const props = site.texts?.flatMap((text) => text.prop ?? []);
 
-        if (text?.kind === 'prop') {
-            code =
-                code.slice(0, site.insert) +
-                ' data-canvas-prop="' +
-                text.key +
-                '"' +
-                code.slice(site.insert);
+        if (props?.length) {
+            const marker = ' data-canvas-prop="' + props.join(' ') + '"';
+            code = code.slice(0, site.insert) + marker + code.slice(site.insert);
         }
     }
 

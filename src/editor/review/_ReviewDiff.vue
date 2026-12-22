@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { templateDiff } from '../../frameworks/shared/structure';
+import type { SourceChange } from '../../frameworks/shared/nested';
 
-defineProps<{ changes: ReturnType<typeof templateDiff> }>();
+defineProps<{ changes: SourceChange[] }>();
 </script>
 <template>
   <div
@@ -10,7 +10,7 @@ defineProps<{ changes: ReturnType<typeof templateDiff> }>();
     class="diff my-3"
   >
     <div class="muted">
-      {{ $t('line2') }} {{ change.line }}
+      {{ change.path }} {{ $t('line2') }} {{ change.line }}
     </div>
     <pre
       v-if="change.before"

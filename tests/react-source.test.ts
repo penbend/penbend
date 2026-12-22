@@ -39,10 +39,10 @@ test('React reads aliased props and children only on the requested export', () =
     assert.equal(both.match(/window\.\$canvasRoot/g)?.length, 2);
     assert.match(
         both,
-        /<p data-canvas-scope="[a-z0-9]+:0" data-canvas-prop="label">\{props\.label\}<\/p>/,
+        /<p data-canvas-scope="[a-z0-9]+:0" data-canvas-prop="label">\{window\.\$canvasText\([^{}]+props\.label\)\}<\/p>/,
     );
     const { entry } = instrumentReact(source);
-    assert.deepEqual(entry.elements[0].element?.text, { kind: 'prop', key: 'label' });
+    assert.equal(entry.elements[0].texts?.[0].prop, 'label');
     assert.equal(entry.slots, undefined);
     assert.ok(! entry.elements[0].tree?.duplicateBlocked);
     const projected = instrumentReact(
@@ -174,7 +174,10 @@ test('dynamic bindings and repeated expressions cannot be replaced by source edi
         targets(entry).map((site) => site.name),
         ['span', 'p'],
     );
-    assert.ok(code.includes('list.map(item => <i>{item}</i>)'));
+    assert.match(
+        code,
+        /list\.map\(item => <i>\{window\.\$canvasText\([^{}]+ item, [^{}]+\)\}<\/i>\)/,
+    );
 
     for (const site of targets(entry)) {
         assert.throws(() => patchEntry(entry, { [site.id]: { $text: 'No' } }), /Unsupported text/);
@@ -192,7 +195,7 @@ test('React resolves local FC annotations, PropsWithChildren, memo and forwardRe
     `;
     const { entry } = instrumentReact(source);
     assert.deepEqual(entry.slots, { default: '' });
-    assert.deepEqual(entry.elements[1].element?.text, { kind: 'prop', key: 'label' });
+    assert.equal(entry.elements[1].texts?.[0].prop, 'label');
     assert.deepEqual(
         reactComponent(source)?.fields.map((field) => field.key),
         ['label', 'selected'],

@@ -3,7 +3,7 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 
 import { isReact } from '../adapter.ts';
-import { canIndex, canPreview, type Entry, indexable, inspectFile } from './scan.ts';
+import { canIndex, canPreview, type Entry, holdsText, indexable, inspectFile } from './scan.ts';
 
 export function hash(text: string): string {
     return createHash('sha256').update(text).digest('hex');
@@ -27,8 +27,12 @@ export interface Project {
 
 export { indexable };
 
-async function checkedFile(root: string, path: string): Promise<{ file: string; size: number }> {
-    if (! indexable(path) || path.includes('\\') || /[?#\0]/.test(path)) {
+async function checkedFile(
+    root: string,
+    path: string,
+    allowed = indexable,
+): Promise<{ file: string; size: number }> {
+    if (! allowed(path) || path.includes('\\') || /[?#\0]/.test(path)) {
         throw new Error('Invalid project path.');
     }
 
@@ -46,6 +50,11 @@ export { fileAt as previewFile };
 
 export async function fileAt(root: string, path: string): Promise<string> {
     return (await checkedFile(root, path)).file;
+}
+
+// A script or language file that holds the text of a component.
+export async function textFile(root: string, path: string): Promise<string> {
+    return (await checkedFile(root, path, holdsText)).file;
 }
 
 // Links are granted by the host connection. Never derive roots from imports or preview requests.

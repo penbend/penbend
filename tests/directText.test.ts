@@ -29,15 +29,23 @@ const label='Read only'
         <span v-for="item in []">Loop</span>
     </main>
 </template>`;
-test('only literal text and direct prop bindings get editing targets', () => {
+test('texts belong to their layer, and only a fixed text can change the code', () => {
     const entry = instrumentEntry(source).entry;
-    const [main, literal, heading, icon, variable, computed, mixed, controlled] = entry.elements;
-    assert.equal(literal.element?.text?.kind, 'literal');
-    assert.deepEqual(heading.element?.text, { kind: 'prop', key: 'heading' });
-    assert.deepEqual(icon.element?.text, heading.element?.text);
+    const [main, literal, heading, icon, , variable, computed, mixed, controlled] = entry.elements;
+    assert.equal(literal.texts?.[0].places[0].value, 'Hello & welcome');
+    assert.equal(heading.texts?.[0].prop, 'heading');
+    assert.equal(icon.texts?.[0].prop, 'heading');
+    assert.deepEqual(
+        mixed.texts?.map((text) => [text.key, text.prop, text.places[0]?.value]),
+        [
+            ['$text', 'minutes', undefined],
+            ['$text.1', undefined, 'minutes'],
+        ],
+    );
+    // The loop has no key, so its text belongs to the layer around it.
+    assert.equal(main.texts?.[0].places[0].value, 'Loop');
 
-    for (const site of [main, variable, computed, mixed, controlled]) {
-        assert.equal(site.element?.text, undefined);
+    for (const site of [variable, computed, mixed, controlled]) {
         assert.throws(() => patchEntry(entry, { [site.id]: { $text: 'Bad' } }), /text/i);
     }
 
@@ -61,7 +69,7 @@ test('literal edits are plain text and coexist with tag edits in review', () => 
     assert.match(patch.changes[0].after, /Hi &lt;Vue&gt;/);
     const preview = previewEdits(entry, values);
     assert.deepEqual(preview.nested[id], { color: '#123456' });
-    assert.equal(preview.texts[id], text);
+    assert.deepEqual(preview.texts[id], { $text: { 'Hello & welcome': text } });
 
     for (const invalid of ['', '  ', 'multi\nline', 42, 'x'.repeat(2001)]) {
         assert.throws(() => patchEntry(entry, { [id]: { $text: invalid } }), /text/i);
@@ -71,13 +79,15 @@ test('prop text edits follow the instance and protect code-owned bindings', () =
     const entry = instrumentEntry(source).entry;
     const id = entry.elements[2].id;
     const rect = { x: 10, y: 15, w: 120, h: 24 };
-    const [heading] = readChildren(entry, [{ id, ...rect, texts: [{ ...rect, value: 'Sunday' }] }]);
+    const [heading] = readChildren(entry, [
+        { id, ...rect, texts: [{ ...rect, key: '$text', value: 'Sunday', original: 'Sunday' }] },
+    ]);
     const instance = { path: 'Page.vue', values: {} };
     const target = textTarget(heading, heading.texts[0], [
         { key: 'heading', kind: 'string', required: false },
     ])!;
     assert.deepEqual(editText(instance, target, 'Monday').values, { heading: 'Monday' });
-    assert.equal(textTarget(heading, heading.texts[0], []), undefined);
+    assert.equal(textTarget(heading, heading.texts[0], [])?.scope, 'item');
     const parent = instrumentEntry(
         '<script setup>import Card from \'./Card.vue\'</script><template><main><Card/><Card :title="label"/></main></template>',
     ).entry;
@@ -163,6 +173,7 @@ test('the preview can update only its active text session and outside clicks fin
         scope: 'slot',
         id: 'layer1',
         key: 'default',
+        field: 'default',
         value: 'Old',
         x: 10,
         y: 12,

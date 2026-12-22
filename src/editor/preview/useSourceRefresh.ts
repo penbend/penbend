@@ -1,6 +1,8 @@
 import { onScopeDispose } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { moveItemLabels } from '../../core/instanceChanges';
+import { match } from './componentUsage';
 import { activate, keyFor, type Preview, previews, restorePaused, sourceChanges } from './session';
 import { renderVite, sourceRevisions } from './vite';
 
@@ -104,6 +106,12 @@ export function useSourceRefresh(layers: () => Layer[], toast: (message: string)
                 sourceChanges.set(key, { base, files, revision });
 
                 return;
+            }
+
+            for (const { source } of layers()) {
+                if (source && keyFor(source) === key) {
+                    moveItemLabels(source, (id) => match(base.entry!, next.entry!, id));
+                }
             }
 
             activate(next);

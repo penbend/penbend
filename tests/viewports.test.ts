@@ -101,6 +101,16 @@ test('nesting a linked view makes it independent and a reviewed edit clears only
     assert.equal(fork.source!.nested![after.elements[0].id].$text, 'World');
 });
 
+test('a text that is only in the design follows its layer to the next revision', () => {
+    const { page, layer } = setup();
+    const before = instrumentEntry('<template><p>Hello</p><b>{{ now() }}</b></template>').entry;
+    const after = instrumentEntry('<template><p>World</p><b>{{ now() }}</b></template>').entry;
+    const [was, is] = [before, after].map((entry) => entry.elements[1].id);
+    layer.source!.itemLabels = { [was]: 'Noon', [was + '~row_2~/$text.1']: 'Later' };
+    rebaseDrafts(page, layer.id, {}, before, after);
+    assert.deepEqual(layer.source!.itemLabels, { [is]: 'Noon', [is + '~row_2~/$text.1']: 'Later' });
+});
+
 test('switching one draft between a single width and All sizes preserves the source and other pages', () => {
     const { page, layer } = setup();
     const other = add(page, 'vue', 1800, 20);

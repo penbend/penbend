@@ -13,7 +13,6 @@ interface Range {
 export interface JSXSite {
     openingEnd: number;
     literals?: Record<string, 'string' | 'boolean' | 'number'>;
-    textExpression?: boolean;
     style?: { insert: number; members: Record<string, Range> };
 }
 

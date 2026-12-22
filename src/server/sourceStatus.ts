@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 
-import { canPreview } from '../frameworks/shared/scan.ts';
+import { canPreview, holdsText } from '../frameworks/shared/scan.ts';
 import { sourceDigest } from '../frameworks/shared/vite.ts';
 
 import type { Project } from '../frameworks/shared/project.ts';
@@ -19,7 +19,7 @@ export async function sourceStatus(project: Project, paths: string[]): Promise<(
             typeof path !== 'string' ||
             path.length > 512 ||
             /[\\?#\0]/.test(path) ||
-            (! canPreview(path) && path !== basename(project.config))
+            ! (canPreview(path) || holdsText(path) || path === basename(project.config))
         ) {
             throw new Error('Invalid preview source.');
         }

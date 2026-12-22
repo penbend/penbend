@@ -32,7 +32,7 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
         }
         return fields
     }
-    window.startCanvas(({ canvasRef, fail, committed, pageLabels, projected, projectedLayers }) => {
+    window.startCanvas(({ canvasRef, fail, committed, projected, projectedLayers }) => {
         const style = document.createElement('style')
         style.textContent = css
         document.head.append(style)
@@ -72,9 +72,7 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
         }
         const nested = Vue.shallowRef({})
         const classes = Vue.shallowRef({})
-        let texts = {}
-        const slotTexts = Vue.shallowRef({})
-        const itemLabels = Vue.shallowRef({})
+        const draft = Vue.shallowRef({})
         // Track the actual text VNodes supplied by this instance. Matching by label
         // alone would confuse equal text in two different slots.
         let suppliedSlots = {}
@@ -115,7 +113,6 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
                 ]),
             )
         }
-        const originals = new WeakMap()
         let current
         return {
             fields: describe(component.props, undefined, component.__name),
@@ -127,31 +124,13 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
                 if (vm instanceof Element || nodeOf(vm).getAttribute('data-canvas-root') === id) return
                 return describe(vm.$options.props, vm.$props, vm.$options.__name)
             },
-            beforeMeasure(refs) {
-                // Update literal text before measuring any of the affected layers.
-                for (const [id, el] of refs) {
-                    if (!(el instanceof HTMLElement)) continue
-                    const node = el.firstChild
-                    if (node?.nodeType === Node.TEXT_NODE && !node.nextSibling) {
-                        if (Object.hasOwn(texts, id)) {
-                            if (!originals.has(node)) originals.set(node, node.data)
-                            if (node.data !== texts[id]) node.data = texts[id]
-                        } else if (originals.has(node)) {
-                            node.data = originals.get(node)
-                            originals.delete(node)
-                        }
-                    }
-                }
-            },
             update(data) {
                 slotLayers = data.slotLayers ?? []
                 suppliedSlots = { ...data.slots }
                 const next = data.values
                 nested.value = data.nested || {}
                 classes.value = data.classes || {}
-                texts = data.texts || {}
-                slotTexts.value = texts
-                itemLabels.value = data.itemLabels ?? {}
+                draft.value = { texts: data.texts, itemLabels: data.itemLabels }
                 if (current) {
                     current.value = next
                     Vue.nextTick(committed)
@@ -162,16 +141,9 @@ window.mountPreview = function mountPreview(load, css, setup, path) {
                 const render = () => Vue.h(component, { ...current.value }, renderSlots())
                 const app = Vue.createApp({ render: () => (context.wrap ? context.wrap(render) : render()) })
                 app.config.globalProperties.$canvasProps = (id) => nested.value[id] || {}
-                app.config.globalProperties.$canvasSlot = (address, original) => {
-                    const [id, name] = address.split(':')
-                    const value = slotTexts.value[address] ?? original
-                    if (!pageLabels.has(id)) pageLabels.set(id, new Map())
-                    pageLabels.get(id).set(name ? '$slot-' + name : '$text', value)
-                    return value
-                }
                 app.config.globalProperties.$canvasItem = window.$canvasItem
-                app.config.globalProperties.$canvasLabel = (id, value) =>
-                    window.$canvasLabel(id, value, itemLabels.value)
+                app.config.globalProperties.$canvasText = (id, key, value) =>
+                    window.$canvasText(id, key, value, draft.value)
                 app.config.globalProperties.$canvasRef = canvasRef
                 app.config.globalProperties.$canvasMark = mark
                 // Functional components can return a DOM node directly, including SVG.

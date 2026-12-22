@@ -73,7 +73,7 @@ Open **…** in the sidebar header for the selected component’s source, CSS, b
 Use a React Vite project with React 18 or 19 and React DOM installed. Penbend uses the project's JSX transform and runtime. It recognizes `.jsx` and `.tsx` files with a default export or a single named component export. Files in pages and views folders appear as pages. For components, edit string, number and boolean props inferred from literal destructuring defaults, inline TypeScript props or local prop interfaces and type literals. MCP can also inspect and insert these entries.
 
 1. Insert a page. Double-click to step into its layers or Cmd/Ctrl-click a nested component. Change a prop in the inspector to update that usage. Top-level instance overrides stay in the design.
-2. Edit literal text and React children, change inline CSS or static Tailwind classes, or reorganize supported JSX layers. Use **Edit component** for a shared component. Explicit props on a caller still override shared defaults.
+2. Double-click text to edit it. Penbend saves the change in the component, variable or language file that holds it, and marks text without a fixed place as **Not saved to code**. Change inline CSS or static Tailwind classes, or reorganize supported JSX layers. Use **Edit component** for a shared component. Explicit props on a caller still override shared defaults.
 3. Choose **Review** for a visual review and a downloadable patch. A writable connection also offers **Apply** and a confirmation step. If a reviewed file changes on disk, review it again.
 4. Create pages and components from **New React files** in the project menu. Use existing Pages or Views and Components folders. Export a canvas or frame to JSX or TSX, or call the MCP tool `export_react`.
 

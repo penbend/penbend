@@ -19,14 +19,22 @@ window.startCanvas = function startCanvas(createRenderer) {
             const prefix = typeof key === 'number' ? 'n' : 's'
             return id + '~' + prefix + encodeURIComponent(String(key).toWellFormed())
         }
-        // A binding can also render a number or a component. Only offer text editing for strings.
-        const stringLabels = new Set()
-        window.$canvasLabel = (id, value, labels) => {
-            if (!id.includes('~')) {
-                if (typeof value === 'string') stringLabels.add(id)
-                else stringLabels.delete(id)
-            }
-            return typeof value === 'string' ? labels?.[id] ?? value : value
+        // Every part of a visible text passes here. Remember what the canvas shows
+        // for it and the original text, which leads to its place in the code.
+        const texts = new Map()
+        window.$canvasText = (id, key, value, draft) => {
+            if (typeof value !== 'string' && typeof value !== 'number') return value
+            const original = String(value).trim()
+            if (!original) return value
+            const label = draft?.itemLabels?.[key === '$text' ? id : id + '~/' + key]
+            const shown = label ?? draft?.texts?.[id.split('~', 1)[0]]?.[key]?.[original] ?? original
+            if (!texts.has(id)) texts.set(id, new Map())
+            const parts = texts.get(id)
+            if (!parts.has(key)) parts.set(key, new Map())
+            // Keep the latest text last.
+            parts.get(key).delete(shown)
+            parts.get(key).set(shown, original)
+            return shown === original ? value : String(value).replace(original, () => shown)
         }
         function computedStyle(s) {
             const values = {}
@@ -342,22 +350,73 @@ window.startCanvas = function startCanvas(createRenderer) {
                 return parseFloat(raw) * parseFloat(getComputedStyle(document.documentElement).fontSize)
         }
         const callbacks = new Map()
-        const pageLabels = new Map()
-        // Locate a caller-supplied label in the rendered child, even when a
-        // design system wraps it. Ambiguous text stays editable in the inspector.
-        function labelNode(el, id, key) {
-            const labels = pageLabels.get(id)
-            const value = labels?.get(key)
-            if (!value || [...labels.values()].filter((v) => v === value).length !== 1) return
-            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
-            let match
-            while (walker.nextNode()) {
-                const n = walker.currentNode
-                if (n.data.trim() !== value) continue
-                if (match) return
-                match = n
+        // Vue joins neighboring texts in one node and React keeps them apart. An
+        // element ends the line, and a text inside another layer belongs to that layer.
+        function textLines(root, layers) {
+            const lines = []
+            let line
+            function visit(node) {
+                for (const child of node.childNodes) {
+                    if (child.nodeType === Node.TEXT_NODE) {
+                        if (!line) lines.push((line = { nodes: [], data: '' }))
+                        line.nodes.push(child)
+                        line.data += child.data
+                        continue
+                    }
+                    line = undefined
+                    if (child instanceof Element && !layers.has(child)) visit(child)
+                    line = undefined
+                }
             }
-            return match
+            visit(root)
+            return lines.filter((line) => line.data.trim())
+        }
+        // Find each series of parts that makes the complete line.
+        function matchLine(data, parts, at = 0, index = 0) {
+            while (at < data.length && /\s/.test(data[at])) at++
+            if (at === data.length) return [[]]
+            return parts.slice(index).flatMap(([key, values], skipped) =>
+                [...values].flatMap(([shown, original]) =>
+                    data.startsWith(shown, at)
+                        ? matchLine(data, parts, at + shown.length, index + skipped + 1).map(
+                              (rest) => [{ key, original, start: at, end: at + shown.length }, ...rest],
+                          )
+                        : [],
+                ),
+            )
+        }
+        function textParts(id, el, layers) {
+            const parts = [...(texts.get(id) ?? [])]
+            if (!parts.length) return []
+            const content = parts.filter(([key]) => !key.startsWith('$attr-'))
+            const attributes = parts.filter(([key]) => key.startsWith('$attr-'))
+            const lines = textLines(el, layers)
+            const found = lines.flatMap((line) => {
+                const props = line.nodes[0].parentElement.getAttribute('data-canvas-prop')?.split(' ') ?? []
+                const supplied = attributes.flatMap((part) => matchLine(line.data, [part]))
+                const own = supplied.filter(([part]) => props.includes(part.key.slice(6)))
+                const matches = own.length ? own : [...matchLine(line.data, content), ...supplied]
+                // The same text can occur more than once. Its order then leads to the part.
+                const same = lines.filter((other) => other.data.trim() === line.data.trim())
+                const ordered = !supplied.length && matches.length === same.length
+                const match = matches.length === 1 ? matches[0] : ordered && matches[same.indexOf(line)]
+                return (match || []).map((part) => ({ ...part, ...nodeAt(line, part) }))
+            })
+            // An attribute has no text node. The sidebar can still change it.
+            for (const [key, values] of attributes) {
+                if (found.some((part) => part.key === key)) continue
+                const [shown, original] = [...values].at(-1)
+                const input = key === '$attr-placeholder' && el.matches(':placeholder-shown:enabled')
+                found.push({ key, original, shown, input: input ? el : undefined, hidden: !input })
+            }
+            return found
+        }
+        function nodeAt({ nodes }, { start, end }) {
+            for (const node of nodes) {
+                if (start < node.length) return { node, start, end }
+                start -= node.length
+                end -= node.length
+            }
         }
         const projected = new Map()
         // The sandbox lays out a measured box for each canvas layer. The editor
@@ -456,15 +515,19 @@ window.startCanvas = function startCanvas(createRenderer) {
                 (n) => n.nodeType === Node.TEXT_NODE && n.data.trim(),
             )
             if (nodes.length !== 1) return []
-            return textBounds(nodes[0], key)
+            return textBounds({ key, node: nodes[0] }, el)
         }
-        function textBounds(node, key) {
-            const el = node.parentElement
-            if (!el || getComputedStyle(el).visibility !== 'visible') return []
+        function textBounds({ key, node, start = 0, end = node?.length, original, shown, hidden }, owner) {
+            const el = node?.parentElement ?? owner
+            if (getComputedStyle(el).visibility !== 'visible') return []
             const range = document.createRange()
-            range.selectNodeContents(node)
-            const { x, y, width: w, height: h } = range.getBoundingClientRect()
+            if (node) {
+                range.setStart(node, start)
+                range.setEnd(node, end)
+            }
+            const { x, y, width: w, height: h } = (node ? range : el).getBoundingClientRect()
             const s = getComputedStyle(el)
+            const value = shown ?? node.data.slice(start, end).trim()
             return [
                 {
                     x,
@@ -472,66 +535,81 @@ window.startCanvas = function startCanvas(createRenderer) {
                     w,
                     h,
                     key,
-                    value: node.data.trim(),
+                    value,
+                    original: original ?? value,
+                    hidden: hidden || !w || !h,
                     size: parseFloat(s.fontSize),
                     weight: parseInt(s.fontWeight),
                 },
             ]
         }
-        // Replace just the text node for the duration of a gesture. Its parent
+        // Replace just the text for the duration of a gesture. Its parent
         // still lays out the text, icons and other siblings using the project's CSS.
-        function textNode(target) {
-            if (target.scope === 'slot') return projected.get(target.key)?.el
+        function textPart(target) {
+            if (target.scope === 'slot') return { node: projected.get(target.key)?.el }
             const el = nodeOf(activeRefs().get(target.id))
             if (!(el instanceof Element)) return
-            if (target.scope === 'literal' && pageLabels.has(target.id))
-                return labelNode(el, target.id, target.key)
-            const labels =
-                target.scope === 'nested'
-                    ? [el, ...el.querySelectorAll('[data-canvas-prop]')].filter(
-                          (n) => n.getAttribute('data-canvas-prop') === target.key,
-                      )
-                    : [el]
-            const nodes = labels
-                .flatMap((label) => Array.from(label.childNodes))
-                .filter((n) => n.nodeType === Node.TEXT_NODE && n.data.trim() === target.value)
-            if (nodes.length < 2) return nodes[0]
-            // A single prop may be rendered in multiple places in a component.
-            return nodes.find((n) => {
-                const range = document.createRange()
-                range.selectNodeContents(n)
-                const { x, y } = range.getBoundingClientRect()
+            const parts = target.key.startsWith('$')
+                ? textParts(addressOf(target.id), el, layersOf(activeRefs())).filter(
+                      (part) => part.key === target.key && !part.hidden,
+                  )
+                : [el, ...el.querySelectorAll('[data-canvas-prop]')]
+                      .filter((n) => n.matches(`[data-canvas-prop~="${target.key}"]`))
+                      .flatMap((label) => Array.from(label.childNodes))
+                      .filter((n) => n.nodeType === Node.TEXT_NODE && n.data.trim() === target.value)
+                      .map((node) => ({ node }))
+            if (parts.length < 2) return parts[0]
+            // One text can be visible in several places in a component.
+            return parts.find((part) => {
+                const [{ x, y }] = textBounds(part, el)
                 return Math.abs(x - target.x) < 2 && Math.abs(y - target.y) < 2
             })
         }
         let endText
         function editInPlace(target, port) {
             endText?.()
-            const original = textNode(target)
-            if (!original?.isConnected || original.data.trim() !== target.value) {
+            const part = textPart(target)
+            const { node: original, input } = part ?? {}
+            const [bounds] = part && (input || original?.isConnected) ? textBounds(part, input) : []
+            if (bounds?.value !== target.value) {
                 port.postMessage({ action: 'cancel' })
                 port.close()
                 return
             }
-            const editor = document.createElement('span')
-            editor.contentEditable = 'plaintext-only'
-            editor.setAttribute('role', 'textbox')
-            editor.setAttribute('aria-label', 'Edit ' + target.label)
-            editor.spellcheck = false
-            editor.style.cssText =
-                'all:unset;display:inline;white-space:pre-wrap;outline:none;cursor:text;user-select:text;-webkit-user-select:text;pointer-events:auto;caret-color:currentColor;min-width:1px'
-            if (getComputedStyle(original.parentElement).whiteSpace === 'nowrap')
-                editor.style.whiteSpace = 'pre'
-            editor.textContent = target.value
-            original.replaceWith(editor)
+            const editor = input ?? document.createElement('span')
+            const read = () => (input ? input.value : editor.textContent)
+            let restore
+            if (input) {
+                input.value = target.value
+                restore = () => (input.value = '')
+            } else {
+                const at = original.data.indexOf(target.value, part.start)
+                const around = [original.data.slice(0, at), original.data.slice(at + target.value.length)]
+                const [before, after] = around.map((text) => document.createTextNode(text))
+                editor.contentEditable = 'plaintext-only'
+                editor.setAttribute('role', 'textbox')
+                editor.setAttribute('aria-label', 'Edit ' + target.label)
+                editor.spellcheck = false
+                editor.style.cssText =
+                    'all:unset;display:inline;white-space:pre-wrap;outline:none;cursor:text;user-select:text;-webkit-user-select:text;pointer-events:auto;caret-color:currentColor;min-width:1px'
+                if (getComputedStyle(original.parentElement).whiteSpace === 'nowrap')
+                    editor.style.whiteSpace = 'pre'
+                editor.textContent = target.value
+                original.replaceWith(before, editor, after)
+                restore = () => {
+                    before.remove()
+                    after.remove()
+                    editor.replaceWith(original)
+                }
+            }
             const capture = new AbortController()
             const options = { capture: true, signal: capture.signal }
-            const send = (action) => port.postMessage({ action, value: editor.textContent })
+            const send = (action) => port.postMessage({ action, value: read() })
             endText = (action = 'cancel') => {
                 if (action) send(action)
                 endText = undefined
                 capture.abort()
-                editor.replaceWith(original)
+                restore()
                 port.close()
                 measure()
             }
@@ -580,7 +658,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                     } else if (
                         e.data &&
                         (e.data.length +
-                            editor.textContent.length -
+                            read().length -
                             window.getSelection().toString().length >
                             2000 ||
                             /[\0\n\r]/.test(e.data))
@@ -591,7 +669,8 @@ window.startCanvas = function startCanvas(createRenderer) {
             )
             editor.addEventListener(
                 'input',
-                () => {
+                (e) => {
+                    e.stopImmediatePropagation()
                     send('input')
                     measure()
                 },
@@ -599,6 +678,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             )
             editor.addEventListener('blur', () => done(true), options)
             editor.focus({ preventScroll: true })
+            if (input) return input.select()
             const range = document.createRange()
             range.selectNodeContents(editor)
             const selection = window.getSelection()
@@ -606,7 +686,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             selection.addRange(range)
         }
         const renderer = createRenderer({
-            canvasRef, fail, committed, pageLabels, projected, projectedLayers,
+            canvasRef, fail, committed, projected, projectedLayers,
         })
         const { nodeOf } = renderer
         let queries = []
@@ -666,8 +746,16 @@ window.startCanvas = function startCanvas(createRenderer) {
         let styles
         const styled = new Map()
         const localRefs = new Map()
+        const localAddresses = new Map()
         function activeRefs() {
             return scope ? localRefs : refs
+        }
+        // A shared component reports its texts with the address of its definition.
+        function addressOf(id) {
+            return scope ? localAddresses.get(id) : id
+        }
+        function layersOf(entries) {
+            return new Set(Array.from(entries.values(), (vm) => nodeOf(vm)))
         }
 
         function* markedElements(owner) {
@@ -677,7 +765,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 const mark = renderer.definitionAt(element)
                 if (!mark) continue
                 const [key, repeat] = mark.address.split(/~(.*)/s)
-                yield { element, key, repeat, vm: mark.vm }
+                yield { element, key, repeat, vm: mark.vm, address: mark.address }
             }
         }
 
@@ -692,12 +780,13 @@ window.startCanvas = function startCanvas(createRenderer) {
                 const selected = scope?.site === site
                 const draft = styles?.[site.split('~', 1)[0]]
                 if (!selected && !draft) continue
-                for (const { element, key, repeat, vm } of markedElements(owner)) {
+                for (const { element, key, repeat, vm, address } of markedElements(owner)) {
                     if (draft?.[key]) current.set(element, draft[key])
                     if (!selected || !Object.hasOwn(scope.markers, key)) continue
                     const id = scope.markers[key] + (repeat ? '~' + repeat : '')
                     if (localRefs.has(id)) duplicates.add(id)
                     localRefs.set(id, vm)
+                    localAddresses.set(id, address)
                 }
             }
             for (const id of duplicates) localRefs.delete(id)
@@ -736,8 +825,23 @@ window.startCanvas = function startCanvas(createRenderer) {
             }
             return result
         }
+        // Keep the last result while the user types, so the layer tree does not change.
+        const measuredTexts = new Map()
+        // Raw HTML, form values and some components show text without a known part.
+        function hasText(el, layers) {
+            if (el.matches('input:not([type=checkbox],[type=radio]),textarea') && el.value) return true
+            return textLines(el, layers).some((line) => line.data.trim())
+        }
+        function measureTexts(id, el, layers, local) {
+            if (!endText) {
+                const parts = textParts(local ? localAddresses.get(id) : id, el, layers)
+                measuredTexts.set(id, parts.flatMap((part) => textBounds(part, el)))
+            }
+            return measuredTexts.get(id) ?? []
+        }
         function measuredSites(entries) {
             const sites = []
+            const layers = layersOf(entries)
             // A keyed reorder can move DOM nodes without reattaching refs.
             const rows = []
             for (const [id, vm] of entries) {
@@ -748,11 +852,12 @@ window.startCanvas = function startCanvas(createRenderer) {
                 if (id.includes('~')) rows.push({ el, index: sites.length })
                 const box = { id, x, y, w, h }
                 const fields = renderer.fieldsFor(vm, id)
+                const parts = measureTexts(id, el, layers, entries === localRefs)
                 if (!fields) {
                     const style = getComputedStyle(el)
                     sites.push({
                         ...box,
-                        texts: textBox(el, id.includes('~') || stringLabels.has(id) ? '$item' : undefined),
+                        texts: parts,
                         classes: el.getAttribute('class')?.slice(0, 512),
                         tag: el.localName,
                         style: computedStyle(style),
@@ -761,27 +866,22 @@ window.startCanvas = function startCanvas(createRenderer) {
                         spacing: spacingUnit(el),
                         rootSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
                         label: el.childElementCount ? '' : (el.getAttribute('placeholder') || el.textContent.trim()).slice(0, 44),
+                        fixedText: !parts.length && hasText(el, layers),
                     })
                 } else {
-                    const labels = [el, ...el.querySelectorAll('[data-canvas-prop]')].flatMap(
-                        (label) => {
-                            const key = label.getAttribute('data-canvas-prop')
+                    const labels = [el, ...el.querySelectorAll('[data-canvas-prop]')].flatMap((label) =>
+                        (label.getAttribute('data-canvas-prop')?.split(' ') ?? []).flatMap((key) => {
                             const field = fields.find((f) => f.key === key)
                             if (typeof field?.initial !== 'string') return []
                             return textBox(label, key).filter(
                                 (hit) => hit.value === field.initial.trim(),
                             )
-                        },
+                        }),
                     )
-                    if (id.includes('~')) labels.push(...textBox(el, '$item'))
-                    for (const key of entries === refs ? pageLabels.get(id)?.keys() ?? [] : []) {
-                        const text = labelNode(el, id, key)
-                        if (text) labels.push(...textBounds(text, key))
-                    }
                     sites.push({
                         ...box,
                         fields,
-                        texts: labels,
+                        texts: [...labels, ...parts],
                         label: componentLabel(el),
                     })
                 }

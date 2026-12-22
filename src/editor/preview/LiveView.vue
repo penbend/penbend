@@ -530,7 +530,7 @@ watch(
         :key="i"
       >
         <span
-          v-if="textTarget(c, hit, fields.get(key) ?? [])"
+          v-if="!hit.hidden && textTarget(c, hit, fields.get(key) ?? [])"
           :data-text-index="i"
           :data-page-slot="!c.element && hit.key.startsWith('$') ? hit.key : undefined"
           :title="hoverChild === c.id ? $t('doubleClickToEditText') : undefined"

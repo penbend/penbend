@@ -70,9 +70,7 @@ export function extractComponent(
 
             if (
                 ! Object.hasOwn(declared, prop) ||
-                ! group.some(
-                    (site) => site.element?.text?.kind === 'prop' && site.element.text.key === prop,
-                )
+                ! group.some((site) => site.texts?.some((text) => text.prop === prop))
             ) {
                 throw new Error('Only direct page prop bindings can move into a component.');
             }

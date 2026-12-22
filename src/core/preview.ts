@@ -36,6 +36,8 @@ export interface ChildView extends Box {
     slotLabel?: string;
     parentId?: string;
     level: number;
+    // The position in the code.
+    start: number;
     slot?: string;
     texts: TextHit[];
     element?: {
@@ -48,6 +50,8 @@ export interface ChildView extends Box {
         links: ElementStyle;
         depth: number;
         label: string;
+        // The layer shows a text that only the code can change.
+        fixedText?: boolean;
     };
     componentPath?: string;
     importName?: string;

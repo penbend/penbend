@@ -9,11 +9,12 @@ import { isReact } from '../../frameworks/adapter.ts';
 import { exportReact } from '../../frameworks/react/export.ts';
 import { exportPath, isolate } from '../../frameworks/shared/export';
 import { patchEntry } from '../../frameworks/shared/nested';
-import { templateDiff } from '../../frameworks/shared/structure';
+import { patchDiff } from '../../frameworks/shared/structure';
 import { exportVue } from '../../frameworks/vue/export';
 import { DialogSurface, SegmentedControl, ToolButton } from '../controls';
 import { keyFor, previewFor, previews } from '../preview/session';
 import { localCatalog } from '../preview/vite';
+import ReviewDiff from './_ReviewDiff.vue';
 
 const props = defineProps<{
     react?: boolean;
@@ -66,15 +67,12 @@ const drafts = computed(() =>
             const patch = patchEntry(entry, layer.source.nested ?? {});
 
             if (layer.source.structure) {
-                patch.changes = templateDiff(
-                    previews.get(keyFor(layer.source))!.entry!.source,
-                    patch.code,
-                );
+                patch.changes = patchDiff(previews.get(keyFor(layer.source))!.entry!.source, patch);
             }
 
             return [{ ...info, ...patch, error: '' }];
         } catch (error) {
-            return [{ ...info, code: '', changes: [], error: String(error) }];
+            return [{ ...info, code: '', changes: [], files: [], error: String(error) }];
         }
     }),
 );
@@ -259,23 +257,7 @@ function download(): void {
       >
         {{ $t('readOnlyConnectionReconnectWith') }} <code>{{ $t('write') }}</code> {{ $t('toReviewSourceChanges') }}
       </p>
-      <div
-        v-for="item in showDraft.changes"
-        :key="item.id"
-        class="diff my-2"
-      >
-        <div class="muted">
-          {{ $t('line2') }} {{ item.line }}
-        </div>
-        <pre
-          v-if="item.before"
-          class="removed"
-        >{{ $t('subtract') }} {{ item.before }}</pre>
-        <pre
-          v-if="item.after"
-          class="added"
-        >+ {{ item.after }}</pre>
-      </div>
+      <ReviewDiff :changes="showDraft.changes" />
     </template>
     <template v-if="! (warning) && ! (showDraft)">
       <p

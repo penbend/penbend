@@ -56,7 +56,7 @@ const { drag, busy, run, insertComponent } = templateEditing;
 const { indexing, componentFilter, browserCatalog, insertVue } = projectFiles;
 const { projectActions, reviewTheme } = projectReview;
 const { opening } = componentEditing;
-const { sidebarPage } = text;
+const { sidebarPage, editRow } = text;
 const { context: showContext } = commands;
 
 function changeMetric(name: string, event: Event): void {
@@ -232,6 +232,7 @@ defineExpose({ rename });
       @toggle-layer="toggleLayer"
       @pick="pickTreeLayer"
       @edit="componentEditing.edit"
+      @edit-text="editRow"
       @hover="treeHover = $event"
     />
   </aside>

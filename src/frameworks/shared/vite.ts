@@ -33,10 +33,11 @@ import {
     type Project,
     sourceLocation,
     sourcePath,
+    textFile,
 } from './project.ts';
 import { readPropSchema } from './propSchema.ts';
 import { publicImages } from './publicAssets.ts';
-import { canPreview } from './scan.ts';
+import { canPreview, holdsText } from './scan.ts';
 import { readStartupFile, startup } from './setup.ts';
 import { createdComponents } from './structure.ts';
 import { patchDeclaration } from './styleSources.ts';
@@ -47,6 +48,9 @@ import {
     utilityFamilies,
     verifyUtilities,
 } from './tailwind.ts';
+import { textFiles } from './textFiles.ts';
+import { findPlaces, type Instrumented } from './textPlaces.ts';
+import { applyEdits, type FileEdit } from './texts.ts';
 import { patchTheme } from './theme.ts';
 import { restructure } from './transform.ts';
 
@@ -84,6 +88,8 @@ export interface CompiledPreview {
     colors: Record<string, string>;
     entry?: EntrySource;
     version?: string;
+    // Edits in the other files that hold a text of this component.
+    files?: FileEdit[];
 }
 
 interface Proposal {
@@ -98,7 +104,7 @@ function proposedEntry(
     utilities: Parameters<typeof instrumentEntry>[1],
     requested: Map<string, string>,
     resolved?: ReadonlyMap<string, string>,
-): { entry: EntrySource; code: string; imports: Map<string, string> } {
+): Instrumented & { files: FileEdit[] } {
     const original = targets(entry);
 
     for (const [id, values] of Object.entries(edits)) {
@@ -127,12 +133,9 @@ function proposedEntry(
         }
 
         for (const [key, value] of Object.entries(values)) {
-            if (
-                (key === '$text' && site.slotText) ||
-                (key.startsWith('$slot-') && Object.hasOwn(site.namedTexts ?? {}, key.slice(6)))
-            ) {
-                continue;
-            } // Validated by patchEntry against the literal range.
+            if (key.startsWith('$')) {
+                continue; // patchEntry checks each text and its place.
+            }
 
             if (
                 (site.schema?.[key]
@@ -179,7 +182,7 @@ function proposedEntry(
         site.emptySlots = entry.sites[currentIndex].emptySlots;
     }
 
-    return next;
+    return { ...next, files: patched.files };
 }
 
 // Outside the proposed files, pin local Vue, JS, TS and CSS modules, configured CSS
@@ -196,7 +199,7 @@ export async function sourceDigest(project: Project, path: string): Promise<stri
             file === project.config ||
             path === project.setup ||
             path === 'package.json' ||
-            (canPreview(path) && /\.[jt]s$/i.test(path) && ! /[\\?#\0]/.test(path))
+            (holdsText(path) && ! indexable(path) && ! /[\\?#\0]/.test(path))
         ) {
             if ((await realpath(file)) !== file || ! (await lstat(file)).isFile()) {
                 throw new Error();
@@ -236,6 +239,43 @@ export async function checkInputs(
     }
 }
 
+interface PatchedFile {
+    before: string;
+    code: string;
+}
+
+// Drafts of several components can change one language file. Write each text once.
+export async function patchTexts(
+    project: Project,
+    previews: CompiledPreview[],
+): Promise<Map<string, PatchedFile>> {
+    const files = new Map<string, FileEdit[]>();
+    const patched = new Map<string, PatchedFile>();
+
+    for (const { path, ...edit } of previews.flatMap((preview) => preview.files ?? [])) {
+        const edits = files.get(path!) ?? [];
+        const previous = edits.find((item) => item.start === edit.start);
+
+        if (previous && previous.text !== edit.text) {
+            throw new Error('Two drafts change the same text in ' + path + '. Choose one.');
+        }
+
+        files.set(path!, previous ? edits : [...edits, edit]);
+    }
+
+    for (const [path, edits] of files) {
+        const before = await readFile(await textFile(project.root, path), 'utf8');
+
+        if (previews.some(({ entry }) => (entry?.files?.[path] ?? before) !== before)) {
+            throw new SourceConflict(path + ' changed during review. Refresh and review again.');
+        }
+
+        patched.set(path, { before, code: applyEdits(before, edits) });
+    }
+
+    return patched;
+}
+
 // Assemble the live page using only validated edits against matching saved versions.
 export async function renderShared(
     project: Project,
@@ -248,6 +288,7 @@ export async function renderShared(
     }
 
     const sources = new Map<string, string>();
+    const results: CompiledPreview[] = [];
 
     for (const input of shared) {
         if (input.path === path || createdComponents(input.structure).length) {
@@ -262,6 +303,11 @@ export async function renderShared(
             input.structure,
         );
         sources.set(await componentFile(project, input.path), result.entry!.source);
+        results.push(result);
+    }
+
+    for (const [name, { code }] of await patchTexts(project, results)) {
+        sources.set(join(project.root, name), code);
     }
 
     return buildPreview(
@@ -426,6 +472,8 @@ export async function buildPreview(
         source: reactSource,
     });
     let original: EntrySource | undefined;
+    let files: FileEdit[] = [];
+    const texts: Record<string, string> = {};
     const graph = previewGraph(project, component, !! virtual?.has(component), observation?.file);
     const directChildren = new Set<string>();
     const reactChildren = new Map<string, Set<string>>();
@@ -669,7 +717,35 @@ export async function buildPreview(
                             },
                             async (file) => sourceOf(await locate(sourcePath(project, file))),
                         ));
-                    const parsed = structure
+                    const openText = textFiles(project, resolveModule, async (file, local) => {
+                        const source = await sourceOf(file);
+                        const revision = hash(source);
+                        watched.set(local, revision);
+                        texts[local] = source;
+
+                        if (virtual && ! virtual.has(file)) {
+                            inputs.set(local, revision);
+                        }
+
+                        return source;
+                    });
+
+                    // Give each text its places in the code, and keep only the files with a text.
+                    async function locateTexts(result: Instrumented): Promise<void> {
+                        const { entry, expressions } = result;
+                        await findPlaces(result, id, openText);
+                        const paths = expressions.flatMap(({ text }) =>
+                            text.places.flatMap((place) => place.path ?? []),
+                        );
+
+                        if (paths.length) {
+                            entry.files = Object.fromEntries(
+                                paths.map((path) => [path, texts[path]]),
+                            );
+                        }
+                    }
+
+                    const parsed: Instrumented = structure
                         ? restructure(
                               text,
                               structure.steps,
@@ -833,16 +909,21 @@ export async function buildPreview(
                         }
                     }
 
-                    const result =
-                        proposal && 'edits' in proposal
-                            ? proposedEntry(
-                                  parsed.entry,
-                                  proposal,
-                                  utilities,
-                                  requested,
-                                  resolvedVue,
-                              )
-                            : parsed;
+                    await locateTexts(parsed);
+                    let result = parsed;
+
+                    if (proposal && 'edits' in proposal) {
+                        const next = proposedEntry(
+                            parsed.entry,
+                            proposal,
+                            utilities,
+                            requested,
+                            resolvedVue,
+                        );
+                        await locateTexts(next);
+                        files = next.files;
+                        result = next;
+                    }
 
                     for (const site of result.entry.sites) {
                         const binding = childBindings.get(site.name);
@@ -971,6 +1052,7 @@ export async function buildPreview(
         colors,
         entry: original,
         version: original && hash(original.source),
+        ...(files.length ? { files } : {}),
     };
 }
 
@@ -1003,7 +1085,7 @@ export async function reviewPreview(
         virtual,
     );
 
-    if (! preview.entry || preview.entry.source === before) {
+    if (! preview.entry || (preview.entry.source === before && ! preview.files)) {
         throw new Error('No source changes selected.');
     }
 
@@ -1041,6 +1123,10 @@ export async function applyPreview(
 
     return reviewedWrite(project, path, version, canWrite, async (before) => {
         const preview = await buildPreview(project, path, { before, edits, structure });
+
+        if (preview.files) {
+            throw new Error('Review the component together with the file that holds its text.');
+        }
 
         if (! preview.entry || preview.entry.source === before) {
             throw new Error('Unable to verify the updated component source.');

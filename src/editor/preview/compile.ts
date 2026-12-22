@@ -4,6 +4,7 @@ import { transform } from 'sucrase';
 import { isReact } from '../../frameworks/adapter.ts';
 import { inspectReact, reactComponent, usageFields } from '../../frameworks/react/inspect.ts';
 import { instrumentReact, markReactPropText } from '../../frameworks/react/instrument.ts';
+import { findPlaces } from '../../frameworks/shared/textPlaces.ts';
 import { instrumentEntry, markPropText } from '../../frameworks/vue/instrument.ts';
 import { sandboxDocument, sandboxStyles } from './document.ts';
 
@@ -233,6 +234,7 @@ export async function bundlePreview(
 
             if (instrument) {
                 const result = instrumentReact(source);
+                await findPlaces(result, path);
                 original = result.entry;
                 source = result.code;
 
@@ -272,6 +274,7 @@ export async function bundlePreview(
             source = markReactPropText(source, children.get(path));
         } else if (instrument && path === entry) {
             const result = instrumentEntry(source);
+            await findPlaces(result, path);
 
             for (const spec of result.imports.values()) {
                 if (spec.startsWith('.')) {

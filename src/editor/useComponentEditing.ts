@@ -5,6 +5,7 @@ import { creationName, projectFolders } from '../core/creation';
 import { copy, type Instance, node, type Variant } from '../core/model';
 import { type NestedValues, type Site, targets } from '../frameworks/shared/nested';
 import { createdComponents, drawnComponents, type Step } from '../frameworks/shared/structure';
+import { markupText } from '../frameworks/shared/texts';
 import { editable } from './componentFocus';
 import {
     activate,
@@ -52,13 +53,11 @@ interface ComponentEditing {
 
 function extractionDetails(sites: Site[]): string[] {
     const details = new Set(
-        sites.flatMap((site) =>
-            site.element?.text?.kind === 'prop' ? [site.element.text.key] : [],
-        ),
+        sites.flatMap((site) => site.texts?.flatMap((text) => text.prop ?? []) ?? []),
     );
 
     for (const site of sites) {
-        if (site.element?.text?.kind !== 'literal') {
+        if (! site.element || ! markupText(site)) {
             continue;
         }
 
@@ -310,10 +309,9 @@ export function useComponentEditing(
             ),
         ];
         const extension = source.path.slice(-4);
+        const prop = selection.texts?.find((text) => text.prop)?.prop;
         const name = creationName(
-            (selection.element.text?.kind === 'prop'
-                ? layer.value!.name + ' ' + selection.element.text.key
-                : child.value?.element?.label?.slice(0, 30)) ||
+            (prop ? layer.value!.name + ' ' + prop : child.value?.element?.label?.slice(0, 30)) ||
                 layer.value!.name + ' ' + selection.name,
             folder,
             paths,

@@ -61,6 +61,8 @@ test('a change to the second TripPass renders independently on the Weekend page'
     const props = app.config.globalProperties;
     props.$canvasRef = () => () => {};
 
+    props.$canvasText = (_: string, __: string, value: unknown) => value;
+
     props.$canvasProps = (id: string) =>
         id === second.id ? { destination: 'Braga', price: 135 } : {};
     const html = await renderToString(app);

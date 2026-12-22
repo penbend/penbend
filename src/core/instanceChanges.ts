@@ -45,6 +45,21 @@ export function editItemLabel(source: Instance, id: string, value: string): Inst
     return { ...source, itemLabels: Object.keys(itemLabels).length ? itemLabels : undefined };
 }
 
+// A new revision of the source gives each layer a new id. Its label must follow.
+export function moveItemLabels(source: Instance, newId: (id: string) => string | undefined): void {
+    if (! source.itemLabels) {
+        return;
+    }
+
+    source.itemLabels = Object.fromEntries(
+        Object.entries(source.itemLabels).map(([id, label]) => {
+            const template = templateId(id);
+
+            return [(newId(template) ?? template) + id.slice(template.length), label];
+        }),
+    );
+}
+
 export function editSlot(source: Instance, name: string, value: string, initial: string): Instance {
     const slots = { ...source.slots };
     const text = value.trim();

@@ -1,13 +1,29 @@
 import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
 import { type LiteralRange, literalValue } from '../shared/literal.ts';
-import { type EntrySource, type Site, type TextSource } from '../shared/nested.ts';
-import { itemProperty, repetition, type Repetition } from '../shared/repetition.ts';
+import { type EntrySource, type Site } from '../shared/nested.ts';
+import { repetition, type Repetition } from '../shared/repetition.ts';
 import { signature } from '../shared/signature.ts';
+import {
+    type Instrumented,
+    literalPlaces,
+    nodesIn,
+    readBindings,
+    type TextExpression,
+    textParts,
+} from '../shared/textPlaces.ts';
+import { addText, type SiteText, textPlace, type TextPlace } from '../shared/texts.ts';
 import { inspectReact, primitive } from './inspect.ts';
 import { editableProp, type JSXSite } from './patch.ts';
 
 import type { ClassList, ElementClasses } from '../../core/utilities.ts';
-import type { Expression, JSXAttribute, JSXElement, JSXEmptyExpression, Node } from '@babel/types';
+import type {
+    Expression,
+    JSXAttribute,
+    JSXElement,
+    JSXEmptyExpression,
+    JSXFragment,
+    Node,
+} from '@babel/types';
 
 type Utilities = (
     value: string,
@@ -18,12 +34,26 @@ type Utilities = (
 
 interface Marker {
     at: number;
+    // Replace the source up to this position. Other markers only insert text.
+    end?: number;
     text: string;
 }
 
 interface Identity {
     name: string;
     id: string;
+}
+
+type Range = Pick<Marker, 'at' | 'end'>;
+
+interface Layer {
+    site: Site;
+    // How the running preview names this layer, including the key of its row.
+    address: string;
+}
+
+function isLocked(site: Site, name: string): boolean {
+    return editableProp(name) && site.attrs.some((item) => item.key === name && item.locked);
 }
 
 type Component = NonNullable<ReturnType<typeof inspectReact>>;
@@ -124,56 +154,21 @@ function classesFor(
     };
 }
 
-function label(
-    node: JSXElement,
-    component: Component,
-    source: string,
-    jsx: JSXSite,
-): TextSource | undefined {
-    const parts = node.children.filter((child) => child.type !== 'JSXText' || child.value.trim());
+// JSX removes the line breaks around a text and joins its lines with one space.
+function jsxText(value: string): string {
+    const lines = value.split(/\r\n|\n|\r/);
 
-    if (parts.length !== 1) {
-        return;
-    }
+    return lines
+        .map((line, index) => {
+            const start = index ? line.trimStart() : line;
 
-    const part = parts[0];
-    const close = node.end!;
-
-    if (part.type === 'JSXText' && part.value.trim().length <= 2000) {
-        const raw = source.slice(part.start!, part.end!);
-        const start = part.start! + raw.length - raw.trimStart().length;
-        const end = part.end! - raw.length + raw.trimEnd().length;
-
-        return { kind: 'literal', start, end, close, value: part.value.trim() };
-    }
-
-    if (part.type !== 'JSXExpressionContainer') {
-        return;
-    }
-
-    const expression = part.expression;
-    const key = component.prop(expression);
-
-    if (key && (editableProp(key) || key === 'children')) {
-        return { kind: 'prop', key };
-    }
-
-    if (
-        expression.type === 'StringLiteral' &&
-        expression.value.trim() &&
-        expression.value.length <= 2000
-    ) {
-        jsx.textExpression = true;
-
-        return {
-            kind: 'literal',
-            start: expression.start!,
-            end: expression.end!,
-            close,
-            value: expression.value,
-        };
-    }
+            return index < lines.length - 1 ? start.trimEnd() : start;
+        })
+        .filter(Boolean)
+        .join(' ');
 }
+
+const textAttributes = new Set(['placeholder', 'title', 'alt', 'aria-label', 'label']);
 
 // React Compiler may cache the entire return expression. Read the draft once
 // at the top of the entry component and pass it to every editable JSX site.
@@ -207,20 +202,25 @@ function subscribeToDraft(fn: Node, name: string, edits: Marker[]): void {
     edits.push({ at: fn.end!, text: ');}' });
 }
 
+type Scan = Omit<Instrumented, 'code'> & { edits: Marker[] };
+
 function scan(
     source: string,
     utilities?: Utilities,
     identities?: Identity[],
     direct?: Component,
-): { entry: EntrySource; edits: Marker[]; imports: Map<string, string> } {
+): Scan {
     const entry: EntrySource = { source, framework: 'react', sites: [], elements: [] };
     const imports = new Map<string, string>();
     const exports = new Map<string, string>();
     const edits: Marker[] = [];
+    const expressions: TextExpression[] = [];
     const component = direct ?? inspectReact(source);
+    const bindings = component && ! direct ? readBindings(component.body) : [];
+    const result = { entry, edits, imports, expressions, bindings };
 
     if (! component || /\$canvas(?:Node|Root)\b|data-canvas-prop\b/.test(source)) {
-        return { entry, edits, imports };
+        return result;
     }
 
     let draft = '__penbendDraft';
@@ -297,6 +297,7 @@ function scan(
             id: '',
             name,
             start: node.start!,
+            end: node.end!,
             insert,
             line: node.loc!.start.line,
             attrs: [],
@@ -357,8 +358,6 @@ function scan(
             }
         }
 
-        const text = label(node, component!, source, jsx);
-
         if (native) {
             const styleAttr = currentAttributes.get('style');
             const style = styleAttr && styleObject(styleAttr, jsx);
@@ -368,10 +367,6 @@ function scan(
             }
 
             site.element = { depth, style };
-
-            if (! ['textarea', 'option', 'title', 'pre'].includes(name)) {
-                site.element.text = text;
-            }
 
             const container =
                 ! opening.selfClosing && [...containers, 'form', 'ul', 'ol', 'li'].includes(name);
@@ -395,13 +390,134 @@ function scan(
             site.slotTemplates = opening.selfClosing
                 ? {}
                 : { default: node.children.length ? null : node.closingElement!.start! };
-
-            if (text?.kind === 'literal') {
-                site.slotText = text;
-            }
         }
 
         return site;
+    }
+
+    const layers = new Set<number>();
+
+    // Wrap one part of a text, so the canvas can read it and show its draft.
+    function wrapText(
+        { site, address }: Layer,
+        prefix: string,
+        text: Omit<SiteText, 'key'>,
+    ): { text: SiteText; open: string; close: string } {
+        const added = addText(site, prefix, text);
+
+        return {
+            text: added,
+            open: `window.$canvasText(${address}, '${added.key}', `,
+            close: direct ? ')' : ', ' + draft + ')',
+        };
+    }
+
+    function addFixed(
+        layer: Layer,
+        prefix: string,
+        value: string,
+        place: TextPlace,
+        range: Range,
+    ): void {
+        const { start, end } = place;
+        const { open, close } = wrapText(layer, prefix, { start, end, places: [place] });
+        edits.push({ ...range, text: '{' + open + JSON.stringify(value) + close + '}' });
+    }
+
+    function addExpression(layer: Layer, prefix: string, node: Expression): void {
+        for (const part of textParts(node)) {
+            const fixed = part.type === 'TemplateElement' && (part.value.cooked ?? '');
+
+            if (fixed !== false && ! fixed.trim()) {
+                continue;
+            }
+
+            const start = part.start!;
+            const end = part.end!;
+            const key = component!.prop(part);
+            const prop = key && (editableProp(key) || key === 'children') ? key : undefined;
+            const places = literalPlaces(part, { code: source });
+            const { text, open, close } = wrapText(layer, prefix, { start, end, prop, places });
+
+            if (! prop && ! places.length) {
+                expressions.push({ text, node: part });
+            }
+
+            if (fixed) {
+                const call = '${' + open + JSON.stringify(fixed) + close + '}';
+                edits.push({ at: start, end, text: call });
+            } else {
+                edits.push({ at: start, text: open }, { at: end, text: close });
+            }
+        }
+    }
+
+    // Elements that are not layers themselves, for example a row without a key.
+    function otherElements(node: Node): (JSXElement | JSXFragment)[] {
+        if (node.type === 'JSXElement' || node.type === 'JSXFragment') {
+            return layers.has(node.start!) ? [] : [node];
+        }
+
+        return nodesIn(node).flatMap(otherElements);
+    }
+
+    // A call with elements inside makes a list of rows. It is not a text.
+    function isList(node: Node): boolean {
+        function hasElement(child: Node): boolean {
+            return /^JSX/.test(child.type) || nodesIn(child).some(hasElement);
+        }
+
+        return node.type === 'CallExpression' && hasElement(node);
+    }
+
+    // A text belongs to the nearest layer around it.
+    function readTexts(node: JSXElement | JSXFragment, layer: Layer): void {
+        for (const child of node.children) {
+            const value = child.type === 'JSXText' ? jsxText(child.value) : '';
+
+            if (value.trim()) {
+                const place = textPlace(source, child.start!, child.end!, value);
+                addFixed(layer, '$text', value, place, { at: child.start!, end: child.end! });
+            }
+
+            for (const element of otherElements(child)) {
+                readTexts(element, layer);
+            }
+
+            if (
+                child.type === 'JSXExpressionContainer' &&
+                ! /^JSX/.test(child.expression.type) &&
+                ! isList(child.expression)
+            ) {
+                addExpression(layer, '$text', child.expression as Expression);
+            }
+        }
+    }
+
+    function readAttributes(node: JSXElement, layer: Layer): void {
+        const { site } = layer;
+
+        for (const item of node.openingElement.attributes) {
+            if (item.type !== 'JSXAttribute' || item.name.type !== 'JSXIdentifier') {
+                continue;
+            }
+
+            const name = item.name.name;
+            const value = attribute(item);
+            const shows = site.element ? textAttributes.has(name) : isLocked(site, name);
+
+            if (! value || ! shows || /^JSX/.test(value.type)) {
+                continue;
+            }
+
+            if (item.value !== value) {
+                addExpression(layer, '$attr-' + name, value as Expression);
+            } else if (value.type === 'StringLiteral' && value.value.trim()) {
+                const { start, end } = value;
+                const place = textPlace(source, start! + 1, end! - 1, value.value);
+                addFixed(layer, '$attr-' + name, value.value, place, { at: start!, end: end! });
+            }
+        }
     }
 
     let repeatCount = 0;
@@ -502,10 +618,11 @@ function scan(
         const root = node === component!.render;
         const site = siteFor(node, depth, root);
         let suffix = '';
+        let ordinal = 0;
 
         if (site) {
             const group = site.element ? entry.elements : entry.sites;
-            const ordinal = entry.sites.length + entry.elements.length;
+            ordinal = entry.sites.length + entry.elements.length;
 
             if (identities && identities[ordinal]?.name !== site.name) {
                 throw new Error('Cannot safely match layers after this edit.');
@@ -563,27 +680,7 @@ function scan(
                 edits.push({ at: site.insert, text });
             }
 
-            const text = site.element?.text;
-            const outlet =
-                site.element &&
-                node.children.some(
-                    (part) =>
-                        part.type === 'JSXExpressionContainer' &&
-                        component!.prop(part.expression) === 'children',
-                );
-            let key;
-
-            if (outlet) {
-                key = 'children';
-            } else if (text?.kind === 'prop') {
-                key = text.key;
-            } else {
-                key = undefined;
-            }
-
-            if (key) {
-                edits.push({ at: site.insert, text: ' data-canvas-prop="' + key + '"' });
-            }
+            layers.add(site.start);
         }
 
         let blocked = node.openingElement.attributes.some(
@@ -595,35 +692,7 @@ function scan(
         let count = 0;
         const container = site?.tree?.close !== undefined;
 
-        const expressions = node.children.filter((part) => part.type === 'JSXExpressionContainer');
-
         for (const part of node.children) {
-            if (
-                ! direct &&
-                site &&
-                expressions.length === 1 &&
-                part.type === 'JSXExpressionContainer'
-            ) {
-                const { start, end } = part.expression;
-
-                const label = loop
-                    ? itemProperty(loop.item, source.slice(start!, end!))
-                    : site.element &&
-                      ! site.element.text &&
-                      ! ['textarea', 'option', 'title', 'pre'].includes(site.name) &&
-                      node.children.length === 1 &&
-                      part.expression.type === 'Identifier';
-
-                if (label) {
-                    const address = loop
-                        ? `window.$canvasItem('${site.id}', ${loop.key})`
-                        : `'${site.id}'`;
-                    site.itemLabel = true;
-                    edits.push({ at: start!, text: `window.$canvasLabel(${address}, ` });
-                    edits.push({ at: end!, text: ', ' + draft + '.itemLabels)' });
-                }
-            }
-
             if (part.type === 'JSXText' && ! part.value.trim()) {
                 continue;
             }
@@ -655,6 +724,20 @@ function scan(
             }
         }
 
+        if (site) {
+            // Close each text after the layers inside it.
+            const id = direct ? version + ':' + ordinal : site.id;
+            const address = loop ? `window.$canvasItem('${id}', ${loop.key})` : `'${id}'`;
+            readAttributes(node, { site, address });
+            readTexts(node, { site, address });
+            const props = site.texts?.flatMap((text) => text.prop ?? []);
+
+            if (site.element && props?.length) {
+                const marker = ' data-canvas-prop="' + props.join(' ') + '"';
+                edits.push({ at: site.insert, text: marker });
+            }
+        }
+
         if (suffix) {
             edits.push({ at: node.end!, text: suffix });
         }
@@ -674,16 +757,16 @@ function scan(
         throw new Error('Cannot safely match layers after this edit.');
     }
 
-    return { entry, edits, imports };
+    return result;
 }
 
 function marked(source: string, edits: Marker[]): string {
     let code = '';
     let start = 0;
 
-    for (const edit of edits) {
+    for (const edit of edits.sort((first, second) => first.at - second.at)) {
         code += source.slice(start, edit.at) + edit.text;
-        start = edit.at;
+        start = edit.end ?? edit.at;
     }
 
     return code + source.slice(start);
@@ -693,10 +776,10 @@ export function instrumentReact(
     source: string,
     utilities?: Utilities,
     identities?: Identity[],
-): { entry: EntrySource; code: string; imports: Map<string, string> } {
-    const { entry, edits, imports } = scan(source, utilities, identities);
+): Instrumented {
+    const { edits, ...result } = scan(source, utilities, identities);
 
-    return { entry, code: marked(source, edits), imports };
+    return { ...result, code: marked(source, edits) };
 }
 
 export function markReactPropText(source: string, exportName?: string | Set<string>): string {
@@ -715,8 +798,5 @@ export function markReactPropText(source: string, exportName?: string | Set<stri
         edits.push(...scan(source, undefined, undefined, component).edits);
     }
 
-    return marked(
-        source,
-        edits.sort((first, second) => first.at - second.at),
-    );
+    return marked(source, edits);
 }

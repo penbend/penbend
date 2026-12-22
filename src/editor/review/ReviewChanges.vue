@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { type NestedValues, patchEntry } from '../../frameworks/shared/nested';
 import { ToolButton } from '../controls';
 import { keyFor, type Preview, previewFor, previews, sourceChanges } from '../preview/session';
-import { renderVite, StaleFile } from '../preview/vite';
+import { combineDrafts, renderVite, StaleFile } from '../preview/vite';
 import ReviewDiff from './_ReviewDiff.vue';
 import ConflictView from './ConflictView.vue';
 import ImpactFrame from './ImpactFrame.vue';
@@ -124,8 +124,8 @@ async function apply(): Promise<void> {
     }
 
     try {
-        const result = await renderVite(preview.source, preview.isPage, plan.proposal);
-        emit('applied', result, edits, plan.positions);
+        const { files } = await combineDrafts([plan.draft], plan.fingerprint);
+        emit('applied', files[0].preview, edits, plan.positions);
     } catch (failure) {
         invalidate();
 

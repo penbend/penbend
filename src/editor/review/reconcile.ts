@@ -5,6 +5,7 @@ import {
     type Site,
     targets,
 } from '../../frameworks/shared/nested.ts';
+import { markupText, placeFor } from '../../frameworks/shared/texts.ts';
 import { matchSites } from '../preview/componentUsage.ts';
 
 import type { PropValue } from '../../core/model';
@@ -15,20 +16,15 @@ interface Reconciliation {
 }
 
 function describe(site: Site): string {
-    const text = site.element?.text ?? site.slotText;
-    const label = text?.kind === 'literal' ? ' “' + text.value.slice(0, 60) + '”' : '';
+    const text = markupText(site);
+    const label = text ? ' “' + text.value.slice(0, 60) + '”' : '';
 
     return site.name + label + ' (line ' + site.line + ')';
 }
 
 function fieldValue(entry: EntrySource, site: Site, key: string): string | undefined {
-    if (key === '$text' || key.startsWith('$slot-')) {
-        const text =
-            key === '$text'
-                ? (site.element?.text ?? site.slotText)
-                : site.namedTexts?.[key.slice(6)];
-
-        return text?.kind === 'literal' ? text.value : undefined;
+    if (key.startsWith('$')) {
+        return placeFor(site, key)?.value;
     }
 
     if (! site.element) {

@@ -594,6 +594,33 @@ for (const framework of ['Vue', 'React']) {
         assert.equal(await fs.readFile(source, 'utf8'), base);
     });
 
+    test(framework + ' keeps the page and its layers on screen while a changed preview loads', async t => {
+        const { page, frame } = await workspace(t, framework === 'React', 'shared-texts');
+        const tree = page.locator('.layer-tree');
+        await tree.getByText('Info', { exact: true }).first().dblclick();
+        await tree.getByText('button', { exact: true }).click();
+        const text = page.locator('.world .site[data-site-name="button"] .text-hit');
+        await text.waitFor();
+        await page.evaluate(() => {
+            const rows = () => document.querySelectorAll('.layer-tree .tree-line').length;
+            window.start = rows();
+            window.fewest = window.start;
+            window.placeholders = 0;
+            requestAnimationFrame(function sample() {
+                window.fewest = Math.min(window.fewest, rows());
+                window.placeholders += document.querySelectorAll('.world .view-loading').length;
+                requestAnimationFrame(sample);
+            });
+        });
+        await text.dblclick();
+        await frame(0).getByRole('textbox').fill('Close');
+        await page.keyboard.press('Enter');
+        await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
+        await page.waitForFunction(() => document.querySelectorAll('.world iframe').length === 1);
+        const seen = await page.evaluate(() => [window.placeholders, window.fewest - window.start]);
+        assert.deepEqual(seen, [0, 0]);
+    });
+
     test(framework + ' font picker discovers project families and applies a Google font through review', async t => {
         const { page, frame, button, source, base, shot } = await workspace(t, framework === 'React', 'fonts');
         const requests = [];

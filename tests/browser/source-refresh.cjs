@@ -159,13 +159,15 @@ for (const framework of ['Vue', 'React']) {
             await page.waitForResponse(
                 (response) => response.url().endsWith('/vite-preview') && response.ok(),
             );
-            const preview = await (
-                await page.locator('.world iframe').first().elementHandle()
-            ).contentFrame();
-            await preview.waitForFunction(() => {
-                const heading = document.querySelector('h1');
-                return heading && getComputedStyle(heading).color === 'rgb(1, 2, 3)';
-            });
+            const color = () =>
+                frame(0)
+                    .locator('h1')
+                    .evaluate((heading) => getComputedStyle(heading).color)
+                    .catch(() => 'The page changed.');
+            for (let tries = 0; tries < 100 && (await color()) !== 'rgb(1, 2, 3)'; tries++) {
+                await page.waitForTimeout(100);
+            }
+            assert.equal(await color(), 'rgb(1, 2, 3)');
             await fs.writeFile(child, '<broken');
             await page.getByText(/Build failed. Showing/).waitFor();
             await frame(1).getByText('Latest').waitFor();

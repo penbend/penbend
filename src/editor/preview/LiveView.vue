@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CircleAlert, Unlink } from '@lucide/vue';
-import { computed, inject, onUnmounted, ref, watch } from 'vue';
+import { computed, inject, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { readTextHits, type TextHit, textTarget } from '../../core/directText';
@@ -97,6 +97,10 @@ watch(
     { immediate: true },
 );
 const doc = computed(() => composed.value || preview.value?.document);
+// A changed document loads out of sight behind the page on screen, and replaces
+// that page after it reports its layers.
+const documents = shallowRef<{ id: number; html: string }[]>([]);
+const onScreen = ref(false);
 const frame = ref<HTMLIFrameElement>();
 const fonts = inject(chosenFonts);
 const updateFonts = usePreviewFonts(frame);
@@ -107,7 +111,7 @@ const failure = computed(
     () => error.value || (doc.value ? undefined : restoreFailures.get(key.value)),
 );
 const loading = computed(() => {
-    if (failure.value || ready.value) {
+    if (failure.value || ready.value || onScreen.value) {
         return false;
     }
 
@@ -159,10 +163,25 @@ const skeletonWidth = computed(() => {
 });
 watch(error, (value) => {
     if (value) {
+        showNewest();
+        onScreen.value = false;
         emit('error', value);
     }
 });
 let timer = 0;
+
+// Messages go to the newest document.
+function setFrame(element: unknown, index: number): void {
+    if (element && index === documents.value.length - 1) {
+        frame.value = element as HTMLIFrameElement;
+    }
+}
+
+function showNewest(): void {
+    if (documents.value.length > 1) {
+        documents.value = documents.value.slice(-1);
+    }
+}
 
 function sendScope(): void {
     if (ready.value) {
@@ -263,6 +282,11 @@ function receive(event: MessageEvent): void {
     const entry = preview.value?.entry;
 
     if (Array.isArray(event.data.sites)) {
+        if (ready.value) {
+            showNewest();
+            onScreen.value = true;
+        }
+
         const height = event.data.componentHeight;
 
         if (
@@ -449,30 +473,42 @@ watch(
     },
     { immediate: true },
 );
-window.addEventListener('message', receive);
-onUnmounted(() => {
+
+function forgetLayers(): void {
     horizontalOverflow.delete(props.layerId);
     childViews.delete(props.layerId);
     slotPositions.delete(props.layerId);
     componentHeights.delete(props.layerId);
     inlineWidths.delete(props.layerId);
+}
+
+window.addEventListener('message', receive);
+onUnmounted(() => {
+    forgetLayers();
     window.removeEventListener('message', receive);
     clearTimeout(timer);
 });
+let id = 0;
+let shownEntry = preview.value?.entry;
 watch(
     doc,
-    () => {
-        horizontalOverflow.delete(props.layerId);
-        childViews.delete(props.layerId);
-        slotPositions.delete(props.layerId);
-        componentHeights.delete(props.layerId);
-        inlineWidths.delete(props.layerId);
-        slotHits.value = [];
+    (html) => {
+        onScreen.value &&= !! html;
+
+        // Layer IDs belong to one version of the source.
+        if (! onScreen.value || shownEntry !== preview.value?.entry) {
+            forgetLayers();
+            slotHits.value = [];
+        }
+
+        shownEntry = preview.value?.entry;
+        const current = onScreen.value ? documents.value.slice(0, 1) : [];
+        documents.value = html ? [...current, { id: id++, html }] : [];
         ready.value = false;
         error.value = '';
         clearTimeout(timer);
 
-        if (doc.value) {
+        if (html) {
             timer = window.setTimeout(() => (error.value = 'The preview did not start.'), 8000);
         }
     },
@@ -501,11 +537,13 @@ watch(
 </script>
 <template>
   <iframe
-    v-if="doc"
-    ref="frame"
+    v-for="({ id: documentId, html }, i) in documents"
+    :key="documentId"
+    :ref="(el) => setFrame(el, i)"
+    :class="{ incoming: i }"
     sandbox="allow-scripts"
     referrerpolicy="no-referrer"
-    :srcdoc="doc"
+    :srcdoc="html"
     :style="{ backgroundColor: backdrop }"
     :title="source.path"
     tabindex="-1"
@@ -597,6 +635,9 @@ watch(
   </div>
 </template>
 <style scoped>
+iframe.incoming {
+    opacity: 0;
+}
 iframe.editing-text {
     pointer-events: auto;
 }

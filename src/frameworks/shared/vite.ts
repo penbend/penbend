@@ -96,6 +96,8 @@ interface Proposal {
     before: string;
     edits: NestedValues;
     structure?: Structure;
+    // Stop when the proposed source is known, and leave the bundle empty.
+    sourceOnly?: boolean;
 }
 
 function proposedEntry(
@@ -301,6 +303,8 @@ export async function renderShared(
             input.version,
             input.edits,
             input.structure,
+            undefined,
+            true,
         );
         sources.set(await componentFile(project, input.path), result.entry!.source);
         results.push(result);
@@ -487,6 +491,7 @@ export async function buildPreview(
     const diagnostics = { aliases: [] as string[], plugins: [] as string[], tailwind: !! tailwind };
     // Rolldown wraps plugin exceptions. Retain the typed cause for HTTP 409.
     let conflict: SourceConflict | undefined;
+    let stopped = false;
 
     function changed(message: string): never {
         conflict = new SourceConflict(message);
@@ -948,6 +953,11 @@ export async function buildPreview(
                         Object.assign(original, classValues(choices, compiled));
                     }
 
+                    if (proposal && 'edits' in proposal && proposal.sourceOnly) {
+                        stopped = true;
+                        throw new Error('The proposed source is ready.');
+                    }
+
                     return result.code;
                 },
                 async load(id): Promise<string | undefined> {
@@ -1025,9 +1035,11 @@ export async function buildPreview(
             },
         },
     }).catch((error) => {
-        throw conflict ?? error;
+        if (! stopped) {
+            throw conflict ?? error;
+        }
     });
-    const { script, sheet } = previewBundle(built, entry);
+    const { script, sheet } = built ? previewBundle(built, entry) : { script: '', sheet: '' };
     const { colors, theme } = styles.analyze(sheet);
 
     if (original) {
@@ -1074,6 +1086,7 @@ export async function reviewPreview(
     edits: NestedValues,
     structure?: Structure,
     virtual?: Map<string, string>,
+    sourceOnly?: boolean,
 ): Promise<CompiledPreview & { fingerprint: string }> {
     const file = await componentFile(project, path);
     const before = await readFile(file, 'utf8');
@@ -1085,7 +1098,7 @@ export async function reviewPreview(
     const preview = await buildPreview(
         project,
         path,
-        { before, edits, structure },
+        { before, edits, structure, sourceOnly },
         undefined,
         virtual,
     );

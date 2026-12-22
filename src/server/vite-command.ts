@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
 
 import { componentInputs } from '../frameworks/shared/creation.ts';
 import { linkedSource, type SourceLink } from '../frameworks/shared/project.ts';
@@ -267,6 +268,9 @@ async function run(line: string): Promise<void> {
         process.exitCode = 1;
     }
 }
+
+// A build makes much garbage. Collect it before the heap grows by more than half.
+setFlagsFromString('--heap-growing-percent=50');
 
 // Each line is one command. The host decides if this process gets more than one.
 for await (const line of createInterface({ input: process.stdin })) {

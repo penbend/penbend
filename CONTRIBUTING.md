@@ -6,7 +6,7 @@ Bug reports, ideas and code are welcome.
 - **Small fix:** open a pull request.
 - **New feature or large change:** open an issue first. Then we can agree on the idea before you spend time on the code.
 
-Before we merge your first pull request, you sign the [contributor agreement](CLA.md) once. A bot asks you for this in the pull request. You keep your copyright, and we promise to keep your work available as open source.
+Before we merge your first pull request, you sign the [contributor agreement](CLA.md) once. A bot asks you for this in the pull request. You keep your copyright. Temperate B.V. can also use your work in paid versions of Penbend, and promises to keep it available as open source.
 
 ## Set up
 

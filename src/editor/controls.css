@@ -463,8 +463,12 @@ input[type='color'] {
         #editor select::picker(select) {
             appearance: base-select;
         }
+        /* This appearance has no ellipsis, so a long value stops before the chevron. */
         #editor select:not([multiple], [size]) {
             align-items: center;
+            overflow: clip;
+            overflow-clip-margin: content-box;
+            white-space: nowrap;
         }
         #editor select::picker-icon,
         #editor option::checkmark {
@@ -472,6 +476,7 @@ input[type='color'] {
         }
         #editor select::picker(select) {
             margin-block: 4px;
+            white-space: normal;
         }
         #editor .select-menu,
         #editor select::picker(select) {

@@ -259,6 +259,32 @@ for (const react of [false, true]) {
     });
 }
 
+test('a chosen option fits on one line beside its reset button', async t => {
+    const { page } = await workspace(t, false, 'scope');
+    const rows = page.locator('.layer-tree button.item');
+    await rows.filter({ hasText: 'Info' }).last().dblclick();
+    await rows.filter({ hasText: 'button' }).first().click();
+    const justify = page.getByLabel('Justify', { exact: true });
+    await justify.selectOption('space-between');
+    await page.getByRole('button', { name: 'Reset Justify', exact: true }).waitFor();
+    const cut = await justify.evaluate(element => {
+        const style = getComputedStyle(element);
+        const text = document.createElement('canvas').getContext('2d');
+        text.font = style.font;
+        const room = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+
+        return [...element.options].map(option => option.text.trim())
+            .filter(name => text.measureText(name).width > room);
+    });
+    assert.deepEqual(cut, []);
+    const lines = await justify.evaluate(element => {
+        element.selectedOptions[0].textContent = 'An option with a very long name';
+
+        return element.scrollHeight / element.clientHeight;
+    });
+    assert.equal(lines, 1);
+});
+
 test('layer diamonds identify components that open on double-click', async t => {
     const { page } = await workspace(t, false, 'layers');
     const row = name => page.locator('.layer-tree button.item').filter({ hasText: name });

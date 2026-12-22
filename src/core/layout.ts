@@ -84,9 +84,9 @@ export const layoutFields: LayoutField[] = [
             ['flex-start', 'justify-start', 'Start'],
             ['center', 'justify-center', 'Center'],
             ['flex-end', 'justify-end', 'End'],
-            ['space-between', 'justify-between', 'Space between'],
-            ['space-around', 'justify-around', 'Space around'],
-            ['space-evenly', 'justify-evenly', 'Space evenly'],
+            ['space-between', 'justify-between', 'Between'],
+            ['space-around', 'justify-around', 'Around'],
+            ['space-evenly', 'justify-evenly', 'Evenly'],
         ],
     },
 ];

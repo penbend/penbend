@@ -64,6 +64,10 @@ The local server accepts connections only from your own computer. Do not put it 
 - [Architecture](docs/architecture.md): source layout and embedding the editor
 - [Contributing](CONTRIBUTING.md): development, tests and coding standards
 
+## Contributing
+
+Bug reports, ideas and code are welcome. Start with [Contributing](CONTRIBUTING.md). Before we merge your first change, you sign a short [contributor agreement](CLA.md) once.
+
 ## License
 
 Copyright © 2026 Temperate B.V. Penbend is a product of Temperate B.V.

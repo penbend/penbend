@@ -1,5 +1,15 @@
 # Contributing to Penbend
 
+Bug reports, ideas and code are welcome.
+
+- **Bug:** open an issue with the steps to repeat it. Report a security problem privately, as described in [Security](SECURITY.md).
+- **Small fix:** open a pull request.
+- **New feature or large change:** open an issue first. Then we can agree on the idea before you spend time on the code.
+
+Before we merge your first pull request, you sign the [contributor agreement](CLA.md) once. A bot asks you for this in the pull request. You keep your copyright, and we promise to keep your work available as open source.
+
+## Set up
+
 Use Node.js 24 or 26 and npm. From a clean checkout, run `npm ci` and `npm run dev`. The app opens on [localhost](http://127.0.0.1:4321). Try Atlas or connect a local Vite project you trust. Use a disposable design folder for manual checks.
 
 Read the [TypeScript and Vue coding standards](docs/coding-standards.md). Run `npm run format` to apply the shared style and review the diff before submitting.

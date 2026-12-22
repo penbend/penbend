@@ -1,0 +1,60 @@
+# Using Penbend
+
+Start with the [quick start](../README.md#quick-start). This guide describes files, projects, editing, fonts and agents in more detail.
+
+## Save a design
+
+Choose **New file**, draw a frame and press **Cmd/Ctrl+S**. Pick a folder and name the file. The default library is `~/Penbend`. Use **Save as** in the logo menu for a copy. Changes autosave after the first save. Files contain versioned JSON with the canvases, layers, tokens, component references and draft edits. Review them before sharing. They may contain source snippets, imagery or private design content.
+
+The home screen shows recent files and unsaved recovery drafts for this browser, address and library. Clearing browser storage removes those drafts. While the tab is visible, the editor picks up external saves (including MCP edits) automatically when your design is saved and you finish interacting. Undo history is local to the session and resets for canvases changed externally. If you both edit at once, use **Save a copy** to keep your draft alongside the version on disk. A stale `.penbend.lock` file from an interrupted save should only be removed after checking that no writer is active.
+
+## Connect projects
+
+Supply a separate design folder and one or more trusted Vue or React projects with their dependencies installed.
+
+```sh
+npm start -- --files ~/Designs --project ~/Code/shop --css src/style.css --write --project ~/Code/ui
+```
+
+Switch sources in the logo menu. Each layer remembers its source. Penbend remembers trusted folders per design library in `~/.penbend/libraries`. Normal launches restore them read-only. With explicit `--project` arguments, only those folders are loaded at startup. Use **Relink folder** on Home after moving a checkout to keep existing design references. **Forget folder** removes a connection and leaves the project and designs on disk. A CLI argument or launching inside that project can add it again. The optional `--css` and `--write` switches apply to the preceding project. The example above allows reviewed edits in shop and keeps ui read-only.
+
+Open **Components** and insert a component or page. Edit a draft, use **Check impact** to compare pages that use the component, then open **Review** to inspect changes. Saving a design never applies a source patch.
+
+**Review** lets you select individual styles, moves, insertions and other template changes in each file. The preview and patch include required imports. If a move needs a new wrapper, include the wrapper first. Unchecked edits stay in the draft across linked widths after you apply.
+
+For Vue and React, **Properties** reads project-local prop types, including aliases and re-exports. Expand a known object or list to edit its fields. Top-level values stay in the design. Inside a page, literal props can be reviewed and applied to the caller. Dynamic bindings stay in code. Changing a shared literal default leaves explicit caller values in place.
+
+Double-click a direct component in Layers or on the canvas to edit its shared definition. Its surrounding page keeps the current viewport, props and slot content. Choose **Done** to return to the selected instance. Deeper components and unsaved drawings can open in isolation.
+
+## Edit a layer
+
+Select a layer to edit its properties in the right sidebar. For example, an **Auto** width follows the layout. The number beside it shows the rendered width in pixels. Changing the number sets a fixed width.
+
+Open **…** in the sidebar header for the selected component’s source, CSS, box model and inherited styles. When available, **Edit inline CSS** and **Edit Tailwind classes** let you choose how to write an edit. Close the details or select another layer to return to the usual controls.
+
+## React projects
+
+Use a React Vite project with React 18 or 19 and React DOM installed. Penbend uses the project's JSX transform and runtime. It recognizes `.jsx` and `.tsx` files with a default export or a single named component export. Files in pages and views folders appear as pages. For components, edit string, number and boolean props inferred from literal destructuring defaults, inline TypeScript props or local prop interfaces and type literals. MCP can also inspect and insert these entries.
+
+1. Insert a page. Double-click to step into its layers or Cmd/Ctrl-click a nested component. Change a prop in the inspector to update that usage. Top-level instance overrides stay in the design.
+2. Double-click text to edit it. Penbend saves the change in the component, variable or language file that holds it, and marks text without a fixed place as **Not saved to code**. Change inline CSS or static Tailwind classes, or reorganize supported JSX layers. Use **Edit component** for a shared component. Explicit props on a caller still override shared defaults.
+3. Choose **Review** for a visual review and a downloadable patch. A writable connection also offers **Apply** and a confirmation step. If a reviewed file changes on disk, review it again.
+4. Create pages and components from **New React files** in the project menu. Use existing Pages or Views and Components folders. Export a canvas or frame to JSX or TSX, or call the MCP tool `export_react`.
+
+Dynamic expressions, repeated callback bodies and spreads can limit editing. Package types and unrecognized wrappers may render without prop controls. React children use the default slot. Keep Vue and React components in separate exports.
+
+## Fonts
+
+Search by family under **Typography** in the inspector. Project fonts appear first, followed by generic families and Google Fonts. Use the arrow keys to preview a choice, Enter to apply it or Escape to cancel. Penbend does not scan your computer for installed fonts.
+
+The catalogue works offline. Previewing Google Fonts uses `fonts.googleapis.com` and `fonts.gstatic.com`. Penbend requests the family and style and keeps your design text out of those requests. Without a connection, the browser uses available fonts and fallbacks.
+
+For a new Google font in a connected component, review the stylesheet import alongside the component change. Uncheck **Import from Google Fonts** if you supply the font yourself. If there is no linked stylesheet, load the font in your app. Vue and React exports of canvas text include the imports automatically.
+
+## Connect an agent
+
+Run `npm run --silent mcp -- /absolute/path/design.penbend` for a file-scoped stdio server. Add `--edit` to allow changes to that design, or `--project /trusted/checkout` to allow reading that project's supported sources. Call `get_basic_info` before editing. The editor shows its changes after your own edits are saved. Screenshot tools require a built editor, `PLAYWRIGHT_CORE` and a compatible Chromium installation.
+
+## Link to a separate workspace
+
+Use `--cloud https://your-host` to show a link to a separately operated workspace. Sign-in takes place on that host. Local designs and credentials are independent.

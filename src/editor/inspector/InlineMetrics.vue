@@ -400,13 +400,13 @@ function toggleCorners(): void {
     color: var(--subtle-ui);
 }
 .size-row:has(button) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 18px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 24px;
 }
 button {
     color: var(--subtle-ui);
     padding: 0;
     flex: none;
-    width: 18px;
+    width: 24px;
 }
 button[aria-pressed='true'],
 button[title^='Reset'] {

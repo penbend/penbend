@@ -803,7 +803,7 @@ defineExpose({ componentEditor });
     color: var(--signal);
     font-size: 11px;
     padding: 2px 6px;
-    min-height: 23px;
+    min-height: 24px;
 }
 .override-keys button svg {
     height: 11px;

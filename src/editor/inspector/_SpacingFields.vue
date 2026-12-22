@@ -211,6 +211,6 @@ button {
     color: var(--subtle-ui);
     padding: 0;
     flex: none;
-    width: 18px;
+    width: 24px;
 }
 </style>

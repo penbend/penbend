@@ -384,7 +384,8 @@ function create(): void {
 .paint button.swatch {
     padding: 0;
     background: none;
-    min-height: 18px;
+    min-height: 24px;
+    min-width: 24px;
 }
 .paint .swatch {
     flex: none;

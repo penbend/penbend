@@ -510,7 +510,7 @@ h4 {
 }
 .row button {
     flex-shrink: 0;
-    width: 18px;
+    width: 24px;
     padding: 0;
     color: var(--signal);
 }

@@ -357,7 +357,7 @@ const shadowed = computed(() =>
     min-height: 19px;
 }
 .layout .layout-heading button.reset {
-    min-height: 18px;
+    min-height: 24px;
 }
 .direction span,
 .choice label {
@@ -410,7 +410,7 @@ const shadowed = computed(() =>
     height: 14px;
 }
 .reset {
-    width: 18px;
+    width: 24px;
     flex-shrink: 0;
     padding: 0;
     color: var(--signal);

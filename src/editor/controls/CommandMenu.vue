@@ -16,7 +16,7 @@ const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement>();
 const input = ref<HTMLInputElement>();
 const query = ref('');
-const active = ref(0);
+const active = ref(-1);
 const results = computed(() => {
     const words = query.value.trim().toLowerCase().split(/\s+/);
     const all = p.actions.filter((menuAction) =>
@@ -53,9 +53,10 @@ function activate(index: number): void {
 
 function move(step: number): void {
     const currentLength = results.value.length;
+    const start = active.value < 0 && step < 0 ? 0 : active.value;
 
     for (let index = 1; index <= currentLength; index++) {
-        const currentIndex = (active.value + step * index + currentLength) % currentLength;
+        const currentIndex = (start + step * index + currentLength) % currentLength;
 
         if (results.value[currentIndex].disabled) {
             continue;
@@ -72,7 +73,7 @@ function move(step: number): void {
 }
 
 watch(results, () => {
-    active.value = results.value.findIndex((menuAction) => ! menuAction.disabled);
+    active.value = query.value.trim() ? results.value.findIndex((action) => ! action.disabled) : -1;
 });
 
 function key(event: KeyboardEvent): void {
@@ -100,10 +101,8 @@ onMounted(() => {
         element.style.top =
             Math.max(8, Math.min(innerHeight - element.offsetHeight - 8, p.menu.y)) + 'px';
         element.focus();
-        active.value = -1;
     } else {
         input.value?.focus();
-        active.value = results.value.findIndex((menuAction) => ! menuAction.disabled);
     }
 });
 </script>
@@ -158,7 +157,7 @@ onMounted(() => {
           role="option"
           tabindex="-1"
           @click="activate(i)"
-          @pointermove="active = i"
+          @pointermove="!menu.palette && (active = i)"
         >
           <ColorSwatch
             v-if="action.color"

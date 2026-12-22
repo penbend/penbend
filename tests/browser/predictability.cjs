@@ -46,6 +46,26 @@ test('common actions preserve the selection and match the rendered result', asyn
         return { page, button, row, field, nav, key };
     }
 
+    await t.test('opening the palette does not arm Cut', async t => {
+        const { page, key, row } = await open(t, true);
+        await row('Notice').click();
+        await key('ControlOrMeta+k');
+        const palette = page.locator('dialog.commands');
+        await palette.waitFor();
+        await key('Enter');
+        assert.ok(await palette.isVisible());
+        const query = palette.locator('input');
+        await query.fill('Cut');
+        await query.fill('');
+        await key('Enter');
+        assert.ok(await palette.isVisible());
+        await key('ArrowUp');
+        const enabled = palette.locator('[role=option]:enabled');
+        assert.equal(await enabled.last().getAttribute('aria-selected'), 'true');
+        await key('Escape');
+        await row('Notice').waitFor();
+    });
+
     await t.test('export uses the selected appearance', async t => {
         const { page, button } = await open(t);
         await page.getByText('Start with a frame').click();

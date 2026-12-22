@@ -13,8 +13,10 @@ test('common actions preserve the selection and match the rendered result', asyn
     const root = join(dir, 'atlas');
     await fs.cp('examples/vue/atlas', root, { recursive: true });
     await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+    await fs.writeFile(join(root, 'src/components/EventLabel.vue'),
+        '<template><div><span>10:00</span><span>Type in motion</span></div></template>');
     await fs.writeFile(join(root, 'src/components/Notice.vue'),
-        '<template><nav class="flex gap-4 p-4"><span>Inbox</span><span>Archive</span></nav></template>');
+        `<script setup>import EventLabel from './EventLabel.vue'</script><template><nav class="flex gap-4 p-4"><aside class="rounded-2xl"><h2 class="text-4xl leading-none">Inside the studio</h2></aside><div class="uppercase"><span>Archive</span></div><EventLabel /></nav></template>`);
     const folders = await connections(dir, [{ dir: root, writable: false }], dir, dir);
     const server = await launch({ dir, dist: 'dist', port: 0, projects: folders.projects, folders });
     t.after(() => server.close());
@@ -43,6 +45,27 @@ test('common actions preserve the selection and match the rendered result', asyn
         const key = value => page.keyboard.press(value);
         return { page, button, row, field, nav, key };
     }
+
+    await t.test('export uses the selected appearance', async t => {
+        const { page, button } = await open(t);
+        await page.getByText('Start with a frame').click();
+        for (const mode of ['dark', 'light']) {
+            if (mode === 'light') await button('Use light appearance').click();
+            await button('Export').click();
+            const dialog = page.locator('[role=dialog].review, dialog.review').first();
+            await dialog.waitFor();
+            const surface = await dialog.evaluate(el => getComputedStyle(el).backgroundColor);
+            const panel = await page.locator('aside.right header').first().evaluate(el => getComputedStyle(el).backgroundColor);
+            assert.equal(surface, panel);
+            const code = await dialog.locator('.vue-source').evaluate(el => {
+                const style = getComputedStyle(el);
+                return [style.color, style.backgroundColor].map(color => Number(color.match(/\d+/)[0]));
+            });
+            assert.ok(Math.abs(code[0] - code[1]) > 120, 'exported code should contrast with its surface');
+            if (process.env.SHOTS) await page.screenshot({path: join(process.env.SHOTS, mode+'-export.png')});
+            await button('Close').click();
+        }
+    });
 
     await t.test('undo and redo of a duplicate preserve editing context', async t => {
         const { page, key, field } = await open(t);
@@ -136,6 +159,7 @@ test('common actions preserve the selection and match the rendered result', asyn
         await gap.fill('');
         await key('Enter');
         await page.frameLocator('iframe').first().locator('.gap-4').waitFor();
+        await page.waitForFunction(() => document.querySelector('input[aria-label="Gap"]')?.value === '16');
         await gap.press('ArrowUp');
         await key('Enter');
         await page.frameLocator('iframe').first().locator('.gap-5').waitFor();

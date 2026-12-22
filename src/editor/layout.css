@@ -220,8 +220,7 @@
     width: 8px;
     height: 8px;
 }
-.studio .free-canvas :is(.component-path, .float, .blank-tools button),
-.studio .canvas-dialog {
+.studio .free-canvas :is(.component-path, .float, .blank-tools button) {
     color: var(--ink-ui);
     background: var(--chrome);
     box-shadow:

@@ -621,6 +621,50 @@ for (const framework of ['Vue', 'React']) {
         assert.deepEqual(seen, [0, 0]);
     });
 
+    test(framework + ' shows the logo until the edited components are on screen', async t => {
+        const { page, frame } = await workspace(t, framework === 'React', 'shared-texts');
+        await page.locator('.layer-tree').getByText('Info', { exact: true }).first().dblclick();
+        await page.locator('.world .site[data-site-name="button"] .text-hit').dblclick();
+        await frame(0).getByRole('textbox').fill('Close');
+        const saved = page.waitForResponse('**/local/save');
+        await page.keyboard.press('Enter');
+        await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
+        await saved;
+        await page.addInitScript(() => {
+            window.look = () => ({
+                rows: document.querySelectorAll('.layer-tree .tree-line').length,
+                placeholders: document.querySelectorAll('.world .view-loading').length,
+                pages: [...document.querySelectorAll('.world iframe')].map(view => view.srcdoc.length),
+            });
+            requestAnimationFrame(function sample() {
+                const logo = document.querySelector('[data-ui="splash"]');
+                window.covered ||= !! logo;
+                if (document.querySelector('.studio') && (! logo || getComputedStyle(logo).opacity < 1)) {
+                    window.opened = window.look();
+                } else {
+                    requestAnimationFrame(sample);
+                }
+            });
+        });
+        await page.reload();
+        await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
+        await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
+        const [covered, opened, complete] = await page.evaluate(() => [window.covered, window.opened, window.look()]);
+        assert.equal(covered, true);
+        assert.deepEqual(opened, complete);
+        assert.equal(complete.pages.length, 1);
+        assert.ok(complete.rows > 1);
+
+        // A preview that never answers does not keep the editor closed.
+        await page.route('**/vite-preview', () => {});
+        await page.clock.install();
+        await page.reload();
+        await page.locator('.world .view-loading').first().waitFor();
+        assert.equal(await page.locator('[data-ui="splash"]').count(), 1);
+        await page.clock.fastForward(10000);
+        await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
+    });
+
     test(framework + ' font picker discovers project families and applies a Google font through review', async t => {
         const { page, frame, button, source, base, shot } = await workspace(t, framework === 'React', 'fonts');
         const requests = [];

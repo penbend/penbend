@@ -277,6 +277,8 @@ const pauseKey = browserKey('previews.paused');
 export const restorePaused = ref(false);
 export const restoring = shallowReactive(new Set<string>());
 export const restoreFailures = shallowReactive(new Map<string, string>());
+// Layers whose preview, with the edits of the design, is not on screen yet.
+export const pendingViews = shallowReactive(new Set<string>());
 
 try {
     restorePaused.value = sessionStorage.getItem(pauseKey) === '1';

@@ -19,6 +19,7 @@ export { default as SearchSelect } from './SearchSelect.vue';
 export { default as SegmentedControl } from './SegmentedControl.vue';
 export { default as SelectField } from './SelectField.vue';
 export { default as Skeleton } from './Skeleton.vue';
+export { default as Splash } from './Splash.vue';
 export { default as SplitPage } from './SplitPage.vue';
 export { default as TextField } from './TextField.vue';
 export { default as ToolButton } from './ToolButton.vue';

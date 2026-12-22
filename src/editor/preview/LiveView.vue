@@ -15,6 +15,7 @@ import {
     horizontalOverflow,
     inlineWidths,
     keyFor,
+    pendingViews,
     previewFor,
     previews,
     readChildren,
@@ -121,6 +122,26 @@ const loading = computed(() => {
         (!! props.source.structure && previews.has(key.value))
     );
 });
+const pending = computed(() => {
+    if (failure.value || ! doc.value) {
+        return loading.value;
+    }
+
+    const composing = !! dependencies.value.length && ! composed.value;
+
+    return composing || ! onScreen.value || documents.value.length > 1;
+});
+watch(
+    pending,
+    (value) => {
+        if (value) {
+            pendingViews.add(props.layerId);
+        } else {
+            pendingViews.delete(props.layerId);
+        }
+    },
+    { immediate: true },
+);
 // The iframe backdrop is editor chrome. Do not change project styles, nested
 // components, rounded opaque roots, or the placeholder while a view loads.
 const backdrop = computed(() => {
@@ -485,6 +506,7 @@ function forgetLayers(): void {
 window.addEventListener('message', receive);
 onUnmounted(() => {
     forgetLayers();
+    pendingViews.delete(props.layerId);
     window.removeEventListener('message', receive);
     clearTimeout(timer);
 });

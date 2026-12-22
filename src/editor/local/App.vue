@@ -4,13 +4,19 @@ import { defineAsyncComponent, onBeforeUnmount, provide, ref, shallowRef } from 
 import { useI18n } from 'vue-i18n';
 
 import { add } from '../../core/model';
+import { Splash } from '../controls';
 import { fileKey } from '../host';
 import { clearProject, selectedRoot, selectProject } from '../project';
 import FilePicker from './_FilePicker.vue';
 import { blank, type Info, localFile, type Opened, records, request } from './files';
 import Home from './Home.vue';
 
-const Editor = defineAsyncComponent(() => import('../index').then(({ Editor }) => Editor));
+const Editor = defineAsyncComponent({
+    loader: () => import('../index').then(({ Editor }) => Editor),
+    loadingComponent: Splash,
+    delay: 0,
+});
+const loading = ref(true);
 const info = shallowRef<Info>();
 const picker = ref<InstanceType<typeof FilePicker>>();
 const issue = ref('');
@@ -189,7 +195,7 @@ onBeforeUnmount(() => {
     window.removeEventListener('beforeunload', guard);
 });
 request<Info>('info')
-    .then((data) => {
+    .then(async (data) => {
         info.value = data;
         const current = sessionStorage.getItem(sourceKey);
         selectProject(
@@ -199,21 +205,23 @@ request<Info>('info')
         );
 
         if (location.hash.startsWith('#file=')) {
-            void open(decodeURIComponent(location.hash.slice(6)));
+            await open(decodeURIComponent(location.hash.slice(6)));
         }
     })
-    .catch((error) => (issue.value = error.message));
+    .catch((error) => (issue.value = error.message))
+    .finally(() => (loading.value = false));
 </script>
 <template>
+  <Splash v-if="loading" />
   <div
-    v-if="!info"
+    v-if="!loading && !info"
     role="status"
     class="m-auto text-muted"
   >
-    {{ issue || $t('localLoading') }}
+    {{ issue }}
   </div>
   <Home
-    v-if="info && !holder"
+    v-if="!loading && info && !holder"
     :info="info"
     :error="issue"
     @update="updated"

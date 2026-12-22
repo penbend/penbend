@@ -2,12 +2,13 @@
 import { useTemplateRef } from 'vue';
 
 import Canvas from './canvas/Canvas.vue';
-import { CommandMenu } from './controls';
+import { CommandMenu, Splash } from './controls';
 import Inspector from './inspector/Inspector.vue';
 import Review from './review/Review.vue';
 import Sidebar from './sidebar/Sidebar.vue';
 import DrawingTools from './toolbar/DrawingTools.vue';
 import { useEditor } from './useEditor';
+import { useOpening } from './useOpening';
 
 interface EditorProps {
     browseProject?: boolean;
@@ -21,6 +22,7 @@ const editor = useEditor(
     () => sidebar.value?.rename(),
     startup.browseProject,
 );
+const opening = useOpening();
 const {
     canvas,
     templateEditing,
@@ -82,5 +84,11 @@ const { menu, actions, palette, context: showContext } = commands;
     </main>
     <Inspector :editor="editor" />
     <Review :editor="editor" />
+    <Transition
+      leave-active-class="pointer-events-none transition-opacity duration-300"
+      leave-to-class="opacity-0"
+    >
+      <Splash v-if="opening" />
+    </Transition>
   </div>
 </template>

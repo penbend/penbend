@@ -123,14 +123,14 @@ test('common actions preserve the selection and match the rendered result', asyn
 
     await t.test('spacing previews, keyboard nudges, reset and exact input', async t => {
         const { page, nav, key, field, button } = await open(t, true);
+        await page.setViewportSize({ width: 1440, height: 430 });
         const gap = field('Gap');
         const handle = gap.locator('..').locator('span').first();
+        await handle.hover({ position: { x: 4, y: 6 } });
         const box = await handle.boundingBox();
-        await page.mouse.move(box.x + 4, box.y + 6);
         await page.mouse.down();
         await page.mouse.move(box.x + 7, box.y + 6);
-        await page.waitForFunction(() => document.querySelector('input[aria-label="Gap"]').value !== '16');
-        assert.equal(await gap.inputValue(), '20');
+        await page.waitForFunction(() => document.querySelector('input[aria-label="Gap"]')?.value === '20');
         await page.frameLocator('iframe').first().locator('.gap-5').waitFor();
         await page.mouse.up();
         await gap.fill('');

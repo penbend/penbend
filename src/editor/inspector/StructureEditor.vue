@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Group, Plus, Trash2 } from '@lucide/vue';
+import { ArrowDown, ArrowUp, ChevronRight, CopyPlus, Group, Plus, Trash2 } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 import { type destinations, type Step, tags } from '../../frameworks/shared/structure';
@@ -88,7 +88,7 @@ function insert(): void {
           :tooltip="$t('duplicateLayer')"
           @click="run({ kind: 'duplicate', id })"
         >
-          <Copy /> {{ $t('duplicate') }} <kbd class="muted ml-auto">{{ shortcut }}</kbd>
+          <CopyPlus /> {{ $t('duplicateLayer') }} <kbd class="muted ml-auto">{{ shortcut }}</kbd>
         </ToolButton>
         <p
           v-if="site.tree.duplicateBlocked"

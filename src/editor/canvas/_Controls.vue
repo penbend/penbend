@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Maximize, Minus, Plus, Redo2, Undo2 } from '@lucide/vue';
+import { Maximize2, Minus, Plus, Redo2, Undo2 } from '@lucide/vue';
 
 import { Toolbar, ToolButton } from '../controls';
 
@@ -62,7 +62,7 @@ const emit = defineEmits<{
       :tooltip="$t('fitAll1')"
       @click="emit('fit')"
     >
-      <Maximize />
+      <Maximize2 />
     </ToolButton>
   </Toolbar>
 </template>

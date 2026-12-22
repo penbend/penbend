@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Diamond, File, Plus, SquareArrowOutUpRight } from '@lucide/vue';
+import { Diamond, File, Plus } from '@lucide/vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -247,7 +247,7 @@ async function add(source: Instance, page: boolean): Promise<void> {
             v-if="pending === source.path"
             class="muted ml-auto"
           >{{ $t('building') }}</span>
-          <SquareArrowOutUpRight
+          <Plus
             v-if="! (pending === source.path)"
             class="ml-auto"
           />

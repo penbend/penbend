@@ -2,7 +2,7 @@
 import {
     File,
     Hand,
-    Maximize,
+    Maximize2,
     Minus,
     Monitor,
     MousePointer2,
@@ -264,7 +264,7 @@ onUnmounted(() => {
               :tooltip="$t('fitPreviews')"
               @click="camera.fit"
             >
-              <Maximize />{{ $t('fit') }}
+              <Maximize2 />{{ $t('fit') }}
             </ToolButton>
           </div>
           <SelectControl

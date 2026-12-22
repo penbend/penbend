@@ -67,6 +67,14 @@ test('common actions preserve the selection and match the rendered result', asyn
         }
     });
 
+    await t.test('layer actions have stable names and distinct icons', async t => {
+        const { page, button } = await open(t);
+        await page.getByText('Start with a frame').click();
+        assert.equal(await button('Duplicate layer').count(), 1);
+        assert.equal(await button('Independent corners').locator('svg.lucide-scan').count(), 0);
+        assert.equal(await page.locator('.lucide-maximize-2').count(), 1);
+    });
+
     await t.test('undo and redo of a duplicate preserve editing context', async t => {
         const { page, key, field } = await open(t);
         await page.getByText('Start with a frame').click();

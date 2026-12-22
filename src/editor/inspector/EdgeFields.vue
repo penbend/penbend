@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Scan, SquareDashed } from '@lucide/vue';
+import { Radius, SquareDashed } from '@lucide/vue';
 
 import { MetricField, ToolButton } from '../controls';
 
@@ -64,7 +64,7 @@ function value(amount?: number, index?: number): Partial<Layer> | undefined {
         :aria-pressed="!!layer[key]"
         @click="toggle"
       >
-        <Scan v-if="kind === 'radius'" /><SquareDashed v-if="! (kind === 'radius')" />
+        <Radius v-if="kind === 'radius'" /><SquareDashed v-if="! (kind === 'radius')" />
       </ToolButton>
     </div>
     <div

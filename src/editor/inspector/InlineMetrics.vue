@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Link2, RotateCcw, Scan, Unlink } from '@lucide/vue';
+import { Link2, Radius, RotateCcw, Unlink } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 import { type ElementStyle, validStyle } from '../../core/elementStyle';
@@ -322,7 +322,7 @@ function toggleCorners(): void {
         :aria-pressed="!!independent"
         @click="toggleCorners"
       >
-        <Scan />
+        <Radius />
       </ToolButton>
       <ToolButton
         v-if="'border-radius' in values"

@@ -22,6 +22,8 @@ export type NestedValues = Record<string, Record<string, PropValue>>;
 export interface Site {
     schema?: PropSchema;
     repeated?: boolean;
+    // Some props come from an object in the code, so their names are not known.
+    spread?: boolean;
     // Every visible text that belongs to this layer, in source order.
     texts?: SiteText[];
     jsx?: JSXSite;

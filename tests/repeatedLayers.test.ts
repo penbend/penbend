@@ -61,6 +61,91 @@ for (const [framework, source] of [
     });
 }
 
+function vueList(row: string, key: string): string {
+    return `<script setup>import Card from './Card.vue'</script>
+        <template><main><Card v-for="${row}" :key="${key}" /></main></template>`;
+}
+
+function reactList(rows: string): string {
+    return `import Card from './Card';
+        export default function Page({ items }) { return <main>{${rows}}</main>; }`;
+}
+
+test('the way a list is written does not decide if its rows are layers', () => {
+    for (const [row, key] of [
+        ['(item, index) in items', 'item.id'],
+        ['(item, index) in items', 'index'],
+        ['item in items.filter((item) => item.open)', 'item.id'],
+        ['{ id, name } in items', 'id'],
+        ['[id, name] in Object.entries(items)', 'id'],
+        ['item in items', '\'row-\' + item.group.id'],
+        ['item in items', '`${item.group}/${item?.id}`'],
+    ]) {
+        const { entry, code } = instrumentEntry(vueList(row, key));
+        assert.ok(entry.sites[0]?.repeated, row + ' ' + key);
+        assert.ok(code.includes(', ' + key + ')'), code);
+    }
+
+    for (const [rows, key] of [
+        ['items.map((item, index) => <Card key={index} />)', 'index'],
+        ['items.map(({ id }) => <Card key={id} />)', 'id'],
+        ['items?.map((item) => <Card key={item.id} />)', 'item.id'],
+        ['items.map((item) => { const id = item.id; return <Card key={id} />; })', 'id'],
+        ['items.map((item) => <Card key={`${item.group}/${item.id}`} />)', '`${item.group}/$'],
+        ['items.map((item) => <Card key={"row-" + item.id} />)', '"row-" + item.id'],
+    ]) {
+        const { entry, code } = instrumentReact(reactList(rows));
+        parse(code, { sourceType: 'module', plugins: ['jsx'] });
+        assert.ok(entry.sites[0]?.repeated, rows);
+        assert.ok(code.includes(', ' + key), code);
+    }
+});
+
+test('a key that can change something is never read twice', () => {
+    for (const key of ['next()', 'count++', '(count = 1)', 'new Date()']) {
+        assert.equal(instrumentEntry(vueList('item in items', key)).entry.sites.length, 0, key);
+        const rows = `items.map((item) => <Card key={${key}} />)`;
+        assert.equal(instrumentReact(reactList(rows)).entry.sites.length, 0, key);
+    }
+});
+
+for (const [framework, source] of [
+    [
+        'vue',
+        `<script setup>import Card from './Card.vue'</script><template><main>
+            <Card v-bind="first" size="small" :tone="tone" /><Card title="Last" /></main></template>`,
+    ],
+    [
+        'react',
+        `import Card from './Card'; export default function Page({ first, tone }) { return <main>
+            <Card {...first} size="small" tone={tone} /><Card title="Last" /></main>; }`,
+    ],
+]) {
+    test(framework + ' lists a component that gets its props from an object', () => {
+        const { entry } = framework === 'vue' ? instrumentEntry(source) : instrumentReact(source);
+        const [card, last] = entry.sites;
+        assert.equal(entry.sites.length, 2);
+        // The ids of the other layers stay the same, because stored edits use them.
+        assert.equal(last.id.split('_')[0], 'c0');
+        const fields = ['title', 'size', 'tone'].map((key) => ({ key, kind: 'string' }));
+        const rows = readChildren(
+            entry,
+            [card, last].map(({ id }) => ({ id, x: 0, y: 0, w: 9, h: 9, fields })),
+        );
+        assert.deepEqual(
+            rows.map((row) => row.fields.map((field) => field.key)),
+            [['size'], ['title', 'size', 'tone']],
+        );
+        assert.equal(
+            patchEntry(entry, { [card.id]: { size: 'large' } }).code,
+            source.replace('small', 'large'),
+        );
+        // Another component cannot take over props that Penbend does not know.
+        assert.equal(card.componentEnd, undefined);
+        assert.ok(last.componentEnd);
+    });
+}
+
 test('repeated elements share a style patch and retain their keyed hierarchy', () => {
     const source =
         '<template><main><article v-for="file in files" :key="file.id"><strong>{{file.name}}</strong></article></main></template>';

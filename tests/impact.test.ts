@@ -178,7 +178,7 @@ test('impact classifies noneditable direct imports, lazy imports and unrelated p
     const draft = { path: card, version: base.version!, edits: {} };
     await writeFile(
         path,
-        '<script setup>import SessionCard from \'@/components/SessionCard.vue\'</script><template><main><SessionCard v-for="i in 2" :key="i"/></main></template>',
+        '<script setup>import SessionCard from \'@/components/SessionCard.vue\'</script><template><main><SessionCard v-for="i in 2"/></main></template>',
     );
     const repeated = await buildImpact(project, board, draft);
     assert.equal(repeated.relation, 'direct');

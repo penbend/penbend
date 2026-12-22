@@ -172,8 +172,9 @@ export function readChildren(
         const locked = site.attrs
             .filter((attribute) => attribute.locked)
             .map((attribute) => attribute.key);
+        const written = site.attrs.map((attribute) => attribute.key);
         const fields = schemaFields(readFields(hit.fields), site.schema).filter(
-            (field) => ! locked.includes(field.key),
+            ({ key }) => ! locked.includes(key) && (! site.spread || written.includes(key)),
         );
         const view: ChildView = {
             ...(site.repeated ? { repeated: true } : {}),

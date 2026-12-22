@@ -1,7 +1,7 @@
 import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
 import { type LiteralRange, literalValue } from '../shared/literal.ts';
 import { type EntrySource, type Site } from '../shared/nested.ts';
-import { repetition, type Repetition } from '../shared/repetition.ts';
+import { readsOnly } from '../shared/repetition.ts';
 import { signature } from '../shared/signature.ts';
 import {
     type Instrumented,
@@ -17,12 +17,14 @@ import { editableProp, type JSXSite } from './patch.ts';
 
 import type { ClassList, ElementClasses } from '../../core/utilities.ts';
 import type {
+    CallExpression,
     Expression,
     JSXAttribute,
     JSXElement,
     JSXEmptyExpression,
     JSXFragment,
     Node,
+    OptionalCallExpression,
 } from '@babel/types';
 
 type Utilities = (
@@ -204,6 +206,12 @@ function subscribeToDraft(fn: Node, name: string, edits: Marker[]): void {
 
 type Scan = Omit<Instrumented, 'code'> & { edits: Marker[] };
 
+type Call = CallExpression | OptionalCallExpression;
+
+function isCall(node: Node): node is Call {
+    return node.type === 'CallExpression' || node.type === 'OptionalCallExpression';
+}
+
 function scan(
     source: string,
     utilities?: Utilities,
@@ -308,7 +316,12 @@ function scan(
         const currentAttributes = new Map<string, JSXAttribute>();
 
         for (const currentAttribute of opening.attributes) {
-            if (currentAttribute.type === 'JSXSpreadAttribute' && direct && native) {
+            if (currentAttribute.type === 'JSXSpreadAttribute' && ! native) {
+                site.spread = true;
+                continue;
+            }
+
+            if (currentAttribute.type === 'JSXSpreadAttribute' && direct) {
                 unlisted.add(site);
                 continue;
             }
@@ -390,7 +403,7 @@ function scan(
         } else {
             site.importName = exports.get(name);
 
-            if (! node.children.length) {
+            if (! node.children.length && ! site.spread) {
                 site.componentEnd = node.end!;
             }
 
@@ -474,7 +487,7 @@ function scan(
             return /^JSX/.test(child.type) || nodesIn(child).some(hasElement);
         }
 
-        return node.type === 'CallExpression' && hasElement(node);
+        return isCall(node) && hasElement(node);
     }
 
     // A text belongs to the nearest layer around it.
@@ -527,47 +540,41 @@ function scan(
         }
     }
 
-    let repeatCount = 0;
-    const counts = { e: 0, c: 0 };
+    const counts = { e: 0, c: 0, row: 0, spread: 0 };
 
     // Only follow keyed JSX returned directly by a map callback.
-    function mappedRow(node: Node, depth: number, parent: Site | undefined, slot: boolean): void {
+    function mappedRow(
+        { callee, arguments: [callback] }: Call,
+        depth: number,
+        parent: Site | undefined,
+        slot: boolean,
+    ): void {
         if (
-            node.type !== 'CallExpression' ||
-            node.callee.type !== 'MemberExpression' ||
-            node.callee.computed ||
-            node.callee.property.type !== 'Identifier' ||
-            node.callee.property.name !== 'map'
+            (callee.type !== 'MemberExpression' && callee.type !== 'OptionalMemberExpression') ||
+            callee.computed ||
+            callee.property.type !== 'Identifier' ||
+            callee.property.name !== 'map' ||
+            callback?.type !== 'ArrowFunctionExpression'
         ) {
             return;
         }
 
-        const callback = node.arguments[0];
+        const { body } = callback;
+        const last = body.type === 'BlockStatement' ? body.body.at(-1) : undefined;
+        const row = last?.type === 'ReturnStatement' ? last.argument : body;
 
-        if (
-            callback?.type !== 'ArrowFunctionExpression' ||
-            callback.body.type !== 'JSXElement' ||
-            callback.params[0]?.type !== 'Identifier'
-        ) {
+        if (row?.type !== 'JSXElement') {
             return;
         }
 
-        const key = callback.body.openingElement.attributes.find(
+        const key = row.openingElement.attributes.find(
             (prop) => prop.type === 'JSXAttribute' && prop.name.name === 'key',
         );
+        const expression = key?.type === 'JSXAttribute' ? attribute(key) : undefined;
 
-        if (key?.type !== 'JSXAttribute' || key.value?.type !== 'JSXExpressionContainer') {
-            return;
-        }
-
-        const expression = key.value.expression;
-        const loop = repetition(
-            callback.params[0].name,
-            source.slice(expression.start!, expression.end!),
-        );
-
-        if (loop) {
-            visit(callback.body, depth, parent, undefined, false, slot, loop);
+        if (expression && readsOnly(expression)) {
+            const loop = source.slice(expression.start!, expression.end!);
+            visit(row, depth, parent, undefined, false, slot, loop);
         }
     }
 
@@ -579,9 +586,9 @@ function scan(
         index?: number,
         child = false,
         slot = false,
-        loop?: Repetition,
+        loop?: string,
     ): boolean {
-        if (node.type === 'CallExpression' && ! loop) {
+        if (isCall(node) && ! loop) {
             mappedRow(node, depth, parent, slot);
 
             return true;
@@ -635,9 +642,15 @@ function scan(
                 throw new Error('Cannot safely match layers after this edit.');
             }
 
-            const prefix = site.element ? 'e' : 'c';
-            const token = loop ? 'loop' + repeatCount++ : prefix + counts[prefix]++;
-            site.id = identities?.[ordinal].id ?? token + '_' + version;
+            let prefix: keyof typeof counts = site.element ? 'e' : 'c';
+
+            if (loop) {
+                prefix = 'row';
+            } else if (site.spread) {
+                prefix = 'spread';
+            }
+
+            site.id = identities?.[ordinal].id ?? prefix + counts[prefix]++ + '_' + version;
 
             if (loop) {
                 site.repeated = true;
@@ -666,7 +679,7 @@ function scan(
             }
 
             const id = direct ? version + ':' + (listed ? ordinal : 's' + site.start) : site.id;
-            address = loop ? `window.$canvasItem('${id}', ${loop.key})` : `'${id}'`;
+            address = loop ? `window.$canvasItem('${id}', ${loop})` : `'${id}'`;
 
             if (! direct) {
                 edits.push({
@@ -678,7 +691,7 @@ function scan(
                     (site.element ? ', null' : ', ' + JSON.stringify(site.name)) +
                     ', ' +
                     draft +
-                    (loop ? ', ' + loop.key : '') +
+                    (loop ? ', ' + loop : '') +
                     ')' +
                     (child ? '}' : '');
             } else if (! site.element) {

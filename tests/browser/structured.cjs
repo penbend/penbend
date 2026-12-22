@@ -142,6 +142,15 @@ async function workspace(t, react, review) {
             ? "import Info from '../components/Info';export default function Message(){return " + page + "}"
             : "<script setup>import Info from '../components/Info.vue';</script><template>" + page + "</template>";
     }
+    if (review === 'cards') {
+        const cards = "const cards = [{ id: 1, title: 'Red' }, { id: 2, title: 'Blue' }];";
+        await fs.writeFile(join(root, childPath), react
+            ? 'export default function Info({title}){return <article><b>{title}</b><i>Open</i></article>}'
+            : '<script setup>defineProps({title:String})</script><template><article><b>{{ title }}</b><i>Open</i></article></template>');
+        base = react
+            ? "import Info from '../components/Info';" + cards + 'export default function Message(){return <main><h1>short</h1>{cards.filter(Boolean).map(({ id, ...card }, index) => <Info key={id} {...card} />)}</main>}'
+            : "<script setup>import Info from '../components/Info.vue';" + cards + '</script><template><main><h1>short</h1><Info v-for="({ id, ...card }, index) in cards.filter(Boolean)" :key="id" v-bind="card" /></main></template>';
+    }
     if (review === 'usage') {
         base = react
             ? `import Info from '../components/Info';export default function Message(){return <Info options={{ title: 'First' }} links={[{label:'Studio'}]} />}`
@@ -553,6 +562,35 @@ for (const framework of ['Vue', 'React']) {
         await label.press('Enter');
         await frame(0).getByText('Changed').nth(1).waitFor();
         assert.deepEqual(await frame(0).locator('b').allTextContents(), ['One', 'Changed', 'One', 'Changed']);
+        assert.equal(await fs.readFile(source, 'utf8'), base);
+    });
+
+    test(framework + ' selects and opens a card of a list, without fields for its data', async t => {
+        const { page, frame, source, base, shot } = await workspace(t, framework === 'React', 'cards');
+        const rows = page.locator('.layer-tree .tree-line');
+        await rows.filter({ hasText: 'Info' }).nth(1).waitFor();
+        assert.deepEqual(
+            await rows.evaluateAll(lines => lines.map(line => line.innerText.trim().replace(/\s+/g, ' '))),
+            ['Message', 'main', 'h1 short', 'Info Red Open', 'Info Blue Open'],
+        );
+
+        // Click the second card on the canvas. Its parent was the only layer there before.
+        await rows.filter({ hasText: 'h1' }).click();
+        const blue = await frame(0).locator('article').nth(1).boundingBox();
+        await page.mouse.click(blue.x + blue.width - 9, blue.y + 9);
+        await page.locator('.layer-tree [aria-current=true]').filter({ hasText: 'Blue' }).waitFor();
+        const inspector = page.locator('aside.right');
+        await inspector.getByText('Edit component', { exact: true }).waitFor();
+        assert.equal(await inspector.getByRole('textbox').count(), 0);
+        await shot('card');
+
+        await page.mouse.dblclick(blue.x + blue.width - 9, blue.y + 9);
+        await page.locator('.component-path').getByText('Done', { exact: true }).waitFor();
+        await rows.filter({ hasText: 'Open' }).last().dblclick();
+        await frame(0).getByRole('textbox').fill('View');
+        await page.keyboard.press('Enter');
+        await frame(0).getByText('View').nth(1).waitFor();
+        assert.deepEqual(await frame(0).locator('article').allInnerTexts(), ['Red\nView', 'Blue\nView'].map(text => text.replace('\n', '')));
         assert.equal(await fs.readFile(source, 'utf8'), base);
     });
 

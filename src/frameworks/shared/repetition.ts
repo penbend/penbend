@@ -1,17 +1,21 @@
-// Only accept direct item properties. Instrumentation must never re-run a key function.
-export interface Repetition {
-    item: string;
-    key: string;
-}
+import { nodesIn } from './textPlaces.ts';
 
-export function itemProperty(item: string, expression: string): boolean {
-    const [owner, field, ...rest] = expression.split('.');
+import type { Node } from '@babel/types';
 
-    return owner === item && !! field && /^[a-zA-Z_$][\w$]*$/.test(field) && ! rest.length;
-}
+const reads = new Set([
+    'Identifier',
+    'MemberExpression',
+    'OptionalMemberExpression',
+    'TSNonNullExpression',
+    'BinaryExpression',
+    'LogicalExpression',
+    'StringLiteral',
+    'NumericLiteral',
+    'TemplateLiteral',
+    'TemplateElement',
+]);
 
-export function repetition(item: string, key: string): Repetition | undefined {
-    if (itemProperty(item, key) || key === item) {
-        return { item, key };
-    }
+// The canvas reads the key of a row a second time, so the key must not change anything.
+export function readsOnly(node: Node): boolean {
+    return reads.has(node.type) && nodesIn(node).every(readsOnly);
 }

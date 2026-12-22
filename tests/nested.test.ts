@@ -36,10 +36,10 @@ test('two cards have distinct source locations and clean, reviewable draft code'
     const updated = instrumentEntry(source.replace('Colour studies', 'A new event')).entry;
     assert.throws(() => patchEntry(updated, { [second.id]: { minutes: 90 } }), /changed/);
 });
-test('dynamic bindings are preserved and repeated components are excluded', () => {
+test('dynamic bindings are preserved and components without a key or with a model are excluded', () => {
     const source = `<script setup>import Box from './Box.vue'</script><template>
  <div v-for="i in list"><Box/></div><Box :title="user.name" :price="price" some-prop="Hello" />
- <Box v-bind="item"/><Box ref="myBox"/><Box v-model="query"/>
+ <Box :="item"/><Box ref="myBox"/><Box v-model="query"/>
  </template>`;
     const { entry } = instrumentEntry(source);
     assert.equal(entry.sites.length, 1);

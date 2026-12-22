@@ -4,7 +4,7 @@ import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
 import { encode } from '../../core/encode.ts';
 import { type LiteralRange, literalValue } from '../shared/literal.ts';
 import { type EntrySource, type Site, targets } from '../shared/nested.ts';
-import { repetition, type Repetition } from '../shared/repetition.ts';
+import { readsOnly } from '../shared/repetition.ts';
 import { signature } from '../shared/signature.ts';
 import {
     type Binding,
@@ -26,23 +26,6 @@ import type {
     SimpleExpressionNode,
     TemplateChildNode,
 } from '@vue/compiler-dom';
-
-function keyedLoop(node: ElementNode, expression: string): Repetition | undefined {
-    const item = expression.match(
-        /^\s*([a-zA-Z_$][\w$]*)\s+(?:in|of)\s+[a-zA-Z_$][\w$.]*\s*$/,
-    )?.[1];
-    const key = node.props.find(
-        (prop) =>
-            prop.type === 7 &&
-            prop.name === 'bind' &&
-            prop.arg?.type === 4 &&
-            prop.arg.content === 'key',
-    );
-
-    if (item && key?.type === 7 && key.exp?.type === 4) {
-        return repetition(item, key.exp.content.trim());
-    }
-}
 
 function camel(value: string): string {
     return value.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
@@ -253,7 +236,8 @@ export function instrumentEntry(
     // Separate counters preserve existing IDs outside slots on reconnect.
     const counts = {
         leaf: 0,
-        loop: 0,
+        row: 0,
+        spread: 0,
         svg: 0,
         e: 0,
         c: 0,
@@ -271,17 +255,28 @@ export function instrumentEntry(
 
     const roots = template.ast.children.filter((node) => node.type === 1);
 
-    const loops = new Map<number, Repetition>();
+    // The key of each layer in a list, by its position.
+    const loops = new Map<number, string>();
+
+    function rowKey(node: ElementNode): string | undefined {
+        const key = node.props.find(
+            (prop): prop is DirectiveNode =>
+                prop.type === 7 &&
+                prop.name === 'bind' &&
+                prop.arg?.type === 4 &&
+                prop.arg.content === 'key',
+        )?.exp;
+        const expression = key?.type === 4 ? parseExpression(key) : undefined;
+
+        if (key?.type === 4 && expression && readsOnly(expression)) {
+            return key.content.trim();
+        }
+    }
 
     // Assign existing site IDs before walking newly supported native switch children.
     const switchChildren: (() => void)[] = [];
 
-    function visit(
-        nodes: TemplateChildNode[],
-        depth = 0,
-        slot?: string,
-        inherited?: Repetition,
-    ): void {
+    function visit(nodes: TemplateChildNode[], depth = 0, slot?: string, inherited?: string): void {
         for (const node of nodes) {
             if (node.type !== 1) {
                 continue;
@@ -291,11 +286,10 @@ export function instrumentEntry(
                 continue;
             }
 
-            const list = directive(node, 'for');
             let loop = inherited;
 
-            if (list) {
-                loop = keyedLoop(node, list.exp?.loc.source ?? '');
+            if (directive(node, 'for')) {
+                loop = rowKey(node);
 
                 if (inherited || ! loop) {
                     continue;
@@ -359,12 +353,6 @@ export function instrumentEntry(
                     attrs: [],
                 };
 
-                // A component tag can be changed without moving it through a
-                // conditional. Leave invocations with slot content alone.
-                if (! node.children.length) {
-                    site.componentEnd = node.loc.end.offset;
-                }
-
                 let skip = false;
 
                 for (const currentAttribute of node.props) {
@@ -379,8 +367,14 @@ export function instrumentEntry(
                         }
 
                         if (currentAttribute.arg?.type !== 4 || ! currentAttribute.arg.isStatic) {
-                            skip = true;
-                            break;
+                            // The canvas needs this short form for its own props.
+                            if (currentAttribute.loc.source.startsWith(':=')) {
+                                skip = true;
+                                break;
+                            }
+
+                            site.spread = true;
+                            continue;
                         }
                     }
 
@@ -451,9 +445,17 @@ export function instrumentEntry(
                     });
                 }
 
+                // A component tag can be changed without moving it through a
+                // conditional. Leave invocations with slot content alone.
+                if (! node.children.length && ! site.spread) {
+                    site.componentEnd = node.loc.end.offset;
+                }
+
                 if (! skip) {
                     if (loop) {
-                        site.id = nextId('loop');
+                        site.id = nextId('row');
+                    } else if (site.spread) {
+                        site.id = nextId('spread');
                     } else if (hasRef) {
                         site.id = nextId('rc');
                     } else if (resolved?.has(name)) {
@@ -650,7 +652,7 @@ export function instrumentEntry(
                     } else if (node.tag === 'svg') {
                         id = nextId('svg');
                     } else if (loop) {
-                        id = nextId('loop');
+                        id = nextId('row');
                     } else if (hasRef) {
                         id = nextId('re');
                     } else {
@@ -822,7 +824,7 @@ export function instrumentEntry(
         const id = definition ? scope + ':' + ordered.indexOf(site) : site.id;
         const loop = loops.get(site.start);
 
-        return loop ? `$canvasItem('${id}', ${loop.key})` : `'${id}'`;
+        return loop ? `$canvasItem('${id}', ${loop})` : `'${id}'`;
     }
 
     // Read each expression on its own. The project's plugins can support more syntax.
@@ -1017,8 +1019,8 @@ export function instrumentEntry(
     readTexts(template.ast.children);
 
     for (let index = ordered.length - 1; index >= 0; index--) {
-        const { start, insert, id, element, texts } = ordered[index];
-        const address = addressOf(ordered[index]);
+        const { start, insert, id, element, texts, spread } = ordered[index];
+        const address = encode(addressOf(ordered[index]));
 
         if (definition) {
             // Observe the actual vnode without taking over refs or passing extra props to controls.
@@ -1042,9 +1044,14 @@ export function instrumentEntry(
             reference = ` :ref="$canvasRoot(${address})" :data-canvas-root="${address}"`;
         }
 
-        const marker =
-            reference +
-            (element ? ` :style="$canvasProps('${id}')"` : ` v-bind="$canvasProps('${id}')"`);
+        let props = element ? ':style' : 'v-bind';
+
+        // A tag cannot have v-bind twice. The short form without a name does the same.
+        if (spread) {
+            props = ':';
+        }
+
+        const marker = `${reference} ${props}="$canvasProps('${id}')"`;
         const forwarding = element?.forwarded === 'container' ? ` data-canvas-root="${id}"` : '';
         edits.push({ start: insert, end: insert, text: marker + forwarding });
 

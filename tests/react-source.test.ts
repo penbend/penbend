@@ -193,14 +193,14 @@ test('dynamic bindings and repeated expressions cannot be replaced by source edi
     jsx(code);
     assert.deepEqual(
         targets(entry).map((site) => site.name),
-        ['span', 'p'],
+        ['Card', 'span', 'p'],
     );
     assert.match(
         code,
         /list\.map\(item => <i>\{window\.\$canvasText\([^{}]+ item, [^{}]+\)\}<\/i>\)/,
     );
 
-    for (const site of targets(entry)) {
+    for (const site of entry.elements) {
         assert.throws(() => patchEntry(entry, { [site.id]: { $text: 'No' } }), /Unsupported text/);
         assert.throws(() => patchEntry(entry, { [site.id]: { 'tw-p': 'p-2' } }), /no editable/);
     }

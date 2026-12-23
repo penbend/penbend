@@ -3,6 +3,7 @@ import { h, vModelDynamic, withDirectives } from 'vue';
 import type {
     FunctionalComponent,
     InputHTMLAttributes,
+    ObjectDirective,
     SelectHTMLAttributes,
     TextareaHTMLAttributes,
 } from 'vue';
@@ -13,6 +14,28 @@ interface Binding {
     modelModifiers?: Record<string, boolean>;
 }
 
+const typing = new WeakSet<HTMLElement>();
+
+// A preview that reports new sizes draws the fields of the inspector again, and Vue then writes
+// each saved value again. Keep the text that the user types until that value itself changes.
+const savedValue: ObjectDirective<HTMLInputElement | HTMLTextAreaElement, unknown> = {
+    created(field) {
+        field.addEventListener('input', () => typing.add(field));
+        field.addEventListener('change', () => typing.delete(field));
+        field.addEventListener('blur', () => typing.delete(field));
+    },
+    beforeMount(field, { value }) {
+        field.value = String(value ?? '');
+    },
+    updated(field, { value, oldValue }) {
+        const text = String(value ?? '');
+
+        if (field.value !== text && (value !== oldValue || ! typing.has(field))) {
+            field.value = text;
+        }
+    },
+};
+
 // Single native roots keep element refs, selection and inspector directives intact.
 // Use Vue's own model binding for IME composition, checkbox arrays and typed options.
 function control<T extends { class?: unknown }>(
@@ -20,6 +43,13 @@ function control<T extends { class?: unknown }>(
 ): FunctionalComponent<T & Binding> {
     const component: FunctionalComponent<T & Binding> = (props, { slots }) => {
         const { variant = 'compact', modelValue, modelModifiers = {}, ...attributes } = props;
+        const saved = tag !== 'select' && ! ('modelValue' in props) && 'value' in props;
+
+        if (saved) {
+            // Vue writes this attribute on each draw, so only the directive gets it.
+            delete (attributes as { value?: unknown }).value;
+        }
+
         const node = h(
             tag,
             {
@@ -29,6 +59,10 @@ function control<T extends { class?: unknown }>(
             },
             slots.default?.(),
         );
+
+        if (saved) {
+            return withDirectives(node, [[savedValue, props.value]]);
+        }
 
         return 'modelValue' in props
             ? withDirectives(node, [[vModelDynamic, modelValue, undefined, modelModifiers]])

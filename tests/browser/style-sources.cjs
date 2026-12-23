@@ -112,6 +112,12 @@ for (const framework of ['vue', 'react']) {
             await button('Reset blur').click();
             await page.locator('details.limits summary').click();
             await label('Min width').fill('128');
+            // The preview reports a new size before the user finishes the value.
+            const site = page.locator('.world .site').first();
+            const place = await site.getAttribute('style');
+            await target.evaluate(node => (node.style.paddingTop = '40px'));
+            await site.and(page.locator(':not([style="' + place + '"])')).waitFor();
+            assert.equal(await label('Min width').inputValue(), '128');
             await label('Min width').press('Enter');
             await page.frameLocator('.world iframe').first().locator('button[style*="min-width: 128px"]').waitFor();
             await page.locator('details.limits').getByRole('button', { name: 'Reset' }).click();

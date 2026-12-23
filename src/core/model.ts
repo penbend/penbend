@@ -184,6 +184,8 @@ export type Layer = LayoutValues & {
     image?: string;
     // The text of the image for a person who cannot see it. An image without a meaning has none.
     alt?: string;
+    // CSS without a field of its own, for example a shadow. See layerStyle.ts.
+    styles?: Record<string, string>;
     photo: string;
     country?: string;
     linked?: string;

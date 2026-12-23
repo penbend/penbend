@@ -1,3 +1,4 @@
+import { imageKeys } from './elementStyle.ts';
 import { union } from './geometry.ts';
 import {
     absolute,
@@ -289,20 +290,30 @@ export function exportSelection(page: Page, ids: string[]): Page {
 }
 
 // Preserve the appearance across canvases without changing existing token definitions.
-function importColor(page: Page, tokens: Page['tokens'], color: string): string {
-    const name = /^var\(--([\w-]+)\)$/.exec(color)?.[1];
+// A value can have more than one color, for example a gradient.
+function importColors(page: Page, tokens: Page['tokens'], text: string): string {
+    return text.replace(/var\(--([\w-]+)\)/g, (color, name: string) => {
+        if (! Object.hasOwn(tokens, name)) {
+            return color;
+        }
 
-    if (! name || ! Object.hasOwn(tokens, name)) {
-        return color;
-    }
+        page.tokens[name] ??= tokens[name];
 
-    const value = tokens[name];
+        return page.tokens[name] === tokens[name] ? color : tokens[name];
+    });
+}
 
-    if (! Object.hasOwn(page.tokens, name)) {
-        page.tokens[name] = value;
-    }
-
-    return page.tokens[name] === value ? color : value;
+function importStyles(
+    page: Page,
+    tokens: Page['tokens'],
+    styles: Layer['styles'],
+): Layer['styles'] {
+    return (
+        styles &&
+        Object.fromEntries(
+            Object.entries(styles).map(([key, value]) => [key, importColors(page, tokens, value)]),
+        )
+    );
 }
 
 export function pasteLayers(
@@ -334,12 +345,13 @@ export function pasteLayers(
             }
         }
 
-        currentLayer.fill = importColor(page, clip.tokens, currentLayer.fill);
-        currentLayer.border = importColor(page, clip.tokens, currentLayer.border);
+        currentLayer.fill = importColors(page, clip.tokens, currentLayer.fill);
+        currentLayer.border = importColors(page, clip.tokens, currentLayer.border);
+        currentLayer.styles = importStyles(page, clip.tokens, currentLayer.styles);
 
         for (const mode of Object.values(currentLayer.responsive ?? {})) {
             if (mode.fill) {
-                mode.fill = importColor(page, clip.tokens, mode.fill);
+                mode.fill = importColors(page, clip.tokens, mode.fill);
             }
         }
 
@@ -347,6 +359,23 @@ export function pasteLayers(
     }
 
     return ids;
+}
+
+// The place of a picture belongs to that picture. The fill of a layer goes with its color.
+function pastedStyles(layer: Layer, styles: Layer['styles'] = {}): Layer['styles'] {
+    function own([key]: [string, string]): boolean {
+        return (
+            imageKeys.some((name) => key === name) ||
+            (layer.kind === 'image' && key.includes('background-'))
+        );
+    }
+
+    const kept = [
+        ...Object.entries(layer.styles ?? {}).filter(own),
+        ...Object.entries(styles).filter((entry) => ! own(entry)),
+    ];
+
+    return kept.length ? Object.fromEntries(kept) : undefined;
 }
 
 export function pasteStyle(
@@ -370,9 +399,10 @@ export function pasteStyle(
         }
 
         const values: Partial<Layer> = {};
+        layer.styles = pastedStyles(layer, importStyles(page, tokens, style.styles));
 
         if (! ['card', 'image'].includes(style.kind) && ! ['card', 'image'].includes(layer.kind)) {
-            values.fill = importColor(page, tokens, style.fill);
+            values.fill = importColors(page, tokens, style.fill);
         }
 
         if (layer.kind === 'text' && style.kind === 'text') {
@@ -392,7 +422,7 @@ export function pasteStyle(
 
         if (layer.kind !== 'text' && style.kind !== 'text') {
             layer.stroke = style.stroke;
-            layer.border = importColor(page, tokens, style.border);
+            layer.border = importColors(page, tokens, style.border);
 
             if (layer.kind !== 'circle') {
                 values.radius = style.radius;

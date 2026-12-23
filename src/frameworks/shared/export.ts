@@ -1,6 +1,7 @@
 import { encode } from '../../core/encode.ts';
 import { googleImport, isGoogleFont } from '../../core/googleFonts.ts';
 import { imagePath } from '../../core/images.ts';
+import { borderWidths, visibleStyles } from '../../core/layerStyle.ts';
 import { applyMetrics, metricVars } from '../../core/metrics.ts';
 import {
     copy,
@@ -151,8 +152,10 @@ export function styleFor(
             }
         }
     } else {
-        style.left = px(layer.x - (parent ? 0 : origin.x));
-        style.top = px(layer.y - (parent ? 0 : origin.y));
+        // CSS measures from the inside of a border, but a design measures from its outside.
+        const [top, , , left] = parent ? borderWidths(parent) : [origin.y, 0, 0, origin.x];
+        style.left = px(layer.x - left);
+        style.top = px(layer.y - top);
     }
 
     for (const key of limits) {
@@ -168,7 +171,7 @@ export function styleFor(
     }
 
     if (layer.stroke) {
-        style['box-shadow'] = 'inset 0 0 0 ' + px(layer.stroke) + ' ' + layer.border;
+        style.border = px(layer.stroke) + ' solid ' + layer.border;
     }
 
     if (layer.kind === 'circle') {
@@ -236,9 +239,10 @@ export function styleFor(
     } else if (layer.kind === 'image') {
         style.background = 'url(' + photoUrl(layer.photo) + ') center / cover';
     } else {
-        style.background = layer.fill;
+        style['background-color'] = layer.fill;
     }
 
+    Object.assign(style, visibleStyles(layer));
     applyMetrics(page, layer, style);
 
     return style;

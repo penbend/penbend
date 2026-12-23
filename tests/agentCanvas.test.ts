@@ -78,6 +78,33 @@ test('Batches build nested layouts with responsive styles, linked tokens and edi
     await run('delete_layer', { id });
     assert.equal(page.nodes.length, 2);
 });
+test('An agent can give a layer the same CSS as the inspector, and only that', async () => {
+    const { page, run } = fixture();
+    await run('set_color_token', { token: 'shade', value: '#00000033' });
+    const { id } = await run('add_layer', {
+        kind: 'rect',
+        styles: { 'box-shadow': '0px 2px 6px 0px var(--shade)', 'mix-blend-mode': 'multiply' },
+    });
+    assert.deepEqual(page.nodes[0].styles, {
+        'box-shadow': '0px 2px 6px 0px var(--shade)',
+        'mix-blend-mode': 'multiply',
+    });
+    await assert.rejects(run('delete_token', { token: 'shade' }), /still in use/);
+    await run('edit_layer', { id, alt: 'A box', styles: { 'box-shadow': 'none', opacity: '0.5' } });
+    assert.deepEqual(page.nodes[0].styles, { 'mix-blend-mode': 'multiply' });
+    assert.equal(page.nodes[0].alt, 'A box');
+    assert.equal(page.nodes[0].opacity, 50);
+    await run('delete_token', { token: 'shade' });
+
+    for (const styles of [
+        { 'background-image': 'url(https://example.com/x.png)' },
+        { position: 'fixed' },
+        { filter: 'url(#x)' },
+        { 'box-shadow': '0px 0px 0px 0px var(--unknown)' },
+    ]) {
+        await assert.rejects(run('edit_layer', { id, styles }));
+    }
+});
 test('Static HTML imports native layers and excludes executable markup and remote URLs', async () => {
     const { page, run } = fixture();
     const result = await run('write_html', {

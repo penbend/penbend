@@ -1,4 +1,5 @@
 import { covers, overlaps } from '../../core/cssProperties.ts';
+import { blendModes } from '../../core/elementStyle.ts';
 import { layoutFields } from '../../core/layout.ts';
 import { resolvedValue } from './compiledClasses.ts';
 
@@ -29,6 +30,9 @@ interface CompiledFamily extends Family {
     firstOrder: number;
 }
 
+// Tailwind 4 changed the order of the words.
+const corners =
+    'top-left left-top top-right right-top bottom-left left-bottom bottom-right right-bottom';
 const spacing = '0 px 0.5 1 1.5 2 2.5 3 3.5 4 5 6 7 8 9 10 11 12 14 16 20 24 28 32';
 
 function prefix(name: string, steps: string): string[] {
@@ -240,6 +244,15 @@ export function utilityFamilies(css: string, source: string): Family[] {
         'opacity',
         Array.from({ length: 101 }, (_, percent) => 'opacity-' + percent),
     );
+    add('fit', 'Fit', 'object-fit', prefix('object', 'cover contain fill none scale-down'));
+    add(
+        'position',
+        'Position',
+        'object-position',
+        prefix('object', 'center top right bottom left ' + corners),
+    );
+    add('aspect', 'Ratio', 'aspect-ratio', prefix('aspect', 'auto square video'));
+    add('blend', 'Blend', 'mix-blend-mode', prefix('mix-blend', blendModes.join(' ')));
     add('color', 'Text color', 'color', prefix('text', colors), 'root');
     add('bg', 'Fill', 'background-color', prefix('bg', colors), 'root');
     // Support intentional breakpoint additions alongside existing responsive classes.

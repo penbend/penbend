@@ -1,7 +1,7 @@
 import { computed, type ComputedRef, type InjectionKey, provide, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { validStyle } from '../../core/elementStyle';
+import { isHiddenKey, validStyle } from '../../core/elementStyle';
 import { type Instance, type Layer, node, type Page } from '../../core/model';
 import {
     type EntrySource,
@@ -199,6 +199,10 @@ function liveStyles(entry: EntrySource, edits: NestedValues): LiveEdits {
             if (validStyle(key, value)) {
                 inline[id] ??= {};
                 inline[id][key] = value;
+            }
+
+            // The text of an image and a hidden style do not change the picture of the page.
+            if (validStyle(key, value) || key === 'alt' || isHiddenKey(key)) {
                 delete nested[id][key];
             }
         }

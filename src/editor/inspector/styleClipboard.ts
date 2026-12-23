@@ -1,4 +1,5 @@
-import { paintKeys, validStyle } from '../../core/elementStyle.ts';
+import { outlineKeys, paintKeys, validStyle } from '../../core/elementStyle.ts';
+import { readShadows, writeShadows } from '../../core/paint.ts';
 import { minWidth } from '../../core/utilities.ts';
 
 import type { PropValue } from '../../core/model.ts';
@@ -19,21 +20,11 @@ function paintValue(
 ): PropValue | undefined {
     const value = values[property] ?? element.links[property] ?? element.style[property];
 
-    if (property !== 'box-shadow' || typeof value !== 'string') {
-        return value;
-    }
+    const shadows =
+        property === 'box-shadow' && typeof value === 'string' ? readShadows(value) : undefined;
 
-    // Browsers serialize the color first and an optional inset keyword last.
-    // Only reorder single shadows. The normal style validator checks the lengths.
-    const match = /^(rgba?\([^)]+\)) ([^,]+?)( inset)?$/.exec(value);
-
-    if (! match) {
-        return value;
-    }
-
-    const [, color, lengths, inset] = match;
-
-    return (inset ? 'inset ' : '') + lengths + ' ' + color;
+    // Browsers put the color first. A shadow that the fields cannot show stays as it is.
+    return shadows ? writeShadows(shadows) : value;
 }
 
 export function capturePaint(
@@ -58,6 +49,15 @@ export function capturePaint(
                       .at(-1)
                 : undefined;
         const css = paintValue(property, element, values);
+
+        // Without a line, an outline still has a color and a distance.
+        if (
+            property !== 'outline-style' &&
+            outlineKeys.some((key) => key === property) &&
+            paintValue('outline-style', element, values) === 'none'
+        ) {
+            return [];
+        }
 
         return validStyle(property, css) ? [{ property, css, utility }] : [];
     });

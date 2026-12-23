@@ -1,5 +1,6 @@
 import { placeAddress, placeFor } from '../frameworks/shared/texts.ts';
 import { overlaps } from './cssProperties.ts';
+import { isHiddenKey } from './elementStyle.ts';
 
 import type { EntrySource, NestedValues, Site } from '../frameworks/shared/nested.ts';
 import type { PropValue } from './model.ts';
@@ -164,7 +165,7 @@ export function splitEdits(values: Record<string, PropValue>): {
     for (const [key, value] of Object.entries(values)) {
         if (key.startsWith('tw-')) {
             utilities[key] = value;
-        } else if (key !== 'alt') {
+        } else if (key !== 'alt' && ! isHiddenKey(key)) {
             styles[key] = value;
         }
     }

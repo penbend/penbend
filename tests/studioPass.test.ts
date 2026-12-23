@@ -160,12 +160,12 @@ test('style transfer keeps utility tokens and leaves dimensions and content alon
         {},
     );
 });
-test('copy style transfers border and effects without dimensions or compound filters', () => {
+test('copy style transfers border and effects without dimensions or unknown filters', () => {
     const appearance = {
         'border-width': '2px',
         'border-style': 'dashed',
         'border-color': '#333333',
-        'box-shadow': '0 1px 3px #0000001a',
+        'box-shadow': '0px 1px 3px 0px #0000001a',
         filter: 'blur(3px)',
     };
     const element = {
@@ -178,12 +178,12 @@ test('copy style transfers border and effects without dimensions or compound fil
     const copied = capturePaint(element);
     assert.deepEqual(pastePaint(copied, destination, ''), appearance);
     assert.deepEqual(pastePaint(copied, destination, 'md'), {});
-    element.style.filter = 'blur(3px) grayscale(1)';
+    element.style.filter = 'blur(3px) url(#noise)';
     assert.equal(pastePaint(copied, element, '').filter, undefined);
     assert.ok(! capturePaint(element).some((entry) => entry.property === 'filter'));
 });
 
-test('copy style accepts browser shadow syntax and preserves layered shadows', () => {
+test('copy style accepts the browser syntax of one or more shadows', () => {
     const shadow = 'rgba(0, 0, 0, 0.1) 0px 1px 3px 0px inset';
     const element = {
         style: { 'box-shadow': shadow },
@@ -194,10 +194,14 @@ test('copy style accepts browser shadow syntax and preserves layered shadows', (
     const copied = capturePaint(element);
     const layered = { ...element, style: { 'box-shadow': shadow + ', ' + shadow } };
 
-    assert.equal(copied[0]?.css, 'inset 0px 1px 3px 0px rgba(0, 0, 0, 0.1)');
-    assert.deepEqual(capturePaint(layered), []);
-    assert.deepEqual(pastePaint(copied, layered, ''), {});
+    const css = 'inset 0px 1px 3px 0px #0000001a';
+
+    assert.equal(copied[0]?.css, css);
+    assert.equal(capturePaint(layered)[0]?.css, css + ', ' + css);
+    assert.deepEqual(pastePaint(copied, layered, ''), { 'box-shadow': css });
     assert.deepEqual(pastePaint(copied, element, ''), {});
+    const unknown = { ...element, style: { 'box-shadow': '0 1em 1px #000000' } };
+    assert.deepEqual(pastePaint(copied, unknown, ''), { 'box-shadow': css });
 });
 
 test('snap shows an entire run of equally spaced neighbors', () => {

@@ -266,6 +266,28 @@ for (const [name, tag, write] of [
         return patchEntry(entry, { [entry.elements[0].id]: values }).code;
     }
 
+    test('the text of an image goes into the code of ' + name, () => {
+        const { entry } = write(tag(' alt="Old"'));
+
+        assert.equal(entry.elements[0].element?.image?.address, '/beach.png');
+        assert.equal(entry.elements[0].element?.alt?.value, 'Old');
+        assert.equal(
+            change(' alt="Old"', { alt: 'A "new" text' }),
+            tag(' alt="A &quot;new&quot; text"'),
+        );
+        assert.equal(change(' alt="Old"', { alt: '' }), tag(' alt=""'));
+        assert.equal(change('', { alt: 'The beach' }), tag(' alt="The beach"'));
+        assert.equal(
+            change('', { alt: 'The beach', 'object-fit': 'contain' }).match(/ alt="The beach"/g)
+                ?.length,
+            1,
+        );
+    });
+
+    test('a hidden style stays out of the code of ' + name, () => {
+        assert.equal(change('', { 'off:box-shadow': '0px 1px 2px 0px #000000' }), tag(''));
+    });
+
     test('the code of ' + name + ' can choose the text of an image', () => {
         const rest = name === 'Vue' ? ' :alt="label"' : ' alt={label}';
 

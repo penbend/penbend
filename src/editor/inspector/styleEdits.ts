@@ -1,5 +1,6 @@
 import { browserKey } from '../../core/browserStorage.ts';
 import { covers, overlaps } from '../../core/cssProperties.ts';
+import { isHiddenKey } from '../../core/elementStyle.ts';
 import { isOverridden, lengthOf, plainName } from '../../core/utilities.ts';
 import { utilityStops } from '../canvas/spacing.ts';
 
@@ -208,6 +209,12 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
     }
 
     for (const [property, value] of Object.entries(edits)) {
+        // A hidden style is only in the design, so it cannot be a class.
+        if (isHiddenKey(property)) {
+            changes[property] = value;
+            continue;
+        }
+
         const field = fields.find(
             (candidate) =>
                 candidate.property === property && (candidate.breakpoint ?? '') === scope,

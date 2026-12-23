@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { editRow, moveRows } from '../core/layerActions.ts';
+import { layerPatch, validLayerStyles } from '../core/layerStyle.ts';
 import { bindMetric, compatible, detachEdits, keys, updateMetric } from '../core/metrics.ts';
 import {
     absolute,
@@ -129,7 +130,22 @@ export function style(page: Page, currentLayer: Layer, patch: Input): void {
         delete currentLayer.corners;
     }
 
-    Object.assign(currentLayer, patch);
+    const { styles, ...fields } = patch;
+    Object.assign(currentLayer, fields);
+
+    if (styles) {
+        check(
+            Object.values(styles).every((value) => typeof value === 'string'),
+            'Use CSS text.',
+        );
+
+        for (const [, token] of JSON.stringify(styles).matchAll(/var\(--([\w-]+)\)/g)) {
+            check(Object.hasOwn(page.tokens, token), 'Unknown color token.');
+        }
+
+        Object.assign(currentLayer, layerPatch(currentLayer, styles as Layer['styles'] & {}));
+        check(validLayerStyles(currentLayer.styles), 'Unsupported CSS.');
+    }
 }
 
 interface LayerSummary {
@@ -159,6 +175,7 @@ function summary(layer: Layer): LayerSummary {
 function uses(layer: Layer, token: string): boolean {
     return (
         Object.values(layer.metricLinks ?? {}).includes(token) ||
+        Object.values(layer.styles ?? {}).some((value) => value.includes('var(--' + token + ')')) ||
         [layer, ...Object.values(layer.responsive ?? {})].some(
             (slot) =>
                 slot.fill === 'var(--' + token + ')' ||

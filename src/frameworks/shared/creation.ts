@@ -7,6 +7,7 @@ import {
     importPath,
 } from '../../core/creation.ts';
 import { validImage } from '../../core/images.ts';
+import { validLayerStyles } from '../../core/layerStyle.ts';
 import {
     frameTags,
     type Layer,
@@ -31,8 +32,8 @@ import { drawnComponents, type Structure } from './structure.ts';
 
 // Generate files only from the structured design. Never accept SFC, CSS, import
 // specifier or JavaScript strings from a client as a file body.
-const hex = /^#[0-9a-f]{6}$/i;
-const color = /^(?:transparent|#[0-9a-f]{6}|var\(--[a-z][\w-]{0,80}\))$/i;
+const hex = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
+const color = /^(?:transparent|#[0-9a-f]{6}(?:[0-9a-f]{2})?|var\(--[a-z][\w-]{0,80}\))$/i;
 
 function valid(value: unknown, limit = 240): asserts value is string {
     if (typeof value !== 'string' || value.includes('\0') || value.length > limit) {
@@ -303,7 +304,8 @@ async function validateFrame(
             typeof layer.fill !== 'string' ||
             ! color.test(layer.fill) ||
             typeof layer.border !== 'string' ||
-            ! color.test(layer.border)
+            ! color.test(layer.border) ||
+            ! validLayerStyles(layer.styles)
         ) {
             throw new Error('Unsupported layer style.');
         }

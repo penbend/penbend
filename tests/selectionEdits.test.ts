@@ -127,6 +127,37 @@ test('paste style changes responsive corners without replacing dimensions, conte
     assert.match(exportVue(page), /border-radius: 1px 2px 3px 4px/);
 });
 
+test('a copied style has its effects and the colors that they use', () => {
+    const page = empty();
+    const layer = add(page, 'rect', 10, 20);
+    page.tokens.shade = '#00000033';
+    page.tokens.accent = '#123456';
+    layer.styles = {
+        'box-shadow': '0px 2px 6px 0px var(--shade)',
+        'background-image': 'linear-gradient(90deg, var(--accent) 0%, #ffffff 100%)',
+        'object-fit': 'contain',
+    };
+    const target = empty();
+    target.tokens.accent = '#000000';
+    const box = add(target, 'rect', 0, 0);
+    const picture = add(target, 'image', 0, 0);
+    box.styles = { filter: 'blur(4px)' };
+    picture.styles = { 'object-fit': 'fill' };
+    pasteStyle(target, [box.id, picture.id], layer, page.tokens, 'base');
+    assert.deepEqual(box.styles, {
+        'box-shadow': '0px 2px 6px 0px var(--shade)',
+        'background-image': 'linear-gradient(90deg, #123456 0%, #ffffff 100%)',
+    });
+    assert.deepEqual(picture.styles, {
+        'object-fit': 'fill',
+        'box-shadow': '0px 2px 6px 0px var(--shade)',
+    });
+    assert.equal(target.tokens.shade, '#00000033');
+
+    const [id] = pasteLayers(empty(), copyLayers(page, [layer.id]), null, { x: 0, y: 0 });
+    assert.ok(id);
+});
+
 test('linked dimensions also constrain a single edge and centered resizing', () => {
     const otherBox = { x: 30, y: 60, w: 100, h: 50 };
     assert.equal(resizeBox(otherBox, 'e', 40, 0, true).h, 70);

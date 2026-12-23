@@ -109,7 +109,15 @@ const paint = {
 const appearance = { ...rect, ...paint, ...font, ...layout, widthMode: sizing, heightMode: sizing };
 const position = { parent, ...rect };
 const breakpoint = choice('tablet', 'mobile');
-const layer = { name, text, ...appearance };
+const effects = {
+    alt: { ...stringRule(2000, 0), description: 'Alt text of an image. Empty when decorative.' },
+    styles: {
+        ...map,
+        description:
+            'CSS that has no field: box-shadow, filter, mix-blend-mode, background-image (a gradient), border-width per side, border-style, outline-*, object-fit, object-position and scale. The initial value, such as none, removes one.',
+    },
+};
+const layer = { name, text, ...appearance, ...effects };
 const kind = choice('frame', 'rect', 'text', 'circle');
 const token = stringRule(80);
 const path = {
@@ -279,7 +287,7 @@ update('set_text_content', 'Replace a text layer’s content.', { text }, ['text
 edit(
     'update_styles',
     'Apply the same style to multiple layers in one edit.',
-    { ids: list(id), style: objectRule(appearance) },
+    { ids: list(id), style: objectRule({ ...appearance, ...effects }) },
     ['ids', 'style'],
 );
 update('set_layout', 'Set frame layout, alignment, gap, padding or grid tracks.', layout);

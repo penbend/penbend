@@ -1,5 +1,7 @@
+import { cssColor } from './color.ts';
 import { encode } from './encode.ts';
 import { layoutFields } from './layout.ts';
+import { readFilters, readGradient, splitValue } from './paint.ts';
 import { alignments, decorations, typeKeys, validFont } from './typography.ts';
 
 import type { PropValue } from './model.ts';
@@ -14,7 +16,20 @@ export const dimensions = [
 const margins = ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'] as const;
 
 export const borderKeys = ['border-width', 'border-style', 'border-color'] as const;
-export const effectKeys = ['box-shadow', 'filter'] as const;
+export const outlineKeys = [
+    'outline-width',
+    'outline-style',
+    'outline-color',
+    'outline-offset',
+] as const;
+export const effectKeys = [
+    'box-shadow',
+    'filter',
+    'mix-blend-mode',
+    'background-image',
+    ...outlineKeys,
+] as const;
+export const imageKeys = ['object-fit', 'object-position', 'aspect-ratio', 'scale'] as const;
 export const paintKeys = [
     'background-color',
     'border-radius',
@@ -34,6 +49,7 @@ export const detailedStyles = [
     'grid-template-rows',
     ...borderKeys,
     ...effectKeys,
+    ...imageKeys,
     'overflow',
 ] as const;
 
@@ -44,6 +60,7 @@ export const styleKeys = [
         ...dimensions,
         ...margins,
         'opacity',
+        'visibility',
         ...layoutFields.map((layoutField) => layoutField.property),
         'direction',
         'gap',
@@ -67,20 +84,55 @@ export interface StaticStyle {
 
 // Safari private windows can perturb sampled pixels. Read the CSSOM channels directly.
 export function computedColor(value: string): string {
-    const rgb = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(value);
+    const hex = cssColor(value) ?? value;
 
-    if (rgb) {
-        return (
-            '#' +
-            rgb
-                .slice(1)
-                .map((channel) => Number(channel).toString(16).padStart(2, '0'))
-                .join('')
-        );
-    }
-
-    return /^rgba\([\d,\s]+,\s*0\)$/.test(value) ? 'transparent' : value;
+    return /^#.{6}00$/.test(hex) ? 'transparent' : hex;
 }
+
+// The design keeps the value of a style that is not visible now, so it can come back.
+const off = 'off:';
+
+export function hiddenKey(key: string): string {
+    return off + key;
+}
+
+export function isHiddenKey(key: string): boolean {
+    return key.startsWith(off);
+}
+
+export const blendModes = [
+    'normal',
+    'multiply',
+    'screen',
+    'overlay',
+    'darken',
+    'lighten',
+    'color-dodge',
+    'color-burn',
+    'hard-light',
+    'soft-light',
+    'difference',
+    'exclusion',
+    'hue',
+    'saturation',
+    'color',
+    'luminosity',
+] as const;
+export const lineStyles = ['solid', 'dashed', 'dotted', 'double'] as const;
+export const fits = ['cover', 'contain', 'fill', 'none', 'scale-down'] as const;
+
+// These properties have a short list of words.
+const words: Record<string, readonly string[]> = {
+    'mix-blend-mode': blendModes,
+    'object-fit': fits,
+    'border-style': [...lineStyles, 'none', 'hidden'],
+    'outline-style': [...lineStyles, 'none', 'auto'],
+    visibility: ['visible', 'hidden'],
+};
+const colorValue =
+    /^(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|transparent|currentColor|var\(--[\w-]+\))$/i;
+const shadow =
+    /^(?:inset )?(?:-?(?:\d+(?:\.\d+)?(?:px|em|rem)|0) ){2,4}(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|rgba?\([\d., %/]+\)|var\(--[\w-]+\)|currentColor)$/i;
 
 // CSS leaves out equal sides: top, right, bottom, left.
 function sides(value = ''): string[] {
@@ -124,7 +176,11 @@ export function validStyle(key: string, value: unknown): value is string {
     }
 
     if (key === 'color' || key === 'background-color') {
-        return /^(?:#[\da-fA-F]{6}|transparent|var\(--[\w-]{1,120}\))$/.test(value);
+        return /^(?:#[\da-f]{6}|#[\da-f]{8}|transparent|var\(--[\w-]{1,120}\))$/i.test(value);
+    }
+
+    if (key in words) {
+        return words[key].includes(value);
     }
 
     if (/^(min-|max-)?(width|height)$/.test(key)) {
@@ -140,31 +196,44 @@ export function validStyle(key: string, value: unknown): value is string {
         return /^(auto|visible|hidden|clip|scroll)$/.test(value);
     }
 
-    if (key === 'border-style') {
-        return /^(none|solid|dashed|dotted|double|hidden)$/.test(value);
+    if (key === 'border-width' || key === 'outline-width') {
+        return /^(?:(?:0|\d{1,3}(?:\.\d+)?(?:px|rem|em))(?: (?=\d)|$)){1,4}$/.test(value);
     }
 
-    if (key === 'border-width') {
-        return /^(?:0|\d{1,3}(?:\.\d+)?(?:px|rem|em))$/.test(value);
+    if (key === 'outline-offset') {
+        return /^(?:0|-?\d{1,3}(?:\.\d+)?px)$/.test(value);
     }
 
-    if (key === 'border-color') {
-        return /^(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|transparent|currentColor|var\(--[\w-]+\))$/i.test(
+    if (key === 'object-position') {
+        return /^(?:(?:left|center|right|top|bottom|-?\d{1,3}(?:\.\d+)?%|0)(?: (?=[a-z\d-])|$)){1,2}$/.test(
             value,
         );
     }
 
+    if (key === 'aspect-ratio') {
+        return /^(?:auto|\d{1,5}(?:\.\d+)?(?: \/ \d{1,5}(?:\.\d+)?)?)$/.test(value);
+    }
+
+    if (key === 'scale') {
+        return /^(?:none|-?\d{1,2}(?:\.\d+)?(?: -?\d{1,2}(?:\.\d+)?)?)$/.test(value);
+    }
+
+    if (key === 'background-image') {
+        return value === 'none' || (value.length <= 1000 && !! readGradient(value));
+    }
+
+    if (key === 'border-color' || key === 'outline-color') {
+        return colorValue.test(value);
+    }
+
     if (key === 'filter') {
-        return /^(?:none|blur\(\d{1,3}(?:\.\d{1,2})?px\))$/.test(value);
+        return value === 'none' || (value.length <= 256 && !! readFilters(value)?.length);
     }
 
     if (key === 'box-shadow') {
         return (
-            value.length <= 256 &&
-            (value === 'none' ||
-                /^(?:inset )?(?:-?(?:\d+(?:\.\d+)?(?:px|em|rem)|0) ){2,4}(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|rgba?\([\d., %/]+\)|var\(--[\w-]+\)|currentColor)$/i.test(
-                    value,
-                ))
+            value === 'none' ||
+            (value.length <= 1000 && splitValue(value, ',').every((part) => shadow.test(part)))
         );
     }
 

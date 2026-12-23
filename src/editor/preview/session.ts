@@ -11,7 +11,7 @@ import {
 import { type EntrySource, type Site, targets } from '../../frameworks/shared/nested.ts';
 
 import type { Box, Instance } from '../../core/model';
-import type { ChildView, Field, Preview } from '../../core/preview.ts';
+import type { ChildView, Field, Picture, Preview } from '../../core/preview.ts';
 import type { PropSchema } from '../../core/propShape.ts';
 
 export type { ChildView, Field, Preview } from '../../core/preview.ts';
@@ -54,6 +54,15 @@ export const inlineWidths = shallowReactive(new Map<string, number>());
 export const horizontalOverflow = shallowReactive(new Set<string>());
 export const childViews = shallowReactive(new Map<string, ChildView[]>());
 
+const colorKeys = new Set(['color', 'background-color', 'border-color', 'outline-color']);
+const longValues = new Set([
+    'grid-template-columns',
+    'box-shadow',
+    'filter',
+    'background-image',
+    'border-color',
+    'font-family',
+]);
 const layoutUtilities = new Set(
     [
         'flex grid block inline hidden relative absolute sticky static fixed contents container group peer',
@@ -95,6 +104,33 @@ function wrapperLabel(classes: unknown, site: Site): string | undefined {
         );
 }
 
+function readPicture(
+    { element }: Site,
+    shown: { url?: unknown; w?: unknown; h?: unknown } = {},
+): Picture {
+    const { url, w, h } = shown;
+    const address = element?.image?.address ?? (typeof url === 'string' ? url : '');
+    const name = address.startsWith('data:') ? '' : address.split(/[?#]/)[0].split('/').at(-1);
+
+    return {
+        name: name ? plainText(name) : 'img',
+        url: typeof url === 'string' && url.length <= 100_000 ? url : undefined,
+        natural:
+            typeof w === 'number' && typeof h === 'number' && w > 0 && h > 0 ? { w, h } : undefined,
+        alt: element?.alt?.value,
+        fixedAlt: ! element?.alt,
+    };
+}
+
+// The address of a file can have percent signs that are not an encoding.
+function plainText(name: string): string {
+    try {
+        return decodeURIComponent(name);
+    } catch {
+        return name;
+    }
+}
+
 export function readChildren(
     entry: EntrySource,
     items: unknown[],
@@ -115,6 +151,7 @@ export function readChildren(
             label?: unknown;
             fixedText?: unknown;
             texts?: unknown;
+            picture?: { url?: unknown; w?: unknown; h?: unknown };
         }
     >();
 
@@ -208,18 +245,9 @@ export function readChildren(
 
                 if (
                     typeof value === 'string' &&
-                    value.length <=
-                        (key === 'grid-template-columns' ||
-                        key === 'box-shadow' ||
-                        key === 'border-color' ||
-                        key === 'font-family'
-                            ? 256
-                            : 80)
+                    value.length <= (longValues.has(key) ? 1000 : 80)
                 ) {
-                    style[key] =
-                        key === 'color' || key === 'background-color' || key === 'border-color'
-                            ? computedColor(value)
-                            : value;
+                    style[key] = colorKeys.has(key) ? computedColor(value) : value;
                 }
             }
 
@@ -248,6 +276,7 @@ export function readChildren(
                 }),
                 classStyles: site.element.classes?.classStyles,
                 style,
+                picture: hit.tag === 'img' ? readPicture(site, hit.picture) : undefined,
                 links: tokenLinks(site.element.style?.value ?? ''),
                 depth: site.element.depth,
                 label: typeof hit.label === 'string' ? hit.label.slice(0, 44) : '',

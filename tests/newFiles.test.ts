@@ -109,6 +109,28 @@ test('untrusted destinations, case collisions, symlinks, invalid imports and cod
         assert.doesNotMatch(file.preview.js, /_ctx\.evil\(/);
     }
 });
+test('a new file has the effects of a layer, and never CSS that the editor cannot write', async (context) => {
+    const project = await fixture(context);
+    const frame = empty();
+    const root = add(frame, 'frame', 0, 0);
+    root.fill = '#19534c80';
+    root.styles = { 'box-shadow': '0px 2px 6px 0px #00000033', 'off:filter': 'blur(4px)' };
+    const spec = { ...draft, frame, include: undefined };
+    const review = await reviewFiles(project, spec);
+    const { code } = review.files.find((file) => file.path === draft.component)!;
+    assert.match(code, /background-color: #19534c80/);
+    assert.match(code, /box-shadow: 0px 2px 6px 0px #00000033/);
+    assert.doesNotMatch(code, /blur|off:/);
+
+    for (const styles of [
+        { 'background-image': 'url(https://example.com/x.png)' },
+        { 'box-shadow': '0 0 0 red; } body { display: none' },
+        { 'off:position': 'fixed' },
+    ] as Array<Record<string, string>>) {
+        root.styles = styles;
+        await assert.rejects(reviewFiles(project, spec), /Unsupported layer style/);
+    }
+});
 test('a canvas frame produces a component with named text props, scoped styles and project imports', async (context) => {
     const project = await fixture(context);
     const frame = empty();
@@ -131,7 +153,7 @@ test('a canvas frame produces a component with named text props, scoped styles a
     assert.match(output.code, /New York/);
     assert.match(output.code, /<style scoped>/);
     assert.match(output.code, /left: 24px/);
-    assert.match(output.code, /background: transparent/);
+    assert.match(output.code, /background-color: transparent/);
     assert.equal(output.preview.entry?.sites[0].componentPath, draft.include);
     text.fill = 'red; } </style><script>bad()</script>';
     await assert.rejects(reviewFiles(project, spec));

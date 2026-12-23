@@ -383,8 +383,7 @@ for (const react of [false, true]) {
         // A click on the canvas still passes a wrapper that has no box.
         await row(/^header/).click();
         await frame(0).getByText('Import').waitFor();
-        const place = await page.locator('.world [data-site-name="button"]').first().boundingBox();
-        await page.mouse.dblclick(place.x + 4, place.y + 4);
+        await page.locator('.world [data-site-name="button"]').first().dblclick({ position: { x: 4, y: 4 } });
         await row(/^button Import/).and(page.locator('[aria-current=true]')).waitFor();
     });
 }

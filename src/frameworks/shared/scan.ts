@@ -84,6 +84,8 @@ function pagePath(path: string): boolean {
     }
 
     return (
+        // The root component of an application, such as src/App.vue, holds its pages.
+        /(^|\/)src\/app\.(vue|tsx|jsx)$/.test(sections.join('/')) ||
         /^page\.(vue|tsx|jsx)$/.test(sections.at(-1)!) ||
         sections.some((section) => section === 'pages' || section === 'views')
     );

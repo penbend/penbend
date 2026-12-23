@@ -36,6 +36,8 @@ test('reads nested Vue components and scoped CSS without executing source', () =
         catalogFile('app/pages/Albums/Components/ArtistCard.vue', '<template><b/></template>').type,
         'component',
     );
+    assert.equal(catalogFile('src/App.vue', '<template><b/></template>').type, 'page');
+    assert.equal(catalogFile('src/shell/App.vue', '<template><b/></template>').type, 'component');
 });
 test('reads theme aliases and rejects ambiguous or cyclic color links', () => {
     const { tokens } = catalogFile(

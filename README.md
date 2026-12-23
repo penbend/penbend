@@ -49,7 +49,7 @@ Without `--write`, you can design and download a patch, but Penbend cannot chang
 
 - Penbend edits what it can find in the source as fixed text, classes, styles and props. Values from expressions, spreads and repeated callbacks can limit an edit.
 - Text without a fixed place in the code shows **Not saved to code**.
-- A page that needs a router, a store or an account can need a [setup file with sample data](docs/previews.md#setup-file).
+- Previews run your own app, with its router, stores and providers. They have no network, so a page that loads data needs [sample data](docs/previews.md#sample-data).
 
 ## Your data
 
@@ -60,7 +60,7 @@ The local server accepts connections only from your own computer. Do not put it 
 ## Documentation
 
 - [Using Penbend](docs/guide.md): files, projects, layers, React, fonts and the MCP server for agents
-- [Previews](docs/previews.md): automatic setup, the setup file and conflicts
+- [Previews](docs/previews.md): your app around a component, page addresses, sample data and conflicts
 - [Architecture](docs/architecture.md): source layout and embedding the editor
 - [Contributing](CONTRIBUTING.md): development, tests and coding standards
 

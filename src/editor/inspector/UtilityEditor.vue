@@ -167,7 +167,7 @@ function emptyLabel(field: Utility): string {
       }}</span>
       <code>{{ fields[0].media }}</code><span
         class="ml-auto"
-        :title="$t('valuesMarkedWithAnArrowComeFromSmaller')"
+        :data-tooltip="$t('valuesMarkedWithAnArrowComeFromSmaller')"
       >{{ $t('inherited') }}</span>
     </div>
     <div
@@ -204,7 +204,7 @@ function emptyLabel(field: Utility): string {
           class="utility-name"
           :class="{ local: field.breakpoint && (values[field.key] ?? field.current) }"
         >
-          <span :title="field.label">{{ field.label.split(' · ').at(-1) }}</span>
+          <span :data-tooltip="field.label">{{ field.label.split(' · ').at(-1) }}</span>
           <ToolButton
             v-if="field.key in values || ((field.breakpoint || field.state) && field.current)"
             variant="icon"
@@ -224,7 +224,8 @@ function emptyLabel(field: Utility): string {
             v-option-preview="(v) => emit('preview', field.key, v)"
             :class="{ changed: field.key in values }"
             :aria-label="$t('tailwindName', { name: field.label })"
-            :title="field.choices[0]?.endsWith('!') ? $t('importantUtilityHint') : currentClass(field) || emptyLabel(field)"
+            :aria-description="field.choices[0]?.endsWith('!') ? $t('importantUtilityHint') : currentClass(field) || emptyLabel(field)"
+            :data-tooltip="field.choices[0]?.endsWith('!') ? $t('importantUtilityHint') : currentClass(field) || emptyLabel(field)"
             :value="values[field.key] ?? field.current"
             @change="select(field, $event)"
           >
@@ -259,7 +260,7 @@ function emptyLabel(field: Utility): string {
         <span
           v-if="computedValue(field) && (currentClass(field) || field.breakpoint)"
           class="muted reading truncate"
-          :title="computedValue(field)"
+          :data-tooltip="computedValue(field)"
         >
           {{ computedValue(field) }}
         </span>

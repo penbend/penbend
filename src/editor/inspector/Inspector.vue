@@ -269,7 +269,7 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
     >
       <span
         class="row muted"
-        :title="$t('dragTheFrameOntoAPageToUse')"
+        :data-tooltip="$t('dragTheFrameOntoAPageToUse')"
       ><Diamond />{{ $t('dragOntoAPageToInsert') }}</span>
     </section>
     <MultiProperties

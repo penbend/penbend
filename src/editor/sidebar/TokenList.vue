@@ -86,7 +86,7 @@ function icon(group: string): typeof Type {
     <template v-if="open">
       <h4
         class="truncate"
-        :title="active.name"
+        :data-tooltip="active.name"
       >
         {{ active.name }}
       </h4>

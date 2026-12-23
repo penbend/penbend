@@ -161,7 +161,7 @@ function resetGap(): void {
           "
           :aria-label="$t('cssName', { name: k })"
           :value="sizing(k)"
-          :title="sizing(k)"
+          :data-tooltip="sizing(k)"
           :class="{ unknown: design && !sizing(k) }"
           @change="mode(k, $event)"
         >
@@ -262,7 +262,7 @@ button {
     width: 24px;
 }
 button[aria-pressed='true'],
-button[title^='Reset'] {
+button[data-tooltip^='Reset'] {
     color: var(--signal);
 }
 </style>

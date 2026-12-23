@@ -60,7 +60,8 @@ async function save(name: string, text?: string): Promise<void> {
           type="text"
           maxlength="500"
           spellcheck="false"
-          :title="$t('pageAddressHelp')"
+          :aria-description="$t('pageAddressHelp')"
+          :data-tooltip="$t('pageAddressHelp')"
           :value="source.address ?? '/'"
           @change="move"
         />
@@ -95,7 +96,7 @@ async function save(name: string, text?: string): Promise<void> {
           />
           <span
             class="truncate"
-            :title="name"
+            :data-tooltip="name"
           >{{ name }}</span>
           <span class="muted ml-auto shrink-0">{{ $t(answered ? 'sample' : 'noAnswer') }}</span>
         </summary>

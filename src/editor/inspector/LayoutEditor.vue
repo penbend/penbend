@@ -290,7 +290,7 @@ const shadowed = computed(() =>
           <label
             class="muted"
             :for="f.key"
-            :title="design?.source[f.property] ?? f.label"
+            :data-tooltip="design?.source[f.property] ?? f.label"
           >{{
             f === align ? 'Align' : f.label
           }}</label>
@@ -301,7 +301,8 @@ const shadowed = computed(() =>
             "
             class="grow"
             :class="{ changed: f.changed }"
-            :title="design?.source[f.property]"
+            :aria-description="design?.source[f.property]"
+            :data-tooltip="design?.source[f.property]"
             :aria-label="fields ? $t('tailwindName', { name: f.label }) : f.label"
             :value="f.current?.value ?? ''"
             @change="select(f, $event)"

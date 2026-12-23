@@ -130,7 +130,7 @@ function describe(event: Event): void {
       <span class="grow min-w-0">
         <strong
           class="truncate"
-          :title="name"
+          :data-tooltip="name"
         >{{ name }}</strong>
         <small v-if="natural">{{ natural.w }} × {{ natural.h }}</small>
       </span>
@@ -177,7 +177,7 @@ function describe(event: Event): void {
       <SelectControl
         class="grow"
         :aria-label="$t('imageRatio')"
-        :title="$t('imageRatio')"
+        :data-tooltip="$t('imageRatio')"
         :value="ratio"
         @change="chooseRatio"
       >

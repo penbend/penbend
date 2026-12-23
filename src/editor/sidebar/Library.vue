@@ -601,7 +601,7 @@ function use(token: Token, value: string): void {
                 <summary class="row">
                   <component :is="category === 'page' ? File : Diamond" /><span
                     class="truncate"
-                    :title="entry.path"
+                    :data-tooltip="entry.path"
                   >{{ entry.path }}</span><span class="tag ml-auto">{{ entry.uses.length }}
                     {{ entry.uses.length === 1 ? 'tag' : 'tags' }}</span>
                 </summary>
@@ -644,7 +644,7 @@ function use(token: Token, value: string): void {
                 <b>{{ t.name }}</b> {{ $t('dot') }} {{ t.value }}
                 <div
                   class="muted truncate"
-                  :title="t.path"
+                  :data-tooltip="t.path"
                 >
                   {{ t.path }} {{ $t('line') }} {{ t.line }}
                 </div>

@@ -3,7 +3,7 @@ import { useTemplateRef } from 'vue';
 
 import ImagePicker from './assets/ImagePicker.vue';
 import Canvas from './canvas/Canvas.vue';
-import { CommandMenu, Splash } from './controls';
+import { CommandMenu, Hints, Splash } from './controls';
 import Inspector from './inspector/Inspector.vue';
 import Review from './review/Review.vue';
 import Sidebar from './sidebar/Sidebar.vue';
@@ -48,7 +48,7 @@ function drop(event: DragEvent): void {
 }
 </script>
 <template>
-  <div
+  <Hints
     class="studio"
     :data-appearance="light ? 'light' : 'dark'"
   >
@@ -99,5 +99,5 @@ function drop(event: DragEvent): void {
     >
       <Splash v-if="opening" />
     </Transition>
-  </div>
+  </Hints>
 </template>

@@ -90,12 +90,12 @@ function visible(value: string): boolean {
             v-for="(side, index) in sides"
             :key="side"
             :class="'edge-' + side"
-            :title="$t(band) + ' ' + side + ' · ' + box[band][index] + 'px'"
+            :data-tooltip="$t(band) + ' ' + side + ' · ' + box[band][index] + 'px'"
           >{{ pixels(box[band][index]) }}</span>
         </div>
         <span
           class="dimensions"
-          :title="$t('content') + ' (px)'"
+          :data-tooltip="$t('content') + ' (px)'"
         >{{ pixels(box.width) }} × {{ pixels(box.height) }}</span>
       </div>
       <div class="metrics">
@@ -128,7 +128,7 @@ function visible(value: string): boolean {
           </ToolButton>
           <code
             v-if="!rule.source || rule.source.reason || rule.overridden"
-            :title="$t(rule.source?.reason || (rule.selector ? 'generatedRule' : 'inlineSource'))"
+            :data-tooltip="$t(rule.source?.reason || (rule.selector ? 'generatedRule' : 'inlineSource'))"
           >
             {{ rule.property }}: {{ rule.value }}
           </code>

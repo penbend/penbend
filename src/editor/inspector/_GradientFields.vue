@@ -145,7 +145,7 @@ function remove(index: number): void {
       ref="bar"
       class="bar"
       :style="{ '--stops': track }"
-      :title="$t('addStop')"
+      :data-tooltip="$t('addStop')"
       @click="add(place($event))"
     />
     <ToolButton

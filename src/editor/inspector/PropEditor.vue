@@ -450,12 +450,12 @@ function edit(field: Field, event: Event): void {
         <span
           v-if="!child?.element && definitions?.length && !shared"
           class="muted"
-          :title="$t('overridesStayWithThisDraftAndItsLinked')"
+          :data-tooltip="$t('overridesStayWithThisDraftAndItsLinked')"
         >{{ $t('instance') }}</span>
         <span
           v-if="shared"
           class="muted"
-          :title="$t('editsAffectAllUsesOfThisComponentIn')"
+          :data-tooltip="$t('editsAffectAllUsesOfThisComponentIn')"
         >{{ $t('shared') }}</span>
         <ToolButton
           variant="icon"
@@ -478,7 +478,7 @@ function edit(field: Field, event: Event): void {
       <span
         v-if="child?.slot"
         class="muted truncate"
-        :title="source.path"
+        :data-tooltip="source.path"
       >{{ $t('slot') }} {{ child.slot }}</span>
       <template v-if="outlets">
         <h4>{{ $t('slots') }}</h4>
@@ -489,12 +489,12 @@ function edit(field: Field, event: Event): void {
           class="row"
           :data-outlet="name"
           :data-owner="owner"
-          :title="$t('dropALayerIntoThisSlot')"
+          :data-tooltip="$t('dropALayerIntoThisSlot')"
         >
           <label class="prop grow min-w-0">
             <span
               class="truncate"
-              :title="name"
+              :data-tooltip="name"
             >{{
               name === 'default' ? 'Default' : name
             }}</span>

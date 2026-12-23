@@ -433,7 +433,7 @@ test('layer diamonds identify components that open on double-click', async t => 
     const row = name => page.locator('.layer-tree button.item').filter({ hasText: name });
     const path = page.locator('.component-path');
     await row('Info').locator('svg.pink').waitFor();
-    assert.match(await row('Info').getAttribute('title'), /Double-click to edit component/);
+    assert.match(await row('Info').getAttribute('data-tooltip'), /Double-click to edit component/);
 
     for (const [name, icon] of [['Glyph', 'spline'], ['Query', 'text-cursor-input']]) {
         const control = row(name);

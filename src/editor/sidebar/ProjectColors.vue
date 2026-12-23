@@ -217,14 +217,14 @@ function rows(project: string, theme: Theme): ThemeRow[] {
     <div class="row">
       <h4
         class="grow"
-        :title="$t('appliesToPreviews', { name: theme.name })"
+        :data-tooltip="$t('appliesToPreviews', { name: theme.name })"
       >
         {{ theme.name }} {{ $t('designSystem') }}
       </h4>
       <span
         v-if="theme.reason"
         class="muted mr-2"
-        :title="theme.reason"
+        :data-tooltip="theme.reason"
       >{{ $t('tokenPreview') }}</span>
     </div>
     <ThemeSources
@@ -273,7 +273,7 @@ function rows(project: string, theme: Theme): ThemeRow[] {
           </ToolButton>
         </div>
         <div class="refs muted">
-          <strong :title="theme.reason">{{ !theme.reason && theme.editable.has(row.name) ? $t('tokenProject') : $t('tokenPreview') }}</strong>
+          <strong :data-tooltip="theme.reason">{{ !theme.reason && theme.editable.has(row.name) ? $t('tokenProject') : $t('tokenPreview') }}</strong>
           <div
             v-for="use in theme.usage[row.name]"
             :key="use"

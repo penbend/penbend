@@ -39,7 +39,7 @@ const exportTooltip = computed(() => {
       <Layers />
       <span
         class="truncate"
-        :title="canvasName"
+        :data-tooltip="canvasName"
       >{{ canvasName }}</span>
     </div>
     <div class="row shrink-0">

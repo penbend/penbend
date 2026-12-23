@@ -14,8 +14,12 @@ function place(): void {
     const bounds = props.anchor.getBoundingClientRect();
     const gap = 8;
     const { offsetWidth: width, offsetHeight: height } = element;
-    const beside = props.side === 'right' && bounds.right + width + 2 * gap <= innerWidth;
-    const x = beside ? bounds.right + gap : bounds.left + (bounds.width - width) / 2;
+    // Next to the whole panel, so the other buttons in a row stay visible.
+    const { right } = (
+        props.anchor.closest('aside, .rail') ?? props.anchor
+    ).getBoundingClientRect();
+    const beside = props.side === 'right' && right + width + 2 * gap <= innerWidth;
+    const x = beside ? right + gap : bounds.left + (bounds.width - width) / 2;
     const above = bounds.top - height - gap;
     let y;
 
@@ -54,6 +58,7 @@ onUnmounted(() => window.removeEventListener('resize', place));
     padding: 5px 8px;
     max-width: min(250px, 90vw);
     white-space: normal;
+    overflow-wrap: anywhere;
     border-radius: var(--tool-radius, 5px);
     color: var(--action-ink);
     background: var(--action, var(--color-canvas));

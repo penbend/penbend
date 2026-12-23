@@ -61,7 +61,7 @@ function change(key: keyof ElementStyle, event: Event): void {
       <span
         v-if="!limitsOnly"
         class="muted"
-        :title="$t('actualValue') + ' · ' + computedStyle[key]"
+        :data-tooltip="$t('actualValue') + ' · ' + computedStyle[key]"
       >{{ computedStyle[key] }}</span>
       <InputControl
         :aria-label="limitsOnly ? $t(key) : key"

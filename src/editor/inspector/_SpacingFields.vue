@@ -149,7 +149,8 @@ function nudge(side: Side, event: KeyboardEvent): void {
             <InputControl
               variant="bare"
               :aria-label="$t(kind) + (separate ? ' ' + side : '')"
-              :title="$t('marginInput')"
+              :aria-description="$t('marginInput')"
+              :data-tooltip="$t('marginInput')"
               :value="marginText(side, live)"
               @input="typing = {side, value: ($event.target as HTMLInputElement).value}"
               @blur="typing = undefined"

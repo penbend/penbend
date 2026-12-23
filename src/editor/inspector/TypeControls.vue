@@ -171,7 +171,7 @@ function select(key: TypeKey, event: Event): void {
         <template #label>
           <i
             class="type-drag"
-            :title="label + ' · Drag to adjust'"
+            :data-tooltip="label + ' · Drag to adjust'"
           >
             <component :is="icon" />
           </i>

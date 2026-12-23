@@ -347,7 +347,7 @@ function display(key: keyof ElementStyle): string {
   <label
     v-if="!inline && breakpoints.length && (tailwind || currentScope || hasResponsiveStyles)"
     class="row breakpoint"
-    :title="
+    :data-tooltip="
       currentScope
         ? 'Only this breakpoint changes.'
         : 'Base edits preserve responsive and state variants.'

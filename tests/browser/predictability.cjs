@@ -103,7 +103,7 @@ test('common actions preserve the selection and match the rendered result', asyn
         await key('Enter');
         await frame.locator('h2.text-xl.leading-tight').waitFor();
         await row('aside').click();
-        await field('Corner radius').fill('12');
+        await field('Radius').fill('12');
         await key('Enter');
         await frame.locator('aside.rounded-xl').waitFor();
 
@@ -152,13 +152,93 @@ test('common actions preserve the selection and match the rendered result', asyn
         const { page, button } = await open(t);
         await page.getByText('Start with a frame').click();
         assert.equal(await button('Duplicate layer').count(), 1);
-        assert.equal(await button('Independent corners').locator('svg.lucide-scan').count(), 0);
+        assert.equal(await button('Independent corners').locator('svg.lucide-maximize').count(), 1);
         assert.equal(await page.locator('.lucide-maximize-2').count(), 1);
+    });
+
+    await t.test('every tool shows its name and its key next to the pointer', async t => {
+        const { page, button } = await open(t);
+        const tools = page.getByRole('group', { name: 'Drawing tools' }).getByRole('button');
+        const tip = page.getByRole('tooltip');
+        const shown = [];
+        for (const tool of await tools.all()) {
+            await tool.hover();
+            await tip.waitFor({ timeout: 1500 });
+            const [place, box] = [await tip.boundingBox(), await tool.boundingBox()];
+            assert.ok(place.x >= box.x + box.width, 'the text is next to the button');
+            // The browser does not show a second one.
+            assert.equal(await tool.getAttribute('title'), null);
+            shown.push(await tip.innerText());
+        }
+        assert.deepEqual(shown, [
+            'Select (V)', 'Pan (H or Space)', 'Frame (F)', 'Rectangle (R)', 'Ellipse (O)', 'Text (T)', 'Image (I)',
+            shown[7], 'Components', 'Theme', 'Use light appearance',
+        ]);
+        assert.match(shown[7], /^Search commands \(.+K\)$/);
+        if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'tooltip.png') });
+
+        // It goes away with a click and when the pointer leaves, and the keyboard gets the same text.
+        await tools.nth(1).hover();
+        await tip.getByText('Pan').waitFor();
+        await page.mouse.down();
+        await tip.waitFor({ state: 'detached' });
+        await page.mouse.up();
+        await page.waitForTimeout(700);
+        assert.equal(await tip.count(), 0);
+        await button('Zoom in').hover();
+        await tip.getByText('Zoom in').waitFor();
+        await page.mouse.move(700, 300);
+        await tip.waitFor({ state: 'detached' });
+        await page.keyboard.press('Tab');
+        await tools.nth(1).focus();
+        await page.keyboard.press('Tab');
+        await tip.getByText('Frame (F)').waitFor();
+    });
+
+    await t.test('the inspector and the sidebar show the same tooltips as the tools', async t => {
+        const { page } = await open(t, true);
+        const tip = page.getByRole('tooltip');
+        const away = async () => {
+            await page.mouse.move(700, 880);
+            await tip.waitFor({ state: 'detached' });
+        };
+        for (const side of ['.left', '.right']) {
+            // The browser must not show a second one.
+            assert.deepEqual(await page.locator(`aside${side} [title]:not(iframe)`)
+                .evaluateAll(list => list.map(element => element.outerHTML.slice(0, 120))), []);
+            const icon = page.locator(`aside${side} button.icon[data-tooltip]:enabled:visible`).first();
+            await icon.hover();
+            await tip.waitFor({ timeout: 1500 });
+            assert.equal(await tip.innerText(), await icon.getAttribute('aria-label'));
+            await away();
+        }
+
+        // A field with only an icon or a letter shows its full name.
+        await page.locator('aside.right .metric').filter({ has: page.getByLabel('Width', { exact: true }) }).hover();
+        await tip.getByText('Width').waitFor({ timeout: 2500 });
+        await away();
+
+        // A row that already shows the full text does not repeat it.
+        const canvas = page.locator('aside.left button[data-tooltip="Canvas 1"]');
+        await canvas.hover();
+        await page.waitForTimeout(1200);
+        assert.equal(await tip.count(), 0);
+        await canvas.locator('.truncate').evaluate(element => element.style.width = '20px');
+        await away();
+        await canvas.hover();
+        await tip.getByText('Canvas 1').waitFor({ timeout: 2500 });
+        await away();
+
+        // The path of a layer is next to the sidebar, so the buttons in the row stay visible.
+        await page.locator('aside.left .item').filter({ hasText: /^\s*Notice\s*$/ }).hover();
+        await tip.getByText('Notice.vue').waitFor({ timeout: 2500 });
+        const [place, panel] = [await tip.boundingBox(), await page.locator('aside.left').boundingBox()];
+        assert.ok(place.x >= panel.x + panel.width);
     });
 
     await t.test('decimal fields use a dot and accept a comma and arrow keys', async t => {
         const { page, field } = await open(t, true);
-        const size = field('Corner radius');
+        const size = field('Radius');
         await page.locator('.layer-tree').getByText('aside', {exact:true}).click();
         assert.equal(await size.getAttribute('inputmode'), 'decimal');
         await size.fill('12,5');
@@ -342,7 +422,7 @@ test('common actions preserve the selection and match the rendered result', asyn
         await key('Enter');
         await page.locator('.layer-tree button.item').first().click();
         assert.equal((await field('Custom fill').inputValue()).toLowerCase(), '#cc0000');
-        await button('Choose fill token').click();
+        await button('Edit fill').click();
         const other = page.locator('.palette').getByRole('button').nth(1);
         const place = await other.boundingBox();
         await other.hover();

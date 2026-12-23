@@ -525,7 +525,7 @@ defineExpose({ componentEditor });
             v-if="hasModes && (k === 'w' || k === 'h')"
             v-option-preview="(v) => emit('preview', v ? { [modes[k as 'w' | 'h']]: v } : undefined)"
             :aria-label="$t(modes[k])"
-            :title="$t(modes[k])"
+            :data-tooltip="$t(modes[k])"
             :value="layer[modes[k]] ?? 'fixed'"
             @change="sizeMode(modes[k as 'w' | 'h'], $event)"
           >

@@ -46,7 +46,7 @@ watch(visible, (fonts, _, cleanup) => {
 <template>
   <SearchSelect
     :label="label"
-    :title="value"
+    :data-tooltip="value"
     :class="{ inherited }"
     :current="current || $t('inheritedRule')"
     :placeholder="$t('searchFonts')"

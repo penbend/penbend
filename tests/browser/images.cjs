@@ -423,7 +423,7 @@ for (const [framework, code] of Object.entries(pages)) {
         await sidebar.getByRole('button', { name: 'Assets', exact: true }).click();
         const asset = name => sidebar.locator('.asset').filter({ hasText: name });
         await asset('star').waitFor();
-        assert.deepEqual(await sidebar.locator('.asset').evaluateAll(list => list.map(item => item.title)), [
+        assert.deepEqual(await sidebar.locator('.asset').evaluateAll(list => list.map(item => item.dataset.tooltip)), [
             'public/logo.svg', 'src/assets/hero shot.png', 'src/assets/icons/star.svg',
         ]);
         await page.waitForFunction(() => [...document.querySelectorAll('.asset img')].every(image => image.naturalWidth));
@@ -539,8 +539,8 @@ for (const [framework, code] of Object.entries(pages)) {
         // The image is in the project now, so the list shows it once, in its folder.
         if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'assets-after-' + framework + '.png') });
         await sidebar.getByRole('button', { name: 'Assets', exact: true }).click();
-        await sidebar.locator(`.asset[title="src/assets/${image}"]`).waitFor();
-        assert.equal(await sidebar.locator(`.asset[title$="${image}"]`).count(), 1);
+        await sidebar.locator(`.asset[data-tooltip="src/assets/${image}"]`).waitFor();
+        assert.equal(await sidebar.locator(`.asset[data-tooltip$="${image}"]`).count(), 1);
     });
 }
 

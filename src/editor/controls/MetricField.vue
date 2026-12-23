@@ -140,7 +140,7 @@ function start(event: PointerEvent, slider = false): void {
   <component
     :is="variant === 'property' ? 'label' : ControlGroup"
     :class="{ disabled, changed: changed || live !== undefined, measured: (measured || expression) && live === undefined, 'prop grow': variant === 'property' }"
-    :title="expression ? label + ' · ' + expression : label"
+    :data-tooltip="expression ? label + ' · ' + expression : label"
     class="metric"
   >
     <span
@@ -150,7 +150,7 @@ function start(event: PointerEvent, slider = false): void {
     ><slot name="label">{{ short ?? label }}</slot></span>
     <small
       v-if="inherited"
-      :title="$t('inheritedRule')"
+      :data-tooltip="$t('inheritedRule')"
     >{{ $t('inheritedMarker') }}</small>
     <strong
       v-if="expression && live === undefined"

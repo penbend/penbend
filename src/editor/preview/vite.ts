@@ -4,7 +4,14 @@ import { type PreviewEdits, previewEdits } from '../../core/utilities';
 import { type NestedValues, patchEntry } from '../../frameworks/shared/nested';
 import { createdComponents, type Structure } from '../../frameworks/shared/structure';
 import { sandboxDocument, sandboxStyles } from './document';
-import { activate, type Preview, previewFor, rememberVariant, restorePaused } from './session';
+import {
+    activate,
+    type Preview,
+    previewFor,
+    previews,
+    rememberVariant,
+    restorePaused,
+} from './session';
 
 import type { ComponentInputs, Creation } from '../../core/creation.ts';
 import type { Instance, Layer } from '../../core/model';
@@ -390,6 +397,25 @@ export async function renderVite(source: Instance, isPage: boolean): Promise<Pre
     });
 
     return makePreview(source, isPage, result, result.writable);
+}
+
+// Save the answer that the previews give for a request, and show it in each preview.
+export async function saveAnswer(
+    { source: { vite: id } }: Preview,
+    name: string,
+    value: unknown,
+): Promise<void> {
+    await request('/vite-answer', { id, name, value });
+
+    for (const preview of previews.values()) {
+        if (preview.source.vite === id && preview.start) {
+            const next = await renderVite(preview.source, preview.isPage);
+
+            if (next.version === preview.version) {
+                activate(next);
+            }
+        }
+    }
 }
 
 export async function applyColors(

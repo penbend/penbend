@@ -47,8 +47,18 @@ const allowed = new Set([
     'impact',
     'inputs',
     'targets',
+    'answer',
 ]);
-const writes = new Set(['rule-apply', 'theme', 'apply', 'batch', 'restore', 'recover', 'create']);
+const writes = new Set([
+    'rule-apply',
+    'theme',
+    'apply',
+    'batch',
+    'restore',
+    'recover',
+    'create',
+    'answer',
+]);
 const types: Record<string, string> = {
     '.js': 'text/javascript',
     '.css': 'text/css',

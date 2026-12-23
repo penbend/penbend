@@ -44,6 +44,11 @@
     padding: 0 7px;
     font-size: 12px;
 }
+.studio aside textarea.control {
+    height: 128px;
+    padding: 6px 7px;
+    resize: vertical;
+}
 .studio aside :is(.control, .field):hover {
     border-color: var(--active);
 }

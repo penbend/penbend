@@ -359,3 +359,86 @@ test('a preview leaves out the pages that the app does not open', async t => {
     assert.doesNotMatch(next.js, /Home page/);
     assert.ok(next.watched.some(([path]) => path === 'src/User.vue'));
 });
+
+test('the canvas opens a page of the app, saves its sample data and applies an edit', async t => {
+    const { launch } = await import('../../src/server/server.ts');
+    const { connections } = await import('../../src/server/connections.ts');
+    const { createLibrary } = await import('../../src/server/library.ts');
+    const { createDocument } = await import('../../src/core/document.ts');
+    const { add } = await import('../../src/core/model.ts');
+    const root = await project(t, 'vue', {
+        ...vueApp,
+        'src/User.vue': `<script setup>
+            import { ref } from 'vue'
+            const user = ref()
+            fetch('/api/user').then((response) => response.json()).then((data) => { user.value = data })
+        </script><template><h1>User page</h1><p>City {{ user?.city ?? 'unknown' }}</p></template>`,
+        // This component works alone, and breaks when somebody changes its text.
+        'src/Strict.vue': `<script setup>
+            import { onMounted, ref } from 'vue'
+            const title = ref()
+            onMounted(() => { if (title.value.textContent !== 'Strict title') throw new Error('Wrong title') })
+        </script><template><h2 ref="title">Strict title</h2></template>`,
+    });
+    const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-canvas-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const folders = await connections(dir, [{ dir: root, writable: true }], dir, dir);
+    const [{ id, name }] = folders.projects;
+    const doc = createDocument();
+    for (const [index, file] of ['App', 'Strict'].entries()) {
+        const layer = add(doc.canvases[0].page, 'vue', 0, index * 900);
+        layer.name = file;
+        layer.source = { vite: id, path: name + '/src/' + file + '.vue', values: {} };
+    }
+    await createLibrary(dir).save('App.penbend', { format: 'penbend', version: 1, ...doc }, null);
+    const host = await launch({ dir, dist: 'dist', port: 0, projects: folders.projects, folders });
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+    t.after(async () => {
+        await browser.close();
+        host.close();
+    });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
+    page.setDefaultTimeout(9000);
+    await page.goto(host.url + '#file=App.penbend');
+    const app = page.frameLocator('.world [data-layer] iframe').first();
+    await app.getByText('Home page').waitFor();
+    await page.locator('.layer-tree').getByText('App', { exact: true }).first().click();
+    const inspector = page.locator('aside.right');
+    await inspector.getByLabel('Page').fill('http://localhost:5173/users/7');
+    await inspector.getByLabel('Page').press('Enter');
+    await app.getByText('Header /users/7').waitFor();
+    await app.getByText('City unknown').waitFor();
+    assert.equal(await inspector.getByLabel('Page').inputValue(), '/users/7');
+
+    // A frame loads again when its layer moves to another place in the page.
+    await page.locator('.world [data-layer]:has(iframe)').first().evaluate(layer => {
+        layer.parentNode.append(layer);
+        layer.parentNode.prepend(layer);
+    });
+    await app.locator('#preview').getByText('City unknown').waitFor();
+
+    await inspector.getByText('GET /api/user').click();
+    const answer = inspector.getByLabel('Answer for GET /api/user');
+    await answer.fill('{ city: }');
+    await inspector.getByRole('button', { name: 'Save sample' }).click();
+    await inspector.getByRole('alert').waitFor();
+    await answer.fill('{ "city": "Hapert" }');
+    await inspector.getByRole('button', { name: 'Save sample' }).click();
+    await app.getByText('City Hapert').waitFor();
+    const saved = JSON.parse(await fs.readFile(join(root, 'penbend.data.json'), 'utf8'));
+    assert.deepEqual(saved, { 'GET /api/user': { city: 'Hapert' } });
+
+    // A preview that fails in the review gives a warning. It must not stop the change.
+    await page.locator('.layer-tree').getByText('Strict', { exact: true }).first().click();
+    await page.locator('.layer-tree').getByText('Strict title').first().click();
+    const text = inspector.getByLabel('Text', { exact: true }).first();
+    await text.fill('New title');
+    await text.press('Enter');
+    await page.locator('aside.right header').getByRole('button', { name: /^Review/ }).click();
+    const review = page.locator('dialog.project-changes');
+    await review.getByText('No preview for Strict.vue').waitFor();
+    await review.getByRole('button', { name: /^Apply/ }).click();
+    await review.getByRole('button', { name: 'Confirm update' }).click();
+    await review.waitFor({ state: 'detached' });
+    assert.match(await fs.readFile(join(root, 'src/Strict.vue'), 'utf8'), />New title</);
+});

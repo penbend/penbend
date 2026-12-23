@@ -47,6 +47,7 @@ import {
 } from '../controls';
 import { componentHeights, inlineWidths } from '../preview/session';
 import { vOptionPreview } from '../review/optionPreview';
+import AppSection from './_AppSection.vue';
 import EdgeFields from './EdgeFields.vue';
 import MetricLinks from './MetricLinks.vue';
 import PropEditor from './PropEditor.vue';
@@ -378,6 +379,12 @@ defineExpose({ componentEditor });
         @create="(name, value) => emit('createToken', 'fill', name, value)"
       />
     </section>
+    <AppSection
+      v-if="layer.source && !componentEditor?.activeTool"
+      :layer-id="layer.id"
+      :source="layer.source"
+      @update="emit('patch', { source: $event })"
+    />
     <section v-if="!componentEditor?.activeTool">
       <div class="row">
         <h4 class="grow">

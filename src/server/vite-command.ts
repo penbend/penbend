@@ -17,6 +17,7 @@ import {
     SourceConflict,
     viteProject,
 } from '../frameworks/shared/vite.ts';
+import { saveAnswer } from './answers.ts';
 import { applyChanges, pendingChanges, resolveChanges } from './changeRecovery.ts';
 import { reviewChanges, type ReviewedChanges } from './changeSet.ts';
 import { buildImpact } from './impact.ts';
@@ -155,6 +156,9 @@ async function run(line: string): Promise<void> {
                     break;
                 case 'rule-apply':
                     result = await applyDeclaration(project, input, fingerprint, canWrite);
+                    break;
+                case 'answer':
+                    result = await saveAnswer(project, input, canWrite);
                     break;
                 case 'status':
                     result = { revisions: await sourceStatus(project, input.paths) };

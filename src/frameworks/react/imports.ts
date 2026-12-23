@@ -1,6 +1,9 @@
-import { basename, dirname, extname, relative } from 'node:path';
+import { basename, dirname, extname, join, relative } from 'node:path';
 
+import { pictureFile } from '../../core/images.ts';
 import { isReact } from '../adapter.ts';
+import { unusedName } from '../shared/componentImports.ts';
+import { reactPictures } from '../shared/pictures.ts';
 import { inspectReact, reactComponent } from './inspect.ts';
 
 import type { ComponentImports, ImportPlanner } from '../shared/componentImports.ts';
@@ -12,10 +15,11 @@ export const planReactImports: ImportPlanner = async (
     lookup,
     resolve,
     read,
+    addresses = new Map(),
 ) => {
     const paths = new Set(steps.flatMap((step) => ('path' in step ? [step.path] : [])));
 
-    if (! paths.size) {
+    if (! paths.size && ! addresses.size) {
         return;
     }
 
@@ -27,6 +31,7 @@ export const planReactImports: ImportPlanner = async (
 
     const declarations: NonNullable<ComponentImports['declarations']> = new Map();
     const existing = new Map<string, Map<string, string>>();
+    const pictures = new Map<string, string>();
 
     function describe(name: string, child: ReturnType<typeof reactComponent>): void {
         if (child) {
@@ -43,6 +48,11 @@ export const planReactImports: ImportPlanner = async (
         }
 
         const file = await resolve(node.source.value);
+        const picture = pictureFile.test(node.source.value) && node.specifiers[0];
+
+        if (file && picture && picture.type === 'ImportDefaultSpecifier') {
+            pictures.set(file, picture.local.name);
+        }
 
         if (! file || ! isReact(file)) {
             continue;
@@ -122,15 +132,7 @@ export const planReactImports: ImportPlanner = async (
             stem = 'Project' + stem;
         }
 
-        let name = stem;
-
-        for (
-            let index = 2;
-            generated.has(name) || new RegExp('\\b' + name + '\\b').test(source);
-            index++
-        ) {
-            name = stem + index;
-        }
+        const name = unusedName(stem, source, generated.keys());
 
         let specifier = relative(dirname(entry), file)
             .replaceAll('\\', '/')
@@ -153,6 +155,10 @@ export const planReactImports: ImportPlanner = async (
         describe(name, child);
     }
 
+    const { images, imports } = reactPictures(addresses, source, generated.keys(), (address) =>
+        pictures.get(join(dirname(entry), address)),
+    );
+
     // Insert after the directive prologue (e.g. 'use client'). Only remove our own lines.
     const offset = module.body[0].start!;
     const newline = source.includes('\r\n') ? '\r\n' : '\n';
@@ -165,13 +171,15 @@ export const planReactImports: ImportPlanner = async (
 
         const rest = code.slice(offset + inserted.length);
         const used = new Set(ids.map((specifier) => specifier.name));
-        inserted = [...generated]
-            .filter(([name]) => used.has(name))
+        inserted = [...generated, ...imports]
+            .filter(([name]) =>
+                imports.has(name) ? rest.includes('src={' + name + '}') : used.has(name),
+            )
             .map(([, line]) => line + newline)
             .join('');
 
         return code.slice(0, offset) + inserted + rest;
     }
 
-    return { names, declarations, sync };
+    return { names, images, declarations, sync };
 };

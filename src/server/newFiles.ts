@@ -19,6 +19,7 @@ import {
 import { instrumentEntry } from '../frameworks/vue/instrument.ts';
 import { publishReviewed } from './changeRecovery.ts';
 import { patchFile } from './changeSet.ts';
+import { addImages, reviewedImages } from './images.ts';
 
 import type { Creation } from '../core/creation.ts';
 import type { CompiledPreview } from '../frameworks/shared/vite.ts';
@@ -88,6 +89,7 @@ export interface ReviewedFiles {
     fingerprint: string;
     baseline: { js: string; css: string } | undefined;
     patch: string;
+    images: string[];
 }
 
 export async function reviewFiles(
@@ -231,6 +233,7 @@ export async function reviewFiles(
         fingerprint,
         baseline: baseline && { js: baseline.js, css: baseline.css },
         patch: files.map((file) => file.patch ?? patchFile(file.path, null, file.code)).join(''),
+        images: reviewedImages(files.map((file) => file.preview)),
     };
 }
 
@@ -615,7 +618,15 @@ export async function createFiles(
         await saveReceipt(project, storage, record);
     }
 
+    let removeImages: (() => Promise<void>) | undefined;
+
     try {
+        removeImages = await addImages(
+            project,
+            result.files.map((file) => file.preview),
+            allowed,
+        );
+
         for (const [index, file] of result.files.entries()) {
             check();
             const target = await destination(project, file.path, file.isPage);
@@ -675,6 +686,7 @@ export async function createFiles(
             );
         }
 
+        await removeImages?.();
         throw error;
     } finally {
         await Promise.all(staged.map((item) => unlink(item.temp).catch(() => {})));

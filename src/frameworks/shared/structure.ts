@@ -24,6 +24,13 @@ export type Step = { id: string } & (
           beforeLabel?: boolean;
           placement: 'inside' | 'before' | 'after';
       }
+    | {
+          kind: 'image';
+          image: string;
+          slotKey?: string;
+          beforeLabel?: boolean;
+          placement: 'inside' | 'before' | 'after' | 'replace';
+      }
     | { kind: 'insert'; tag: (typeof tags)[number]; text: string }
     | { kind: 'nest'; parent: string }
     | { kind: 'wrap'; layout?: 'flex' }
@@ -52,6 +59,10 @@ export function drawnComponents(structure?: Structure): { path: string; frame: P
             step.kind === 'component' && step.frame ? [{ path: step.path, frame: step.frame }] : [],
         ) ?? []
     );
+}
+
+export function insertedImages(structure?: Structure): string[] {
+    return structure?.steps.flatMap((step) => (step.kind === 'image' ? [step.image] : [])) ?? [];
 }
 
 // A duplicate and its descendants get deterministic IDs on every draft rebuild.

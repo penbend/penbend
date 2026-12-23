@@ -180,6 +180,10 @@ export type Layer = LayoutValues & {
     stroke: number;
     opacity: number;
     text: string;
+    // The name of an image of the user. Without it, the layer shows a sample photo.
+    image?: string;
+    // The text of the image for a person who cannot see it. An image without a meaning has none.
+    alt?: string;
     photo: string;
     country?: string;
     linked?: string;

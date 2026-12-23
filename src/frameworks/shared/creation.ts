@@ -6,6 +6,7 @@ import {
     creationKey,
     importPath,
 } from '../../core/creation.ts';
+import { validImage } from '../../core/images.ts';
 import {
     frameTags,
     type Layer,
@@ -21,8 +22,11 @@ import { exportReact } from '../react/export.ts';
 import { reactInputs, reactNote, reactPage } from '../react/generate.ts';
 import { exportVue } from '../vue/export.ts';
 import { vueInputs, vueNote, vuePage } from '../vue/generateVue.ts';
+import { loadConfig } from './config.ts';
 import { destination } from './destination.ts';
+import { reactPictures, vuePictures } from './pictures.ts';
 import { fileAt, type Project } from './project.ts';
+import { imageAddresses, publicFolder } from './projectImages.ts';
 import { drawnComponents, type Structure } from './structure.ts';
 
 // Generate files only from the structured design. Never accept SFC, CSS, import
@@ -229,9 +233,12 @@ async function validateFrame(
     }
 
     for (const layer of frame.nodes) {
-        if (! ['frame', 'rect', 'circle', 'text', 'vue'].includes(layer.kind)) {
+        if (
+            ! ['frame', 'rect', 'circle', 'text', 'vue'].includes(layer.kind) &&
+            ! (layer.kind === 'image' && validImage(layer.image))
+        ) {
             throw new Error(
-                'Replace sample images and PlaceCard with project components before creating a file.',
+                'Replace sample images and PlaceCard before creating a file. Choose your own image or a project component.',
             );
         }
 
@@ -267,6 +274,7 @@ async function validateFrame(
         seen.set(layer.id, layer);
         valid(layer.name);
         valid(layer.text, 10000);
+        valid(layer.alt ?? '', 2000);
 
         for (const value of [
             layer.w,
@@ -348,9 +356,32 @@ async function frameCode(project: Project, path: string, frame: Page): Promise<s
         return importPath(path, dependency.slice(project.name.length + 1));
     }
 
-    return isReact(path)
-        ? exportReact(frame, frame.nodes[0].id, { path, relative, exports })
-        : exportVue(frame, frame.nodes[0].id, relative);
+    const names = frame.nodes.flatMap((layer) => layer.image ?? []);
+    let folder: string | undefined;
+
+    if (names.length) {
+        const { config } = await loadConfig(project, 'production');
+        folder = await publicFolder(project.root, config.publicDir);
+    }
+
+    const addresses = await imageAddresses(project, names, path, folder);
+    const root = frame.nodes[0].id;
+
+    if (! isReact(path)) {
+        return exportVue(frame, root, relative, vuePictures(addresses));
+    }
+
+    // The component calls its texts text1, text2 and so on.
+    const texts = frame.nodes.map((_, index) => 'text' + (index + 1));
+    const { images, imports } = reactPictures(addresses, '', texts);
+
+    return exportReact(frame, root, {
+        path,
+        relative,
+        exports,
+        images,
+        pictures: imports.values(),
+    });
 }
 
 // Draft imports can only be resolved to a validated, generated component.

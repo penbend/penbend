@@ -18,6 +18,7 @@ import { isReact } from '../adapter.ts';
 import {
     exportPath,
     fontImports,
+    imageTag,
     isolate,
     px,
     styleFor,
@@ -35,6 +36,7 @@ export function exportVue(
     page: Page,
     frameId?: string,
     projectImport?: (path: string) => string,
+    images?: ReadonlyMap<string, string>,
 ): string {
     page = forExport(page);
     const currentPage = isolate(page, frameId);
@@ -396,6 +398,14 @@ export function exportVue(
             } else {
                 lines.push(space + '<div ' + currentClassName + ' v-text="' + content + '" />');
             }
+
+            return;
+        }
+
+        const image = imageTag(layer, currentClassName, images);
+
+        if (image) {
+            lines.push(space + image);
 
             return;
         }

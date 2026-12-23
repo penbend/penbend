@@ -2,6 +2,8 @@ import { basename, dirname, relative } from 'node:path';
 
 import { parse } from '@vue/compiler-sfc';
 
+import { unusedName } from '../shared/componentImports.ts';
+import { vuePictures } from '../shared/pictures.ts';
 import { instrumentEntry } from './instrument.ts';
 import { declaredProps } from './props.ts';
 
@@ -18,6 +20,7 @@ export async function planImports(
     lookup: (path: string) => Promise<string>,
     resolve: (specifier: string) => Promise<string | undefined>,
     readComponent?: (file: string) => Promise<string> | string,
+    addresses: ReadonlyMap<string, string> = new Map(),
 ): Promise<ComponentImports | undefined> {
     const paths = new Set(
         steps.flatMap((step) =>
@@ -27,8 +30,10 @@ export async function planImports(
         ),
     );
 
+    const images = vuePictures(addresses);
+
     if (! paths.size) {
-        return;
+        return images.size ? { names: new Map(), images, sync: (code) => code } : undefined;
     }
 
     const { scriptSetup, script } = parse(source).descriptor;
@@ -114,15 +119,7 @@ export async function planImports(
             stem = 'Project' + stem;
         }
 
-        let name = stem;
-
-        for (
-            let index = 2;
-            generated.has(name) || new RegExp('\\b' + name + '\\b').test(source);
-            index++
-        ) {
-            name = stem + index;
-        }
+        const name = unusedName(stem, source, generated.keys());
 
         let specifier = relative(dirname(entry), file).replaceAll('\\', '/');
 
@@ -181,5 +178,5 @@ export async function planImports(
         return code.slice(0, at) + inserted + code.slice(at);
     }
 
-    return { names, sync, declarations };
+    return { names, images, sync, declarations };
 }

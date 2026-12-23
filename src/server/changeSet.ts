@@ -17,6 +17,7 @@ import {
     reviewPreview,
     SourceConflict,
 } from '../frameworks/shared/vite.ts';
+import { reviewedImages } from './images.ts';
 
 import type { NestedValues } from '../frameworks/shared/nested.ts';
 import type { Structure } from '../frameworks/shared/structure.ts';
@@ -185,6 +186,8 @@ export interface ReviewedChanges {
     stylesheet: ReviewedFile | undefined;
     // Other files that hold a changed text, for example a language file.
     texts: ReviewedFile[];
+    // The public paths of the new images.
+    images: string[];
 }
 
 // A changed file without a preview of its own.
@@ -449,5 +452,7 @@ export async function reviewChanges(
         ]),
     );
 
-    return { files, patch, fingerprint, stylesheet, texts };
+    const images = reviewedImages(files.map((file) => file.preview));
+
+    return { files, patch, fingerprint, stylesheet, texts, images };
 }

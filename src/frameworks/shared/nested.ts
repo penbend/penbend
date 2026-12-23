@@ -19,6 +19,11 @@ import type { PropValue } from '../../core/model';
 
 export type NestedValues = Record<string, Record<string, PropValue>>;
 
+interface Range {
+    start: number;
+    end: number;
+}
+
 export interface Site {
     schema?: PropSchema;
     repeated?: boolean;
@@ -45,6 +50,11 @@ export interface Site {
         depth: number;
         style?: StaticStyle;
         classes?: ClassList;
+        // The place of a fixed `src` of an image, and its address.
+        image?: Range & { address: string };
+        // The place of the text of an image for a person who cannot see it. An image without this
+        // text gets it here. The code can also choose the text. Then there is no place.
+        alt?: Range & { value?: string };
     };
     componentPath?: string;
     componentEnd?: number;
@@ -89,6 +99,18 @@ export interface SourceChange {
     line: number;
     before: string;
     after: string;
+}
+
+function altEdit(site: Site, value: PropValue): FileEdit {
+    const place = site.element?.alt;
+
+    if (! place || typeof value !== 'string' || value.length > 2000 || /[\0\n\r]/.test(value)) {
+        throw new Error('Unsupported image text.');
+    }
+
+    const { start, end } = place;
+
+    return { start, end, text: (start === end ? ' ' : '') + 'alt="' + encode(value) + '"' };
 }
 
 // Show the complete line of a text that is not in the markup of its layer.
@@ -222,6 +244,11 @@ export function patchEntry(entry: EntrySource, values: NestedValues): EntryPatch
                 );
                 delete changesForSite[key];
             }
+        }
+
+        if (site.element && 'alt' in changesForSite) {
+            edits.push(altEdit(site, changesForSite.alt));
+            delete changesForSite.alt;
         }
 
         if (Object.keys(changesForSite).length) {

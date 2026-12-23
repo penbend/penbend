@@ -5,6 +5,8 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { imageFolder } from '../core/images.ts';
+import { usableFolder } from '../frameworks/shared/projectImages.ts';
 import { viteProject } from '../frameworks/shared/vite.ts';
 
 export interface Input {
@@ -18,6 +20,7 @@ interface Saved {
     name: string;
     root: string;
     css?: string;
+    imageFolder?: string;
     identity: string;
 }
 
@@ -28,6 +31,7 @@ export interface Connected {
     config: string;
     root?: string;
     css?: string;
+    imageFolder?: string;
     example?: boolean;
     aliases?: string[];
     stack?: string;
@@ -79,6 +83,8 @@ export interface Connections {
     projects: Connected[];
     missing: () => { id: string; name: string; root: string }[];
     update: (data: { path?: string; replace?: string; forget?: string }) => Promise<void>;
+    // Keep the folder of a project for new images.
+    imageFolder: (id: string, imageFolder: string) => Promise<void>;
     cleanup: () => void;
 }
 
@@ -89,9 +95,9 @@ export async function connections(
     home = homedir(),
 ): Promise<Connections> {
     const base = join(home, '.penbend');
-    const key = createHash('sha256')
-        .update(await realpath(library))
-        .digest('hex');
+    const designs = await realpath(library);
+    const images = join(designs, imageFolder);
+    const key = createHash('sha256').update(designs).digest('hex');
     const registry = join(base, 'libraries', key + '.json');
     await mkdir(join(base, 'libraries'), { recursive: true, mode: 0o700 });
     let saved: Saved[] = [];
@@ -129,10 +135,14 @@ export async function connections(
 
     process.once('exit', cleanup);
 
+    async function replaceFile(path: string, data: unknown): Promise<void> {
+        const temp = path + '.' + randomUUID();
+        await writeFile(temp, JSON.stringify(data), { flag: 'wx', mode: 0o600 });
+        await rename(temp, path);
+    }
+
     async function persist(next: Saved[]): Promise<void> {
-        const temp = registry + '.' + randomUUID();
-        await writeFile(temp, JSON.stringify(next), { flag: 'wx', mode: 0o600 });
-        await rename(temp, registry);
+        await replaceFile(registry, next);
         saved = next;
     }
 
@@ -167,12 +177,28 @@ export async function connections(
         const storage = join(base, 'connections', id);
         await mkdir(storage, { recursive: true, mode: 0o700 });
         const config = join(storage, 'vite-local-' + randomUUID() + '.json');
-        const record = { root, id, name, css: project.css, write: input.writable };
+        const imageFolder = previous?.imageFolder;
+        const record = {
+            root,
+            id,
+            name,
+            css: project.css,
+            images,
+            imageFolder,
+            write: input.writable,
+        };
         await writeFile(config, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
         configs.add(config);
 
         if (! example) {
-            const item = { id, name, root, css: style, identity: await identity(root) };
+            const item = {
+                id,
+                name,
+                root,
+                css: style,
+                imageFolder,
+                identity: await identity(root),
+            };
 
             if (JSON.stringify(item) !== JSON.stringify(previous)) {
                 await persist([...saved.filter((saved) => saved.id !== id), item]);
@@ -185,6 +211,7 @@ export async function connections(
             config,
             root,
             css: project.css,
+            imageFolder,
             writable: input.writable,
             example,
             aliases: example
@@ -253,11 +280,7 @@ export async function connections(
 
     let busy = false;
 
-    async function update(data: {
-        path?: string;
-        replace?: string;
-        forget?: string;
-    }): Promise<void> {
+    async function exclusive(change: () => Promise<void>): Promise<void> {
         if (busy) {
             throw new Error('Another connection is being updated.');
         }
@@ -265,6 +288,14 @@ export async function connections(
         busy = true;
 
         try {
+            await change();
+        } finally {
+            busy = false;
+        }
+    }
+
+    function update(data: { path?: string; replace?: string; forget?: string }): Promise<void> {
+        return exclusive(async () => {
             if (data.forget) {
                 const index = projects.findIndex(
                     (connected) => connected.id === data.forget && ! connected.example,
@@ -302,10 +333,28 @@ export async function connections(
             }
 
             await connect({ dir: currentDirectory, writable: false }, data.replace);
-        } finally {
-            busy = false;
-        }
+        });
     }
 
-    return { projects, missing, update, cleanup };
+    function chooseFolder(id: string, imageFolder: string): Promise<void> {
+        return exclusive(async () => {
+            const project = projects.find((connected) => connected.id === id);
+
+            if (! project || ! usableFolder(imageFolder)) {
+                throw new Error('Choose a folder in this project.');
+            }
+
+            const record = JSON.parse(await readFile(project.config, 'utf8'));
+            await replaceFile(project.config, { ...record, imageFolder });
+            project.imageFolder = imageFolder;
+
+            if (! project.example) {
+                await persist(
+                    saved.map((item) => (item.id === id ? { ...item, imageFolder } : item)),
+                );
+            }
+        });
+    }
+
+    return { projects, missing, update, imageFolder: chooseFolder, cleanup };
 }

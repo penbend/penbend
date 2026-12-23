@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { validImage } from '../core/images.ts';
 import { blockedLayer, bounds, type Page } from '../core/model.ts';
 import { renderShared } from '../frameworks/shared/vite.ts';
 import { frame } from '../server/frame.ts';
+import { readImage } from '../server/images.ts';
 import { check, getLayer } from './canvas.ts';
 import { catalog, type Connection } from './project.ts';
 
@@ -25,6 +28,7 @@ export async function render(
     page: Page,
     currentInput: { scale?: number; ids?: string[]; id?: string },
     connection?: Connection,
+    images?: string,
 ): Promise<RenderResult> {
     const require = createRequire(import.meta.url);
     let chromium;
@@ -55,6 +59,11 @@ export async function render(
         connection && instances.some((layer) => layer.source?.vite)
             ? await catalog(connection)
             : undefined;
+
+    if (local) {
+        local.project.images = images;
+    }
+
     const warnings = new Set<string>();
     const browser = await chromium.launch({
         executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -94,7 +103,7 @@ export async function render(
                     json?: unknown;
                     status?: number;
                     path?: string;
-                    body?: string;
+                    body?: string | Buffer;
                     contentType?: string;
                     headers?: Record<string, string>;
                 }): Promise<void>;
@@ -118,6 +127,12 @@ export async function render(
 
                     if (/^\/(?:assets|photos)\/[\w.-]+\.(?:js|css|svg|woff2?)$/.test(path)) {
                         return route.fulfill({ path: root + path });
+                    }
+
+                    const image = path.replace(/^\/images\//, '');
+
+                    if (images && validImage(image)) {
+                        return route.fulfill(await readImage(join(images, image)));
                     }
 
                     if (path === '/local/info') {

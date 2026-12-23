@@ -3,6 +3,7 @@ import { chmod, lstat, readdir, readFile, realpath, rename, rm, writeFile } from
 import { basename, join, relative } from 'node:path';
 
 import { isReact } from '../adapter.ts';
+import { readManifest } from './manifest.ts';
 import { canIndex, canPreview, type Entry, holdsText, indexable, inspectFile } from './scan.ts';
 
 export function hash(text: string): string {
@@ -17,6 +18,10 @@ export interface SourceLink {
 
 export interface Project {
     links?: SourceLink[];
+    // The folder with the images of the designs. The project does not have these files yet.
+    images?: string;
+    // The folder of the project for new images. The default is its public folder, or src/assets.
+    imageFolder?: string;
     setup?: string;
     root: string;
     name: string;
@@ -222,51 +227,20 @@ export interface ProjectIndex {
 export async function indexProject(project: Project): Promise<ProjectIndex> {
     const { root, name, id, css } = project;
     const entries: Entry[] = [];
-    const stack: string[] = [];
+    const manifest = await readManifest(root);
     // The catalog only reads metadata. Match paths encountered by the normal
     // walk, so custom page entries cannot opt files into the project.
-    const pages = new Set<string>();
-    const excluded = new Set<string>();
-
-    try {
-        const manifest = join(root, 'package.json');
-
-        if ((await lstat(manifest)).isFile() && (await lstat(manifest)).size < 500_000) {
-            const pkg = JSON.parse(await readFile(manifest, 'utf8'));
-            const settings = pkg.penbend;
-
-            if (Array.isArray(settings?.pages)) {
-                for (const path of settings.pages) {
-                    if (typeof path === 'string') {
-                        pages.add(path);
-                    }
-                }
-            }
-
-            if (Array.isArray(settings?.exclude)) {
-                for (const path of settings.exclude) {
-                    if (typeof path === 'string') {
-                        excluded.add(path);
-                    }
-                }
-            }
-
-            const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-
-            for (const [name, label] of Object.entries({
-                vue: 'Vue',
-                react: 'React',
-                tailwindcss: 'Tailwind CSS',
-                typescript: 'TypeScript',
-            })) {
-                if (typeof deps[name] === 'string') {
-                    stack.push(label);
-                }
-            }
-        }
-    } catch {
-        /* Projects can inherit their workspace dependencies. */
-    }
+    const pages = new Set(manifest.pages);
+    const excluded = new Set(manifest.excluded);
+    const labels = {
+        vue: 'Vue',
+        react: 'React',
+        tailwindcss: 'Tailwind CSS',
+        typescript: 'TypeScript',
+    };
+    const stack = Object.entries(labels).flatMap(([name, label]) =>
+        typeof manifest.dependencies[name] === 'string' ? [label] : [],
+    );
 
     const folders: string[] = [];
     const files: string[] = [];

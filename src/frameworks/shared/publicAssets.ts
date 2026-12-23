@@ -1,10 +1,12 @@
+import { existsSync } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 
 import { parse } from '@babel/parser';
 import { traverseFast } from '@babel/types';
 
-import { optionalFile } from './project.ts';
+import { optionalFile, type Project } from './project.ts';
+import { designImage } from './projectImages.ts';
 
 import type { StringLiteral } from '@babel/types';
 import type { Plugin } from 'vite';
@@ -32,14 +34,14 @@ async function imageFile(root: string, folder: string, id: string): Promise<stri
 // find the files that the script names and keep them whole.
 export async function iconSheets(
     root: string,
-    directory: string | false = 'public',
+    directory: string | undefined,
     script: string,
 ): Promise<Record<string, string> | undefined> {
     const sheets: Record<string, string> = {};
 
     for (const [, path] of script.matchAll(/["'`}]\/?([\w@./-]+\.svg)(?=["'`#])/g)) {
         const id = '/' + path;
-        const file = directory && (await imageFile(root, resolve(root, directory), id));
+        const file = directory && (await imageFile(root, join(root, directory), id));
         const sheet = file && (await optionalFile(root, relative(root, file)));
 
         if (sheet && /<symbol|\sid=/.test(sheet)) {
@@ -82,25 +84,46 @@ function imageSources(code: string): StringLiteral[] {
 
 // The sandbox cannot request a public URL. Pass the individual image to Vite's
 // library build so it is inlined just like a relative import.
-export function publicImages(root: string, directory: string | false = 'public'): Plugin {
-    const folder = directory && resolve(root, directory);
+export function publicImages(
+    project: Project,
+    directory: string | undefined,
+    // Gets the project path of each image that is only in the design folder.
+    missing: Set<string>,
+): Plugin {
+    const { root } = project;
+    const folder = directory && join(root, directory);
+
+    async function planned(file: string): Promise<string | undefined> {
+        const image = await designImage(project, basename(file));
+
+        if (image && ! existsSync(file)) {
+            missing.add(relative(root, file));
+
+            return image;
+        }
+    }
+
+    async function find(id: string): Promise<string | undefined> {
+        if (folder && id.startsWith('/')) {
+            return (await imageFile(root, folder, id)) ?? planned(join(folder, id));
+        }
+    }
 
     return {
         name: 'penbend-public-images',
         enforce: 'pre',
         async resolveId(id, importer) {
-            if (folder && importer && /\.vue(?:\?|$)/i.test(importer)) {
-                return imageFile(root, folder, id);
+            if (importer && /^\.\.?\//.test(id)) {
+                return planned(resolve(dirname(importer), id));
+            }
+
+            if (importer && /\.vue(?:\?|$)/i.test(importer)) {
+                return find(id);
             }
         },
         // Vue compiles template images into imports. JSX keeps literal URLs.
         async transform(code, id) {
-            if (
-                ! folder ||
-                ! /\.[jt]sx$/.test(id) ||
-                id.includes('/node_modules/') ||
-                ! code.includes('<img')
-            ) {
+            if (! /\.[jt]sx$/.test(id) || id.includes('/node_modules/') || ! code.includes('<img')) {
                 return;
             }
 
@@ -108,7 +131,7 @@ export function publicImages(root: string, directory: string | false = 'public')
             let updated = code;
 
             for (const image of imageSources(code).reverse()) {
-                const file = await imageFile(root, folder, image.value);
+                const file = await find(image.value);
 
                 if (! file || image.start == null || image.end == null) {
                     continue;

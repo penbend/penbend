@@ -17,6 +17,7 @@ import { instrumentEntry } from '../vue/instrument.ts';
 import { vuePreview } from '../vue/preview.ts';
 import { declaredProps } from '../vue/props.ts';
 import { type CompiledClasses, readClasses } from './compiledClasses.ts';
+import { loadConfig } from './config.ts';
 import { frameFiles } from './creation.ts';
 import { type EntrySource, type NestedValues, patchEntry, targets } from './nested.ts';
 import { previewBundle } from './previewBundle.ts';
@@ -34,6 +35,7 @@ import {
     sourcePath,
     textFile,
 } from './project.ts';
+import { imageAddresses, publicFolder } from './projectImages.ts';
 import { readPropSchema } from './propSchema.ts';
 import { iconSheets, publicImages } from './publicAssets.ts';
 import { canPreview, holdsText } from './scan.ts';
@@ -46,7 +48,7 @@ import {
     startCode,
     startFile,
 } from './start.ts';
-import { createdComponents } from './structure.ts';
+import { createdComponents, insertedImages } from './structure.ts';
 import { patchDeclaration } from './styleSources.ts';
 import {
     classFields,
@@ -101,6 +103,8 @@ export interface CompiledPreview {
     version?: string;
     // Edits in the other files that hold a text of this component.
     files?: FileEdit[];
+    // The project paths of the images that the project does not have yet.
+    images?: string[];
 }
 
 interface Proposal {
@@ -436,28 +440,9 @@ async function compilePreview(
         }
     }
 
-    const { build, loadConfigFromFile } = await import('vite');
-    process.env.NODE_ENV = adapter.mode;
-    const env = { command: 'build' as const, mode: adapter.mode };
-    const loaded = await loadConfigFromFile(env, config, root, 'silent', undefined, 'runner').catch(
-        (error) => {
-            // The config of a project without its packages cannot load. A path is not a package.
-            const [, name] =
-                /^Cannot find (?:module|package) '([^./][^']*)'/.exec(error.message) ?? [];
-
-            throw name
-                ? new Error(
-                      'Install the packages of this project, for example with npm install. It cannot find ' +
-                          name +
-                          '.',
-                  )
-                : error;
-        },
-    );
-
-    if (! loaded) {
-        throw new Error('Unable to load Vite configuration.');
-    }
+    const { build } = await import('vite');
+    const loaded = await loadConfig(project, adapter.mode);
+    const publicPath = await publicFolder(root, loaded.config.publicDir);
 
     const tailwind =
         styleText &&
@@ -525,6 +510,7 @@ async function compilePreview(
     let original: EntrySource | undefined;
     let files: FileEdit[] = [];
     const texts: Record<string, string> = {};
+    const images = new Set<string>();
     const graph = previewGraph(
         project,
         component,
@@ -561,7 +547,7 @@ async function compilePreview(
         },
         configFile: false,
         root,
-        mode: env.mode,
+        mode: adapter.mode,
         logLevel: 'silent',
         publicDir: false,
         plugins: [
@@ -776,6 +762,12 @@ async function compilePreview(
                                 return resolveModule(specifier, id);
                             },
                             async (file) => sourceOf(await locate(sourcePath(project, file))),
+                            await imageAddresses(
+                                project,
+                                insertedImages(structure),
+                                path,
+                                publicPath,
+                            ),
                         ));
                     const openText = textFiles(project, resolveModule, async (file, local) => {
                         const source = await sourceOf(file);
@@ -1033,7 +1025,7 @@ async function compilePreview(
             },
             graph.plugin,
             styles.plugin,
-            publicImages(root, loaded.config.publicDir),
+            publicImages(project, publicPath, images),
             ...(loaded.config.plugins || []),
             {
                 name: 'penbend-compiled-classes',
@@ -1076,7 +1068,7 @@ async function compilePreview(
     const { script, sheet } = built ? previewBundle(built, entry) : { script: '', sheet: '' };
     const { colors, theme } = styles.analyze(sheet);
     const answers = await readAnswers(root);
-    const sheets = await iconSheets(root, loaded.config.publicDir, script);
+    const sheets = await iconSheets(root, publicPath, script);
 
     if (answers) {
         watched.set(answersPath, await sourceDigest(project, answersPath));
@@ -1122,6 +1114,7 @@ async function compilePreview(
         ...((project.setup ?? start) ? { start: project.setup ?? start?.path } : {}),
         version: original && hash(original.source),
         ...(files.length ? { files } : {}),
+        ...(images.size ? { images: [...images] } : {}),
     };
 }
 
@@ -1196,6 +1189,10 @@ export async function applyPreview(
 
         if (preview.files) {
             throw new Error('Review the component together with the file that holds its text.');
+        }
+
+        if (preview.images) {
+            throw new Error('Review the component together with its new images.');
         }
 
         if (! preview.entry || preview.entry.source === before) {

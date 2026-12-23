@@ -16,6 +16,7 @@ import { isReact } from '../adapter.ts';
 import {
     exportPath,
     fontImports,
+    imageTag,
     isolate,
     styleFor,
     textProps,
@@ -94,6 +95,9 @@ interface Options {
     path?: string;
     relative?: (dependency: string) => string;
     exports?: Map<string, string>;
+    // The src attribute of each image, and the imports for these attributes.
+    images?: ReadonlyMap<string, string>;
+    pictures?: Iterable<string>;
 }
 
 // A single JSX file can be copied or published atomically. Namespace its CSS
@@ -133,7 +137,7 @@ export function exportReact(page: Page, frameId?: string, options: Options = {})
         }
     }
 
-    const imports = ['import * as React from "react";'];
+    const imports = ['import * as React from "react";', ...(options.pictures ?? [])];
     const aliases = new Map<string, string>();
     const taken = new Set(['React', componentName(path)]);
 
@@ -220,6 +224,12 @@ export function exportReact(page: Page, frameId?: string, options: Options = {})
             const value = labels.get(layer.id) ?? literal(layer.text);
 
             return indent + '<' + tag + ' ' + currentClassName + '>{' + value + '}</' + tag + '>';
+        }
+
+        const image = imageTag(layer, currentClassName, options.images);
+
+        if (image) {
+            return indent + image;
         }
 
         const tag = frameTag(layer);

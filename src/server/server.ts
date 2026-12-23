@@ -3,8 +3,11 @@ import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import { extname, join } from 'node:path';
 
+import { imageFolder, validImage } from '../core/images.ts';
 import { type SourceLink, viteProject } from '../frameworks/shared/project.ts';
+import { projectImage } from '../frameworks/shared/projectImages.ts';
 import { frame } from './frame.ts';
+import { listImages, readImage, saveImage } from './images.ts';
 import { createLibrary, limit, RevisionConflict } from './library.ts';
 import { command, createBuilder } from './projectCommand.ts';
 import { sourceStatus } from './sourceStatus.ts';
@@ -15,6 +18,8 @@ interface LocalRequest {
     folder?: string;
     path?: string;
     document?: unknown;
+    name?: string;
+    data?: string;
     revision?: string | null;
     stamp?: string;
     paths?: string[];
@@ -95,9 +100,12 @@ export async function launch({
 }: Options): Promise<{ url: string; close: () => void }> {
     const root = await realpath(currentDirectory);
     const library = createLibrary(root);
+    const images = join(root, imageFolder);
     const builder = createBuilder();
     const token = randomBytes(32).toString('hex');
     const page = (await readFile(join(dist, 'index.html'), 'utf8')).replace('__TOKEN__', token);
+    // The images of a project have an address that only this editor knows.
+    const files = '/files/' + randomBytes(16).toString('hex') + '/';
     let url = '';
     const server = createServer(async (request, response) => {
         response.setHeader('Cache-Control', 'no-store');
@@ -109,6 +117,12 @@ export async function launch({
         function reply(code: number, data: unknown = {}): void {
             response.writeHead(code, { 'Content-Type': 'application/json' });
             response.end(JSON.stringify(data));
+        }
+
+        async function showImage(file: string): Promise<void> {
+            const { headers, body } = await readImage(file);
+            response.writeHead(200, headers);
+            response.end(body);
         }
 
         try {
@@ -160,6 +174,24 @@ export async function launch({
                 response.writeHead(200, { 'Content-Type': type });
 
                 return response.end(contents);
+            }
+
+            // An image element cannot send the token. The name has a part of the hash instead.
+            if (request.method === 'GET' && pathname.startsWith('/images/')) {
+                const name = pathname.slice(8);
+
+                return validImage(name) ? await showImage(join(images, name)) : reply(404);
+            }
+
+            if (request.method === 'GET' && pathname.startsWith(files)) {
+                const [id, ...path] = pathname
+                    .slice(files.length)
+                    .split('/')
+                    .map(decodeURIComponent);
+                const folder = projects.find((connected) => connected.id === id)?.root;
+                const image = folder && (await projectImage(folder, path.join('/')));
+
+                return image ? await showImage(image) : reply(404);
             }
 
             if (! /^\/(?:local\/|vite-)/.test(pathname)) {
@@ -234,6 +266,23 @@ export async function launch({
 
             if (! get && pathname === '/local/save') {
                 return reply(200, await library.save(data.path!, data.document, data.revision!));
+            }
+
+            if (! get && pathname === '/local/image') {
+                return reply(200, { image: await saveImage(images, data.name!, data.data!) });
+            }
+
+            if (! get && pathname === '/local/images') {
+                if (data.id && data.folder !== undefined) {
+                    await folders?.imageFolder(data.id, data.folder);
+                }
+
+                const project = projects.find((connected) => connected.id === data.id);
+
+                return reply(200, {
+                    ...(await listImages(images, project?.root)),
+                    address: files + data.id + '/',
+                });
             }
 
             const action = pathname === '/vite-project' && get ? 'index' : pathname.slice(6);

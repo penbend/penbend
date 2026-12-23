@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import { createLibrary, decode } from '../src/server/library.ts';
@@ -54,6 +54,143 @@ test('portable files, concurrent saves and path safety', async () => {
     assert.throws(() => decode({ ...design, version: 2 }));
     assert.throws(() => decode({ ...design, canvases: [] }));
     assert.throws(() => decode({ ...design, canvases: [...design.canvases, ...design.canvases] }));
+});
+
+test('local images need a token to save and cannot run as a page', async (context) => {
+    const { launch } = await import('../src/server/server.ts');
+    const directory = await mkdtemp(join(tmpdir(), 'penbend-http-'));
+    await writeFile(join(directory, 'index.html'), 'token=__TOKEN__');
+    const host = await launch({ dir: directory, dist: directory, projects: [], port: 0 });
+    context.after(() => host.close());
+    const token = (await (await fetch(host.url)).text()).split('=')[1];
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+
+    function save(data: object, secret: string): Promise<Response> {
+        return fetch(host.url + '/local/image', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': secret,
+                origin: host.url,
+            },
+            body: JSON.stringify(data),
+        });
+    }
+
+    const data = { name: 'Logo.svg', data: Buffer.from(svg).toString('base64') };
+    assert.equal((await save(data, 'invalid')).status, 403);
+    const saved = await save(data, token);
+    assert.equal(saved.status, 200);
+    const { image } = await saved.json();
+    const response = await fetch(host.url + '/images/' + image);
+    assert.equal(await response.text(), svg);
+    assert.equal(response.headers.get('content-type'), 'image/svg+xml');
+    assert.match(response.headers.get('content-security-policy')!, /sandbox.*default-src 'none'/);
+    assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin');
+
+    // The largest image is larger as text, and still fits in one request.
+    const photo = Buffer.alloc(10 * 1024 * 1024);
+    photo.write('\x89PNG\r\n\x1a\n', 'latin1');
+    const large = { name: 'Photo.png', data: photo.toString('base64') };
+    assert.equal((await save(large, token)).status, 200);
+    const larger = Buffer.concat([photo, Buffer.alloc(1)]).toString('base64');
+    const refused = await save({ ...large, data: larger }, token);
+    assert.equal(refused.status, 422);
+    assert.match((await refused.json()).error, /up to 10 MB/);
+
+    const page = await save({ ...data, data: Buffer.from('<html>').toString('base64') }, token);
+    assert.equal(page.status, 422);
+    assert.match((await page.json()).error, /PNG, JPG/);
+
+    for (const path of ['Sketch.penbend', '..%2FSketch.penbend', 'missing-12345678.png']) {
+        assert.ok((await fetch(host.url + '/images/' + path)).status >= 400);
+    }
+
+    // The folder with images is not a place for designs.
+    assert.deepEqual(
+        (await createLibrary(directory).list()).filter((entry) => entry.folder),
+        [],
+    );
+});
+
+test('the images of a project need the address of this launch', async (context) => {
+    const { launch } = await import('../src/server/server.ts');
+    const { connections } = await import('../src/server/connections.ts');
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'penbend-assets-')));
+    const [home, root] = [join(base, 'home'), join(base, 'shop')];
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+
+    for (const [path, contents] of Object.entries({
+        'home/index.html': 'token=__TOKEN__',
+        'home/penbend-images/beach-12345678.png': 'design',
+        'home/penbend-images/hero-12345678.svg': svg,
+        'shop/package.json': '{ "dependencies": { "vue": "*" } }',
+        'shop/vite.config.js': 'throw new Error("The list does not run this file.")',
+        'shop/public/my logo.svg': svg,
+        'shop/src/assets/hero.svg': svg,
+        'shop/.env.svg': 'secret',
+        'shop/src/Page.vue': '<template><p /></template>',
+        'secret.svg': 'secret',
+    })) {
+        await mkdir(dirname(join(base, path)), { recursive: true });
+        await writeFile(join(base, path), contents);
+    }
+
+    await symlink(join(base, 'secret.svg'), join(root, 'public/linked.svg'));
+    const folders = await connections(home, [{ dir: root, writable: false }], home, home);
+    const { projects } = folders;
+    const host = await launch({ dir: home, dist: home, projects, folders, port: 0 });
+    context.after(() => host.close());
+    const token = (await (await fetch(host.url)).text()).split('=')[1];
+    const [{ id, config }] = projects;
+
+    function ask(data: object, secret = token): Promise<Response> {
+        return fetch(host.url + '/local/images', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': secret,
+                origin: host.url,
+            },
+            body: JSON.stringify(data),
+        });
+    }
+
+    assert.equal((await ask({ id }, 'invalid')).status, 403);
+    const { designs, files, address } = await (await ask({ id })).json();
+    // The project has the other image already.
+    assert.deepEqual(designs, ['beach-12345678.png']);
+    assert.deepEqual(files, ['public/my logo.svg', 'src/assets/hero.svg']);
+    const image = await fetch(host.url + address + 'public/my%20logo.svg');
+    assert.equal(await image.text(), svg);
+    assert.equal(image.headers.get('content-type'), 'image/svg+xml');
+    assert.match(image.headers.get('content-security-policy')!, /sandbox/);
+
+    for (const path of [
+        address.replace(/[a-f0-9]{8}/, '00000000') + 'src/assets/hero.svg',
+        ...['.env.svg', 'src/Page.vue', '..%2Fsecret.svg', 'public/linked.svg'].map(
+            (path) => address + path,
+        ),
+    ]) {
+        assert.equal((await fetch(host.url + path)).status, 404, path);
+    }
+
+    // Without a project there are only the images of the designs.
+    const all = await (await ask({})).json();
+    assert.deepEqual([all.designs.length, all.files.length], [2, 0]);
+
+    // The choice of a folder does not change a file of the project.
+    assert.equal((await ask({ id, folder: 'src/assets' })).status, 200);
+    assert.equal(JSON.parse(await readFile(config, 'utf8')).imageFolder, 'src/assets');
+
+    for (const folder of ['', '../other', '/tmp', '.git', 'node_modules/kit', 'a//b', 'a?b', 4]) {
+        assert.equal((await ask({ id, folder })).status, 422, String(folder));
+    }
+
+    folders.cleanup();
+    const again = await connections(home, [], home, home);
+    assert.equal(again.projects.find((project) => project.id === id)?.imageFolder, 'src/assets');
+    again.cleanup();
 });
 
 test('local HTTP host requires matching origin and a per-launch token', async (context) => {

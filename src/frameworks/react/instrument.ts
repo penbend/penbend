@@ -1,4 +1,5 @@
 import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
+import { pictureFile } from '../../core/images.ts';
 import { type LiteralRange, literalValue } from '../shared/literal.ts';
 import { type EntrySource, type Site } from '../shared/nested.ts';
 import { readsOnly } from '../shared/repetition.ts';
@@ -221,6 +222,7 @@ function scan(
     const entry: EntrySource = { source, framework: 'react', sites: [], elements: [] };
     const imports = new Map<string, string>();
     const exports = new Map<string, string>();
+    const pictures = new Map<string, string>();
     const edits: Marker[] = [];
     const expressions: TextExpression[] = [];
     const component = direct ?? inspectReact(source);
@@ -263,6 +265,13 @@ function scan(
             }
 
             const name = spec.local.name;
+
+            if (
+                spec.type === 'ImportDefaultSpecifier' &&
+                pictureFile.test(declaration.source.value)
+            ) {
+                pictures.set(name, declaration.source.value);
+            }
 
             if (! /^[A-Z]/.test(name)) {
                 continue;
@@ -387,6 +396,32 @@ function scan(
             }
 
             site.element = { depth, style };
+            const src = name === 'img' ? currentAttributes.get('src') : undefined;
+
+            let address: string | undefined;
+
+            if (src?.value?.type === 'StringLiteral') {
+                address = src.value.value;
+            } else if (
+                src?.value?.type === 'JSXExpressionContainer' &&
+                src.value.expression.type === 'Identifier'
+            ) {
+                address = pictures.get(src.value.expression.name);
+            }
+
+            if (src && address !== undefined) {
+                site.element.image = { start: src.start!, end: src.end!, address };
+            }
+
+            const alt = currentAttributes.get('alt');
+
+            if (name === 'img' && ! site.spread && (! alt || alt.value?.type === 'StringLiteral')) {
+                site.element.alt = {
+                    start: alt?.start ?? site.insert,
+                    end: alt?.end ?? site.insert,
+                    value: alt?.value?.type === 'StringLiteral' ? alt.value.value : undefined,
+                };
+            }
 
             const container =
                 ! opening.selfClosing && [...containers, 'form', 'ul', 'ol', 'li'].includes(name);
@@ -532,7 +567,11 @@ function scan(
 
             if (item.value !== value) {
                 addExpression(layer, '$attr-' + name, value as Expression);
-            } else if (value.type === 'StringLiteral' && value.value.trim()) {
+            } else if (
+                value.type === 'StringLiteral' &&
+                value.value.trim() &&
+                ! (site.element?.alt && name === 'alt')
+            ) {
                 const { start, end } = value;
                 const place = textPlace(source, start! + 1, end! - 1, value.value);
                 addFixed(layer, '$attr-' + name, value.value, place, { at: start!, end: end! });

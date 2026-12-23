@@ -13,6 +13,7 @@ import {
     SourceConflict,
 } from '../frameworks/shared/vite.ts';
 import { type Proposal, reviewChanges, type ThemeProposal } from './changeSet.ts';
+import { addImages } from './images.ts';
 
 interface Change {
     path: string;
@@ -375,7 +376,7 @@ export async function publishReviewed(
     files: {
         path: string;
         originalVersion?: string;
-        preview: { entry?: { source: string }; inputs: [string, string][] };
+        preview: { entry?: { source: string }; inputs: [string, string][]; images?: string[] };
     }[],
     allowed: () => boolean,
     storage: string,
@@ -422,8 +423,15 @@ export async function publishReviewed(
     check(allowed);
     await record(project, storage, journal);
     const published: Change[] = [];
+    let removeImages: (() => Promise<void>) | undefined;
 
     try {
+        removeImages = await addImages(
+            project,
+            files.map((file) => file.preview),
+            allowed,
+        );
+
         for (const [index, change] of journal.files.entries()) {
             const file = await targetPath(project, change);
             const stat = change.before === null ? undefined : await lstat(file);
@@ -497,6 +505,7 @@ export async function publishReviewed(
         }
 
         await cleanup(project, storage, journal);
+        await removeImages?.();
         throw error;
     }
 

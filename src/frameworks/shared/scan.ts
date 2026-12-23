@@ -56,7 +56,7 @@ export async function inspectFile(path: string, text: string): Promise<Entry | u
     return item;
 }
 
-function inProject(path: string): boolean {
+export function inProject(path: string): boolean {
     return path
         .toLowerCase()
         .split(/[\\/]/)

@@ -1,4 +1,6 @@
+import { encode } from '../../core/encode.ts';
 import { googleImport, isGoogleFont } from '../../core/googleFonts.ts';
+import { imagePath } from '../../core/images.ts';
 import { applyMetrics, metricVars } from '../../core/metrics.ts';
 import {
     copy,
@@ -41,6 +43,25 @@ export function variables(page: Page): { [x: string]: string } {
         ),
         ...metricVars(page),
     };
+}
+
+export function sourceAttribute(address: string): string {
+    return 'src="' + encode(address) + '"';
+}
+
+// The code of a layer with an image of the user, for both Vue and React.
+export function imageTag(
+    layer: Layer,
+    className: string,
+    images?: ReadonlyMap<string, string>,
+): string | undefined {
+    if (layer.kind !== 'image' || ! layer.image) {
+        return;
+    }
+
+    const attribute = images?.get(layer.image) ?? sourceAttribute(imagePath(layer.image));
+
+    return '<img ' + className + ' ' + attribute + ' alt="' + encode(layer.alt ?? '') + '" />';
 }
 
 export function px(pixels: number): string {
@@ -210,6 +231,8 @@ export function styleFor(
         if (layer.source?.vite) {
             Object.assign(style, page.viteTokens?.[layer.source.vite]);
         }
+    } else if (layer.kind === 'image' && layer.image) {
+        style['object-fit'] = 'cover';
     } else if (layer.kind === 'image') {
         style.background = 'url(' + photoUrl(layer.photo) + ') center / cover';
     } else {

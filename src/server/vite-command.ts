@@ -33,6 +33,8 @@ import { sourceStatus } from './sourceStatus.ts';
 
 interface ProjectLocation {
     links?: SourceLink[];
+    images?: string;
+    imageFolder?: string;
     root: string;
     css?: string;
     write?: boolean;
@@ -71,6 +73,8 @@ async function run(line: string): Promise<void> {
         const project = await viteProject(selected.root, selected.css);
 
         project.links = selected.links;
+        project.images = selected.images;
+        project.imageFolder = selected.imageFolder;
 
         if (selected.id && selected.root !== project.root) {
             throw new Error('The project path changed. Reconnect the folder.');

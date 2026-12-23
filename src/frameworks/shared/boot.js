@@ -882,6 +882,9 @@ window.startCanvas = function startCanvas(createRenderer) {
                         classes: el.getAttribute('class')?.slice(0, 512),
                         tag: el.localName,
                         style: computedStyle(style),
+                        ...(el.localName === 'img'
+                            ? { picture: { url: el.currentSrc, w: el.naturalWidth, h: el.naturalHeight } }
+                            : {}),
                         floating: (style.position === 'absolute' || style.position === 'fixed') &&
                             !(Number(style.zIndex) < 0),
                         spacing: spacingUnit(el),

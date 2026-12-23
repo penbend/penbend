@@ -13,6 +13,13 @@ import type { PropSchema } from '../../core/propShape.ts';
 import type { ComponentImports } from './componentImports.ts';
 import type { Instrumented } from './textPlaces.ts';
 
+// A photo is often wider than its place in the page. Tailwind already limits its width.
+function imageTag(attribute: string, react: boolean, tailwind: boolean): string {
+    const style = react ? 'style={{ maxWidth: "100%" }} ' : 'style="max-width: 100%" ';
+
+    return '<img ' + attribute + ' alt="" ' + (tailwind ? '' : style) + '/>';
+}
+
 function transform(
     entry: EntrySource,
     step: Step,
@@ -116,6 +123,22 @@ function transform(
         return { code: source.slice(0, start) + tag + source.slice(end), ids };
     }
 
+    const picture = step.kind === 'image' ? imports?.images.get(step.image) : undefined;
+
+    if (step.kind === 'image' && ! picture) {
+        throw new Error('Choose an image.');
+    }
+
+    if (picture && step.kind === 'image' && step.placement === 'replace') {
+        const place = selected?.element?.image;
+
+        if (! place) {
+            throw new Error('The code of this layer chooses its image.');
+        }
+
+        return { code: source.slice(0, place.start) + picture + source.slice(place.end), ids };
+    }
+
     if (! selected?.tree) {
         throw new Error('This template layer is missing or controlled by code.');
     }
@@ -165,14 +188,14 @@ function transform(
         return { code: source.slice(0, start) + tag + source.slice(end), ids };
     }
 
-    if (step.kind === 'component') {
-        const name = imports?.names.get(step.path);
+    if (step.kind === 'component' || step.kind === 'image') {
+        const name = step.kind === 'image' ? 'img' : imports?.names.get(step.path);
 
         if (! name) {
             throw new Error('Choose a component from the connected project.');
         }
 
-        const tag = '<' + name + ' />';
+        const tag = picture ? imageTag(picture, react, tailwind) : '<' + name + ' />';
 
         if (step.placement === 'inside') {
             if (typeof step.slotKey === 'string' && step.slotKey.startsWith('$empty-')) {

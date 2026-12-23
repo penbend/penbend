@@ -28,10 +28,22 @@ export interface Preview {
     writable?: boolean;
     version?: string;
     entry?: EntrySource;
+    // The project paths of the images that are only in the design.
+    images?: string[];
     document: string;
     source: Instance;
     isPage: boolean;
     colors?: Record<string, string>;
+}
+
+export interface Picture {
+    name: string;
+    url?: string;
+    // The size of the file in pixels.
+    natural?: { w: number; h: number };
+    alt?: string;
+    // The code chooses the text for screen readers.
+    fixedAlt?: boolean;
 }
 
 export interface ChildView extends Box {
@@ -54,6 +66,7 @@ export interface ChildView extends Box {
         links: ElementStyle;
         depth: number;
         label: string;
+        picture?: Picture;
         // The layer shows a text that only the code can change.
         fixedText?: boolean;
     };

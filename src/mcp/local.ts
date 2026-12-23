@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
+import { imageFolder } from '../core/images.ts';
 import { createLibrary } from '../server/library.ts';
 import { check, edit, finalize, getCanvas, type Input, read } from './canvas.ts';
 import { type Connection, projectTool } from './project.ts';
@@ -23,6 +24,21 @@ interface LocalSession {
 
 function versionOf(digest: string): number {
     return Number.parseInt(digest.slice(0, 13), 16) + 1;
+}
+
+// A design can be in a folder inside the folder that the editor opened.
+function imagesOf(file: string): string | undefined {
+    let folder = dirname(resolve(file));
+
+    while (! existsSync(join(folder, imageFolder))) {
+        if (folder === dirname(folder)) {
+            return;
+        }
+
+        folder = dirname(folder);
+    }
+
+    return join(folder, imageFolder);
 }
 
 export function session(file: string, writable: boolean, connection?: Connection): LocalSession {
@@ -64,7 +80,7 @@ export function session(file: string, writable: boolean, connection?: Connection
             if (spec.mode === 'render') {
                 const { render } = await import('./render.ts');
 
-                return { ...(await render(canvas(), input, connection)), version };
+                return { ...(await render(canvas(), input, connection, imagesOf(file))), version };
             }
 
             const result =

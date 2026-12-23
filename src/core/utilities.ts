@@ -164,7 +164,7 @@ export function splitEdits(values: Record<string, PropValue>): {
     for (const [key, value] of Object.entries(values)) {
         if (key.startsWith('tw-')) {
             utilities[key] = value;
-        } else {
+        } else if (key !== 'alt') {
             styles[key] = value;
         }
     }

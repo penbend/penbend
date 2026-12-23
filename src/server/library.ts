@@ -3,6 +3,8 @@ import { constants } from 'node:fs';
 import { link, lstat, open, readdir, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { imageFolder, validImage } from '../core/images.ts';
+
 import type { DesignDoc } from '../core/document.ts';
 
 export const limit = 32 * 1024 * 1024;
@@ -52,6 +54,10 @@ export function decode(value: unknown): Portable {
                 ! ['frame', 'rect', 'circle', 'text', 'image', 'card', 'vue'].includes(node.kind)
             ) {
                 throw new Error('Invalid layer.');
+            }
+
+            if (node.image !== undefined && ! validImage(node.image)) {
+                throw new Error('Invalid image name.');
             }
 
             parents.set(node.id, node.parent ?? undefined);
@@ -163,6 +169,7 @@ export function createLibrary(root: string): DesignLibrary {
                 .filter(
                     (entry) =>
                         valid(entry.name) &&
+                        entry.name !== imageFolder &&
                         (entry.isDirectory() ||
                             (entry.isFile() && entry.name.endsWith('.penbend'))),
                 )

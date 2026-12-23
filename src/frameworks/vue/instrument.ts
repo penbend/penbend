@@ -2,6 +2,7 @@ import { babelParse, compileScript, parse } from '@vue/compiler-sfc';
 
 import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
 import { encode } from '../../core/encode.ts';
+import { pictureFile } from '../../core/images.ts';
 import { type LiteralRange, literalValue } from '../shared/literal.ts';
 import { type EntrySource, type Site, targets } from '../shared/nested.ts';
 import { readsOnly } from '../shared/repetition.ts';
@@ -107,6 +108,41 @@ function directive(node: ElementNode, name: string): DirectiveNode | undefined {
 // These attributes show text. Other attributes only change how an element works.
 const textAttributes = new Set(['placeholder', 'title', 'alt', 'aria-label', 'label']);
 
+// The parts of an image that an edit can write. The code can also choose them.
+function imagePlaces(
+    node: ElementNode,
+    insert: number,
+    pictures: ReadonlyMap<string, string>,
+): Pick<NonNullable<Site['element']>, 'image' | 'alt'> {
+    if (node.tag !== 'img') {
+        return {};
+    }
+
+    const places: ReturnType<typeof imagePlaces> = { alt: { start: insert, end: insert } };
+
+    for (const prop of node.props) {
+        const { start, end } = prop.loc;
+        const range = { start: start.offset, end: end.offset };
+
+        if (prop.type === 7) {
+            const name = prop.name === 'bind' ? prop.arg?.loc.source : undefined;
+            const address = pictures.get(prop.exp?.loc.source ?? '');
+
+            if (name === 'src' && address) {
+                places.image = { ...range, address };
+            } else if (prop.name === 'bind' && (! name || name === 'alt')) {
+                delete places.alt;
+            }
+        } else if (prop.name === 'src') {
+            places.image = { ...range, address: prop.value?.content ?? '' };
+        } else if (prop.name === 'alt') {
+            places.alt = { ...range, value: prop.value?.content ?? '' };
+        }
+    }
+
+    return places;
+}
+
 export function instrumentEntry(
     source: string,
     utilities?: (
@@ -125,6 +161,7 @@ export function instrumentEntry(
     const bindings: Binding[] = [];
     const untouched = { entry, code: source, imports, expressions, bindings };
     const importedTags = new Set<string>();
+    const pictures = new Map<string, string>();
     const { descriptor } = parse(source);
     const template = descriptor.template;
     const script = descriptor.scriptSetup;
@@ -164,6 +201,10 @@ export function instrumentEntry(
         }
 
         for (const spec of stmt.specifiers) {
+            if (spec.type === 'ImportDefaultSpecifier' && pictureFile.test(stmt.source.value)) {
+                pictures.set(spec.local.name, stmt.source.value);
+            }
+
             if (spec.type === 'ImportDefaultSpecifier' && stmt.source.value.endsWith('.vue')) {
                 imports.set(spec.local.name, stmt.source.value);
             }
@@ -668,10 +709,13 @@ export function instrumentEntry(
                         end: node.loc.end.offset,
                         insert,
                         attrs: [],
-                        element:
-                            wrapper || leaf
-                                ? { depth, style, classes, forwarded: leaf ? 'leaf' : 'container' }
-                                : { depth, style, classes },
+                        element: {
+                            depth,
+                            style,
+                            classes,
+                            ...(wrapper || leaf ? { forwarded: leaf ? 'leaf' : 'container' } : {}),
+                            ...imagePlaces(node, insert, pictures),
+                        },
                     });
                 }
             }
@@ -906,7 +950,12 @@ export function instrumentEntry(
     function readAttributes(node: ElementNode, site: Site): void {
         for (const attribute of node.props) {
             if (attribute.type === 6) {
-                if (site.element && textAttributes.has(attribute.name) && attribute.value) {
+                if (
+                    site.element &&
+                    textAttributes.has(attribute.name) &&
+                    attribute.value &&
+                    ! (site.element.alt && attribute.name === 'alt')
+                ) {
                     const { start, end } = attribute.value.loc;
                     const quoted = /^["']/.test(attribute.value.loc.source) ? 1 : 0;
                     const value = attribute.value.content;

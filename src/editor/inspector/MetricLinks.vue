@@ -120,12 +120,6 @@ small {
     color: var(--muted);
 }
 .prop {
-    display: block;
     margin-top: 8px;
-}
-select {
-    display: block;
-    width: 100%;
-    margin-top: 4px;
 }
 </style>

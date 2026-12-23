@@ -1,10 +1,23 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const { createServer } = require('node:http');
-const { tmpdir } = require('node:os');
-const { dirname, join, resolve } = require('node:path');
-const test = require('node:test');
-const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test, { type TestContext } from 'node:test';
+
+import { chromium, type Locator, type Page } from 'playwright-core';
+
+import { createDocument } from '../../src/core/document.ts';
+import { add } from '../../src/core/model.ts';
+import { sandboxDocument } from '../../src/editor/preview/document.ts';
+import { buildPreview, renderShared, viteProject } from '../../src/frameworks/shared/vite.ts';
+import { connections } from '../../src/server/connections.ts';
+import { frame as shell } from '../../src/server/frame.ts';
+import { createLibrary } from '../../src/server/library.ts';
+import { launch } from '../../src/server/server.ts';
+import { type FrameRequest, openBrowser } from '../support/browser.ts';
+
+import type { AddressInfo } from 'node:net';
 
 // Small copies of what a router, a store and a message library do with the browser and
 // the framework. Penbend must not know a library by its name.
@@ -60,13 +73,19 @@ const libraries = {
     `,
 };
 
-async function project(t, framework, files) {
+async function project(
+    t: TestContext,
+    framework: 'vue' | 'react',
+    files: Record<string, string>,
+): Promise<string> {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-app-'));
     t.after(() => fs.rm(dir, { recursive: true, force: true }));
     await fs.mkdir(join(dir, 'node_modules'));
 
     for (const name of await fs.readdir('node_modules')) {
-        if (! name.startsWith('.')) await fs.symlink(resolve('node_modules', name), join(dir, 'node_modules', name));
+        if (! name.startsWith('.')) {
+            await fs.symlink(resolve('node_modules', name), join(dir, 'node_modules', name));
+        }
     }
 
     const name = framework + '-kit';
@@ -75,7 +94,7 @@ async function project(t, framework, files) {
         'index.html': `<html class="brand"><body><div id="app">Loading</div><div id="layers"></div><script type="module" src="/src/start.${framework === 'vue' ? 'ts' : 'tsx'}"></script></body></html>`,
         'vite.config.ts': `import plugin from '@vitejs/plugin-${framework}'; export default { plugins: [plugin()] };`,
         ['node_modules/' + name + '/package.json']: '{"type":"module","exports":"./index.js"}',
-        ['node_modules/' + name + '/index.js']: libraries[name + '/index.js'],
+        ['node_modules/' + name + '/index.js']: libraries[`${framework}-kit/index.js`],
         ...files,
     };
 
@@ -88,47 +107,96 @@ async function project(t, framework, files) {
     return dir;
 }
 
-async function render(t, dir, file, address) {
-    const { buildPreview, viteProject } = await import('../../src/frameworks/shared/vite.ts');
-    const { sandboxDocument } = await import('../../src/editor/preview/document.ts');
-    const { frame: shell } = await import('../../src/server/frame.ts');
+interface AppState {
+    failures: string[];
+    requests: FrameRequest[];
+    problem: string | undefined;
+}
+
+interface RenderedApp {
+    page: Page;
+    preview: Locator;
+    state: () => Promise<AppState>;
+    css: string;
+    start: string | undefined;
+}
+
+async function render(
+    t: TestContext,
+    dir: string,
+    file: string,
+    address?: string,
+): Promise<RenderedApp> {
     const { js, css, start } = await buildPreview(await viteProject(dir), file);
     const server = createServer((request, response) => {
-        const own = request.url.includes('penbend-frame');
+        const own = request.url?.includes('penbend-frame');
         response.writeHead(200, own ? shell.headers : { 'Content-Type': 'text/html' });
         response.end(own ? shell.body : '<body></body>');
     });
-    await new Promise(done => server.listen(0, '127.0.0.1', done));
-    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-    t.after(async () => {
-        await browser.close();
-        server.close();
-    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const browser = await openBrowser(t);
+    t.after(() => server.close());
     const page = await browser.newPage();
     page.setDefaultTimeout(6000);
-    const origin = 'http://127.0.0.1:' + server.address().port;
+    const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
     await page.goto(origin);
-    await page.evaluate(([doc, url]) => {
-        const frame = document.createElement('iframe');
-        frame.sandbox = 'allow-scripts';
-        window.failures = [];
-        window.addEventListener('message', ({ data }) => {
-            if (data === 'penbend-frame') frame.contentWindow.postMessage(doc, '*');
-            if (data.error) window.failures.push(data.error);
-            if (data.requests) window.requests = data.requests;
-            if (data.problem) window.problem = data.problem;
-            if (data.fields) frame.contentWindow.postMessage({ action: 'props', values: {} }, '*');
-            if (data.sites) window.mounted = data.sites;
-        });
-        if (url) frame.src = url;
-        else frame.srcdoc = doc;
-        document.body.append(frame);
-    }, [sandboxDocument(
-        'document.head.appendChild(document.createElement("style")).textContent=' + JSON.stringify(css),
-        { module: js },
-    ), address && origin + address + '?penbend-frame']);
+    await page.evaluate(
+        ({ doc, url }) => {
+            const frame = document.createElement('iframe');
+            frame.sandbox = 'allow-scripts';
+            window.failures = [];
+            window.addEventListener('message', ({ data }) => {
+                if (data === 'penbend-frame') {
+                    frame.contentWindow!.postMessage(doc, '*');
+                }
+
+                if (data.error) {
+                    window.failures.push(data.error);
+                }
+
+                if (data.requests) {
+                    window.requests = data.requests;
+                }
+
+                if (data.problem) {
+                    window.problem = data.problem;
+                }
+
+                if (data.fields) {
+                    frame.contentWindow!.postMessage({ action: 'props', values: {} }, '*');
+                }
+
+                if (data.sites) {
+                    window.mounted = data.sites;
+                }
+            });
+
+            if (url) {
+                frame.src = url;
+            } else {
+                frame.srcdoc = doc;
+            }
+
+            document.body.append(frame);
+        },
+        {
+            doc: sandboxDocument(
+                'document.head.appendChild(document.createElement("style")).textContent=' +
+                    JSON.stringify(css),
+                { module: js },
+            ),
+            url: address && origin + address + '?penbend-frame',
+        },
+    );
     await page.waitForFunction(() => window.failures.length || window.mounted);
-    const state = () => page.evaluate(() => ({ failures: window.failures, requests: window.requests ?? [], problem: window.problem }));
+
+    function state(): Promise<AppState> {
+        return page.evaluate(() => ({
+            failures: window.failures,
+            requests: window.requests ?? [],
+            problem: window.problem,
+        }));
+    }
 
     return { page, preview: page.frameLocator('iframe').locator('#preview'), state, css, start };
 }
@@ -178,18 +246,21 @@ const vueApp = {
     </script><template><button>Tab {{ tabs }}</button></template>`,
 };
 
-test('a Vue component gets the plugins, global components, styles and providers of the real app', async t => {
+test('a Vue component gets the plugins, global components, styles and providers of the real app', async (t) => {
     const dir = await project(t, 'vue', vueApp);
     const { page, preview, state } = await render(t, dir, 'src/Card.vue');
     await preview.getByText('Tag theme from App | message ok |').waitFor();
-    assert.equal(await preview.locator('article').evaluate(el => getComputedStyle(el).color), 'rgb(1, 2, 3)');
+    assert.equal(
+        await preview.locator('article').evaluate((el) => getComputedStyle(el).color),
+        'rgb(1, 2, 3)',
+    );
     // The application runs out of sight, and the preview reports only its own layers.
     assert.equal(await page.frameLocator('iframe').locator('#app').isVisible(), false);
     assert.equal(await page.frameLocator('iframe').locator('#layers').count(), 1);
     assert.deepEqual((await state()).failures, []);
 });
 
-test('a Vue preview at an address shows the page of that address', async t => {
+test('a Vue preview at an address shows the page of that address', async (t) => {
     const dir = await project(t, 'vue', vueApp);
     const app = await render(t, dir, 'src/App.vue', '/users/7');
     await app.preview.getByText('Header /users/7').waitFor();
@@ -243,7 +314,7 @@ const reactApp = {
     `,
 };
 
-test('a React component gets the providers of an app without a place for children', async t => {
+test('a React component gets the providers of an app without a place for children', async (t) => {
     const dir = await project(t, 'react', reactApp);
     const { preview, state } = await render(t, dir, 'src/Card.tsx');
     await preview.getByText('theme from Layout | store 3').waitFor();
@@ -251,12 +322,17 @@ test('a React component gets the providers of an app without a place for childre
 });
 
 // One file with many icons, in the public folder and as an import. Both have an icon with the same name.
-const sheet = width => `<svg xmlns="http://www.w3.org/2000/svg">
+function sheet(width: number): string {
+    return `<svg xmlns="http://www.w3.org/2000/svg">
     <symbol id="one"><rect width="${width}" height="5"/></symbol>
     <symbol id="two"><rect width="${width * 2}" height="5"/></symbol>
 </svg>`;
+}
+
 const icons = {
-    vue: ['src/Icons.vue', `<script setup>
+    vue: [
+        'src/Icons.vue',
+        `<script setup>
         import { ref } from 'vue'
         import own from './own.svg'
         const name = ref('one')
@@ -267,8 +343,11 @@ const icons = {
         <svg><use :href="'/icons.svg#' + name" /></svg>
         <svg><use :href="\`\${base}icons.svg#two\`" /></svg>
         <svg><use :href="own + '#one'" /></svg>
-    </button></template>`],
-    react: ['src/Icons.tsx', `import { useState } from 'react'
+    </button></template>`,
+    ],
+    react: [
+        'src/Icons.tsx',
+        `import { useState } from 'react'
         import own from './own.svg'
         const base = import.meta.env.BASE_URL
         export default function Icons() {
@@ -280,33 +359,42 @@ const icons = {
                 <svg><use href={\`\${base}icons.svg#two\`} /></svg>
                 <svg><use href={own + '#one'} /></svg>
             </button>
-        }`],
+        }`,
+    ],
 };
 
 for (const [framework, [file, source]] of Object.entries(icons)) {
-    test(framework + ' shows icons from a file with many icons', async t => {
-        const dir = await project(t, framework, {
+    test(framework + ' shows icons from a file with many icons', async (t) => {
+        const dir = await project(t, framework as 'vue' | 'react', {
             'vite.config.ts': `import plugin from '@vitejs/plugin-${framework}'; export default { base: '/shop/', plugins: [plugin()] };`,
             [file]: source,
             'public/icons.svg': sheet(10),
             'src/own.svg': sheet(7),
         });
         const { preview, state } = await render(t, dir, file, '/users/7');
-        const widths = () => preview.locator('use').evaluateAll(all => all.map(use => use.getBBox().width));
+
+        function widths(): Promise<number[]> {
+            return preview
+                .locator('use')
+                .evaluateAll((all) => all.map((use) => (use as SVGUseElement).getBBox().width));
+        }
+
         await preview.locator('use').first().waitFor({ state: 'attached' });
         assert.deepEqual(await widths(), [10, 20, 10, 20, 7]);
-        await preview.locator('button').evaluate(button => button.click());
+        await preview.locator('button').evaluate((button: HTMLElement) => button.click());
         await preview.locator('use[href$="two"]').nth(1).waitFor({ state: 'attached' });
         assert.deepEqual(await widths(), [10, 20, 20, 20, 7]);
         assert.deepEqual((await state()).failures, []);
     });
 }
 
-test('sample answers replace the server, and each missing answer has a name', async t => {
+test('sample answers replace the server, and each missing answer has a name', async (t) => {
     const dir = await project(t, 'react', reactApp);
     const missing = await render(t, dir, 'src/Card.tsx', '/users/7');
     await missing.preview.getByText('| /users/7 | no city').waitFor();
-    assert.deepEqual((await missing.state()).requests, [{ name: 'GET /api/user', answered: false }]);
+    assert.deepEqual((await missing.state()).requests, [
+        { name: 'GET /api/user', answered: false },
+    ]);
     await fs.writeFile(join(dir, 'penbend.data.json'), '{ "GET /api/user": { "city": "Hapert" } }');
     // The answer arrives after the first render of the application.
     const { preview, state } = await render(t, dir, 'src/Card.tsx', '/users/7');
@@ -314,9 +402,10 @@ test('sample answers replace the server, and each missing answer has a name', as
     assert.deepEqual((await state()).requests, [{ name: 'GET /api/user', answered: true }]);
 });
 
-test('old and new request code read the same sample answer', async t => {
+test('old and new request code read the same sample answer', async (t) => {
     const dir = await project(t, 'vue', {
-        'src/start.ts': "import { createApp } from 'vue'; import Page from './Page.vue'; createApp(Page).mount('#app')",
+        'src/start.ts':
+            'import { createApp } from \'vue\'; import Page from \'./Page.vue\'; createApp(Page).mount(\'#app\')',
         'src/Page.vue': `<script setup>
             import { onMounted, ref } from 'vue'
             const names = ref([])
@@ -330,16 +419,22 @@ test('old and new request code read the same sample answer', async t => {
                 await fetch('/api/none')
             })
         </script><template><p>{{ names.toSorted().join(' ') }}</p></template>`,
-        'penbend.data.json': JSON.stringify({ 'GET /api/users': [{ name: 'Ada' }], 'GET /api/users?page=2': [{ name: 'Bo' }] }),
+        'penbend.data.json': JSON.stringify({
+            'GET /api/users': [{ name: 'Ada' }],
+            'GET /api/users?page=2': [{ name: 'Bo' }],
+        }),
     });
     const { preview, state } = await render(t, dir, 'src/Page.vue', '/');
     await preview.getByText('200Bo Ada').waitFor();
     const { failures, requests } = await state();
     assert.deepEqual(failures, []);
-    assert.deepEqual(requests.find(({ answered }) => ! answered), { name: 'GET /api/none', answered: false });
+    assert.deepEqual(
+        requests.find(({ answered }) => ! answered),
+        { name: 'GET /api/none', answered: false },
+    );
 });
 
-test('a start file that waits for its server leaves a preview and says what is missing', async t => {
+test('a start file that waits for its server leaves a preview and says what is missing', async (t) => {
     const dir = await project(t, 'vue', {
         ...vueApp,
         'src/start.ts': `
@@ -352,22 +447,26 @@ test('a start file that waits for its server leaves a preview and says what is m
             }
             start();
         `,
-        'src/Plain.vue': "<script setup>import { inject } from 'vue'; const user = inject('user', 'nobody')</script><template><p>Hello {{ user }}</p></template>",
+        'src/Plain.vue':
+            '<script setup>import { inject } from \'vue\'; const user = inject(\'user\', \'nobody\')</script><template><p>Hello {{ user }}</p></template>',
     });
     const missing = await render(t, dir, 'src/Plain.vue');
     await missing.preview.getByText('Hello nobody').waitFor();
     const { failures, requests, problem } = await missing.state();
     assert.deepEqual(failures, []);
-    assert.deepEqual(requests.map(({ name }) => name), ['POST /api/track', 'GET /api/session']);
+    assert.deepEqual(
+        requests.map(({ name }) => name),
+        ['POST /api/track', 'GET /api/session'],
+    );
     // The app continues without the first request, and stops without the second one.
-    assert.match(problem, /GET \/api\/session/);
+    assert.match(problem ?? '', /GET \/api\/session/);
     await fs.writeFile(join(dir, 'penbend.data.json'), '{ "GET /api/session": { "name": "Ada" } }');
     const answered = await render(t, dir, 'src/Plain.vue');
     await answered.preview.getByText('Hello Ada').waitFor();
     assert.equal((await answered.state()).problem, undefined);
 });
 
-test('a Vue app that breaks before it mounts still gives what it has', async t => {
+test('a Vue app that breaks before it mounts still gives what it has', async (t) => {
     const dir = await project(t, 'vue', {
         ...vueApp,
         'src/start.ts': `
@@ -377,47 +476,46 @@ test('a Vue app that breaks before it mounts still gives what it has', async t =
             createApp(App).component('ProjectTag', Tag);
             throw new Error('No API key');
         `,
-        'src/App.vue': "<script setup>import { provide } from 'vue'; provide('theme', 'theme from App')</script><template><p>App</p></template>",
-        'src/Part.vue': "<script setup>import { inject } from 'vue'; const theme = inject('theme')</script><template><p><ProjectTag /> {{ theme }}</p></template>",
+        'src/App.vue':
+            '<script setup>import { provide } from \'vue\'; provide(\'theme\', \'theme from App\')</script><template><p>App</p></template>',
+        'src/Part.vue':
+            '<script setup>import { inject } from \'vue\'; const theme = inject(\'theme\')</script><template><p><ProjectTag /> {{ theme }}</p></template>',
     });
     const { preview, state } = await render(t, dir, 'src/Part.vue');
     await preview.getByText('Tag theme from App').waitFor();
     assert.equal((await state()).problem, 'No API key');
 });
 
-test('a start file that breaks or does not build never takes the preview with it', async t => {
-    for (const start of ["import './missing'", "import 'vue'; throw new Error('Set the API key.')"]) {
+test('a start file that breaks or does not build never takes the preview with it', async (t) => {
+    for (const start of [
+        'import \'./missing\'',
+        'import \'vue\'; throw new Error(\'Set the API key.\')',
+    ]) {
         const dir = await project(t, 'vue', { ...vueApp, 'src/start.ts': start });
         const { preview, state } = await render(t, dir, 'src/Home.vue');
         await preview.getByText('Home page').waitFor();
-        assert.match((await state()).problem, /missing|Set the API key/);
+        assert.match((await state()).problem ?? '', /missing|Set the API key/);
         assert.deepEqual((await state()).failures, []);
     }
 });
 
-test('a preview leaves out the pages that the app does not open', async t => {
-    const { renderShared, viteProject } = await import('../../src/frameworks/shared/vite.ts');
+test('a preview leaves out the pages that the app does not open', async (t) => {
     const dir = await project(t, 'vue', vueApp);
     const app = await viteProject(dir);
     const first = await renderShared(app, 'src/Card.vue');
     assert.doesNotMatch(first.js, /Home page|User page/);
     assert.equal(first.start, 'src/start.ts');
     // Another component of the app must not refresh this preview.
-    const files = first.watched.map(([path]) => path);
+    const files = first.watched!.map(([path]) => path);
     assert.ok(files.includes('src/start.ts'));
     assert.ok(! files.includes('src/App.vue') && ! files.includes('src/Tag.vue'));
     const next = await renderShared(app, 'src/App.vue', undefined, [], ['src/User.vue']);
     assert.match(next.js, /User page/);
     assert.doesNotMatch(next.js, /Home page/);
-    assert.ok(next.watched.some(([path]) => path === 'src/User.vue'));
+    assert.ok(next.watched?.some(([path]) => path === 'src/User.vue'));
 });
 
-test('the canvas opens a page of the app, saves its sample data and applies an edit', async t => {
-    const { launch } = await import('../../src/server/server.ts');
-    const { connections } = await import('../../src/server/connections.ts');
-    const { createLibrary } = await import('../../src/server/library.ts');
-    const { createDocument } = await import('../../src/core/document.ts');
-    const { add } = await import('../../src/core/model.ts');
+test('the canvas opens a page of the app, saves its sample data and applies an edit', async (t) => {
     const root = await project(t, 'vue', {
         ...vueApp,
         'src/User.vue': `<script setup>
@@ -437,11 +535,13 @@ test('the canvas opens a page of the app, saves its sample data and applies an e
     const folders = await connections(dir, [{ dir: root, writable: true }], dir, dir);
     const [{ id, name }] = folders.projects;
     const doc = createDocument();
+
     for (const [index, file] of ['App', 'Strict'].entries()) {
         const layer = add(doc.canvases[0].page, 'vue', 0, index * 900);
         layer.name = file;
         layer.source = { vite: id, path: name + '/src/' + file + '.vue', values: {} };
     }
+
     await createLibrary(dir).save('App.penbend', { format: 'penbend', version: 1, ...doc }, null);
     const host = await launch({ dir, dist: 'dist', port: 0, projects: folders.projects, folders });
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -463,10 +563,13 @@ test('the canvas opens a page of the app, saves its sample data and applies an e
     assert.equal(await inspector.getByLabel('Page').inputValue(), '/users/7');
 
     // A frame loads again when its layer moves to another place in the page.
-    await page.locator('.world [data-layer]:has(iframe)').first().evaluate(layer => {
-        layer.parentNode.append(layer);
-        layer.parentNode.prepend(layer);
-    });
+    await page
+        .locator('.world [data-layer]:has(iframe)')
+        .first()
+        .evaluate((layer) => {
+            layer.parentNode!.append(layer);
+            layer.parentNode!.prepend(layer);
+        });
     await app.locator('#preview').getByText('City unknown').waitFor();
 
     await inspector.getByText('GET /api/user').click();
@@ -486,7 +589,10 @@ test('the canvas opens a page of the app, saves its sample data and applies an e
     const text = inspector.getByLabel('Text', { exact: true }).first();
     await text.fill('New title');
     await text.press('Enter');
-    await page.locator('aside.right header').getByRole('button', { name: /^Review/ }).click();
+    await page
+        .locator('aside.right header')
+        .getByRole('button', { name: /^Review/ })
+        .click();
     const review = page.locator('dialog.project-changes');
     await review.getByText('No preview for Strict.vue').waitFor();
     await review.getByRole('button', { name: /^Apply/ }).click();

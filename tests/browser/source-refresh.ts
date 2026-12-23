@@ -1,17 +1,38 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const { tmpdir } = require('node:os');
-const { join, resolve } = require('node:path');
-const test = require('node:test');
-const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import test, { type TestContext } from 'node:test';
 
-async function workspace(t, framework, draft) {
-    const { launch } = await import('../../src/server/server.ts');
-    const { command } = await import('../../src/server/projectCommand.ts');
-    const { connections } = await import('../../src/server/connections.ts');
-    const { createLibrary } = await import('../../src/server/library.ts');
-    const { createDocument } = await import('../../src/core/document.ts');
-    const { add, setViewport } = await import('../../src/core/model.ts');
+import { createDocument } from '../../src/core/document.ts';
+import { add, setViewport } from '../../src/core/model.ts';
+import { connections } from '../../src/server/connections.ts';
+import { createLibrary } from '../../src/server/library.ts';
+import { command } from '../../src/server/projectCommand.ts';
+import { launch } from '../../src/server/server.ts';
+import { openBrowser } from '../support/browser.ts';
+
+import type { CompiledPreview } from '../../src/frameworks/shared/vite.ts';
+import type { Locator, Page } from 'playwright-core';
+
+interface Workspace {
+    page: Page;
+    frame: (index: number) => Locator;
+    button: (name: string) => Locator;
+    builds: string[];
+    source: string;
+    css: string;
+    child: string;
+    code: string;
+    stamp: (text: string) => string;
+    sourcePath: string;
+}
+
+async function workspace(
+    t: TestContext,
+    framework: string,
+    draft?: 'button' | 'heading',
+): Promise<Workspace> {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-sources-'));
     t.after(() => fs.rm(dir, { recursive: true, force: true }));
     const root = join(dir, 'Demo');
@@ -20,21 +41,29 @@ async function workspace(t, framework, draft) {
     const project = react ? 'examples/react/studio' : 'examples/vue/atlas';
     await fs.cp(project, root, {
         recursive: true,
-        filter: (path) => !['node_modules', 'dist'].includes(path.split('/').pop()),
+        filter: (path) => ! ['node_modules', 'dist'].includes(basename(path)),
     });
     await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const sourcePath = 'src/pages/Message.' + ext;
     const source = join(root, sourcePath);
     const child = join(root, 'src/Stamp.' + ext);
     const css = join(root, 'src/message.css');
-    const stamp = (text) =>
-        react
+
+    function stamp(text: string): string {
+        return react
             ? 'export default function Stamp(){return <small>' + text + '</small>}'
             : '<template><small>' + text + '</small></template>';
-    const imports = "import Stamp from '../Stamp." + ext + "'; import '../message.css';";
+    }
+
+    const imports = 'import Stamp from \'../Stamp.' + ext + '\'; import \'../message.css\';';
     const caption = react ? '{caption}' : '{{ caption }}';
     const action = draft === 'button' ? '<button id="save">Save</button>' : '';
-    const body = '<main><h1>Welcome</h1>' + action + '<p>First</p><Stamp /><aside>' + caption + '</aside></main>';
+    const body =
+        '<main><h1>Welcome</h1>' +
+        action +
+        '<p>First</p><Stamp /><aside>' +
+        caption +
+        '</aside></main>';
     const code = react
         ? imports + 'export default function Message({caption = "Default"}){return ' + body + '}'
         : '<script setup>' +
@@ -62,14 +91,19 @@ async function workspace(t, framework, draft) {
         path: 'Demo/' + sourcePath,
         values: { caption: 'Instance caption' },
     };
+
     if (draft) {
         const styleButton = draft === 'button';
-        const preview = await command({ action: 'preview', id, path: sourcePath }, config);
+        const preview = (await command(
+            { action: 'preview', id, path: sourcePath },
+            config,
+        )) as Pick<CompiledPreview, 'entry'> & { error?: string };
         assert.ok(preview.entry, preview.error);
         const tag = styleButton ? 'button' : 'h1';
-        const target = preview.entry.elements.find((site) => site.name === tag);
-        const edits = styleButton ? { color: '#ff0000' } : { $text: 'Hello' };
-        message.source.nested = { [target.id]: edits };
+        const target = preview.entry.elements.find((site) => site.name === tag)!;
+        message.source.nested = {
+            [target.id]: styleButton ? { color: '#ff0000' } : { $text: 'Hello' },
+        };
     } else {
         setViewport(canvas, message.id, 'all');
         const other = add(canvas, 'vue', 20, 1200);
@@ -79,17 +113,24 @@ async function workspace(t, framework, draft) {
         instance.name = 'Stamp';
         instance.source = { vite: id, path: 'Demo/src/Stamp.' + ext, values: {} };
     }
+
     const library = createLibrary(dir);
     await library.save('Demo.penbend', { format: 'penbend', version: 1, ...doc }, null);
     const host = await launch({ dir, dist: 'dist', port: 0, projects: folders.projects, folders });
     t.after(() => host.close());
-    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-    t.after(() => browser.close());
+    const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
     page.setDefaultTimeout(18000);
-    const button = (name) => page.getByRole('button', { name, exact: true }).first();
-    const frame = (index) => page.locator('.world iframe').nth(index).contentFrame().locator('#preview');
-    const builds = [];
+
+    function button(name: string): Locator {
+        return page.getByRole('button', { name, exact: true }).first();
+    }
+
+    function frame(index: number): Locator {
+        return page.locator('.world iframe').nth(index).contentFrame().locator('#preview');
+    }
+
+    const builds: string[] = [];
     page.on('request', (request) => {
         if (request.url().endsWith('/vite-preview')) {
             builds.push(request.postDataJSON().path);
@@ -100,6 +141,7 @@ async function workspace(t, framework, draft) {
         .getByText(draft === 'heading' ? 'Hello' : 'Welcome')
         .waitFor();
     await page.locator('.layer-tree').getByText('Message', { exact: true }).first().click();
+
     return { page, frame, button, builds, source, css, child, code, stamp, sourcePath };
 }
 
@@ -107,9 +149,16 @@ for (const framework of ['Vue', 'React']) {
     test(framework + ' blocks a style draft when Save is replaced by Delete', async (t) => {
         const { page, frame, button, source, code } = await workspace(t, framework, 'button');
         const save = frame(0).locator('button#save');
-        const color = () => save.evaluate(node => getComputedStyle(node).color);
+
+        function color(): Promise<string> {
+            return save.evaluate((node) => getComputedStyle(node).color);
+        }
+
         assert.equal(await color(), 'rgb(255, 0, 0)');
-        await page.locator('aside.right header').getByRole('button', { name: /^Review(?: \d+)?$/ }).click();
+        await page
+            .locator('aside.right header')
+            .getByRole('button', { name: /^Review(?: \d+)?$/ })
+            .click();
         const project = page.locator('dialog.project-changes');
         await project.locator('iframe').first().waitFor();
         const replacement = code.replace('id="save">Save', 'id="delete">Delete');
@@ -146,28 +195,37 @@ for (const framework of ['Vue', 'React']) {
         async (t) => {
             const { page, frame, builds, child, css, stamp } = await workspace(t, framework);
             const other = await frame(3).getByText('Independent').elementHandle();
-            const layout = () =>
-                page.locator('.world').evaluate((element) => element.style.transform);
+
+            function layout(): Promise<string> {
+                return page.locator('.world').evaluate((element) => element.style.transform);
+            }
+
             const before = await layout();
             await frame(4).getByText('Early').waitFor();
             await fs.writeFile(child, stamp('Later'));
             await fs.writeFile(child, stamp('Latest'));
+
             for (const index of [0, 1, 2]) {
                 await frame(index).getByText('Latest').waitFor();
             }
+
             await frame(4).getByText('Latest').waitFor();
             await fs.writeFile(css, 'h1 {color: rgb(1,2,3) !important}');
             await page.waitForResponse(
                 (response) => response.url().endsWith('/vite-preview') && response.ok(),
             );
-            const color = () =>
-                frame(0)
+
+            function color(): Promise<string> {
+                return frame(0)
                     .locator('h1')
                     .evaluate((heading) => getComputedStyle(heading).color)
                     .catch(() => 'The page changed.');
+            }
+
             for (let tries = 0; tries < 100 && (await color()) !== 'rgb(1, 2, 3)'; tries++) {
                 await page.waitForTimeout(100);
             }
+
             assert.equal(await color(), 'rgb(1, 2, 3)');
             await fs.writeFile(child, '<broken');
             await page.getByText(/Build failed. Showing/).waitFor();
@@ -214,9 +272,19 @@ for (const framework of ['Vue', 'React']) {
             const dialog = page.locator('dialog.review');
             const apply = button('Apply 1 change to ' + sourcePath.split('/').pop());
             const review = button('Review latest source');
-            const edit = (replacement) => fs.writeFile(source, replacement);
-            const disk = () => fs.readFile(source, 'utf8');
-            await page.locator('aside.right header').getByRole('button', { name: /^Review(?: \d+)?$/ }).click();
+
+            function edit(replacement: string): Promise<void> {
+                return fs.writeFile(source, replacement);
+            }
+
+            function disk(): Promise<string> {
+                return fs.readFile(source, 'utf8');
+            }
+
+            await page
+                .locator('aside.right header')
+                .getByRole('button', { name: /^Review(?: \d+)?$/ })
+                .click();
             const project = page.locator('dialog.project-changes');
             await project.locator('iframe').first().waitFor();
             await edit(code.replace('Welcome', 'Their title'));
@@ -247,11 +315,13 @@ for (const framework of ['Vue', 'React']) {
             await visual.getByText('Hello').waitFor();
             await dialog.locator('.diff .added').filter({ hasText: /Hello/ }).waitFor();
             assert.equal(await disk(), latest);
+
             if (process.env.SHOTS) {
                 await page.screenshot({
                     path: join(process.env.SHOTS, framework + '-reconciliation.png'),
                 });
             }
+
             const final = code.replace('First', 'Third');
             await edit(final);
             await dialog.getByText(/Source changed again/).waitFor();
@@ -262,9 +332,11 @@ for (const framework of ['Vue', 'React']) {
             await dialog.waitFor({ state: 'detached' });
             assert.equal(await disk(), final.replace('Welcome', 'Hello'));
             const count = builds.length;
+
             for (let tick = 0; tick < 2; tick++) {
                 await page.waitForResponse((response) => response.url().endsWith('/vite-status'));
             }
+
             assert.equal(builds.length, count);
             assert.equal(await review.count(), 0);
         },

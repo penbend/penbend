@@ -19,16 +19,14 @@ jobs:
       - run: npm ci
       - run: npm run check
       - name: Install Chromium
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright-core@1.62.1
-          PLAYWRIGHT_CORE="$RUNNER_TEMP/browser/node_modules/playwright-core"
-          node "$PLAYWRIGHT_CORE/cli.js" install --with-deps chromium
-          echo "PLAYWRIGHT_CORE=$PLAYWRIGHT_CORE" >> "$GITHUB_ENV"
+        run: npx playwright-core install --with-deps chromium
       - name: Save and recover a local file in Chromium
         if: matrix.node == 24
         run: npm run test:browser
       - name: Verify the installed CLI and embedded Vue and React previews
         if: matrix.node == 26
+        env:
+          PLAYWRIGHT_CORE: ${{ github.workspace }}/node_modules/playwright-core
         run: |
           npm run pack:local
           npm install --prefix "$RUNNER_TEMP/installed" --no-audit --no-fund "$PWD/penbend-0.0.0-local.tgz"

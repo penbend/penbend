@@ -1,15 +1,24 @@
 // Run the compiled editor with the real engine on a copy of Atlas. Requests stay
 // in this process, so no test binds a socket or opens a connected project.
-const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
-const { test } = require('node:test');
-const { tmpdir } = require('node:os');
-const assert = require('node:assert/strict');
-const fs = require('node:fs'),
-    path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import { type Box, boxOf, createGate, openBrowser } from '../support/browser.ts';
+
+import type { EntrySource } from '../../src/frameworks/shared/nested.ts';
+import type { FrameLocator, Locator, Page } from 'playwright-core';
+
 const out = process.env.SHOTS;
-if (out) fs.mkdirSync(out, { recursive: true });
-const entry = JSON.parse(fs.readFileSync('output/editor/manifest.json'))[
+
+if (out) {
+    fs.mkdirSync(out, { recursive: true });
+}
+
+const entry = JSON.parse(fs.readFileSync('output/editor/manifest.json', 'utf8'))[
     'tests/fixtures/editor.ts'
 ];
 const html = fs
@@ -26,25 +35,77 @@ const html = fs
 
 const frame = {
     contentType: 'text/html; charset=utf-8',
-    headers: { 'Content-Security-Policy': "sandbox allow-scripts; frame-ancestors 'self'" },
+    headers: { 'Content-Security-Policy': 'sandbox allow-scripts; frame-ancestors \'self\'' },
     body: fs.readFileSync('src/server/frame.html', 'utf8'),
 };
 
-async function pickFont(page, family) {
+// The parts of the answers that these tests read.
+interface Answer {
+    id: string;
+    version: string;
+    fingerprint: string;
+    entry: EntrySource;
+    entries: { path: string }[];
+    files: { path: string; code: string }[];
+    layers: { id: string; name: string }[];
+    pending?: unknown;
+    interrupted?: unknown;
+}
+
+interface Studio {
+    page: Page;
+    btn: (name: string) => Locator;
+    shot: (name: string, clip?: Box) => Promise<void>;
+    snap: (name: string) => Promise<void>;
+    dialog: Locator;
+    label: (name: string) => Locator;
+    initial: string;
+    board: string;
+    root: string;
+    request: (input: object) => Answer;
+}
+
+interface ScenarioOptions {
+    write?: boolean;
+    width?: number;
+}
+
+interface Failure {
+    status: number;
+    stdout: Buffer;
+    stderr: Buffer;
+}
+
+// The process of an interrupted write ends with this code on purpose.
+function stopped(error: unknown): boolean {
+    const { status, stderr } = error as Failure;
+
+    if (status !== 79) {
+        console.log(stderr.toString().slice(-440));
+    }
+
+    return status === 79;
+}
+
+async function pickFont(page: Page, family: string): Promise<void> {
     await page.getByRole('button', { name: 'Font', exact: true }).click();
     await page.getByRole('combobox', { name: 'Search fonts' }).fill(family);
     await page.getByRole('option', { name: family, exact: true }).click();
 }
 
-function scenario(name, verify, { write = true, width = 1580 } = {}) {
+function scenario(
+    name: string,
+    verify: (studio: Studio) => Promise<void>,
+    { write = true, width = 1580 }: ScenarioOptions = {},
+): void {
     test(name, async (t) => {
         const temp = fs.mkdtempSync(path.join(tmpdir(), 'vue-browser-'));
         t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
         const root = path.join(temp, 'atlas');
         fs.cpSync('examples/vue/atlas', root, { recursive: true });
         fs.symlinkSync(path.resolve('node_modules'), root + '/node_modules', 'dir');
-        const css = root + '/src/style.css',
-            board = root + '/src/pages/Board.vue';
+        const css = root + '/src/style.css';
+        const board = root + '/src/pages/Board.vue';
         const initial = fs.readFileSync(board, 'utf8');
         fs.writeFileSync(
             css,
@@ -56,45 +117,60 @@ function scenario(name, verify, { write = true, width = 1580 } = {}) {
             root + '/connection.json',
             JSON.stringify({ root: fs.realpathSync(root), write }),
         );
-        function request(input) {
+
+        function request(input: object): Answer {
             const output = execFileSync(
                 process.execPath,
                 ['src/server/vite-command.ts', root + '/connection.json'],
                 { input: JSON.stringify(input), maxBuffer: 20e6 },
             ).toString();
-            return JSON.parse(output.split('CANVAS_RESULT ').at(-1));
+
+            return JSON.parse(output.split('CANVAS_RESULT ').at(-1)!);
         }
 
-        const browser = await chromium.launch({
-            executablePath: process.env.CHROMIUM_PATH,
-            // Match Chrome's host scale to the 2x viewport. With only emulation,
-            // out-of-process preview frames can report half their CSS width.
-            args: [
-                ...(process.env.CHROMIUM_PATH ? ['--force-device-scale-factor=2'] : []),
-                ...(process.env.CHROMIUM_SINGLE_PROCESS
-                    ? ['--single-process', '--disable-gpu']
-                    : []),
-            ],
-        });
-        t.after(() => browser.close());
+        // Match Chrome's host scale to the 2x viewport. With only emulation,
+        // out-of-process preview frames can report half their CSS width.
+        const scale = process.env.CHROMIUM_PATH ? ['--force-device-scale-factor=2'] : [];
+        const browser = await openBrowser(t, scale);
         const page = await browser.newPage({
             viewport: { width, height: width === 1580 ? 970 : 1000 },
             deviceScaleFactor: 2,
         });
-        const errors = [];
+        const errors: string[] = [];
         page.on('pageerror', (err) => errors.push(err.message.slice(0, 200)));
         page.setDefaultTimeout(12000);
         await page.route('**/*', async (r) => {
-            const u = new URL(r.request().url()),
-                p = u.pathname;
-            if (u.hostname !== 'localhost') return r.abort();
-            if (u.searchParams.has('penbend-frame')) return r.fulfill(frame);
-            if (p === '/') return r.fulfill({ contentType: 'text/html', body: html });
-            if (p === '/favicon.svg') return r.fulfill({ path: 'public/favicon.svg' });
-            if (/^\/photos\/\d+\.svg$/.test(p)) return r.fulfill({ path: 'public' + p });
-            if (/^\/build\/assets\/[\w.-]+\.(js|css)$/.test(p))
+            const u = new URL(r.request().url());
+            const p = u.pathname;
+
+            if (u.hostname !== 'localhost') {
+                return r.abort();
+            }
+
+            if (u.searchParams.has('penbend-frame')) {
+                return r.fulfill(frame);
+            }
+
+            if (p === '/') {
+                return r.fulfill({ contentType: 'text/html', body: html });
+            }
+
+            if (p === '/favicon.svg') {
+                return r.fulfill({ path: 'public/favicon.svg' });
+            }
+
+            if (/^\/photos\/\d+\.svg$/.test(p)) {
+                return r.fulfill({ path: 'public' + p });
+            }
+
+            if (/^\/build\/assets\/[\w.-]+\.(js|css)$/.test(p)) {
                 return r.fulfill({ path: 'output/editor' + p.slice(6) });
-            if (p === '/vite-project') return r.fulfill({ json: request({ action: 'index' }) });
+            }
+
+            if (p === '/vite-project') {
+                return r.fulfill({ json: request({ action: 'index' }) });
+            }
+
             if (
                 [
                     '/vite-preview',
@@ -122,60 +198,102 @@ function scenario(name, verify, { write = true, width = 1580 } = {}) {
                         }),
                     });
                 } catch (e) {
-                    const response = JSON.parse(e.stdout.toString().split('CANVAS_RESULT ').at(-1));
+                    const { stdout } = e as Failure;
+                    const response = JSON.parse(stdout.toString().split('CANVAS_RESULT ').at(-1)!);
+
                     return r.fulfill({ status: response.conflict ? 409 : 422, json: response });
                 }
             }
+
             errors.push('Unexpected route ' + p);
+
             return r.abort();
         });
-        const btn = (name) => page.getByRole('button', { name, exact: true }).first();
 
-        const shot = async (name, clip) => {
-            if (out)
+        function btn(name: string): Locator {
+            return page.getByRole('button', { name, exact: true }).first();
+        }
+
+        async function shot(name: string, clip?: Box): Promise<void> {
+            if (out) {
                 await page.screenshot({ path: path.join(out, name + '.png'), clip, caret: 'hide' });
-        };
+            }
+        }
+
         await page.goto('http://localhost/');
         const dialog = page.locator('dialog.new-files');
-        const snap = async (name) => {
+
+        async function snap(name: string): Promise<void> {
             await page.mouse.move(30, 52);
+
             if (out) {
                 await page.waitForTimeout(280);
-                const box = await dialog.boundingBox();
+                const box = await boxOf(dialog);
                 await shot(name, box);
+
                 // Detail captures for small screens, relative to the review dialog.
-                const detail = (file, x, y, width, height) =>
-                    shot(file, { x: box.x + x, y: box.y + y, width, height });
+                function detail(
+                    file: string,
+                    x: number,
+                    y: number,
+                    width: number,
+                    height: number,
+                ): Promise<void> {
+                    return shot(file, { x: box.x + x, y: box.y + y, width, height });
+                }
+
                 if (name === 'compare') {
                     await detail('indigo', 111, 254, 390, 274);
                     await detail('terracotta', 699, 254, 390, 274);
                 }
-                if (name === 'page') await detail('pair', 537, 253, 640, 304);
-                if (name === 'frame-review') await detail('props-code', 6, 164, 472, 282);
-                if (name === 'inputs') await detail('slot', 664, 254, 390, 380);
+
+                if (name === 'page') {
+                    await detail('pair', 537, 253, 640, 304);
+                }
+
+                if (name === 'frame-review') {
+                    await detail('props-code', 6, 164, 472, 282);
+                }
+
+                if (name === 'inputs') {
+                    await detail('slot', 664, 254, 390, 380);
+                }
             }
-        };
-        const label = (name) => dialog.getByLabel(name, { exact: true });
+        }
+
+        function label(name: string): Locator {
+            return dialog.getByLabel(name, { exact: true });
+        }
+
         await verify({ page, btn, shot, snap, dialog, label, initial, board, root, request });
         assert.deepEqual(errors, []);
     });
 }
-async function openProjectMenu(page) {
+
+async function openProjectMenu(page: Page): Promise<Locator> {
     await page.getByRole('button', { name: 'Project menu' }).click();
     const menu = page.getByRole('menu', { name: 'Project menu' });
     await menu.waitFor();
+
     return menu;
 }
-async function componentAction(page, name) {
+
+async function componentAction(page: Page, name: string): Promise<void> {
     await page.getByRole('button', { name: 'Component actions', exact: true }).click();
     await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
-async function projectAction(page, name, ...steps) {
+async function projectAction(
+    page: Page,
+    name: string,
+    ...steps: (string | undefined)[]
+): Promise<void> {
     const menu = await openProjectMenu(page);
     await menu.getByRole('menuitem', { name }).click();
-    for (const step of steps)
+
+    for (const step of steps) {
         await page.getByRole('button', { name: step, exact: true }).first().click();
+    }
 }
 
 scenario(
@@ -201,8 +319,8 @@ scenario(
             .getByRole('button', { name: 'Collapse inspector' });
         await hide.click();
         const reopen = btn('Open inspector');
-        const box = await reopen.boundingBox();
-        assert.ok(box.x > page.viewportSize().width - 65 && box.y < 25);
+        const box = await boxOf(reopen);
+        assert.ok(box.x > page.viewportSize()!.width - 65 && box.y < 25);
         await reopen.click();
         await hide.waitFor();
         await page.setViewportSize({ width: 720, height: 790 });
@@ -220,7 +338,13 @@ scenario(
     },
 );
 
-async function reviewPair({ page, btn, snap, dialog, label, root }) {
+interface PairReview {
+    reviewPage: FrameLocator;
+    dest: string;
+    child: string;
+}
+
+async function reviewPair({ page, btn, snap, dialog, label, root }: Studio): Promise<PairReview> {
     await projectAction(page, 'New Vue files');
     await label('Page name').fill('Board');
     await dialog.getByText('already exists', { exact: false }).waitFor();
@@ -247,17 +371,35 @@ async function reviewPair({ page, btn, snap, dialog, label, root }) {
     await reviewPage.getByText('Type in motion', { exact: true }).waitFor();
     const dest = root + '/src/pages/EveningGuide.vue';
     const child = root + '/src/components/StudioNote.vue';
-    assert.ok(!fs.existsSync(dest) && !fs.existsSync(child));
+    assert.ok(! fs.existsSync(dest) && ! fs.existsSync(child));
+
     return { reviewPage, dest, child };
 }
-async function sharedDraft({ page, btn }) {
+
+interface SharedDraft {
+    dialog: Locator;
+    frame: FrameLocator;
+    pg: FrameLocator;
+    rad: () => Promise<string>;
+    away: () => Promise<void>;
+}
+
+async function sharedDraft({ page, btn }: Studio): Promise<SharedDraft> {
     await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
     await page.locator('.text-hit').first().waitFor();
     const frame = page.frameLocator('iframe').first();
     const panels = page.locator('aside.left .item').filter({ hasText: 'SessionCard' });
-    const choose = async () => panels.first().click();
+
+    async function choose(): Promise<void> {
+        return panels.first().click();
+    }
+
     const copy = page.locator('button.duplicate');
-    const away = () => page.mouse.move(302, 32);
+
+    function away(): Promise<void> {
+        return page.mouse.move(302, 32);
+    }
+
     await choose();
     await btn('Structure').click();
     await copy.click();
@@ -282,21 +424,26 @@ async function sharedDraft({ page, btn }) {
     const dialog = page.locator('dialog.project-changes');
     const pg = dialog.frameLocator('iframe[title="src/pages/Board.vue"]');
     await pg.getByText('Shape lab', { exact: true }).waitFor();
-    const rad = async () =>
-        pg
+
+    async function rad(): Promise<string> {
+        return pg
             .locator('article')
             .filter({ hasText: 'Shape lab' })
             .evaluate((n) => getComputedStyle(n).borderTopLeftRadius);
+    }
+
     assert.equal(await rad(), '58px');
     await away();
     await page.waitForTimeout(300);
+
     return { dialog, frame, pg, rad, away };
 }
+
 scenario('create a pair, edit a prop in its usage and apply', async (context) => {
     const { page, btn, shot, snap, dialog, initial, board } = context;
     const { reviewPage, dest, child } = await reviewPair(context);
     await page.waitForFunction(
-        () => !document.querySelector('.new-files footer .primary')?.disabled,
+        () => ! document.querySelector<HTMLButtonElement>('.new-files footer .primary')?.disabled,
         undefined,
         { timeout: 2500 },
     );
@@ -364,38 +511,51 @@ scenario(
             fs.readFileSync(await file.path(), 'utf8'),
             await dialog.locator('pre').textContent(),
         );
-        assert.ok(!fs.existsSync(dest) && !fs.existsSync(child));
+        assert.ok(! fs.existsSync(dest) && ! fs.existsSync(child));
     },
     { write: false },
 );
 scenario('extract a frame, keep the drawing and override a named prop', async (context) => {
     const { page, btn, shot, snap, dialog, label, root } = context;
     const left = page.locator('.left');
-    const draw = async (key, x, y, w, h) => {
+
+    async function draw(key: string, x: number, y: number, w: number, h: number): Promise<void> {
         await page.keyboard.press(key);
         await page.mouse.move(x, y);
         await page.mouse.down();
         await page.mouse.move(x + w, y + h, { steps: 10 });
         await page.mouse.up();
-    };
-    const rename = async (str) => {
+    }
+
+    async function rename(str: string): Promise<void> {
         const n = page.getByLabel('Layer name');
         await n.fill(str);
         await n.blur();
-    };
-    const fill = async (str) => {
+    }
+
+    async function fill(str: string): Promise<void> {
         const n = page.getByLabel('Custom fill');
         await n.fill(str);
         await n.blur();
-    };
-    const text = async (x, y, w, h, value, color, name) => {
+    }
+
+    async function text(
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        value: string,
+        color: string,
+        name: string,
+    ): Promise<void> {
         await draw('t', x, y, w, h);
         const n = page.locator('.direct-text');
         await n.fill(value);
         await n.blur();
         await rename(name);
         await fill(color);
-    };
+    }
+
     await draw('f', 589, 285, 426, 258);
     await rename('Entry badge');
     await fill('#183d39');
@@ -405,11 +565,15 @@ scenario('extract a frame, keep the drawing and override a named prop', async (c
     await text(615, 397, 359, 78, 'Artist pass', '#f9f8ee', 'Pass name');
     await pickFont(page, 'serif');
     const fontSize = page.locator('.right input[inputmode=decimal]').filter({ visible: true });
-    const n = await fontSize.evaluateAll((nodes) => nodes.findIndex((n) => n.value === '24'));
+    const n = await fontSize.evaluateAll((nodes: HTMLOptionElement[]) =>
+        nodes.findIndex((n) => n.value === '24'),
+    );
+
     if (n !== -1) {
         await fontSize.nth(n).fill('51');
         await fontSize.nth(n).blur();
     }
+
     await text(615, 482, 320, 36, '14 June    ·    All sessions', '#f9f8ee', 'Date');
     await left.locator('.item').filter({ hasText: 'Entry badge' }).first().click();
     await page.mouse.move(120, 58);
@@ -445,16 +609,17 @@ scenario('compare versions after reload and reuse a rejected option', async (con
     const { page, btn, snap, dialog, label, root } = context;
     const { reviewPage, child } = await reviewPair(context);
     await page.waitForFunction(
-        () => !document.querySelector('.new-files footer .primary')?.disabled,
+        () => ! document.querySelector<HTMLButtonElement>('.new-files footer .primary')?.disabled,
         undefined,
         { timeout: 2500 },
     );
 
-    const save = async (name) => {
+    async function save(name: string): Promise<void> {
         await label('Version name').fill(name);
         await btn('Save version').click();
         await dialog.getByText(name + ' saved', { exact: true }).waitFor();
-    };
+    }
+
     await save('Terracotta');
     await btn('Edit details').click();
     await label('Page heading').fill('Night programme');
@@ -493,8 +658,8 @@ scenario('compare versions after reload and reuse a rejected option', async (con
     assert.equal(await label('Component name').inputValue(), 'StudioNote2');
     await btn('Build & review').click();
     await reviewPage.getByText('Gallery walk', { exact: true }).waitFor();
-    assert.match(await dialog.locator('pre').textContent(), /StudioNote2.vue/);
-    assert.ok(!fs.existsSync(root + '/src/pages/EveningGuide2.vue'));
+    assert.match((await dialog.locator('pre').textContent()) ?? '', /StudioNote2.vue/);
+    assert.ok(! fs.existsSync(root + '/src/pages/EveningGuide2.vue'));
 });
 scenario('supply a required prop and named slot, then type-check the page', async (context) => {
     const { page, btn, snap, dialog, label, root } = context;
@@ -550,14 +715,11 @@ scenario('project review refreshes automatically and drops stale previews', asyn
     const { dialog, pg, rad } = await sharedDraft(context);
     assert.equal(await btn('Preview together').count(), 0);
     const source = dialog.getByLabel('atlas/src/pages/Board.vue');
-    let release;
-    const pending = new Promise((resolve) => {
-        release = resolve;
-    });
+    const answer = createGate();
     await page.route(
         '**/vite-changes',
         async (route) => {
-            await pending;
+            await answer.opened;
             await route.fulfill({ status: 422, json: { error: 'Stale preview' } });
         },
         { times: 1 },
@@ -567,7 +729,7 @@ scenario('project review refreshes automatically and drops stale previews', asyn
     await started;
     await source.uncheck();
     await dialog.getByText('Select a source file to preview its changes.').waitFor();
-    release();
+    answer.open();
     assert.ok(await btn('Download patch').isDisabled());
     await page.route(
         '**/vite-changes',
@@ -584,7 +746,7 @@ scenario('project review refreshes automatically and drops stale previews', asyn
 scenario('review a subset and validate a downloaded Git patch', async (context) => {
     const { page, btn, shot, initial, board, root } = context;
     const { dialog, pg, rad } = await sharedDraft(context);
-    const box = await dialog.boundingBox();
+    const box = await boxOf(dialog);
     await shot('set', box);
     await shot('joint', { x: box.x + 326, y: box.y + 198, width: 768, height: 430 });
     await btn('Show patch').click();
@@ -596,7 +758,7 @@ scenario('review a subset and validate a downloaded Git patch', async (context) 
     assert.match(text, /58px/);
     assert.match(text, /Shape lab/);
     execFileSync('git', ['apply', '--check', '-'], { cwd: root, input: text });
-    await shot('patch', await dialog.boundingBox());
+    await shot('patch', await boxOf(dialog));
     await dialog.getByLabel('atlas/src/components/SessionCard.vue').uncheck();
     assert.ok(await btn('Download patch').isDisabled());
     await btn('Show preview').click();
@@ -609,7 +771,7 @@ scenario('review a subset and validate a downloaded Git patch', async (context) 
 scenario('cancel a combined update, confirm it and refresh both sources', async (context) => {
     const { page, btn, shot, initial, board, root, request } = context;
     const { dialog, frame, away } = await sharedDraft(context);
-    await shot('set', await dialog.boundingBox());
+    await shot('set', await boxOf(dialog));
 
     await page
         .locator('dialog.project-changes')
@@ -617,7 +779,7 @@ scenario('cancel a combined update, confirm it and refresh both sources', async 
         .click();
     const component = root + '/src/components/SessionCard.vue';
     assert.equal(fs.readFileSync(board, 'utf8'), initial);
-    await shot('confirm', await dialog.boundingBox());
+    await shot('confirm', await boxOf(dialog));
     await btn('Cancel').click();
     assert.equal(fs.readFileSync(board, 'utf8'), initial);
     await page
@@ -659,28 +821,29 @@ scenario('recover an interrupted creation', async (context) => {
     const job = `import {createFiles} from 'penbend/server/newFiles.ts';import {viteProject} from 'penbend/frameworks/shared/vite.ts';const project=await viteProject(${JSON.stringify(root)});process.chdir(project.root);await createFiles(project,${JSON.stringify(design)},'${review.fingerprint}',()=>true,async()=>process.exit(79),project.root)`;
     assert.throws(
         () => execFileSync(process.execPath, ['--input-type=module', '-e', job], { stdio: 'pipe' }),
-        (e) => {
-            if (e.status !== 79) console.log(e.stderr.toString().slice(-440));
-            return e.status === 79;
-        },
+        stopped,
     );
     await projectAction(page, 'New Vue files');
     await dialog.getByText('Ready to create').waitFor();
     await snap('recover');
     await btn('Finish creation').click();
     await dialog.waitFor({ state: 'hidden' });
-    for (const file of review.files)
+
+    for (const file of review.files) {
         assert.equal(fs.readFileSync(root + '/' + file.path, 'utf8'), file.code);
+    }
+
     assert.equal(request({ action: 'index' }).pending, undefined);
 });
 scenario('download the original and restore an interrupted update', async (context) => {
     const { page, btn, shot, initial, board, root, request } = context;
 
     const { id } = request({ action: 'index' });
-    const first = 'src/pages/Board.vue',
-        second = 'src/components/SessionCard.vue';
+    const first = 'src/pages/Board.vue';
+    const second = 'src/components/SessionCard.vue';
     const files = [first, second].map((path) => {
         const preview = request({ action: 'preview', id, path });
+
         return {
             path,
             version: preview.version,
@@ -691,10 +854,7 @@ scenario('download the original and restore an interrupted update', async (conte
     const job = `import {applyChanges} from 'penbend/server/changeRecovery.ts';import {viteProject} from 'penbend/frameworks/shared/vite.ts';const project=await viteProject(${JSON.stringify(root)});process.chdir(project.root);await applyChanges(project,${JSON.stringify(files)},'${review.fingerprint}',()=>true,project.root,async()=>process.exit(79))`;
     assert.throws(
         () => execFileSync(process.execPath, ['--input-type=module', '-e', job], { stdio: 'pipe' }),
-        (e) => {
-            if (e.status !== 79) console.log(e.stderr.toString().slice(-440));
-            return e.status === 79;
-        },
+        stopped,
     );
     assert.match(fs.readFileSync(board, 'utf8'), /52px/);
     await projectAction(page, 'Project library');
@@ -702,7 +862,7 @@ scenario('download the original and restore an interrupted update', async (conte
     await page.getByRole('button', { name: 'Recover file updates', exact: true }).last().click();
     const dialog = page.locator('dialog.update-recovery');
     await dialog.getByText('Updated', { exact: true }).waitFor();
-    await shot('restore', await dialog.boundingBox());
+    await shot('restore', await boxOf(dialog));
     const dl = page.waitForEvent('download');
     await btn('Original').click();
     assert.equal(fs.readFileSync(await (await dl).path(), 'utf8'), initial);
@@ -720,7 +880,10 @@ scenario(
         const title = 'Type in motion';
         const panels = page.locator('aside.left .item').filter({ hasText: 'SessionCard' });
 
-        const away = () => page.mouse.move(302, 32);
+        function away(): Promise<void> {
+            return page.mouse.move(302, 32);
+        }
+
         await btn('Theme').click();
         await btn('--color-lagoon').click();
         const color = page.getByLabel('--color-lagoon hex', { exact: true });
@@ -728,13 +891,20 @@ scenario(
         await color.press('Enter');
         await btn('Design').click();
         await btn('All sizes').click();
-        const get = (i, t) =>
-            page.frameLocator('.world iframe').nth(i).getByText(t, { exact: true });
-        const all = async (t) => {
-            for (let i = 0; i < 3; i++) await get(i, t).first().waitFor();
-        };
+
+        function get(i: number, text: string): Locator {
+            return page.frameLocator('.world iframe').nth(i).getByText(text, { exact: true });
+        }
+
+        async function all(text: string): Promise<void> {
+            for (let i = 0; i < 3; i++) {
+                await get(i, text).first().waitFor();
+            }
+        }
+
         await all(title);
-        for (let i = 0; i < 3; i++)
+
+        for (let i = 0; i < 3; i++) {
             assert.equal(
                 await page
                     .frameLocator('.world iframe')
@@ -743,6 +913,8 @@ scenario(
                     .evaluate((n) => n.clientWidth),
                 [1440, 768, 390][i],
             );
+        }
+
         await away();
         await shot('links');
         await btn('390').click();
@@ -752,10 +924,12 @@ scenario(
             .filter({ hasText: 'title' })
             .locator('input')
             .first();
-        const edit = async (value) => {
+
+        async function edit(value: string): Promise<void> {
             await field.fill(value);
             await field.blur();
-        };
+        }
+
         await edit('Shape lab');
         await all('Shape lab');
         assert.equal(await page.locator('.linked-outline').count(), 2);
@@ -799,7 +973,7 @@ scenario(
         assert.doesNotMatch(await compare.nth(2).innerText(), /Sam Chen/);
         assert.equal(fs.readFileSync(board, 'utf8'), teamEdit);
         assert.equal(await submit.count(), 0);
-        const r = await conflict.boundingBox();
+        const r = await boxOf(conflict);
         await shot('recovery', r);
         await shot('recovery-detail', {
             x: r.x + 6,
@@ -807,6 +981,7 @@ scenario(
             width: r.width - 12,
             height: r.height - 76,
         });
+
         for (const name of ['Download proposal', 'Download full draft']) {
             const download = page.waitForEvent('download');
             await btn(name).click();
@@ -814,8 +989,9 @@ scenario(
             const text = fs.readFileSync(await item.path(), 'utf8');
             assert.equal(text.includes('Sam Chen'), name === 'Download full draft');
             assert.ok(text.includes('Shape lab'));
-            assert.ok(!text.includes('Team edit'));
+            assert.ok(! text.includes('Team edit'));
         }
+
         await btn('Save conflict in browser').click();
         await conflict.getByText('Saved in this browser', { exact: false }).first().waitFor();
         await btn('Close').click();
@@ -825,7 +1001,8 @@ scenario(
         await projectAction(page, 'Saved conflicts');
         const archive = page.locator('dialog.archive');
         await archive.locator('pre').nth(2).waitFor();
-        await shot('archive', await archive.boundingBox());
+        await shot('archive', await boxOf(archive));
+
         for (const [name, source] of [
             ['Download base', initial],
             ['Download disk copy', teamEdit],
@@ -835,6 +1012,7 @@ scenario(
             const file = await dl;
             assert.equal(fs.readFileSync(await file.path(), 'utf8'), source);
         }
+
         assert.match(await archive.locator('.versions pre').nth(2).innerText(), /Shape lab/);
         await btn('Remove saved copy').click();
         await btn('Keep copy').click();
@@ -880,12 +1058,12 @@ scenario(
         await btn('Build & review').click();
         const preview = dialog.frameLocator('iframe[title="Page preview"]');
         await preview.getByText('Print lab', { exact: true }).waitFor();
-        const diff = await dialog.locator('pre').textContent();
+        const diff = (await dialog.locator('pre').textContent()) ?? '';
         assert.match(diff, /\+import PrintLab/);
         assert.match(diff, /\+ +<PrintLab/);
         assert.equal(await preview.locator('article').count(), baseline + 1);
         await btn('Full source').click();
-        const code = await dialog.locator('pre').textContent();
+        const code = (await dialog.locator('pre').textContent()) ?? '';
         assert.ok(code.indexOf('<PrintLab') < code.indexOf('<SessionCard'));
         await btn('Show changes').click();
         await snap('insert-review');
@@ -895,7 +1073,7 @@ scenario(
         assert.match(patch, /new file mode 100644/);
         assert.match(patch, /b\/src\/pages\/Board.vue/);
         execFileSync('git', ['apply', '--check', '-'], { cwd: root, input: patch });
-        const box = await dialog.boundingBox();
+        const box = await boxOf(dialog);
         await shot('insert-diff', { x: box.x + 2, y: box.y + 162, width: 511, height: 539 });
         await shot('insert-design', { x: box.x + 539, y: box.y + 254, width: 640, height: 361 });
         await btn('390').click();
@@ -904,8 +1082,12 @@ scenario(
         await btn('Compare saved page').click();
         const saved = dialog.frameLocator('iframe[title="Saved page"]');
         const proposed = dialog.frameLocator('iframe[title="With PrintLab"]');
+
         for (const width of [390, 1440, 768]) {
-            if (width !== 390) await btn(String(width)).click();
+            if (width !== 390) {
+                await btn(String(width)).click();
+            }
+
             await saved.getByText('Type in motion', { exact: true }).waitFor();
             await proposed.getByText('Print lab', { exact: true }).waitFor();
             assert.equal(await saved.locator('article').count(), baseline);
@@ -919,17 +1101,21 @@ scenario(
             );
             assert.equal(await btn('Create and insert').count(), 0);
             await dialog.locator('.size-label').nth(1).waitFor();
-            if (width !== 1440) await snap('insert-compare-' + width);
+
+            if (width !== 1440) {
+                await snap('insert-compare-' + width);
+            }
         }
+
         await btn('Back to source').click();
         assert.equal(fs.readFileSync(board, 'utf8'), initial);
-        assert.ok(!fs.existsSync(dest));
+        assert.ok(! fs.existsSync(dest));
         await btn('768').click();
         await preview.getByText('Print lab', { exact: true }).waitFor();
         await btn('Create and insert').click();
         await btn('Cancel').click();
         assert.equal(fs.readFileSync(board, 'utf8'), initial);
-        assert.ok(!fs.existsSync(dest));
+        assert.ok(! fs.existsSync(dest));
         await btn('Create and insert').click();
         await snap('insert-confirm');
         await btn('Confirm insertion').click();
@@ -1001,9 +1187,12 @@ scenario(
             .getByText('Opening keynote', { exact: true })
             .waitFor();
         await btn('Full source').click();
-        assert.match(await dialog.locator('pre').textContent(), /<Keynote \/>\s*<\/section>/);
+        assert.match(
+            (await dialog.locator('pre').textContent()) ?? '',
+            /<Keynote \/>\s*<\/section>/,
+        );
         assert.equal(fs.readFileSync(board, 'utf8'), initial);
-        assert.ok(!fs.existsSync(root + '/src/components/Keynote.vue'));
+        assert.ok(! fs.existsSync(root + '/src/components/Keynote.vue'));
     },
 );
 scenario(
@@ -1016,7 +1205,7 @@ scenario(
             insert: {
                 path,
                 version: targets.version,
-                id: targets.layers.find((l) => l.name === 'section').id,
+                id: targets.layers.find((l) => l.name === 'section')!.id,
                 placement: 'inside',
             },
             component: 'src/components/PrintLab.vue',
@@ -1032,7 +1221,7 @@ scenario(
                 execFileSync(process.execPath, ['--input-type=module', '-e', job], {
                     stdio: 'pipe',
                 }),
-            (e) => e.status === 79,
+            stopped,
         );
         const dest = root + '/' + design.component;
         assert.ok(fs.existsSync(dest));
@@ -1049,12 +1238,12 @@ scenario(
             await dialog.getByRole('button', { name: 'Original', exact: true }).count(),
             1,
         );
-        await shot('insert-recover', await dialog.boundingBox());
+        await shot('insert-recover', await boxOf(dialog));
         await btn('Restore originals').click();
         await dialog.waitFor({ state: 'hidden' });
         assert.equal(request({ action: 'index' }).interrupted, undefined);
         assert.equal(fs.readFileSync(board, 'utf8'), initial);
-        assert.ok(!fs.existsSync(dest));
+        assert.ok(! fs.existsSync(dest));
     },
 );
 
@@ -1067,9 +1256,14 @@ scenario(
         await page.locator('.text-hit').first().waitFor();
         const views = page.locator('.world iframe');
         const rows = page.locator('aside.left .item').filter({ hasText: 'SessionCard' });
-        const device = (name) => bar.getByRole('button', { name, exact: true });
+
+        function device(name: string): Locator {
+            return bar.getByRole('button', { name, exact: true });
+        }
+
         const width = bar.getByLabel('Viewport width');
-        const check = async (name, sizes) => {
+
+        async function check(name: string, sizes: number[]): Promise<void> {
             await page.mouse.move(301, 60);
             await page.waitForTimeout(260);
             assert.equal(await device(name).getAttribute('aria-pressed'), 'true');
@@ -1078,8 +1272,9 @@ scenario(
                 sizes,
             );
             assert.equal(await rows.count(), 2);
-            const canvas = await page.locator('main.free-canvas').boundingBox();
-            const toolbar = await bar.boundingBox();
+            const canvas = await boxOf(page.locator('main.free-canvas'));
+            const toolbar = await boxOf(bar);
+
             for (const view of await views.all()) {
                 const grid = view.contentFrame().locator('main section.grid');
                 await grid.waitFor();
@@ -1089,14 +1284,15 @@ scenario(
                     dimensions[1],
                     name + ' keeps the Atlas cards inside their grid',
                 );
-                const box = await view.boundingBox();
+                const box = await boxOf(view);
                 assert.ok(
                     box.x >= canvas.x && box.x + box.width <= canvas.x + canvas.width,
                     name + ' fits horizontally',
                 );
                 assert.ok(box.y >= toolbar.y + toolbar.height, name + ' clears the toolbar');
             }
-        };
+        }
+
         await check('Desktop', [1440]);
         await shot('responsive-desktop');
         await device('Tablet').click();
@@ -1105,7 +1301,7 @@ scenario(
         await device('Mobile').click();
         await check('Mobile', [390]);
         await shot('responsive-mobile');
-        await shot('responsive-switch', await bar.boundingBox());
+        await shot('responsive-switch', await boxOf(bar));
         await width.fill('540');
         await width.press('Enter');
         assert.equal(await views.first().evaluate((f) => f.clientWidth), 540);
@@ -1121,9 +1317,18 @@ scenario(
             .first();
         await field.fill('Paper in motion');
         await field.blur();
-        const preview = (i) =>
-            page.frameLocator('.world iframe').nth(i).getByText('Paper in motion', { exact: true });
-        for (let i = 0; i < 3; i++) await preview(i).waitFor();
+
+        function preview(i: number): Locator {
+            return page
+                .frameLocator('.world iframe')
+                .nth(i)
+                .getByText('Paper in motion', { exact: true });
+        }
+
+        for (let i = 0; i < 3; i++) {
+            await preview(i).waitFor();
+        }
+
         assert.equal(await page.locator('.linked-outline').count(), 2);
         await page.mouse.move(301, 60);
         await shot('responsive-selection');
@@ -1141,7 +1346,11 @@ scenario(
         await device('All sizes').click();
         await check('All sizes', [1440, 768, 390]);
         await page.reload();
-        for (let i = 0; i < 3; i++) await preview(i).waitFor();
+
+        for (let i = 0; i < 3; i++) {
+            await preview(i).waitFor();
+        }
+
         await page.locator('aside.left .item').filter({ hasText: 'Board' }).first().click();
         await check('All sizes', [1440, 768, 390]);
         await shot('restored-linked');
@@ -1165,8 +1374,15 @@ scenario(
     async ({ page, btn, shot, label, board, initial }) => {
         const menu = page.locator('dialog.canvas-dialog');
         const name = menu.getByLabel('Canvas name');
-        const original = () => page.evaluate(() => localStorage.getItem('penbend.playground.v1'));
-        const active = () => page.locator('.canvases [aria-current=page]').innerText();
+
+        function original(): Promise<string | null> {
+            return page.evaluate(() => localStorage.getItem('penbend.playground.v1'));
+        }
+
+        function active(): Promise<string> {
+            return page.locator('.canvases [aria-current=page]').innerText();
+        }
+
         await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
         await page.locator('.text-hit').first().waitFor();
         await btn('Mobile').click();
@@ -1195,7 +1411,7 @@ scenario(
         await menu.getByRole('alert').waitFor();
         await name.fill('Summer collection');
         await page.mouse.move(350, 55);
-        await shot('canvas-new', await menu.boundingBox());
+        await shot('canvas-new', await boxOf(menu));
         await name.press('Enter');
         await menu.waitFor({ state: 'hidden' });
         assert.equal(await active(), 'Summer collection');
@@ -1241,7 +1457,7 @@ scenario(
         await btn('Canvas options').click();
         await btn('Clear canvas…').click();
         await page.mouse.move(350, 55);
-        await shot('canvas-clear', await menu.boundingBox());
+        await shot('canvas-clear', await boxOf(menu));
         await btn('Cancel').click();
         await btn('Clean design').waitFor();
         await btn('Canvas options').click();
@@ -1266,18 +1482,26 @@ scenario(
 scenario(
     'drag a drawn frame into Board as an undoable draft and apply later from Vue',
     async ({ page, btn, shot, dialog, root, board, initial }) => {
-        const draw = async (key, x, y, w, h) => {
+        async function draw(
+            key: string,
+            x: number,
+            y: number,
+            w: number,
+            h: number,
+        ): Promise<void> {
             await page.keyboard.press(key);
             await page.mouse.move(x, y);
             await page.mouse.down();
             await page.mouse.move(x + w, y + h, { steps: 10 });
             await page.mouse.up();
-        };
-        const set = async (name, value) => {
+        }
+
+        async function set(name: string, value: string): Promise<void> {
             const input = page.getByLabel(name, { exact: true });
             await input.fill(value);
             await input.blur();
-        };
+        }
+
         await draw('f', 445, 321, 320, 178);
         await set('Layer name', 'Poster club');
         await set('Custom fill', '#67395c');
@@ -1292,21 +1516,23 @@ scenario(
         await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
         await page.locator('.text-hit').first().waitFor();
         const frame = page.locator('.world .board-name').filter({ hasText: 'Poster club' });
-        const original = await frame.boundingBox();
+        const original = await boxOf(frame);
         const live = page.frameLocator('.world iframe').first();
         const card = live.locator('article').filter({ hasText: 'Type in motion' }).first();
-        const start = async () => {
+
+        async function start(): Promise<void> {
             // Chrome can return unscaled child bounds for an out-of-process
             // iframe. Map the point through the visible, zoomed preview.
-            const viewport = await live.owner().boundingBox();
+            const viewport = await boxOf(live.owner());
             const point = await card.evaluate((element) => {
                 const rect = element.getBoundingClientRect();
+
                 return {
                     x: (rect.left + rect.width * 0.18) / innerWidth,
                     y: (rect.top + rect.height * 0.42) / innerHeight,
                 };
             });
-            const origin = await frame.boundingBox();
+            const origin = await boxOf(frame);
             await page.mouse.move(origin.x + 10, origin.y + 7);
             await page.mouse.down();
             await page.mouse.move(
@@ -1316,17 +1542,20 @@ scenario(
                     steps: 16,
                 },
             );
-        };
+        }
+
         const dest = root + '/src/components/PosterClub.vue';
-        const clean = async () => {
+
+        async function clean(): Promise<void> {
             assert.equal(fs.readFileSync(board, 'utf8'), initial);
-            assert.ok(!fs.existsSync(dest));
-            assert.deepEqual(await frame.boundingBox(), original);
-        };
+            assert.ok(! fs.existsSync(dest));
+            assert.deepEqual(await boxOf(frame), original);
+        }
+
         await start();
         await page.locator('.template-marker').waitFor({ timeout: 2000 });
         assert.match(await page.locator('.template-hint').innerText(), /before SessionCard/i);
-        const hint = await page.locator('.frame-hint').boundingBox();
+        const hint = await boxOf(page.locator('.frame-hint'));
         assert.ok(hint.height < 56 && hint.width > 120);
         await shot('frame-drop');
         await shot('frame-drop-detail', {
@@ -1344,7 +1573,7 @@ scenario(
         await page.mouse.up();
         await page.keyboard.up('Shift');
         assert.equal(await dialog.count(), 0);
-        assert.notDeepEqual(await frame.boundingBox(), original);
+        assert.notDeepEqual(await boxOf(frame), original);
         await btn('Undo').click();
         await clean();
         // A drop should compose with earlier edits to this page.
@@ -1359,10 +1588,12 @@ scenario(
         await live.getByText('Robin Lee').waitFor();
         await start();
         await page.mouse.up();
-        const checkFiles = () => {
+
+        function checkFiles(): void {
             assert.equal(fs.readFileSync(board, 'utf8'), initial);
-            assert.ok(!fs.existsSync(dest));
-        };
+            assert.ok(! fs.existsSync(dest));
+        }
+
         await page
             .locator('.world .board-name')
             .filter({ hasText: 'Poster club' })
@@ -1404,9 +1635,9 @@ scenario(
         await btn('PosterClub.vue').waitFor();
         await review.getByText('Applying creates the new components', { exact: false }).waitFor();
         checkFiles();
-        await shot('draft-review', await review.boundingBox());
+        await shot('draft-review', await boxOf(review));
         await btn('Show patch').click();
-        const patch = await review.locator('pre').textContent();
+        const patch = (await review.locator('pre').textContent()) ?? '';
         assert.match(patch, /\+import PosterClub/);
         assert.match(patch, /Print night/);
         assert.match(patch, /Robin Lee/);
@@ -1461,7 +1692,7 @@ scenario(
         await editSetting(page, 'Bottom right radius', 20);
         await editSetting(page, 'Opacity', 85);
         await shot('in-place');
-        const breadcrumb = await page.locator('.component-path').boundingBox();
+        const breadcrumb = await boxOf(page.locator('.component-path'));
         await shot('breadcrumb', {
             x: breadcrumb.x - 45,
             y: 0,
@@ -1475,20 +1706,25 @@ scenario(
         await shell.press('Enter');
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !document.querySelector('.component-path'));
+        await page.waitForFunction(() => ! document.querySelector('.component-path'));
         const card = live.locator('article').filter({ hasText: 'Type in motion' }).first();
         await card.locator('h2').waitFor();
-        const checkRadius = async () => {
+
+        async function checkRadius(): Promise<void> {
             for (let i = 0; i < 60; i++) {
                 if (
                     (await card.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)) ===
                     '43px'
-                )
+                ) {
                     return;
+                }
+
                 await page.waitForTimeout(150);
             }
+
             assert.fail('Shared definition did not update the page');
-        };
+        }
+
         await checkRadius();
         await page.reload();
         await checkRadius();
@@ -1509,7 +1745,7 @@ scenario(
         await review.getByRole('checkbox', { name: '--color-shell' }).uncheck();
         await review.getByRole('button', { name: 'style.css', exact: true }).click();
         await review.getByText('#623047', { exact: false }).first().waitFor();
-        const panel = await review.boundingBox();
+        const panel = await boxOf(review);
         await shot('unified-review', panel);
         await shot('token-diff', { x: panel.x + 278, y: panel.y + 57, width: 490, height: 314 });
         const file = root + '/src/components/SessionCard.vue';
@@ -1540,18 +1776,26 @@ scenario(
 scenario(
     'reuse a drawing on two pages, edit its definition, and publish one responsive component',
     async ({ page, btn, shot, root }) => {
-        const draw = async (key, x, y, w, h) => {
+        async function draw(
+            key: string,
+            x: number,
+            y: number,
+            w: number,
+            h: number,
+        ): Promise<void> {
             await page.keyboard.press(key);
             await page.mouse.move(x, y);
             await page.mouse.down();
             await page.mouse.move(x + w, y + h, { steps: 10 });
             await page.mouse.up();
-        };
-        const set = async (name, value) => {
+        }
+
+        async function set(name: string, value: string): Promise<void> {
             const field = page.getByLabel(name, { exact: true });
             await field.fill(value);
             await field.blur();
-        };
+        }
+
         await draw('f', 445, 321, 320, 178);
         await set('Layer name', 'Club banner');
         await set('Custom fill', '#67395c');
@@ -1564,8 +1808,8 @@ scenario(
         const live = page.frameLocator('.world iframe').first();
         const target = live.locator('article').filter({ hasText: 'Type in motion' }).first();
         await target.waitFor();
-        const box = await target.boundingBox();
-        const origin = await page.locator('.world .board-name').first().boundingBox();
+        const box = await boxOf(target);
+        const origin = await boxOf(page.locator('.world .board-name').first());
         await page.mouse.move(origin.x + 10, origin.y + 7);
         await page.mouse.down();
         await page.mouse.move(box.x + 15, box.y + 13, { steps: 14 });
@@ -1586,7 +1830,7 @@ scenario(
         await other.getByText('Open club').waitFor();
         const hit = page.locator('.world .site[data-site-name="ClubBanner"]').first();
         // Hit the blank lower part of the component. Its top-left label starts an inline edit.
-        const bounds = await hit.boundingBox();
+        const bounds = await boxOf(hit);
         const position = { x: bounds.width / 2, y: bounds.height * 0.8 };
         await hit.click({ position, modifiers: ['Meta'] });
         await hit.dblclick({ position });
@@ -1603,23 +1847,23 @@ scenario(
         await page.evaluate(async () => {
             await Promise.all(
                 document
-                    .querySelector('.world')
+                    .querySelector('.world')!
                     .getAnimations()
                     .map((a) => a.finished),
             );
         });
         const [selection, drawing] = await Promise.all(
             ['.selection.blue', 'div[data-layer]:not(.board-name)'].map((sel) =>
-                page
-                    .locator('.world > ' + sel)
-                    .first()
-                    .boundingBox(),
+                boxOf(page.locator('.world > ' + sel).first()),
             ),
         );
-        for (const key of ['x', 'y', 'width', 'height'])
+
+        for (const key of ['x', 'y', 'width', 'height'] as const) {
             assert.ok(Math.abs(selection[key] - drawing[key]) < 1, 'Misaligned selection ' + key);
+        }
+
         await shot('responsive-drawing');
-        const inspector = await page.getByLabel('Edit breakpoint').boundingBox();
+        const inspector = await boxOf(page.getByLabel('Edit breakpoint'));
         await shot('layout-controls', {
             x: inspector.x - 14,
             y: inspector.y - 57,
@@ -1651,6 +1895,7 @@ scenario(
         const proposed = review.frameLocator('iframe[title="src/pages/Board.vue"]');
         const item = proposed.getByText('Friday club', { exact: true });
         await item.waitFor();
+
         for (const [width, dir, gap] of [
             [390, 'column', '8px'],
             [1440, 'row', '22px'],
@@ -1659,13 +1904,15 @@ scenario(
             await item.waitFor();
             assert.deepEqual(
                 await item.evaluate((n) => {
-                    const s = getComputedStyle(n.parentElement);
+                    const s = getComputedStyle(n.parentElement!);
+
                     return [s.flexDirection, s.gap];
                 }),
                 [dir, gap],
             );
         }
-        await shot('shared-review', await review.boundingBox());
+
+        await shot('shared-review', await boxOf(review));
         await page
             .locator('dialog.project-changes')
             .getByRole('button', { name: /^Apply \d+ changes? to 3 files$/ })
@@ -1675,7 +1922,8 @@ scenario(
         const source = fs.readFileSync(root + '/src/components/ClubBanner.vue', 'utf8');
         assert.match(source, /@media/);
         assert.match(source, /Friday club/);
-        for (const name of ['Board', 'Lineup'])
+
+        for (const name of ['Board', 'Lineup']) {
             assert.equal(
                 (
                     fs
@@ -1684,6 +1932,7 @@ scenario(
                 ).length,
                 1,
             );
+        }
     },
 );
 
@@ -1695,6 +1944,7 @@ scenario(
         const input = page.getByLabel('--color-lagoon hex', { exact: true });
         await input.fill('#905744');
         await input.press('Enter');
+
         for (const message of ['Read-only connection', 'Reconnect']) {
             await page
                 .locator('aside.right header')
@@ -1705,12 +1955,14 @@ scenario(
             await review.getByText('#905744', { exact: true }).waitFor();
             assert.equal(await review.getByRole('button', { name: /Apply/ }).count(), 0);
             await btn('Close review').click();
+
             if (message === 'Read-only connection') {
                 await btn('Design').click();
                 await projectAction(page, 'Project library', 'Clear');
                 await page.reload();
             }
         }
+
         assert.doesNotMatch(fs.readFileSync(root + '/src/style.css', 'utf8'), /#905744/);
     },
     { write: false },
@@ -1724,24 +1976,24 @@ scenario(
         const hit = world.locator('.site[data-site-name="SessionCard"]').first();
         await hit.waitFor();
         const row = page.locator('aside.left .item.selected');
-        const card = await hit.boundingBox();
-        const x = card.x + 12,
-            y = card.y + 12;
+        const card = await boxOf(hit);
+        const x = card.x + 12;
+        const y = card.y + 12;
         const root = world.locator('iframe').first();
-        const before = await root.boundingBox();
+        const before = await boxOf(root);
         await page.keyboard.press('v');
         await page.mouse.move(x, y);
         await page.mouse.down();
         await page.mouse.move(x + 55, y - 32, { steps: 10 });
         await page.mouse.up();
-        const after = await root.boundingBox();
+        const after = await boxOf(root);
         assert.ok(
             Math.abs(after.x - before.x - 55) < 1 && Math.abs(after.y - before.y + 32) < 1,
             'Board should follow drag over SessionCard',
         );
         assert.equal(await row.count(), 0);
         await page.keyboard.press('Control+z');
-        assert.ok(Math.abs((await root.boundingBox()).x - before.x) < 1);
+        assert.ok(Math.abs((await boxOf(root)).x - before.x) < 1);
         await page.keyboard.press('Escape');
         await page.mouse.move(x, y);
         assert.equal(
@@ -1759,6 +2011,7 @@ scenario(
         await page.keyboard.press('Enter');
         assert.match(await row.innerText({ timeout: 1000 }), /main/);
         await page.keyboard.press('Escape');
+
         for (const target of ['main', 'section', 'SessionCard']) {
             await page.mouse.dblclick(x, y);
             assert.ok(
@@ -1766,6 +2019,7 @@ scenario(
                 'expected ' + target,
             );
         }
+
         await shot('drill');
         await page.keyboard.press('Escape');
         assert.match(await row.innerText(), /section/);
@@ -1800,12 +2054,12 @@ scenario(
             .waitFor({ timeout: 1500 });
         await page.keyboard.press('Escape');
         const handle = world.locator('.board-name').filter({ hasText: 'Board' });
-        const origin = await handle.boundingBox();
+        const origin = await boxOf(handle);
         await page.mouse.move(origin.x + 8, origin.y + 5);
         await page.mouse.down();
         await page.mouse.move(origin.x + 38, origin.y + 5, { steps: 5 });
         await page.mouse.up();
-        assert.ok(Math.abs((await root.boundingBox()).x - before.x - 30) < 1);
+        assert.ok(Math.abs((await boxOf(root)).x - before.x - 30) < 1);
         assert.equal(await row.count(), 0);
         await page.keyboard.press('h');
         await page.mouse.move(x + 30, y);
@@ -1815,7 +2069,7 @@ scenario(
         await page.keyboard.press('v');
         await page.keyboard.press('Control+z');
         assert.ok(
-            Math.abs((await root.boundingBox()).x - before.x - 30) < 1,
+            Math.abs((await boxOf(root)).x - before.x - 30) < 1,
             'Panning leaves the move undoable',
         );
         assert.equal(fs.readFileSync(board, 'utf8'), initial);
@@ -1825,13 +2079,14 @@ scenario(
 scenario(
     'shallow select moves a nested drawing as a unit and lets you descend into a rectangle',
     async ({ page }) => {
-        const draw = async (k, x, y, w, h) => {
+        async function draw(k: string, x: number, y: number, w: number, h: number): Promise<void> {
             await page.keyboard.press(k);
             await page.mouse.move(x, y);
             await page.mouse.down();
             await page.mouse.move(x + w, y + h, { steps: 8 });
             await page.mouse.up();
-        };
+        }
+
         await draw('f', 500, 270, 420, 345);
         await draw('f', 550, 310, 300, 230);
         await draw('r', 615, 350, 120, 112);
@@ -1839,13 +2094,13 @@ scenario(
         const layers = page.locator('aside.left .item').filter({ hasText: 'Frame' });
         await layers.first().click();
         const frame = page.locator('.world > [data-layer]:not(.board-name)').first();
-        const b = await frame.boundingBox();
+        const b = await boxOf(frame);
         await page.mouse.move(655, 397);
         await page.mouse.down();
         await page.mouse.move(695, 427, { steps: 10 });
         await checkLiveOutline(page, frame);
         await page.mouse.up();
-        assert.equal((await frame.boundingBox()).x, b.x + 40);
+        assert.equal((await boxOf(frame)).x, b.x + 40);
         await page.mouse.dblclick(695, 427);
         assert.equal(await layers.nth(1).evaluate((el) => el.classList.contains('chosen')), true);
         await page.mouse.dblclick(695, 427);
@@ -1871,17 +2126,19 @@ scenario(
     },
 );
 
-async function checkLiveOutline(page, layer) {
+async function checkLiveOutline(page: Page, layer: Locator): Promise<Box> {
     const [bounds, outline] = await Promise.all([
-        layer.boundingBox(),
-        page.locator('.world .selection').boundingBox(),
+        boxOf(layer),
+        boxOf(page.locator('.world .selection')),
     ]);
-    for (const key of ['x', 'y', 'width', 'height']) {
+
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
         assert.ok(
             Math.abs(bounds[key] - outline[key]) < 1,
             `Live selection ${key} is ${outline[key]}, expected ${bounds[key]}`,
         );
     }
+
     return bounds;
 }
 
@@ -1892,7 +2149,7 @@ scenario(
         const board = page.locator('.world iframe').first();
         await page.locator('.world .site[data-site-name="SessionCard"]').first().waitFor();
         const stage = page.locator('main.free-canvas');
-        const scale = (await board.boundingBox()).width / 1440;
+        const scale = (await boxOf(board)).width / 1440;
         await stage.dispatchEvent('wheel', {
             deltaY: Math.log(scale / 0.49) / 0.0016,
             clientX: 800,
@@ -1903,10 +2160,11 @@ scenario(
             .filter({ hasText: '49%' })
             .waitFor({ timeout: 2000 });
         const before = await checkLiveOutline(page, board);
-        const x = before.x + 175,
-            y = before.y + before.height - 85;
+        const x = before.x + 175;
+        const y = before.y + before.height - 85;
         await page.mouse.move(x, y);
         await page.mouse.down();
+
         for (const [dx, dy] of [
             [-25, -18],
             [-51, -50],
@@ -1917,11 +2175,15 @@ scenario(
             assert.ok(
                 Math.abs(bounds.x - before.x - dx) < 1 && Math.abs(bounds.y - before.y - dy) < 1,
             );
-            if (dx === -51) await shot('board-mid-drag');
+
+            if (dx === -51) {
+                await shot('board-mid-drag');
+            }
         }
+
         await page.mouse.up();
         const moved = await checkLiveOutline(page, board);
-        const corner = await page.locator('.selection [data-corner="se"]').boundingBox();
+        const corner = await boxOf(page.locator('.selection [data-corner="se"]'));
         await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
         await page.mouse.down();
         await page.mouse.move(corner.x - 60, corner.y - 42, { steps: 6 });
@@ -1947,6 +2209,7 @@ scenario(
         await heading.fill('Restored session');
         await heading.blur();
         await btn('All sizes').click();
+
         for (const [category, name] of [
             ['Pages', 'Lineup.vue'],
             ['Components', 'SessionCard.vue'],
@@ -1960,21 +2223,31 @@ scenario(
                 .getByRole('button', { name: 'Run & insert' })
                 .click();
         }
+
         await live.nth(4).waitFor();
-        const raw = () => page.evaluate(() => localStorage.getItem('penbend.playground.v1'));
+
+        function raw(): Promise<string | null> {
+            return page.evaluate(() => localStorage.getItem('penbend.playground.v1'));
+        }
+
         const saved = await raw();
-        const calls = [];
+        const calls: string[] = [];
         page.on('request', (req) => {
-            if (req.url().endsWith('/vite-preview')) calls.push(req.postDataJSON().path);
+            if (req.url().endsWith('/vite-preview')) {
+                calls.push(req.postDataJSON().path);
+            }
         });
         await page.reload();
         await live.nth(4).waitFor({ timeout: 6000 });
-        for (let i = 0; i < 3; i++)
+
+        for (let i = 0; i < 3; i++) {
             await page
                 .frameLocator('.world iframe[title$="/Board.vue"]')
                 .nth(i)
                 .getByText('Restored session')
                 .waitFor();
+        }
+
         await page
             .frameLocator('.world iframe[title$="/Lineup.vue"]')
             .getByText('Closing session')
@@ -1997,7 +2270,7 @@ scenario(
 
         // One missing entry must not block other files or force them to rebuild on retry.
         const index = request({ action: 'index' });
-        index.entries = index.entries.filter((e) => !e.path.endsWith('/Lineup.vue'));
+        index.entries = index.entries.filter((e) => ! e.path.endsWith('/Lineup.vue'));
         await page.route('**/vite-project', (route) => route.fulfill({ json: index }), {
             times: 1,
         });
@@ -2023,12 +2296,17 @@ scenario(
         await btn('Create canvas').click();
         await page.locator('dialog.canvas-dialog').waitFor({ state: 'hidden' });
         await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
-        const ready = () =>
-            page.frameLocator('.world iframe').first().getByText('Type in motion').waitFor();
+
+        function ready(): Promise<void> {
+            return page.frameLocator('.world iframe').first().getByText('Type in motion').waitFor();
+        }
+
         await ready();
         let builds = 0;
         page.on('request', (req) => {
-            if (req.url().endsWith('/vite-preview')) builds++;
+            if (req.url().endsWith('/vite-preview')) {
+                builds++;
+            }
         });
         const other = { ...request({ action: 'index' }), id: '0'.repeat(24) };
         await page.route('**/vite-project', (route) => route.fulfill({ json: other }));
@@ -2062,14 +2340,11 @@ scenario(
         assert.equal(await page.locator('.canvases [aria-current=page]').innerText(), 'Studio');
 
         // A successful build arriving after Clear must not silently reconnect.
-        let release;
-        const held = new Promise((resolve) => {
-            release = resolve;
-        });
+        const build = createGate();
         await page.route(
             '**/vite-preview',
             async (route) => {
-                await held;
+                await build.opened;
                 await route.fallback();
             },
             { times: 1 },
@@ -2090,7 +2365,7 @@ scenario(
         await btn('Clear').click();
         await page.locator('[data-tooltip="Close library"]').click();
         const finished = page.waitForResponse('**/vite-preview');
-        release();
+        build.open();
         await (await finished).finished();
         await page.getByText('Reconnect in Project library', { exact: true }).waitFor();
         assert.equal(await skeleton.count(), 0);
@@ -2104,9 +2379,11 @@ scenario(
         await projectAction(page, 'Project library', 'Try example', 'Run & insert');
         const heading = page.frameLocator('.world iframe').first().getByText('A weekend away');
         await heading.waitFor();
-        const calls = [];
+        const calls: string[] = [];
         page.on('request', (req) => {
-            if (req.url().includes('/vite-')) calls.push(req.url());
+            if (req.url().includes('/vite-')) {
+                calls.push(req.url());
+            }
         });
         await page.reload();
         await heading.waitFor({ timeout: 4000 });
@@ -2135,17 +2412,11 @@ scenario(
         await shot('studio-selection');
         await shot(
             'studio-inspector',
-            await page
-                .locator('aside.right')
-                .boundingBox()
-                .then((b) => ({ ...b, height: 380 })),
+            await boxOf(page.locator('aside.right')).then((b) => ({ ...b, height: 380 })),
         );
         await shot(
             'studio-layers',
-            await page
-                .locator('aside.left')
-                .boundingBox()
-                .then((b) => ({ ...b, height: 590 })),
+            await boxOf(page.locator('aside.left')).then((b) => ({ ...b, height: 590 })),
         );
         await projectAction(page, 'Project library');
         await btn('Refresh previews').waitFor();
@@ -2155,10 +2426,7 @@ scenario(
         await shot('studio-components');
         await shot(
             'studio-browser',
-            await page
-                .locator('aside.left')
-                .boundingBox()
-                .then((b) => ({ ...b, height: 500 })),
+            await boxOf(page.locator('aside.left')).then((b) => ({ ...b, height: 500 })),
         );
         await btn('Theme').click();
         await btn('Search tokens').click();
@@ -2174,7 +2442,7 @@ scenario(
         const toolbar = page.getByRole('group', { name: 'Responsive preview' });
         const tops = await toolbar
             .locator('button')
-            .evaluateAll((nodes) => nodes.map((el) => el.offsetTop));
+            .evaluateAll((nodes: HTMLElement[]) => nodes.map((el) => el.offsetTop));
         assert.equal(new Set(tops).size, 1, 'viewport buttons should stay on one row');
         await page.setViewportSize({ width: 1580, height: 970 });
         await btn('Use light appearance').click();
@@ -2215,8 +2483,8 @@ scenario(
         );
         await btn('Row').click();
         await btn('Align bottom left').click({ timeout: 2000 });
-        const items = page.getByLabel('Align items', { exact: true }),
-            justify = page.getByLabel('Justify', { exact: true });
+        const items = page.getByLabel('Align items', { exact: true });
+        const justify = page.getByLabel('Justify', { exact: true });
         assert.equal(await items.inputValue(), 'flex-end');
         assert.equal(await justify.inputValue(), 'flex-start');
         await btn('Column').click();
@@ -2229,18 +2497,17 @@ scenario(
         await shot('studio-frame');
         await shot(
             'studio-layout',
-            await page
-                .locator('aside.right')
-                .boundingBox()
-                .then((b) => ({ ...b, height: 750 })),
+            await boxOf(page.locator('aside.right')).then((b) => ({ ...b, height: 750 })),
         );
         await page.setViewportSize({ width: 1024, height: 740 });
+
         for (const panel of ['aside.left', 'aside.right']) {
             assert.ok(
                 await page.locator(panel).evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
                 panel + ' overflows',
             );
         }
+
         await btn('Remove border').click();
         assert.equal(await stroke.count(), 0);
         await btn('Undo').click();
@@ -2248,13 +2515,21 @@ scenario(
     },
 );
 
-async function drawAt(page, key, x, y, w, h) {
+async function drawAt(
+    page: Page,
+    key: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+): Promise<void> {
     await page.keyboard.press(key);
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + w, y + h, { steps: 5 });
     await page.mouse.up();
 }
+
 scenario(
     'canvas gestures align nested siblings, measure insets and resize one edge',
     async ({ page, shot, btn }) => {
@@ -2266,14 +2541,14 @@ scenario(
         await mouse.move(910, 555);
         await mouse.down();
         await mouse.move(910, 349, { steps: 6 });
-        assert.equal((await circle.boundingBox()).y, 275);
+        assert.equal((await boxOf(circle)).y, 275);
         const clip = { x: 390, y: 155, width: 780, height: 560 };
         await shot('snap', clip);
         assert.ok(await page.locator('.canvas-guides .guide').count());
         await keyboard.down('Control');
-        assert.equal((await circle.boundingBox()).y, 279);
+        assert.equal((await boxOf(circle)).y, 279);
         await mouse.move(910, 348);
-        assert.equal((await circle.boundingBox()).y, 278);
+        assert.equal((await boxOf(circle)).y, 278);
         assert.equal(await page.locator('.canvas-guides .guide').count(), 0);
         await keyboard.up('Control');
         await mouse.move(910, 348);
@@ -2291,30 +2566,30 @@ scenario(
         await mouse.move(910, 415);
         await mouse.down();
         await mouse.move(925, 452, { steps: 4 });
-        assert.deepEqual(await circle.boundingBox(), { x: 840, y: 275, width: 140, height: 180 });
+        assert.deepEqual(await boxOf(circle), { x: 840, y: 275, width: 140, height: 180 });
         await mouse.up();
         await btn('Undo').click();
-        assert.equal((await circle.boundingBox()).height, 140);
+        assert.equal((await boxOf(circle)).height, 140);
         await mouse.move(980, 415);
         await keyboard.down('Shift');
         await keyboard.down('Alt');
         await mouse.down();
         await mouse.move(1000, 425, { steps: 3 });
-        assert.deepEqual(await circle.boundingBox(), { x: 820, y: 255, width: 180, height: 180 });
+        assert.deepEqual(await boxOf(circle), { x: 820, y: 255, width: 180, height: 180 });
         await keyboard.press('Escape');
         await mouse.up();
         await keyboard.up('Alt');
         await keyboard.up('Shift');
-        assert.equal((await circle.boundingBox()).width, 140);
+        assert.equal((await boxOf(circle)).width, 140);
         await page
             .locator('.tree-line .item')
             .filter({ hasText: 'Rectangle' })
             .click({ modifiers: ['Shift'] });
         await btn('Align bottom').click();
-        assert.equal((await circle.boundingBox()).y, 315);
+        assert.equal((await boxOf(circle)).y, 315);
         await shot('align');
         await keyboard.press('Control+z');
-        assert.equal((await circle.boundingBox()).y, 275);
+        assert.equal((await boxOf(circle)).y, 275);
     },
 );
 scenario(
@@ -2326,13 +2601,17 @@ scenario(
         const { mouse, keyboard } = page;
         const layers = page.locator('.world > [data-layer]:not(.board-name)');
         const selected = page.locator('.tree-line .item.chosen');
-        const coords = () =>
-            layers.evaluateAll((els) =>
+
+        function coords(): Promise<number[][]> {
+            return layers.evaluateAll((els) =>
                 els.map((el) => {
                     const b = el.getBoundingClientRect();
+
                     return [b.x, b.y];
                 }),
             );
+        }
+
         const start = await coords();
         await mouse.move(940, 558);
         await mouse.down();
@@ -2389,11 +2668,11 @@ scenario(
         await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
         const cards = page.locator('.world .site[data-site-name="SessionCard"]');
         await cards.last().waitFor();
-        const first = await cards.first().boundingBox();
+        const first = await boxOf(cards.first());
         await page.keyboard.down('Meta');
         await page.mouse.click(first.x + 22, first.y + 28);
         await page.keyboard.up('Meta');
-        const second = await cards.last().boundingBox();
+        const second = await boxOf(cards.last());
         await page.keyboard.down('Alt');
         await page.mouse.move(second.x + 30, second.y + 40);
         const gap = page.locator('.distance span');
@@ -2406,7 +2685,7 @@ scenario(
         });
         const zoom = first.width;
         await btn('Zoom in').click();
-        const after = await cards.last().boundingBox();
+        const after = await boxOf(cards.last());
         assert.ok(after.width > zoom);
         await page.mouse.move(after.x + 35, after.y + 44);
         assert.deepEqual(await gap.allTextContents(), ['16']);
@@ -2430,8 +2709,13 @@ scenario(
         await page
             .locator('.world')
             .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-        const boxes = () =>
-            views.evaluateAll((items) => items.map((el) => el.getBoundingClientRect().toJSON()));
+
+        function boxes(): Promise<DOMRect[]> {
+            return views.evaluateAll((items) =>
+                items.map((el) => el.getBoundingClientRect().toJSON()),
+            );
+        }
+
         const start = await boxes();
         const { mouse } = page;
         await mouse.move(start[0].x - 18, start[0].y + 80);
@@ -2444,12 +2728,14 @@ scenario(
         await mouse.move(start[1].x + 63, start[1].y + 155, { steps: 5 });
         await mouse.up();
         const moved = await boxes();
+
         for (const [i, b] of moved.entries()) {
             assert.ok(Math.abs(b.x - start[i].x - 13) < 1);
             assert.ok(Math.abs(b.y - start[i].y - 50) < 1);
             assert.ok(Math.abs(b.width - start[i].width) < 0.001);
             assert.equal(await views.nth(i).evaluate((el) => el.clientWidth), [1440, 768, 390][i]);
         }
+
         await shot('linked-selection');
         await btn('Undo').click();
         assert.deepEqual(await boxes(), start);
@@ -2458,13 +2744,15 @@ scenario(
 );
 
 const layoutClip = { x: 398, y: 190, width: 780, height: 420 };
-async function gallery(page) {
+
+async function gallery(page: Page): Promise<Locator> {
     await drawAt(page, 'f', 440, 250, 692, 288);
+
     for (const [x, photo] of [
         [484, '0'],
         [696, '9'],
         [908, '6'],
-    ]) {
+    ] as const) {
         await drawAt(page, 'i', x, 294, 180, 200);
         await page
             .locator('.photo-choice')
@@ -2473,19 +2761,29 @@ async function gallery(page) {
         await page.getByLabel('Radius', { exact: true }).fill('12');
         await page.getByLabel('Radius', { exact: true }).press('Enter');
     }
+
     await page.locator('.tree-line .item').filter({ hasText: 'Frame' }).first().click();
+
     return page.locator('.world > [data-layer]:not(.board-name) > [data-layer]');
 }
-async function pullHandle(page, handle, dx, dy, index = 0) {
+
+async function pullHandle(
+    page: Page,
+    handle: string,
+    dx: number,
+    dy: number,
+    index = 0,
+): Promise<void> {
     const grip = page.locator('[data-handle="' + handle + '"]').nth(index);
     await grip.waitFor({ timeout: 2000 });
-    const b = await grip.boundingBox();
-    const x = b.x + b.width / 2,
-        y = b.y + b.height / 2;
+    const b = await boxOf(grip);
+    const x = b.x + b.width / 2;
+    const y = b.y + b.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + dx, y + dy, { steps: 5 });
 }
+
 scenario(
     'direct layout edits padding, gap and radius in one undo step each and respects responsive scope',
     async ({ page, btn, shot }) => {
@@ -2493,18 +2791,18 @@ scenario(
         await btn('Row').click();
         await pullHandle(page, 'left', 28, 0);
         assert.equal(await page.getByLabel('Padding', { exact: true }).inputValue(), '44');
-        assert.equal((await images.first().boundingBox()).x, 484);
+        assert.equal((await boxOf(images.first())).x, 484);
         await shot('padding', layoutClip);
         await page.mouse.up();
         await pullHandle(page, 'gap-x', 20, 0);
         assert.equal(await page.getByLabel('Gap', { exact: true }).inputValue(), '32');
-        assert.equal((await images.last().boundingBox()).x, 908);
+        assert.equal((await boxOf(images.last())).x, 908);
         await shot('gap', layoutClip);
         await page.mouse.up();
         await btn('Undo').click();
-        assert.equal((await images.last().boundingBox()).x, 868);
+        assert.equal((await boxOf(images.last())).x, 868);
         await btn('Redo').click();
-        assert.equal((await images.last().boundingBox()).x, 908);
+        assert.equal((await boxOf(images.last())).x, 908);
         await pullHandle(page, 'bottom', 0, -14);
         await page.keyboard.press('Escape');
         await page.mouse.up();
@@ -2528,14 +2826,21 @@ scenario(
         await btn('Export').click();
         const source = await page.locator('pre.vue-source').innerText({ timeout: 2000 });
         assert.match(source, /padding:\s*44px[^]*@media \(max-width: 639px\)[^]*padding:\s*28px/);
-        for (const rule of [/gap:\s*32px/, /border-radius:\s*32px/]) assert.match(source, rule);
+
+        for (const rule of [/gap:\s*32px/, /border-radius:\s*32px/]) {
+            assert.match(source, rule);
+        }
     },
 );
 scenario(
     'direct layout shows a stable insertion marker in rows and columns, undo restores sibling order',
     async ({ page, btn, shot }) => {
         const items = await gallery(page);
-        const ids = () => items.evaluateAll((els) => els.map((el) => el.dataset.layer));
+
+        function ids(): Promise<(string | undefined)[]> {
+            return items.evaluateAll((els) => els.map((el) => el.dataset.layer));
+        }
+
         const [a, b, c] = await ids();
         await btn('Row').click();
         await page.getByLabel('Padding', { exact: true }).fill('44');
@@ -2544,26 +2849,28 @@ scenario(
         await page.getByLabel('Gap', { exact: true }).press('Enter');
         const { mouse, keyboard } = page;
         await page.locator('.tree-line .item').filter({ hasText: 'Image' }).first().click();
-        async function move() {
+
+        async function move(): Promise<void> {
             await mouse.move(535, 390);
             await mouse.down();
             await mouse.move(886, 403, { steps: 10 });
         }
-        const beforeDrag = await items.nth(1).boundingBox();
+
+        const beforeDrag = await boxOf(items.nth(1));
         await move();
         const marker = page.locator('.flow-marker');
         await marker.waitFor({ timeout: 2000 });
-        const m = await marker.boundingBox();
+        const m = await boxOf(marker);
         assert.ok(Math.abs(m.x + m.width / 2 - 892) < 1);
         assert.deepEqual(await ids(), [a, b, c]);
-        assert.ok((await items.nth(1).boundingBox()).x < beforeDrag.x - 100);
-        const outline = await page.locator('.world .selection').boundingBox();
-        assert.ok(Math.abs(outline.x - (await items.first().boundingBox()).x) < 2);
+        assert.ok((await boxOf(items.nth(1))).x < beforeDrag.x - 100);
+        const outline = await boxOf(page.locator('.world .selection'));
+        assert.ok(Math.abs(outline.x - (await boxOf(items.first())).x) < 2);
         await shot('reorder', layoutClip);
         await keyboard.press('Escape');
         await mouse.up();
         assert.equal(await marker.count(), 0);
-        assert.deepEqual(await items.nth(1).boundingBox(), beforeDrag);
+        assert.deepEqual(await boxOf(items.nth(1)), beforeDrag);
         assert.deepEqual(await ids(), [a, b, c]);
         await move();
         await mouse.up();
@@ -2580,7 +2887,7 @@ scenario(
         await mouse.move(540, 370);
         await mouse.down();
         await mouse.move(532, 695, { steps: 6 });
-        assert.ok((await marker.boundingBox()).width > 170);
+        assert.ok((await boxOf(marker)).width > 170);
         await mouse.up();
         assert.deepEqual(await ids(), [b, a, c]);
     },
@@ -2596,15 +2903,15 @@ scenario(
         await mouse.move(762, 383, { steps: 4 });
         assert.equal(await page.locator('.distance').count(), 0);
         await mouse.move(746, 383, { steps: 4 });
-        assert.equal((await items.nth(1).boundingBox()).x, 696);
+        assert.equal((await boxOf(items.nth(1))).x, 696);
         assert.deepEqual(await page.locator('.distance span').allTextContents(), ['32', '32']);
         await shot('equal', layoutClip);
         await keyboard.down('Meta');
         assert.equal(await page.locator('.distance').count(), 0);
-        assert.equal((await items.nth(1).boundingBox()).x, 700);
+        assert.equal((await boxOf(items.nth(1))).x, 700);
         await keyboard.up('Meta');
         await mouse.up();
-        assert.equal((await items.nth(1).boundingBox()).x, 696);
+        assert.equal((await boxOf(items.nth(1))).x, 696);
         assert.equal(await page.locator('.distance').count(), 0);
     },
 );
@@ -2618,7 +2925,8 @@ scenario(
         await page.locator('.tree-line .item').filter({ hasText: 'Frame' }).first().click();
         await btn('Row').click();
         const stage = page.locator('main.free-canvas');
-        const zoom = async (from, to) => {
+
+        async function zoom(from: number, to: number): Promise<void> {
             await stage.dispatchEvent('wheel', {
                 deltaY: Math.log(from / to) / 0.0016,
                 clientX: 740,
@@ -2628,7 +2936,8 @@ scenario(
                 .locator('button[data-tooltip="Fit"]')
                 .filter({ hasText: Math.round(100 * to) + '%' })
                 .waitFor({ timeout: 2000 });
-        };
+        }
+
         await zoom(1, 0.5);
         await pullHandle(page, 'top', 0, 8);
         await mouse.up();
@@ -2652,10 +2961,10 @@ scenario(
         await mouse.up();
         assert.equal(await items.count(), 3);
         assert.equal(await items.nth(1).getAttribute('data-layer'), id);
-        assert.equal((await items.nth(1).boundingBox()).x, 634);
+        assert.equal((await boxOf(items.nth(1))).x, 634);
         await btn('Undo').click();
         assert.equal(await items.count(), 2);
-        assert.equal((await circle.boundingBox()).x, 1060);
+        assert.equal((await boxOf(circle)).x, 1060);
     },
 );
 
@@ -2694,15 +3003,19 @@ scenario(
     },
 );
 
-async function editSetting(page, name, value) {
+async function editSetting(page: Page, name: string, value: string | number): Promise<void> {
     const input = page.getByLabel(name, { exact: true });
     await input.fill(String(value));
     await input.blur();
 }
+
 scenario(
     'appearance tools edit text metrics, scrub a preview, reuse canvas colors and export responsive CSS',
     async ({ page, btn, shot }) => {
-        const edit = (name, value) => editSetting(page, name, value);
+        function edit(name: string, value: string | number): Promise<void> {
+            return editSetting(page, name, value);
+        }
+
         const { mouse, keyboard } = page;
         await drawAt(page, 'f', 386, 208, 826, 546);
         await edit('Layer name', 'Field Notes');
@@ -2710,7 +3023,14 @@ scenario(
         await drawAt(page, 'i', 803, 226, 391, 510);
         await btn('Lake Braies').click();
         await edit('Radius', 10);
-        async function textAt(y, h, name, text, size) {
+
+        async function textAt(
+            y: number,
+            h: number,
+            name: string,
+            text: string,
+            size: number,
+        ): Promise<void> {
             await drawAt(page, 't', 427, y, 349, h);
             const area = page.locator('.direct-text');
             await area.fill(text);
@@ -2718,6 +3038,7 @@ scenario(
             await edit('Layer name', name);
             await edit('Font size', size);
         }
+
         await textAt(252, 32, 'Edition', 'FIELD NOTES    /    04', 12);
         await edit('Letter spacing', 2);
         await edit('Custom fill', 'a34923');
@@ -2733,21 +3054,27 @@ scenario(
             .locator('.world [data-layer]')
             .getByText('Quiet horizons.', { exact: true })
             .first();
-        const style = () =>
-            hero.evaluate((el) => {
+
+        function style(): Promise<string[]> {
+            return hero.evaluate((el) => {
                 const s = getComputedStyle(el);
+
                 return [s.fontStyle, s.fontSize, s.lineHeight, s.letterSpacing, s.color];
             });
+        }
+
         assert.deepEqual(await style(), ['italic', '76px', '73px', '-2.5px', 'rgb(22, 75, 64)']);
         await mouse.move(220, 500);
         await shot('typography');
         await shot('type-panel', { x: 1295, y: 0, width: 285, height: 670 });
-        const start = await page.locator('.type-drag').first().boundingBox();
-        const scrub = async () => {
+        const start = await boxOf(page.locator('.type-drag').first());
+
+        async function scrub(): Promise<void> {
             await mouse.move(start.x + 9, start.y + 9);
             await mouse.down();
             await mouse.move(start.x - 15, start.y + 9, { steps: 5 });
-        };
+        }
+
         await scrub();
         assert.equal((await style())[1], '64px');
         await keyboard.press('Escape');
@@ -2760,7 +3087,7 @@ scenario(
         const picker = page.locator('.paint-picker:popover-open');
         await btn('Edit text color').click();
         await picker.waitFor({ timeout: 2000 });
-        const square = await picker.locator('.spectrum').boundingBox();
+        const square = await boxOf(picker.locator('.spectrum'));
         await mouse.move(square.x + 25, square.y + 20);
         await mouse.down();
         await mouse.move(square.x + 160, square.y + 45, { steps: 6 });
@@ -2780,7 +3107,7 @@ scenario(
         const link = page.locator('.paint-field .linked');
         assert.equal(await link.innerText(), 'pine');
         await shot('color-editor');
-        await shot('color-panel', await picker.boundingBox());
+        await shot('color-panel', await boxOf(picker));
         await keyboard.press('Escape');
         await picker.waitFor({ state: 'hidden', timeout: 1500 });
         await btn('Detach color token').click();
@@ -2809,7 +3136,8 @@ scenario(
             await page
                 .locator('.world > [data-layer]:not(.board-name)')
                 .first()
-                .evaluate((el) => el.getAttribute('style')),
+
+                .evaluate((el) => el.getAttribute('style') ?? ''),
             /border[^;]*var\(--pine\)/,
         );
         await btn('Undo').click();
@@ -2830,18 +3158,25 @@ scenario(
         await componentAction(page, 'Edit inline CSS');
         const heading = page.frameLocator('.world iframe').first().locator('h1');
         // The live preview reports measured values asynchronously after each edit.
-        const preview = await (
-            await page.locator('.world iframe').first().elementHandle()
-        ).contentFrame();
-        const rendered = (property, value) =>
-            preview.waitForFunction(
+        const preview = await (await page
+            .locator('.world iframe')
+            .first()
+            .elementHandle())!.contentFrame();
+
+        async function rendered(property: string, value: string): Promise<void> {
+            await preview!.waitForFunction(
                 ([key, expected]) => {
                     const h1 = document.querySelector('h1');
-                    return h1 && getComputedStyle(h1)[key] === expected;
+
+                    return (
+                        h1 && getComputedStyle(h1)[key as keyof CSSStyleDeclaration] === expected
+                    );
                 },
                 [property, value],
                 { timeout: 3000 },
             );
+        }
+
         await pickFont(page, 'monospace');
         await rendered('fontFamily', 'monospace');
         await editSetting(page, 'Line height', 62);
@@ -2873,11 +3208,15 @@ scenario(
         await picker.getByRole('button', { name: 'Tokens', exact: true }).click();
         await picker.locator('[data-tooltip="--color-lagoon"]').click({ timeout: 2000 });
         await rendered('color', 'rgb(22, 83, 77)');
-        const css = () =>
-            heading.evaluate((el) => {
+
+        function css(): Promise<string[]> {
+            return heading.evaluate((el) => {
                 const s = getComputedStyle(el);
+
                 return [s.fontStyle, s.lineHeight, s.letterSpacing, s.fontFamily, s.color];
             });
+        }
+
         assert.deepEqual(await css(), ['italic', '62px', '-1.6px', 'monospace', 'rgb(22, 83, 77)']);
         await page.mouse.move(260, 620);
         await shot('vue-typography');
@@ -2900,14 +3239,16 @@ scenario(
         await btn('Confirm update').click();
         await page.locator('dialog.project-changes').waitFor({ state: 'hidden' });
         const source = fs.readFileSync(board, 'utf8');
+
         for (const value of [
             'font-family: monospace',
             'letter-spacing: -1.6px',
             'line-height: 62px',
             'font-style: italic',
             'color: var(--color-lagoon)',
-        ])
+        ]) {
             assert.ok(source.includes(value), value);
+        }
     },
 );
 
@@ -2919,7 +3260,8 @@ scenario(
         const area = page.locator('.direct-text');
         assert.ok(
             await area.evaluate(
-                (el) => el.isContentEditable && el.parentElement.hasAttribute('data-layer'),
+                (el: HTMLElement) =>
+                    el.isContentEditable && el.parentElement?.hasAttribute('data-layer'),
             ),
         );
         await area.fill('Type\nstudy');
@@ -2932,10 +3274,10 @@ scenario(
         assert.equal(await label.innerText(), 'Type\nstudy');
         await editSetting(page, 'Font size', 64);
         await editSetting(page, 'Line height', 72);
-        assert.equal((await label.boundingBox()).height, 144);
+        assert.equal((await boxOf(label)).height, 144);
         assert.equal(await page.getByLabel('H', { exact: true }).inputValue(), '144');
         await page.getByLabel('Height mode').selectOption('fixed');
-        assert.equal((await label.boundingBox()).height, 144);
+        assert.equal((await boxOf(label)).height, 144);
         await btn('Undo').click();
         assert.equal(await page.getByLabel('Height mode').inputValue(), 'hug');
         await btn('Use light appearance').click();
@@ -2969,21 +3311,32 @@ scenario(
     async ({ page, btn, shot }) => {
         page.setDefaultTimeout(2800);
         const { mouse, keyboard } = page;
-        const edit = (name, value) => editSetting(page, name, value);
+
+        function edit(name: string, value: string | number): Promise<void> {
+            return editSetting(page, name, value);
+        }
+
         const rows = page.locator('.tree-line .item');
-        const row = (name) => rows.filter({ hasText: name }).first();
+
+        function row(name: string): Locator {
+            return rows.filter({ hasText: name }).first();
+        }
+
         const field = page.getByLabel('Rename layer', { exact: true });
-        const action = async (name, verb) => {
+
+        async function action(name: string, verb: string): Promise<void> {
             await row(name).hover();
             await btn(verb + ' ' + name).click();
-        };
-        const drag = async (name, target, fraction = 0.5) => {
-            const start = await row(name).boundingBox();
-            const end = await row(target).boundingBox();
+        }
+
+        async function drag(name: string, target: string, fraction = 0.5): Promise<void> {
+            const start = await boxOf(row(name));
+            const end = await boxOf(row(target));
             await mouse.move(start.x + 34, start.y + 12);
             await mouse.down();
             await mouse.move(end.x + 38, end.y + end.height * fraction, { steps: 5 });
-        };
+        }
+
         await drawAt(page, 'f', 392, 219, 814, 522);
         await row('Frame').dblclick();
         await field.fill('Alpine journal');
@@ -2996,12 +3349,21 @@ scenario(
         await field.fill('Cover photo');
         await keyboard.press('Enter');
         await action('Cover photo', 'Lock');
-        await mouse.click(951, 514, { modifiers: ['Meta'] });
+        await keyboard.down('Meta');
+        await mouse.click(951, 514);
+        await keyboard.up('Meta');
         assert.equal(await page.locator('.tree-line .chosen').innerText(), 'Alpine journal');
         await drawAt(page, 'f', 418, 252, 360, 437);
         await edit('Layer name', 'Story');
         await btn('Remove fill').click();
-        async function label(y, h, name, text, size) {
+
+        async function label(
+            y: number,
+            h: number,
+            name: string,
+            text: string,
+            size: number,
+        ): Promise<void> {
             await drawAt(page, 't', 438, y, 330, h);
             const area = page.locator('.direct-text');
             await area.fill(text);
@@ -3009,6 +3371,7 @@ scenario(
             await edit('Layer name', name);
             await edit('Font size', size);
         }
+
         await label(265, 43, 'Issue', 'ON FOOT     /     08', 13);
         await edit('Letter spacing', 2);
         await edit('Custom fill', '9d4619');
@@ -3026,12 +3389,15 @@ scenario(
         await shot('nest');
         await shot('nest-panel', { x: 0, y: 181, width: 265, height: 277 });
         await mouse.up();
-        const childIds = () =>
-            page
+
+        function childIds(): Promise<number> {
+            return page
                 .locator(
                     '.world > div[data-layer]:not(.board-name) > div[data-layer] > div[data-layer]',
                 )
                 .count();
+        }
+
         assert.equal(await childIds(), 4);
         await btn('Undo').click();
         assert.equal(await childIds(), 3);
@@ -3070,7 +3436,7 @@ scenario(
         await btn('Show Marker').click();
         assert.equal(await childIds(), 4);
         await drag('Marker', 'Alpine journal');
-        const root = await page.locator('.drop-root').boundingBox();
+        const root = await boxOf(page.locator('.drop-root'));
         await mouse.move(root.x + 44, root.y + 10);
         await mouse.up();
         assert.equal(await childIds(), 3);
@@ -3128,23 +3494,27 @@ scenario(
         await drawAt(page, 'f', 450, 260, 650, 420);
         await editSetting(page, 'Layer name', 'Destinations');
         await drawAt(page, 'r', 400, 115, 130, 45);
-        for (let i = 0; i < 32; i++) await page.keyboard.press('Control+d');
+
+        for (let i = 0; i < 32; i++) {
+            await page.keyboard.press('Control+d');
+        }
+
         await editSetting(page, 'Layer name', 'Featured');
         const rows = page.locator('.tree-line .item');
         const scroll = page.locator('.tree-scroll');
-        const box = await scroll.boundingBox();
+        const box = await boxOf(scroll);
         await rows.last().hover();
         assert.ok(await scroll.evaluate((el) => el.scrollTop > 0));
         await page.mouse.down();
         await page.mouse.move(90, box.y + 6, { steps: 10 });
         await page.waitForFunction(
-            () => document.querySelector('.tree-scroll').scrollTop === 0,
+            () => document.querySelector('.tree-scroll')?.scrollTop === 0,
             null,
             {
                 timeout: 4200,
             },
         );
-        const first = await rows.first().boundingBox();
+        const first = await boxOf(rows.first());
         await page.mouse.move(first.x + 45, first.y + first.height / 2);
         await page.mouse.up();
         assert.equal(await rows.nth(1).innerText(), 'Featured');
@@ -3165,38 +3535,57 @@ scenario(
         await page.getByRole('navigation', { name: 'Component path' }).waitFor();
         await page.locator('aside.left .item').filter({ hasText: 'article' }).first().click();
         const panel = page.locator('aside.right');
-        const image = async (name) => {
+
+        async function image(name: string): Promise<void> {
             await page.mouse.move(360, 139);
             const issues = await panel.evaluate((el) => {
                 const bad = [];
-                if (el.scrollWidth > el.clientWidth) bad.push('horizontal overflow');
+
+                if (el.scrollWidth > el.clientWidth) {
+                    bad.push('horizontal overflow');
+                }
+
                 for (const select of el.querySelectorAll('select')) {
                     const s = getComputedStyle(select);
+
                     // These lie on top of another field.
-                    if (!select.offsetWidth || select.closest('.sized, .with-icon')) continue;
+                    if (! select.offsetWidth || select.closest('.sized, .with-icon')) {
+                        continue;
+                    }
+
                     if (
-                        !['none', 'base-select'].includes(s.appearance) ||
+                        ! ['none', 'base-select'].includes(s.appearance) ||
                         s.backgroundImage === 'none' ||
-                        !['right ' + s.paddingLeft, 'calc(100% - ' + s.paddingLeft + ')'].includes(
+                        ! ['right ' + s.paddingLeft, 'calc(100% - ' + s.paddingLeft + ')'].includes(
                             s.backgroundPositionX,
                         )
-                    )
+                    ) {
                         bad.push([
                             select.getAttribute('aria-label'),
                             s.paddingLeft,
                             s.backgroundPositionX,
                         ]);
+                    }
                 }
+
                 for (const value of el.querySelectorAll('.reading')) {
-                    if (value.scrollWidth > value.clientWidth) bad.push(value.textContent);
+                    if (value.scrollWidth > value.clientWidth) {
+                        bad.push(value.textContent);
+                    }
                 }
+
                 return bad;
             });
             assert.deepEqual(issues, [], name + ' ' + JSON.stringify(issues));
-            await shot(name, await panel.boundingBox());
-        };
+            await shot(name, await boxOf(panel));
+        }
+
         await componentAction(page, 'Edit Tailwind classes');
-        const field = (name) => panel.getByLabel('Tailwind ' + name, { exact: true });
+
+        function field(name: string): Locator {
+            return panel.getByLabel('Tailwind ' + name, { exact: true });
+        }
+
         await panel.getByRole('button', { name: 'Flex', exact: true }).click();
         await field('Wrap').waitFor();
         await field('Radius').selectOption('rounded-4xl');
@@ -3209,27 +3598,27 @@ scenario(
         ]);
         assert.equal(await panel.locator('.utility button').count(), 1);
         await image('article');
-        const clip = await panel.locator('.instance').boundingBox();
+        const clip = await boxOf(panel.locator('.instance'));
         await shot('tailwind', clip);
         await shot(
             'spacing',
-            await panel.getByRole('group', { name: 'Spacing', exact: true }).boundingBox(),
+            await boxOf(panel.getByRole('group', { name: 'Spacing', exact: true })),
         );
         await shot('workspace');
         const radiusMenu = field('Radius');
         await radiusMenu.click();
         await page.locator('select:open').waitFor();
         await page.mouse.move(400, 200);
-        const trigger = await radiusMenu.boundingBox();
-        const last = await radiusMenu.locator('option').last().boundingBox();
+        const trigger = await boxOf(radiusMenu);
+        const last = await boxOf(radiusMenu.locator('option').last());
         assert.ok(last.y + last.height < trigger.y && last.x + last.width <= 1580);
-        await shot('radius-menu', await panel.boundingBox());
+        await shot('radius-menu', await boxOf(panel));
         await page.keyboard.press('Escape');
         assert.equal(await radiusMenu.inputValue(), 'rounded-4xl');
         await field('Padding').click();
         await page.locator('select:open').waitFor();
         await page.keyboard.press('End');
-        const bottom = await field('Padding').locator('option').last().boundingBox();
+        const bottom = await boxOf(field('Padding').locator('option').last());
         assert.ok(bottom.y > 0 && bottom.y + bottom.height <= 970);
         await page.keyboard.press('Escape');
         assert.equal(await field('Padding').inputValue(), 'p-6');
@@ -3263,14 +3652,24 @@ scenario(
         await area.blur();
 
         for (const theme of ['dark', 'light']) {
-            if (theme === 'light') await btn('Use light appearance').click();
+            if (theme === 'light') {
+                await btn('Use light appearance').click();
+            }
+
             await page.mouse.move(400, 200);
             await btn('Font').click();
             const list = page.getByRole('listbox', { name: 'Font', exact: true });
             const search = page.getByRole('combobox', { name: 'Search fonts' });
             const row = list.getByRole('option', { name: 'sans-serif', exact: true });
-            const color = () => row.evaluate((el) => getComputedStyle(el).color);
-            const background = () => row.evaluate((el) => getComputedStyle(el).backgroundColor);
+
+            function color(): Promise<string> {
+                return row.evaluate((el) => getComputedStyle(el).color);
+            }
+
+            function background(): Promise<string> {
+                return row.evaluate((el) => getComputedStyle(el).backgroundColor);
+            }
+
             const ink = await list.evaluate((el) => getComputedStyle(el).color);
             const selected = list.getByRole('option', { selected: true });
             const original = await selected.innerText();
@@ -3282,7 +3681,7 @@ scenario(
             );
             await shot(
                 'font-' + theme,
-                await page.getByRole('dialog', { name: 'Font', exact: true }).boundingBox(),
+                await boxOf(page.getByRole('dialog', { name: 'Font', exact: true })),
             );
             assert.equal(await color(), ink);
             const hover = await background();
@@ -3311,14 +3710,16 @@ scenario(
         await area.fill('Field notes');
         await area.blur();
         const weight = page.getByLabel('Font weight', { exact: true });
-        const open = async (select, name) => {
+
+        async function open(select: Locator, name: string): Promise<void> {
             await select.click();
             await page.locator('select:open').waitFor();
             await page.mouse.move(400, 200);
-            const box = await select.boundingBox();
+            const box = await boxOf(select);
             const clip = { x: box.x - 17, y: box.y - 15, width: box.width + 36, height: 313 };
-            const style = await select.evaluate((el) => {
+            const style = await select.evaluate((el: HTMLSelectElement) => {
                 const picker = getComputedStyle(el, '::picker(select)');
+
                 return [
                     getComputedStyle(el).appearance,
                     picker.borderRadius,
@@ -3333,7 +3734,8 @@ scenario(
                 '10px',
             ]);
             await shot(name, clip);
-        };
+        }
+
         await open(weight, 'weight');
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('Escape');
@@ -3385,7 +3787,7 @@ scenario(
         await menu.waitFor();
         await menu.getByRole('option', { name: /Group selection/ }).hover();
         await shot('context');
-        await shot('menu', await menu.boundingBox());
+        await shot('menu', await boxOf(menu));
         await menu.getByRole('option', { name: /Group selection/ }).click();
         assert.equal(await roots.count(), 1);
         assert.equal(await rows.first().innerText(), 'Group');
@@ -3402,12 +3804,12 @@ scenario(
         await keyboard.press('Control+v');
         await keyboard.press('Control+v');
         assert.equal(await roots.count(), 3);
-        assert.ok((await roots.nth(1).boundingBox()).x < (await roots.last().boundingBox()).x);
+        assert.ok((await boxOf(roots.nth(1))).x < (await boxOf(roots.last())).x);
         await keyboard.press('Control+z');
         await keyboard.press('Control+z');
         await keyboard.press('Control+Shift+v');
         assert.equal(await roots.count(), 2);
-        assert.deepEqual(await roots.first().boundingBox(), await roots.last().boundingBox());
+        assert.deepEqual(await boxOf(roots.first()), await boxOf(roots.last()));
         await keyboard.press('Control+z');
         assert.equal(await roots.count(), 1);
         await btn('New canvas').click();
@@ -3427,8 +3829,15 @@ scenario(
     'editing pass handles per-edge styles, scrub cancellation, linked dimensions and opacity',
     async ({ page, btn, shot }) => {
         page.setDefaultTimeout(3300);
-        const edit = (label, n) => editSetting(page, label, n);
-        const value = (name) => page.getByLabel(name, { exact: true }).inputValue();
+
+        function edit(label: string, n: string | number): Promise<void> {
+            return editSetting(page, label, n);
+        }
+
+        function value(name: string): Promise<string> {
+            return page.getByLabel(name, { exact: true }).inputValue();
+        }
+
         const { mouse, keyboard } = page;
         await drawAt(page, 'f', 441, 283, 700, 400);
         await edit('Layer name', 'Gallery');
@@ -3437,12 +3846,14 @@ scenario(
         assert.equal(await value('H'), '360');
         await btn('Undo').click();
         const width = page.locator('.metric span').getByText('W', { exact: true });
-        const drag = async (dx) => {
-            const box = await width.boundingBox();
+
+        async function drag(dx: number): Promise<void> {
+            const box = await boxOf(width);
             await mouse.move(box.x + 4, box.y + 6);
             await mouse.down();
             await mouse.move(box.x + 4 + dx, box.y + 6, { steps: 5 });
-        };
+        }
+
         await drag(70);
         assert.equal(await value('H'), '440');
         await keyboard.press('Escape');
@@ -3452,7 +3863,7 @@ scenario(
         await btn('Independent padding').click();
         await edit('Left padding', 42);
         await edit('Top padding', 32);
-        const track = await page.getByLabel('Radius slider').boundingBox();
+        const track = await boxOf(page.getByLabel('Radius slider'));
         await mouse.click(track.x + track.width * 0.5, track.y + 6);
         assert.equal(await value('Radius'), '50');
         await btn('Undo').click();
@@ -3461,17 +3872,20 @@ scenario(
         await edit('Top left radius', 48);
         await edit('Bottom right radius', 48);
         const root = page.locator('.world > [data-layer]:not(.board-name)').first();
-        const css = () =>
-            root.evaluate((el) => [
+
+        function css(): Promise<string[]> {
+            return root.evaluate((el) => [
                 getComputedStyle(el).padding,
                 getComputedStyle(el).borderRadius,
             ]);
+        }
+
         assert.deepEqual(await css(), ['32px 16px 16px 42px', '48px 0px']);
         await pullHandle(page, 'right', -8, 0);
         await mouse.up();
         assert.equal(await value('Right padding'), '24');
         await mouse.move(350, 120);
-        await shot('inspector', await page.locator('aside.right').boundingBox());
+        await shot('inspector', await boxOf(page.locator('aside.right')));
         await btn('Export').click();
         const source = await page.locator('.vue-source').innerText();
         assert.match(source, /padding: 32px 24px 16px 42px/);
@@ -3486,15 +3900,17 @@ scenario(
         await card.waitFor();
         page.setDefaultTimeout(4300);
         const { keyboard } = page;
-        const search = async (term) => {
+
+        async function search(term: string): Promise<void> {
             await keyboard.press('Meta+k');
             const input = page.getByLabel('Search commands', { exact: true });
             await input.fill(term);
-        };
+        }
+
         const panel = page.locator('aside.right');
         await search('vue');
         await shot('palette');
-        await shot('search', await page.locator('dialog.commands').boundingBox());
+        await shot('search', await boxOf(page.locator('dialog.commands')));
         await keyboard.press('Escape');
         await search('lagoon');
         await keyboard.press('Enter');
@@ -3507,13 +3923,13 @@ scenario(
             .getByText('SessionCard', { exact: false })
             .first()
             .waitFor();
-        await shot('instance', { ...(await panel.boundingBox()), height: 400 });
+        await shot('instance', { ...(await boxOf(panel)), height: 400 });
         await card.click({ position: { x: 10, y: 10 }, button: 'right' });
         await page.getByRole('option', { name: 'Edit component', exact: true }).click();
         await page.getByRole('navigation', { name: 'Component path' }).waitFor();
         await page.locator('.tree-line .item').filter({ hasText: 'article' }).first().click();
         await panel.locator('.instance').getByText('Shared', { exact: true }).waitFor();
-        await shot('shared', { ...(await panel.boundingBox()), height: 400 });
+        await shot('shared', { ...(await boxOf(panel)), height: 400 });
         await componentAction(page, 'Edit inline CSS');
         await btn('Independent corners').click();
         await editSetting(page, 'Top left radius', 32);
@@ -3522,7 +3938,7 @@ scenario(
         await editSetting(page, 'Padding left', 36);
         await btn('Link dimensions').click();
         await editSetting(page, 'Width', 420);
-        await shot('inline-metrics', await panel.boundingBox());
+        await shot('inline-metrics', await boxOf(panel));
         await btn('Done').click();
         const live = page.frameLocator('.world iframe').first();
         await live.locator('article[style*="420px"]').first().waitFor();
@@ -3533,7 +3949,7 @@ scenario(
                 el.style.opacity,
                 el.style.paddingLeft,
                 el.style.width,
-                !!el.style.height,
+                !! el.style.height,
             ]),
             ['32px', '0.74', '36px', '420px', true],
         );
@@ -3565,8 +3981,8 @@ scenario(
         await mouse.click(1050, 620, { button: 'right' });
         const menu = page.locator('dialog.commands');
         await menu.waitFor();
-        const box = await menu.boundingBox();
-        assert.ok(box.y + box.height <= page.viewportSize().height);
+        const box = await boxOf(menu);
+        assert.ok(box.y + box.height <= page.viewportSize()!.height);
         await menu.getByRole('option', { name: 'Convert to frame' }).hover();
         await shot('group-light');
         await shot('group-menu', box);
@@ -3602,11 +4018,14 @@ scenario(
         const weight = page.getByLabel('Font weight', { exact: true });
         await weight.selectOption('700');
         const text = page.locator('.world [data-layer] > [data-layer]').last();
-        const style = () =>
-            text.evaluate((el) => [
+
+        function style(): Promise<string[]> {
+            return text.evaluate((el) => [
                 getComputedStyle(el).fontWeight,
                 getComputedStyle(el).fontFamily,
             ]);
+        }
+
         assert.deepEqual(await style(), ['700', 'serif']);
         await weight.click();
         await weight.locator('option[value="300"]').hover();
@@ -3615,47 +4034,53 @@ scenario(
         await page.waitForFunction(
             () =>
                 getComputedStyle(
-                    [...document.querySelectorAll('.world [data-layer] > [data-layer]')].at(-1),
+                    [...document.querySelectorAll('.world [data-layer] > [data-layer]')].at(-1)!,
                 ).fontWeight === '700',
         );
         await page.locator('[data-corner="se"]').dblclick();
-        assert.ok((await text.boundingBox()).width < 300);
-        assert.ok((await text.boundingBox()).height < 120);
+        assert.ok((await boxOf(text)).width < 300);
+        assert.ok((await boxOf(text)).height < 120);
         await page.mouse.move(368, 121);
         await shot('drawn-text');
         const path = page.getByRole('navigation', { name: 'Selection path' });
         await path.getByRole('button', { name: 'Postcard' }).click();
         await page.locator('[data-corner="se"]').dblclick();
         assert.ok(
-            (await page.locator('.world > [data-layer]:not(.board-name)').first().boundingBox())
-                .width < 732,
+            (await boxOf(page.locator('.world > [data-layer]:not(.board-name)').first())).width <
+                732,
         );
         await btn('Undo').click();
         assert.equal(
-            (await page.locator('.world > [data-layer]:not(.board-name)').first().boundingBox())
-                .width,
+            (await boxOf(page.locator('.world > [data-layer]:not(.board-name)').first())).width,
             738,
         );
     },
 );
 
-async function atlasCanvas({ page }) {
+async function atlasCanvas({ page }: Studio): Promise<FrameLocator> {
     await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
     await page.locator('.world .site[data-site-name="SessionCard"]').first().waitFor();
     page.setDefaultTimeout(4900);
+
     return page.frameLocator('.world iframe').first();
 }
+
 scenario(
     'canvas polish adjusts Tailwind gap and padding directly, cancels and previews utilities',
     async (ctx) => {
         const { page, btn, shot, initial, board } = ctx;
         const live = await atlasCanvas(ctx);
-        const row = (name) => page.locator('.tree-line .item').filter({ hasText: name }).first();
+
+        function row(name: string): Locator {
+            return page.locator('.tree-line .item').filter({ hasText: name }).first();
+        }
+
         await row('section').click();
-        const grip = async (side, dx, dy) => {
+
+        async function grip(side: string, dx: number, dy: number): Promise<void> {
             const g = page.locator('[data-vue-spacing="' + side + '"]').first();
             await g.waitFor();
-            const b = await g.boundingBox();
+            const b = await boxOf(g);
             const z = await page
                 .locator('.world')
                 .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
@@ -3664,11 +4089,12 @@ scenario(
             await page.mouse.move(b.x + b.width / 2 + z * dx, b.y + b.height / 2 + z * dy, {
                 steps: 5,
             });
-        };
+        }
+
         await grip('gap-x', 16, 0);
         await live.locator('section.gap-8').waitFor();
         await shot('gap');
-        const gapButton = await page.locator('[data-vue-spacing="gap-x"]').first().boundingBox();
+        const gapButton = await boxOf(page.locator('[data-vue-spacing="gap-x"]').first());
         await shot('gap-detail', {
             x: gapButton.x - 220,
             y: gapButton.y - 156,
@@ -3708,7 +4134,7 @@ scenario(
         await live.locator('h1[style*="italic"]').waitFor();
         await shot('vue-type');
         const path = page.locator('.trail');
-        const b = await path.boundingBox();
+        const b = await boxOf(path);
         await shot('path', {
             x: b.x - 12,
             y: b.y - 12,
@@ -3751,7 +4177,7 @@ scenario(
             .waitFor();
         await dialog.getByText(/Drops incompatible props/).waitFor();
         await dialog.locator('button.primary:enabled').waitFor();
-        await shot('swap', await dialog.boundingBox());
+        await shot('swap', await boxOf(dialog));
         await btn('Swap').click();
         await live.locator('article.note h2').filter({ hasText: 'Summer studio' }).waitFor();
         await btn('Undo').click();
@@ -3782,15 +4208,20 @@ scenario(
 scenario('canvas polish moves Vue siblings from Layers with undo and cancellation', async (ctx) => {
     const { page, shot, btn, board, initial } = ctx;
     const live = await atlasCanvas(ctx);
-    const row = (name) => page.locator('.tree-line .item').filter({ hasText: name }).first();
-    const drag = async () => {
-        const a = await row('SessionCard').boundingBox();
-        const b = await row('WelcomeCard').boundingBox();
+
+    function row(name: string): Locator {
+        return page.locator('.tree-line .item').filter({ hasText: name }).first();
+    }
+
+    async function drag(): Promise<void> {
+        const a = await boxOf(row('SessionCard'));
+        const b = await boxOf(row('WelcomeCard'));
         await page.mouse.move(a.x + 14, a.y + 12);
         await page.mouse.down();
         await page.mouse.move(b.x + 15, b.y + 6, { steps: 5 });
         await page.locator('.tree-line.drop-before').waitFor();
-    };
+    }
+
     await drag();
     await page.keyboard.press('Escape');
     await page.mouse.up();
@@ -3824,7 +4255,7 @@ scenario(
             .locator('article.note h2')
             .filter({ hasText: 'Colour studies' })
             .waitFor();
-        await shot('conditional', await dialog.boundingBox());
+        await shot('conditional', await boxOf(dialog));
         await page.keyboard.press('Escape');
         await dialog.waitFor({ state: 'hidden' });
         await live.locator('article.bg-lagoon h2').filter({ hasText: 'Colour studies' }).waitFor();
@@ -3864,8 +4295,11 @@ scenario(
         await btn('Edit component').click();
         const item = page.locator('.tree-line .item').filter({ hasText: 'article' }).first();
         await item.click();
-        const article = (selector) =>
-            live.locator('article' + selector).filter({ hasText: 'Type in motion' });
+
+        function article(selector: string): Locator {
+            return live.locator('article' + selector).filter({ hasText: 'Type in motion' });
+        }
+
         await componentAction(page, 'Edit Tailwind classes');
         const radius = page.getByLabel('Tailwind Radius', { exact: true });
         await radius.click();
@@ -3890,17 +4324,21 @@ scenario(
     async (ctx) => {
         const { page, btn, shot, board, initial } = ctx;
         const live = await atlasCanvas(ctx);
-        const el = (name) => page.locator('.world .site[data-site-name="' + name + '"]').first();
+
+        function el(name: string): Locator {
+            return page.locator('.world .site[data-site-name="' + name + '"]').first();
+        }
+
         await el('SessionCard').click({ modifiers: ['Meta'], position: { x: 12, y: 12 } });
         const { mouse } = page;
-        const start = await el('SessionCard').boundingBox();
-        const first = await el('WelcomeCard').boundingBox();
+        const start = await boxOf(el('SessionCard'));
+        const first = await boxOf(el('WelcomeCard'));
         await mouse.move(start.x + 24, start.y + 25);
         await mouse.down();
         await mouse.move(first.x + 22, first.y + 28, { steps: 7 });
         await page.locator('.template-marker:not(.inside)').waitFor();
         await shot('drop', { x: first.x - 48, y: first.y - 64, width: 545, height: 418 });
-        const header = await el('header').boundingBox();
+        const header = await boxOf(el('header'));
         await mouse.move(header.x + header.width / 2, header.y + header.height / 2, { steps: 8 });
         await page.locator('.template-marker.inside').waitFor();
         await shot('inside');
@@ -3911,7 +4349,11 @@ scenario(
         assert.equal(fs.readFileSync(board, 'utf8'), initial);
     },
 );
-const labRow = (page, name) => page.locator('.tree-line .item').filter({ hasText: name }).first();
+
+function labRow(page: Page, name: string): Locator {
+    return page.locator('.tree-line .item').filter({ hasText: name }).first();
+}
+
 scenario(
     'studio pass extracts an edited heading and keeps the prop live until grouped Apply',
     async (ctx) => {
@@ -3923,7 +4365,7 @@ scenario(
         await page.keyboard.press('Control+Alt+k');
         const lab = page.locator('dialog.lab');
         await lab.getByLabel('Component name').fill('StudioTitle');
-        await shot('extract', await lab.boundingBox());
+        await shot('extract', await boxOf(lab));
         await btn('Create in draft').click();
         await labRow(page, 'StudioTitle').waitFor();
         await live.locator('h1[style*="italic"]').waitFor();
@@ -3935,7 +4377,7 @@ scenario(
             .getByRole('button', { name: /^Review(?: \d+)?$/ })
             .click();
         await btn('StudioTitle.vue').waitFor();
-        await shot('extracted-review', await page.locator('dialog.project-changes').boundingBox());
+        await shot('extracted-review', await boxOf(page.locator('dialog.project-changes')));
         await page
             .locator('dialog.project-changes')
             .getByRole('button', { name: /^Apply \d+ changes? to 2 files$/ })
@@ -3952,7 +4394,7 @@ scenario('studio pass compares, saves, applies and promotes a component variant'
     await labRow(page, 'SessionCard').click();
     await componentAction(page, 'View source');
     await page.locator('.source-view').waitFor();
-    const panel = await page.locator('.studio .right').boundingBox();
+    const panel = await boxOf(page.locator('.studio .right'));
     await shot('instance-controls', { ...panel, height: 435 });
     await componentAction(page, 'Explore variants');
     const lab = page.locator('dialog.lab');
@@ -3961,7 +4403,7 @@ scenario('studio pass compares, saves, applies and promotes a component variant'
     await lab.frameLocator('iframe').last().getByText('Evening workshop').waitFor();
     await lab.frameLocator('iframe').first().getByText('Type in motion').waitFor();
     await page.getByLabel('Variant name').focus();
-    await shot('variants', await lab.boundingBox());
+    await shot('variants', await boxOf(lab));
     await btn('Save variants').click();
     await componentAction(page, 'Explore variants');
     await btn('Use on instance').click();
@@ -4012,13 +4454,14 @@ scenario(
         await padding.selectOption('md:p-12');
         await live.locator('main[class*="md:p-12"]').waitFor();
         await padding.scrollIntoViewIfNeeded();
-        const box = await page.locator('.right').boundingBox();
+        const box = await boxOf(page.locator('.right'));
         await shot('scope', box);
         await btn('All sizes').click();
         await page.locator('.world iframe').nth(2).waitFor();
         await page.frameLocator('.world iframe').nth(2).locator('main[class*="md:p-12"]').waitFor();
         const widths = [];
-        for (let i = 0; i < 3; i++)
+
+        for (let i = 0; i < 3; i++) {
             widths.push(
                 await page
                     .frameLocator('.world iframe')
@@ -4026,6 +4469,8 @@ scenario(
                     .locator('main')
                     .evaluate((el) => getComputedStyle(el).paddingTop),
             );
+        }
+
         assert.deepEqual(widths, ['48px', '48px', '32px']);
         await page.waitForTimeout(260);
         await shot('responsive');
@@ -4052,8 +4497,11 @@ scenario(
         const live = await atlasCanvas(ctx);
         await btn('Theme').click();
         const left = page.locator('.studio .left');
-        for (const name of ['Spacing', 'Font family', 'Radius', 'Shadows', 'Colors'])
+
+        for (const name of ['Spacing', 'Font family', 'Radius', 'Shadows', 'Colors']) {
             await left.locator('summary').filter({ hasText: name }).first().waitFor();
+        }
+
         await btn('--font-display').click();
         await left
             .locator('.refs')
@@ -4067,7 +4515,7 @@ scenario(
             await live.locator('h1').evaluate((el) => getComputedStyle(el).fontFamily),
             /Arial/,
         );
-        await shot('tokens', { ...(await left.boundingBox()), height: 555 });
+        await shot('tokens', { ...(await boxOf(left)), height: 555 });
         assert.equal(fs.readFileSync(css, 'utf8'), before);
         await page
             .locator('aside.right header')
@@ -4102,16 +4550,15 @@ scenario(
             await page
                 .getByRole('option', { name: /Copy style/ })
                 .first()
-                .evaluate((el) => el.closest('dialog').getBoundingClientRect().toJSON()),
+                .evaluate((el) => el.closest('dialog')!.getBoundingClientRect().toJSON()),
         );
         await page.keyboard.press('Escape');
         const card = page.locator('.world .site[data-site-name="SessionCard"]').first();
         await card.click({ modifiers: ['Meta'], position: { x: 12, y: 12 } });
-        const origin = await card.boundingBox();
-        const target = await page
-            .locator('.world .site[data-site-name="WelcomeCard"]')
-            .first()
-            .boundingBox();
+        const origin = await boxOf(card);
+        const target = await boxOf(
+            page.locator('.world .site[data-site-name="WelcomeCard"]').first(),
+        );
         const { mouse } = page;
         await mouse.move(origin.x + 24, origin.y + 23);
         await page.keyboard.down('Alt');
@@ -4144,7 +4591,7 @@ scenario(
         const pad = page.locator('[data-tooltip="Reset Padding to Base"]');
         await pad.waitFor();
         await shot('drawing', {
-            ...(await page.locator('.studio .right').boundingBox()),
+            ...(await boxOf(page.locator('.studio .right'))),
             height: 555,
         });
         await pad.click();
@@ -4181,10 +4628,10 @@ scenario(
             .filter({ hasText: /^Components \d+/ })
             .first()
             .click();
-        const grip = await page
-            .locator('.library .component-grip[data-tooltip*="Action.vue"]')
-            .boundingBox();
-        const target = await inner.boundingBox();
+        const grip = await boxOf(
+            page.locator('.library .component-grip[data-tooltip*="Action.vue"]'),
+        );
+        const target = await boxOf(inner);
         await page.mouse.move(grip.x + 12, grip.y + 10);
         await page.mouse.down();
         await page.mouse.move(target.x + 14, target.y + 16, { steps: 10 });
@@ -4194,7 +4641,7 @@ scenario(
         const kids = inner.locator(':scope > [data-layer]');
         await kids.first().frameLocator('iframe').getByText('Action').waitFor();
         assert.equal(await kids.count(), 2);
-        assert.equal((await kids.first().boundingBox()).width, 43);
+        assert.equal((await boxOf(kids.first())).width, 43);
         await rows.nth(1).click();
         await btn('Components').click();
         await page.locator('.component-grip[data-tooltip$="/Action.vue"]').click();
@@ -4219,22 +4666,22 @@ scenario(
         await keyboard.down('Shift');
         await mouse.click(952, 467);
         await keyboard.up('Shift');
-        const left = await roots.nth(1).boundingBox(),
-            right = await roots.first().boundingBox();
+        const left = await boxOf(roots.nth(1));
+        const right = await boxOf(roots.first());
         await keyboard.press('Shift+f');
         assert.equal(await roots.count(), 1);
         assert.equal(await roots.evaluate((el) => el.style.display), '');
         const children = roots.locator(':scope > [data-layer]');
-        assert.deepEqual(await children.first().boundingBox(), right);
-        assert.deepEqual(await children.last().boundingBox(), left);
+        assert.deepEqual(await boxOf(children.first()), right);
+        assert.deepEqual(await boxOf(children.last()), left);
         await keyboard.press('Control+Shift+g');
         assert.equal(await roots.count(), 2);
         await keyboard.press('Shift+a');
         assert.equal(await roots.count(), 1);
         assert.equal(await roots.evaluate((el) => getComputedStyle(el).flexDirection), 'row');
         assert.equal(await page.getByLabel('Gap', { exact: true }).inputValue(), '26');
-        assert.deepEqual(await children.first().boundingBox(), left);
-        assert.deepEqual(await children.last().boundingBox(), right);
+        assert.deepEqual(await boxOf(children.first()), left);
+        assert.deepEqual(await boxOf(children.last()), right);
         await mouse.move(460, 178);
         await shot('flex-row');
         await page.getByLabel('Gap', { exact: true }).focus();
@@ -4252,7 +4699,7 @@ scenario(
         await page.locator('.tree-line .item').first().click({ button: 'right' });
         const menu = page.locator('dialog.commands');
         await menu.getByRole('option', { name: /Wrap in flex/ }).hover();
-        await shot('wrap-shortcuts', await menu.boundingBox());
+        await shot('wrap-shortcuts', await boxOf(menu));
     },
 );
 
@@ -4269,40 +4716,49 @@ scenario('wrap shortcuts edit a Vue layer in the draft only', async (ctx) => {
     assert.equal(fs.readFileSync(board, 'utf8'), initial);
 });
 
-async function frameNumber(page, label, n) {
+async function frameNumber(page: Page, label: string, n: string | number): Promise<void> {
     const field = page.getByLabel(label, { exact: true });
     await field.fill(String(n));
     await field.press('Enter');
 }
-const frameRoots = (page) => page.locator('.world > [data-layer]:not(.board-name)');
+
+function frameRoots(page: Page): Locator {
+    return page.locator('.world > [data-layer]:not(.board-name)');
+}
+
 scenario(
     'frame tools offer device and custom sizes without nesting or overlap',
     async ({ page, btn, shot }) => {
         const roots = frameRoots(page);
         await page.keyboard.press('f');
         await shot('presets');
+
         for (const [name, w, h] of [
             ['Desktop', 1440, 960],
             ['Tablet', 768, 1024],
             ['Mobile', 390, 844],
         ]) {
-            if (name !== 'Desktop') await page.keyboard.press('f');
+            if (name !== 'Desktop') {
+                await page.keyboard.press('f');
+            }
+
             await btn('Create ' + name + ' frame').click();
             assert.deepEqual(
-                await roots.last().evaluate((el) => [el.offsetWidth, el.offsetHeight]),
+                await roots.last().evaluate((el: HTMLElement) => [el.offsetWidth, el.offsetHeight]),
                 [w, h],
             );
         }
+
         await page.keyboard.press('f');
         await btn('Custom').click();
         await page.getByLabel('Frame width').fill('880');
         await page.getByLabel('Frame height').fill('558');
         await btn('Create frame').click();
-        const boxes = await roots.evaluateAll((els) =>
+        const boxes = await roots.evaluateAll((els: HTMLElement[]) =>
             els.map((el) => [el.offsetLeft, el.offsetWidth, el.offsetHeight]),
         );
         assert.equal(boxes.length, 4);
-        assert.deepEqual(boxes.at(-1).slice(1), [880, 558]);
+        assert.deepEqual(boxes.at(-1)?.slice(1), [880, 558]);
         boxes.slice(1).forEach(([x], i) => assert.ok(x >= boxes[i][0] + boxes[i][1]));
         await page.keyboard.press('1');
         await page.mouse.move(411, 128);
@@ -4320,12 +4776,9 @@ scenario(
         await page.getByLabel('Height mode').selectOption('hug');
         await page.locator('.size-limits summary').click();
         await frameNumber(page, 'Max width', 404);
-        assert.equal((await frame.boundingBox()).width, 404);
-        assert.equal(
-            (await items.last().boundingBox()).y - (await items.first().boundingBox()).y,
-            212,
-        );
-        assert.equal((await page.locator('.world .selection').boundingBox()).width, 404);
+        assert.equal((await boxOf(frame)).width, 404);
+        assert.equal((await boxOf(items.last())).y - (await boxOf(items.first())).y, 212);
+        assert.equal((await boxOf(page.locator('.world .selection'))).width, 404);
         await shot('wrap');
         await frameNumber(page, 'Max width', '');
         await page.locator('.size-limits summary').click();
@@ -4336,14 +4789,19 @@ scenario(
         // All three fill children still contribute their natural sizes while the parent hugs.
 
         const rows = page.locator('.tree-line .item').filter({ hasText: 'Image' });
+
         for (let i = 0; i < 3; i++) {
             await rows.nth(i).click();
             await page.getByLabel('Width mode').selectOption('fill');
             await page.getByLabel('Height mode').selectOption('fill');
-            if (!i) await frameNumber(page, 'Row span', 2);
+
+            if (! i) {
+                await frameNumber(page, 'Row span', 2);
+            }
         }
+
         await labRow(page, 'Frame').click();
-        assert.equal((await frame.boundingBox()).height, 448);
+        assert.equal((await boxOf(frame)).height, 448);
         await page.getByLabel('Height mode').selectOption('fixed');
         await page.mouse.move(480, 119);
         await shot('grid');
@@ -4351,7 +4809,7 @@ scenario(
         await frameNumber(page, 'Columns', 1);
         await page.locator('.size-limits summary').click();
         await frameNumber(page, 'Max width', 390);
-        assert.equal((await frame.boundingBox()).width, 390);
+        assert.equal((await boxOf(frame)).width, 390);
         await btn('Export').click();
         const source = await page.locator('.vue-source').innerText();
         assert.ok(source.includes('<section class='));
@@ -4361,7 +4819,9 @@ scenario(
         await page.reload();
         assert.equal(await frame.getAttribute('data-tag'), 'section');
         assert.deepEqual(
-            await items.evaluateAll((els) => els.map((el) => [el.offsetWidth, el.offsetHeight])),
+            await items.evaluateAll((els: HTMLElement[]) =>
+                els.map((el) => [el.offsetWidth, el.offsetHeight]),
+            ),
             [
                 [322, 416],
                 [322, 200],
@@ -4378,22 +4838,28 @@ scenario(
         await btn('Grid').click();
         await frameNumber(page, 'H', 480);
         await frameNumber(page, 'Rows', 2);
-        const ids = () => images.evaluateAll((els) => els.map((el) => el.dataset.layer));
+
+        function ids(): Promise<(string | undefined)[]> {
+            return images.evaluateAll((els) => els.map((el) => el.dataset.layer));
+        }
+
         const [a, b, c] = await ids();
         await page.locator('.tree-line .item').filter({ hasText: 'Image' }).last().click();
-        const first = await images.first().boundingBox();
-        const last = await images.last().boundingBox();
-        const drag = async () => {
+        const first = await boxOf(images.first());
+        const last = await boxOf(images.last());
+
+        async function drag(): Promise<void> {
             await page.mouse.move(last.x + 45, last.y + 60);
             await page.mouse.down();
             await page.mouse.move(first.x + 16, first.y + 64, { steps: 9 });
-            assert.deepEqual(await images.last().boundingBox(), first);
+            assert.deepEqual(await boxOf(images.last()), first);
             assert.deepEqual(await ids(), [a, b, c]);
-        };
+        }
+
         await drag();
         await page.keyboard.press('Escape');
         await page.mouse.up();
-        assert.deepEqual(await images.last().boundingBox(), last);
+        assert.deepEqual(await boxOf(images.last()), last);
         await drag();
         await page.mouse.up();
         assert.deepEqual(await ids(), [c, a, b]);
@@ -4490,7 +4956,8 @@ scenario(
             .click();
         await page.locator('.library .component-grip[data-tooltip*="Action.vue"]').click();
         const frame = page.locator('.world iframe[title$="Action.vue"]');
-        const expectHeight = async (h) => {
+
+        async function expectHeight(h: number): Promise<void> {
             await page.waitForFunction(
                 (height) =>
                     document.querySelector('.world iframe[title$="Action.vue"]')?.clientHeight ===
@@ -4499,7 +4966,8 @@ scenario(
                 { timeout: 3500 },
             );
             assert.equal(await btn('Fit height').count(), 0);
-        };
+        }
+
         await expectHeight(32);
         await componentAction(page, 'Edit Tailwind classes');
         await page.getByLabel('Tailwind Height', { exact: true }).selectOption('h-auto');
@@ -4569,6 +5037,7 @@ scenario(
         const original =
             '<template><div style="width: 260px;height:120px;display:flex;align-items:center;gap:12px;background:#d3d8fb;padding:8px"><slot name="icon"/><slot>Fallback</slot></div></template>';
         fs.writeFileSync(file, original);
+
         try {
             await drawAt(page, 'f', 450, 185, 640, 390);
             await projectAction(page, 'Project library');
@@ -4601,7 +5070,7 @@ scenario(
             await btn('Undo').click();
             await content.locator('[data-layer]').waitFor();
             await handle.click();
-            const box = await content.boundingBox();
+            const box = await boxOf(content);
             await page.mouse.move(box.x + 28, box.y + 42);
             await page.mouse.down();
             await page.mouse.move(900, 680, { steps: 10 });
@@ -4617,13 +5086,15 @@ scenario(
             await page.mouse.click(570, 656);
             await page.keyboard.up('Shift');
             assert.equal(await page.locator('.tree-line .item.chosen').count(), 2);
-            const target = await page.locator('.world iframe').first().boundingBox();
-            const drop = async () => {
+            const target = await boxOf(page.locator('.world iframe').first());
+
+            async function drop(): Promise<void> {
                 await page.mouse.move(570, 656);
                 await page.mouse.down();
                 await page.mouse.move(target.x + target.width - 18, target.y + 50, { steps: 12 });
                 await page.locator('.slot-hint').waitFor({ timeout: 1500 });
-            };
+            }
+
             await drop();
             await page.keyboard.press('Escape');
             await page.mouse.up();
@@ -4651,12 +5122,17 @@ scenario(
         await frameNumber(page, 'Row gap', 16);
         await frameNumber(page, 'Column gap', 16);
         const rows = page.locator('.tree-line .item').filter({ hasText: 'Image' });
+
         for (let i = 0; i < 3; i++) {
             await rows.nth(i).click();
             await page.getByLabel('Width mode').selectOption('fill');
             await page.getByLabel('Height mode').selectOption('fill');
-            if (!i) await frameNumber(page, 'Row span', 2);
+
+            if (! i) {
+                await frameNumber(page, 'Row span', 2);
+            }
         }
+
         await labRow(page, 'Frame').click();
         await pullHandle(page, 'gap-y', 0, 16);
         await shot('grid-spacing', layoutClip);
@@ -4667,8 +5143,8 @@ scenario(
         await page.keyboard.down('Alt');
         await page.mouse.up();
         await page.keyboard.up('Alt');
-        const last = await items.last().boundingBox();
-        assert.equal((await items.first().boundingBox()).x, 480);
+        const last = await boxOf(items.last());
+        assert.equal((await boxOf(items.first())).x, 480);
         assert.equal(last.x + last.width, 1116);
     },
     { write: false },
@@ -4686,19 +5162,23 @@ scenario(
         assert.equal(await page.getByLabel('Width mode').inputValue(), 'fill');
         await chip.hover();
         await shot('sizing', layoutClip);
-        const width = (await items.first().boundingBox()).width;
+        const width = (await boxOf(items.first())).width;
         assert.ok(width > 180);
         await chip.click();
         assert.equal(await page.getByLabel('Width mode').inputValue(), 'fixed');
-        assert.equal((await items.first().boundingBox()).width, width);
+        assert.equal((await boxOf(items.first())).width, width);
         await items.first().click();
         await page.keyboard.press('Tab');
         await page.mouse.move(988, 400);
-        const x = async () => (await page.locator('.world .selection').boundingBox()).x;
-        assert.equal(await x(), (await items.nth(1).boundingBox()).x);
+
+        async function x(): Promise<number> {
+            return (await boxOf(page.locator('.world .selection'))).x;
+        }
+
+        assert.equal(await x(), (await boxOf(items.nth(1))).x);
         await shot('siblings', layoutClip);
         await page.keyboard.press('Shift+Tab');
-        assert.equal(await x(), (await items.first().boundingBox()).x);
+        assert.equal(await x(), (await boxOf(items.first())).x);
         await page.mouse.move(528, 383);
         await page.mouse.down();
         await page.mouse.move(856, 397, { steps: 10 });
@@ -4707,7 +5187,7 @@ scenario(
         await page.mouse.up();
         await page.keyboard.press('Control+d');
         assert.equal(await items.count(), 4);
-        assert.equal((await items.nth(2).boundingBox()).width, width);
+        assert.equal((await boxOf(items.nth(2))).width, width);
     },
     { write: false },
 );
@@ -4726,7 +5206,11 @@ scenario(
         await keyboard.press('Control+d');
         await keyboard.press('Control+d');
         const items = page.locator('.world > [data-layer]:not(.board-name) > [data-layer]');
-        const xs = () => items.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().x));
+
+        function xs(): Promise<number[]> {
+            return items.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().x));
+        }
+
         assert.deepEqual(await xs(), [500, 652, 804, 956]);
         await mouse.move(389, 115);
         await shot('copies', layoutClip);
@@ -4738,7 +5222,11 @@ scenario(
         await mouse.down();
         await mouse.move(665, 721, { steps: 12 });
         await mouse.up();
-        const count = () => frameRoots(page).last().locator(':scope > [data-layer]').count();
+
+        function count(): Promise<number> {
+            return frameRoots(page).last().locator(':scope > [data-layer]').count();
+        }
+
         assert.equal(await count(), 2);
         await btn('Undo').click();
         assert.equal(await count(), 0);
@@ -4789,41 +5277,49 @@ scenario(
         await radius.press('Enter');
         await componentAction(page, 'Check impact');
         const dialog = page.locator('dialog.impact');
-        const tool = (name) => dialog.getByRole('button', { name, exact: true });
+
+        function tool(name: string): Locator {
+            return dialog.getByRole('button', { name, exact: true });
+        }
+
         const frames = dialog.locator('iframe');
         const panes = dialog.locator('.paper');
         await frames.nth(1).waitFor({ timeout: 20000 });
         await tool('1440').click();
         await dialog.locator('.confirmed').nth(1).waitFor({ timeout: 15000 });
-        const transform = async () => {
+
+        async function transform(): Promise<{ scale: number; x: number; y: number }> {
             const values = await frames.evaluateAll((els) =>
                 els.map((el) => {
                     const m = new DOMMatrix(getComputedStyle(el).transform);
+
                     return { scale: m.a, x: m.e, y: m.f };
                 }),
             );
             assert.equal(values.length, 2);
             assert.deepEqual(values[0], values[1]);
+
             return values[0];
-        };
+        }
+
         const fit = await transform();
-        const left = await panes.first().boundingBox();
+        const left = await boxOf(panes.first());
         assert.ok(Math.abs(fit.scale - left.width / 1440) < 0.001);
         await page.mouse.move(left.x + left.width / 2 - 40, left.y + left.height / 2);
         await page.mouse.wheel(0, -1450);
         await page.waitForFunction(
             (initial) =>
                 new DOMMatrix(
-                    getComputedStyle(document.querySelector('dialog.impact iframe')).transform,
+                    getComputedStyle(document.querySelector('dialog.impact iframe')!).transform,
                 ).a >
                 initial + 0.01,
             fit.scale,
         );
         const zoom = await transform();
         assert.ok(Math.abs((-40 - fit.x) / fit.scale - (-40 - zoom.x) / zoom.scale) < 3);
-        const right = await panes.last().boundingBox();
-        const x = right.x + right.width / 2,
-            y = right.y + right.height / 2;
+        const right = await boxOf(panes.last());
+        const x = right.x + right.width / 2;
+        const y = right.y + right.height / 2;
         await page.mouse.move(x, y);
         await page.mouse.down();
         await page.mouse.move(x + 65, y - 45, { steps: 4 });
@@ -4841,9 +5337,9 @@ scenario(
         await tool('Fit').click();
         assert.deepEqual(await transform(), fit);
         await tool('Interact with preview').click();
-        assert.equal(await frames.first().evaluate((el) => el.inert), false);
+        assert.equal(await frames.first().evaluate((el: HTMLElement) => el.inert), false);
         await tool('Pan previews together').click();
-        assert.equal(await frames.first().evaluate((el) => el.inert), true);
+        assert.equal(await frames.first().evaluate((el: HTMLElement) => el.inert), true);
         await dialog.locator('[data-tooltip="Actual size (100%)"]').click();
         assert.equal((await transform()).scale, 1);
         await tool('Zoom in').click();
@@ -4863,11 +5359,13 @@ scenario('bundled travel artwork loads locally without remote requests', async (
         .filter((name) => name.endsWith('.svg'))
         .sort();
     assert.deepEqual(scenes, ['0.svg', '4.svg', '6.svg', '7.svg', '9.svg']);
+
     for (const scene of scenes) {
         const size = await page.evaluate(async (file) => {
             const image = new Image();
             image.src = '/photos/' + file;
             await image.decode();
+
             return [image.naturalWidth, image.naturalHeight];
         }, scene);
         assert.deepEqual(size, [1200, 768]);
@@ -4894,7 +5392,7 @@ scenario(
         import { Panel } from '../../../widgets/ui'
     </script><template><Panel /></template>`,
         );
-        fs.writeFileSync(widgets + '/ui.ts', "export { default as Panel } from './Panel.vue'");
+        fs.writeFileSync(widgets + '/ui.ts', 'export { default as Panel } from \'./Panel.vue\'');
         fs.writeFileSync(
             widgets + '/Panel.vue',
             `<script setup>
@@ -4905,7 +5403,11 @@ scenario(
         fs.writeFileSync(widgets + '/PanelTitle.vue', original);
 
         await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
-        const row = (name) => page.locator('.layer-tree').getByText(name, { exact: true }).first();
+
+        function row(name: string): Locator {
+            return page.locator('.layer-tree').getByText(name, { exact: true }).first();
+        }
+
         await row('Panel').dblclick();
         await row('main').waitFor();
         await row('PanelTitle').dblclick();
@@ -4942,6 +5444,7 @@ scenario(
     'project menu keeps the wordmark at its natural aspect ratio in both appearances',
     async ({ page }) => {
         const logo = page.locator('aside.left header [aria-label="Penbend"] svg');
+
         for (const [appearance, color] of [
             ['dark', 'rgb(198, 188, 255)'],
             ['light', 'rgb(81, 53, 246)'],
@@ -4951,7 +5454,7 @@ scenario(
                 appearance,
             );
             await page.reload();
-            const box = await logo.boundingBox();
+            const box = await boxOf(logo);
             assert.ok(box.width >= 112 && Math.abs(box.width / box.height - 664 / 120) < 0.1);
             assert.equal(await logo.evaluate((svg) => getComputedStyle(svg).fill), color);
         }

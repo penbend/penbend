@@ -11,5 +11,5 @@
         "noEmit": true,
         "skipLibCheck": true
     },
-    "include": ["src/**/*", "tests/*.ts", "vite.config.ts", "penbend.preview.ts"]
+    "include": ["src/**/*", "tests/**/*.ts", "vite.config.ts", "penbend.preview.ts"]
 }

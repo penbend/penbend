@@ -1,20 +1,34 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const { tmpdir } = require('node:os');
-const { join, resolve } = require('node:path');
-const test = require('node:test');
-const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+
+import { editText, textTarget, type TextTarget } from '../../src/core/directText.ts';
+import { previewEdits } from '../../src/core/utilities.ts';
+import { sandboxDocument } from '../../src/editor/preview/document.ts';
+import { readChildren } from '../../src/editor/preview/session.ts';
+import { patchEntry, targets } from '../../src/frameworks/shared/nested.ts';
+import { buildPreview, viteProject } from '../../src/frameworks/shared/vite.ts';
+import { openBrowser } from '../support/browser.ts';
+
+import type { Instance } from '../../src/core/model.ts';
+import type { ChildView, Field } from '../../src/core/preview.ts';
+
+type Framework = 'vue' | 'react';
+
+type Case = [body: string, expected: string];
 
 // Each case is one layer with the layers directly inside it. The letters show where an edit goes:
 // c = the code, p = the prop of the component, d = only the design.
-const shared = [
+const shared: Case[] = [
     ['Save', 'Save c'],
     ['<i/>Save', 'Save c'],
     ['Before<svg width="8" height="8"/>After', 'Before c, After c'],
     ['Read <b>this</b> now', 'Read c, now c, this c'],
     ['<select><option>One</option></select>', ''],
 ];
-const cases = {
+const cases: Record<Framework, Case[]> = {
     vue: [
         ...shared,
         ['{{ `Hi ${name}, bye` }}', 'Hi c, Ann c, , bye c'],
@@ -48,15 +62,15 @@ const cases = {
         ['One<br/>Two', 'One c, Two c'],
     ],
 };
-const pages = {
-    vue: rows => `<script setup>
+const pages: Record<Framework, (rows: string) => string> = {
+    vue: (rows) => `<script setup>
         import { h, ref } from 'vue';
         defineProps({ heading: { type: String, default: 'Title' } });
         const RouterThing = (_, { slots }) => h('u', slots.default());
         const rich = '<em>Rich</em> text', name = 'Ann', state = ref('Ready'), ok = true, count = 3;
         const now = () => 'Now ' + count / 3;
         </script><template><main>${rows}<input placeholder=" Search"></main></template>`,
-    react: rows => `import { useState } from 'react';
+    react: (rows) => `import { useState } from 'react';
         const name = 'Ann', ok = true, count = 3;
         const now = () => 'Now ' + count / 3;
         export default function Page({ heading = 'Title' }) {
@@ -65,71 +79,82 @@ const pages = {
         }`,
 };
 
-for (const [framework, list] of Object.entries(cases)) {
-    test(framework + ' shows, edits and resets every text in its own place', async t => {
-        const { buildPreview, viteProject } = await import('../../src/frameworks/shared/vite.ts');
-        const { sandboxDocument } = await import('../../src/editor/preview/document.ts');
-        const { readChildren } = await import('../../src/editor/preview/session.ts');
-        const { editText, textTarget } = await import('../../src/core/directText.ts');
-        const { previewEdits } = await import('../../src/core/utilities.ts');
-        const { patchEntry, targets } = await import('../../src/frameworks/shared/nested.ts');
+for (const framework of ['vue', 'react'] as const) {
+    const list = cases[framework];
+
+    test(framework + ' shows, edits and resets every text in its own place', async (t) => {
         const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-texts-'));
         t.after(() => fs.rm(dir, { recursive: true, force: true }));
         await fs.symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
-        await fs.writeFile(join(dir, 'vite.config.ts'), `
+        await fs.writeFile(
+            join(dir, 'vite.config.ts'),
+            `
             import plugin from '@vitejs/plugin-${framework}';
             export default { plugins: [plugin()] };
-        `);
+        `,
+        );
         const path = 'Page.' + (framework === 'vue' ? 'vue' : 'tsx');
         const rows = list.map(([body]) => '<div>' + body + '</div>').join('\n');
         await fs.writeFile(join(dir, path), pages[framework](rows));
         const { js, entry } = await buildPreview(await viteProject(dir), path);
-        const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-        t.after(() => browser.close());
+        assert.ok(entry);
+        const browser = await openBrowser(t);
         const page = await browser.newPage();
         page.setDefaultTimeout(5000);
-        await page.evaluate(doc => {
-            window.messages = [];
-            window.addEventListener('message', e => window.messages.push(e.data));
-            const frame = document.createElement('iframe');
-            Object.assign(frame, { width: 900, height: 900, srcdoc: doc });
-            frame.sandbox = 'allow-scripts';
-            document.body.append(frame);
-        }, sandboxDocument({ module: js }));
-        await page.waitForFunction(() => window.messages.some(message => message.fields));
-
-        const fields = [{ key: 'heading', kind: 'string', required: false }];
-        const boxes = page.frameLocator('iframe').locator('main > div');
-        async function show(source) {
-            await page.evaluate(data => {
+        await page.evaluate(
+            (doc) => {
                 window.messages = [];
-                window.frames[0].postMessage({ action: 'props', ...data }, '*');
-            }, {
+                window.addEventListener('message', (e) => window.messages.push(e.data));
+                const frame = document.createElement('iframe');
+                Object.assign(frame, { width: 900, height: 900, srcdoc: doc });
+                frame.sandbox = 'allow-scripts';
+                document.body.append(frame);
+            },
+            sandboxDocument({ module: js }),
+        );
+        await page.waitForFunction(() => window.messages.some((message) => message.fields));
+
+        const fields: Field[] = [{ key: 'heading', kind: 'string', required: false }];
+        const boxes = page.frameLocator('iframe').locator('main > div');
+
+        async function show(source: Instance): Promise<ChildView[]> {
+            const data: object = {
                 values: source.values,
                 itemLabels: source.itemLabels,
                 ...previewEdits(entry, source.nested ?? {}),
-            });
+            };
+            await page.evaluate((data) => {
+                window.messages = [];
+                window.frames[0].postMessage({ action: 'props', ...data }, '*');
+            }, data);
             const handle = await page.waitForFunction(() =>
-                window.messages.find(message => message.sites?.length || message.error));
+                window.messages.find((message) => message.sites?.length || message.error),
+            );
             const message = await handle.jsonValue();
-            assert.equal(message.error, undefined);
-            return readChildren(entry, message.sites);
+            assert.equal(message?.error, undefined);
+
+            return readChildren(entry!, message?.sites ?? []);
         }
 
-        const original = { path, values: {} };
+        const original: Instance = { path, values: {} };
         const views = await show(original);
         const before = await boxes.allTextContents();
         assert.ok(before.includes('Dear\u00a0Ann'), 'a fixed space stays');
-        const layers = views.filter(view => view.level === 1 && view.name === 'div');
-        const letters = { literal: 'c', instance: 'p', item: 'd' };
+        const layers = views.filter((view) => view.level === 1 && view.name === 'div');
+        const letters: Partial<Record<TextTarget['scope'], string>> = {
+            literal: 'c',
+            instance: 'p',
+            item: 'd',
+        };
         assert.equal(layers.length, list.length);
 
         for (const [index, layer] of layers.entries()) {
             const [body, expected] = list[index];
-            const found = [layer, ...views.filter(view => view.parentId === layer.id)]
-                .flatMap(view => view.texts.map(hit => textTarget(view, hit, fields)));
+            const found = [layer, ...views.filter((view) => view.parentId === layer.id)].flatMap(
+                (view) => view.texts.map((hit) => textTarget(view, hit, fields)!),
+            );
             assert.equal(
-                found.map(target => target.value + ' ' + letters[target.scope]).join(', '),
+                found.map((target) => target.value + ' ' + letters[target.scope]).join(', '),
                 expected,
                 body,
             );
@@ -139,24 +164,24 @@ for (const [framework, list] of Object.entries(cases)) {
                 assert.equal(!! target.reason, target.scope === 'item', body);
                 const edited = editText(original, target, 'Changed', targets(entry));
                 await show(edited);
-                const after = await boxes.nth(index).textContent();
+                const after = (await boxes.nth(index).textContent()) ?? '';
                 assert.ok(after.includes('Changed'), body + ' → ' + after);
                 assert.equal(after.replace('Changed', target.value), before[index], body);
 
                 if (target.scope === 'literal') {
-                    assert.match(patchEntry(entry, edited.nested).code, /Changed/);
+                    assert.match(patchEntry(entry, edited.nested ?? {}).code, /Changed/);
                 }
             }
         }
 
         // The editor can explain a text that it cannot edit. Only that layer has the mark.
         assert.deepEqual(
-            views.filter(view => view.element?.fixedText).map(view => view.name),
+            views.filter((view) => view.element?.fixedText).map((view) => view.name),
             framework === 'vue' ? ['b'] : [],
         );
-        assert.equal(views.find(view => view.name === 'main').element.label, '');
+        assert.equal(views.find((view) => view.name === 'main')?.element?.label, '');
 
-        const input = views.find(view => view.name === 'input');
+        const input = views.find((view) => view.name === 'input')!;
         const [placeholder] = input.texts;
         assert.equal(placeholder.value, 'Search');
         assert.equal(
@@ -167,29 +192,37 @@ for (const [framework, list] of Object.entries(cases)) {
 
         // An edit on the canvas changes only the part under the pointer.
         await show(original);
-        const mixed = layers.find(layer => layer.texts.some(hit => hit.value === 'Hello'));
+        const mixed = layers.find((layer) => layer.texts.some((hit) => hit.value === 'Hello'))!;
         const target = textTarget(mixed, mixed.texts[0], fields);
+
         for (const item of [target, textTarget(input, placeholder, fields)]) {
-            await page.evaluate(data => {
+            await page.evaluate((data) => {
                 const channel = new MessageChannel();
-                channel.port1.onmessage = e => window.messages.push(e.data);
-                window.frames[0].postMessage(
-                    { action: 'edit-text', label: 'Text', ...data }, '*', [channel.port2],
-                );
+                channel.port1.onmessage = (e) => window.messages.push(e.data);
+                window.frames[0].postMessage({ action: 'edit-text', label: 'Text', ...data }, '*', [
+                    channel.port2,
+                ]);
             }, item);
-            const editor = item === target
-                ? page.frameLocator('iframe').getByRole('textbox', { name: 'Edit Text' })
-                : page.frameLocator('iframe').locator('input');
+            const editor =
+                item === target
+                    ? page.frameLocator('iframe').getByRole('textbox', { name: 'Edit Text' })
+                    : page.frameLocator('iframe').locator('input');
             await editor.fill('Bye');
             assert.match(
-                await boxes.nth(layers.indexOf(mixed)).textContent(),
+                (await boxes.nth(layers.indexOf(mixed)).textContent()) ?? '',
                 item === target ? /Bye Ann!/ : /Hello Ann!/,
             );
             await page.keyboard.press('Enter');
             await page.waitForFunction(() =>
-                window.messages.some(message => message.action === 'commit' && message.value === 'Bye'));
-            await page.evaluate(() => { window.messages = []; });
+                window.messages.some(
+                    (message) => message.action === 'commit' && message.value === 'Bye',
+                ),
+            );
+            await page.evaluate(() => {
+                window.messages = [];
+            });
         }
+
         await show(original);
         assert.deepEqual(await boxes.allTextContents(), before);
     });

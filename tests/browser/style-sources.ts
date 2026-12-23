@@ -1,16 +1,19 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const { tmpdir } = require('node:os');
-const { join, resolve } = require('node:path');
-const test = require('node:test');
-const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+
+import { chromium, type Locator } from 'playwright-core';
+
+import { connections } from '../../src/server/connections.ts';
+import { launch } from '../../src/server/server.ts';
+import { failed } from '../support/browser.ts';
 
 for (const framework of ['vue', 'react']) {
     test(
         framework + ' previews states and reviews local styles without writing drafts',
         async (t) => {
-            const { launch } = await import('../../src/server/server.ts');
-            const { connections } = await import('../../src/server/connections.ts');
             const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-styles-'));
             const root = join(dir, 'studio');
             t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -47,24 +50,34 @@ for (const framework of ['vue', 'react']) {
             t.after(() => server.close());
             const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
             const page = await browser.newPage({ viewport: { width: 1440, height: 980 } });
-            const shot = async (name) => {
+
+            async function shot(name: string): Promise<void> {
                 if (process.env.SHOTS) {
                     await page.screenshot({
                         path: join(process.env.SHOTS, framework + '-style-' + name + '.png'),
                     });
                 }
-            };
+            }
+
             t.after(async () => {
-                if (!t.passed) {
+                if (failed(t)) {
                     console.log((await page.locator('body').innerText()).slice(-800));
                     await shot('failed');
                 }
+
                 await browser.close();
             });
             page.on('pageerror', (error) => console.log(error.message));
             page.setDefaultTimeout(7500);
-            const button = (name) => page.getByRole('button', { name, exact: true }).first();
-            const label = (name) => page.getByLabel(name, { exact: true }).first();
+
+            function button(name: string): Locator {
+                return page.getByRole('button', { name, exact: true }).first();
+            }
+
+            function label(name: string): Locator {
+                return page.getByLabel(name, { exact: true }).first();
+            }
+
             await page.goto(server.url);
             await button('Browse components').click();
             await button('Add Booking to canvas').click();
@@ -72,14 +85,19 @@ for (const framework of ['vue', 'react']) {
             await target.waitFor();
             await page.locator('.layer-tree').getByText('button', { exact: true }).first().click();
             await button('Desktop').click();
-            const tool = async (name) => {
+
+            async function tool(name: string): Promise<void> {
                 await button('Component actions').click();
                 await page.getByRole('menuitem', { name, exact: true }).click();
-            };
+            }
+
             assert.equal(await button('Inline CSS').count(), 0);
             assert.equal(await button('Tailwind').count(), 0);
             const dimensions = page.locator('.instance .sized select');
-            const autoHeight = dimensions.nth(1).locator('option:checked').filter({ hasText: 'Auto' });
+            const autoHeight = dimensions
+                .nth(1)
+                .locator('option:checked')
+                .filter({ hasText: 'Auto' });
             await autoHeight.waitFor({ state: 'attached' });
             assert.equal(await dimensions.first().inputValue(), '320px');
             assert.equal(await label('Row gap').inputValue(), '26');
@@ -90,51 +108,93 @@ for (const framework of ['vue', 'react']) {
             await label('Tailwind breakpoint').selectOption('');
             await label('Row gap').fill('32');
             await label('Row gap').press('Enter');
-            await page.frameLocator('.world iframe').first().locator('button[style*="row-gap: 32px"]').waitFor();
-            assert.equal(await target.evaluate(node => getComputedStyle(node).gap), '32px 20px');
+            await page
+                .frameLocator('.world iframe')
+                .first()
+                .locator('button[style*="row-gap: 32px"]')
+                .waitFor();
+            assert.equal(await target.evaluate((node) => getComputedStyle(node).gap), '32px 20px');
             await button('Reset gap').click();
             await lineHeight.fill('1.75');
             await lineHeight.press('Enter');
-            await page.frameLocator('.world iframe').first().locator('button[style*="line-height: 1.75"]').waitFor();
-            assert.equal(await target.evaluate(node => node.style.lineHeight), '1.75');
+            await page
+                .frameLocator('.world iframe')
+                .first()
+                .locator('button[style*="line-height: 1.75"]')
+                .waitFor();
+            assert.equal(await target.evaluate((node) => node.style.lineHeight), '1.75');
             await button('Reset typography').click();
             await shot('design');
             await button('Add border').click();
-            await page.frameLocator('.world iframe').first().locator('button[style*="border"]').waitFor();
-            assert.equal(await target.evaluate(node => getComputedStyle(node).borderTopWidth), '1px');
+            await page
+                .frameLocator('.world iframe')
+                .first()
+                .locator('button[style*="border"]')
+                .waitFor();
+            assert.equal(
+                await target.evaluate((node) => getComputedStyle(node).borderTopWidth),
+                '1px',
+            );
             await button('Reset border').click();
             await button('Add shadow').click();
             await button('Shadow size').click();
             await page.getByRole('menuitemradio', { name: 'Medium', exact: true }).click();
-            await page.frameLocator('.world iframe').first().locator('button[style*="box-shadow"]').waitFor();
+            await page
+                .frameLocator('.world iframe')
+                .first()
+                .locator('button[style*="box-shadow"]')
+                .waitFor();
             await button('Reset shadow').click();
             await button('Add filter').click();
             await label('Blur').fill('3');
             await label('Blur').press('Enter');
-            await page.frameLocator('.world iframe').first().locator('button[style*="blur(3px)"]').waitFor();
+            await page
+                .frameLocator('.world iframe')
+                .first()
+                .locator('button[style*="blur(3px)"]')
+                .waitFor();
             await button('Reset filters').click();
             await page.locator('details.limits summary').click();
             await label('Min width').fill('128');
             // The preview reports a new size before the user finishes the value.
             const site = page.locator('.world .site').first();
             const place = await site.getAttribute('style');
-            await target.evaluate(node => (node.style.paddingTop = '40px'));
+            await target.evaluate((node) => (node.style.paddingTop = '40px'));
             await site.and(page.locator(':not([style="' + place + '"])')).waitFor();
             assert.equal(await label('Min width').inputValue(), '128');
             await label('Min width').press('Enter');
-            await page.frameLocator('.world iframe').first().locator('button[style*="min-width: 128px"]').waitFor();
+            await page
+                .frameLocator('.world iframe')
+                .first()
+                .locator('button[style*="min-width: 128px"]')
+                .waitFor();
             await page.locator('details.limits').getByRole('button', { name: 'Reset' }).click();
             await page.locator('details.limits summary').click();
             await tool('View source');
-            await page.locator('.source-view mark').getByText(/Reserve a seat/).waitFor();
+            await page
+                .locator('.source-view mark')
+                .getByText(/Reserve a seat/)
+                .waitFor();
             await button('Close details').click();
             await dimensions.nth(1).selectOption('fit-content');
-            await dimensions.nth(1).locator('option:checked').filter({ hasText: 'Hug' }).waitFor({ state: 'attached' });
+            await dimensions
+                .nth(1)
+                .locator('option:checked')
+                .filter({ hasText: 'Hug' })
+                .waitFor({ state: 'attached' });
             await button('Reset size').click();
             await autoHeight.waitFor({ state: 'attached' });
             await tool('Inherited styles');
-            await page.locator('.rules').getByText(/line-height: 1.5/).first().waitFor();
-            const color = () => target.evaluate((node) => getComputedStyle(node).backgroundColor);
+            await page
+                .locator('.rules')
+                .getByText(/line-height: 1.5/)
+                .first()
+                .waitFor();
+
+            function color(): Promise<string> {
+                return target.evaluate((node) => getComputedStyle(node).backgroundColor);
+            }
+
             await tool('Edit inline CSS');
             await page
                 .locator('.instance summary')
@@ -167,6 +227,7 @@ for (const framework of ['vue', 'react']) {
             await button('Reset Overflow').click();
             await clipped.waitFor({ state: 'detached' });
             const normal = await color();
+
             for (const state of ['focus', 'disabled', 'hover']) {
                 await label('State').selectOption(state);
                 await page
@@ -176,6 +237,7 @@ for (const framework of ['vue', 'react']) {
                     .waitFor();
                 assert.notEqual(await color(), normal);
             }
+
             await label('Tailwind breakpoint').selectOption('md');
             const initialHover = await color();
             await label('Tailwind hover · md · Fill').selectOption('md:hover:bg-blue-700');
@@ -254,14 +316,17 @@ for (const framework of ['vue', 'react']) {
             await button('All sizes').click();
             await page.locator('.world iframe').nth(2).waitFor();
             await page.locator('.layer-tree').getByText('button', { exact: true }).first().click();
-            if (!(await label('State').isVisible())) {
+
+            if (! (await label('State').isVisible())) {
                 await tool('Edit Tailwind classes');
             }
+
             await label('State').selectOption('hover');
             await label('Tailwind breakpoint').selectOption('md');
             await label('Tailwind hover · md · Fill').selectOption('md:hover:bg-blue-700');
-            const linked = () =>
-                Promise.all(
+
+            function linked(): Promise<void[]> {
+                return Promise.all(
                     [0, 1, 2].map((index) =>
                         page
                             .frameLocator('.world iframe')
@@ -270,6 +335,8 @@ for (const framework of ['vue', 'react']) {
                             .waitFor(),
                     ),
                 );
+            }
+
             await linked();
             await page.keyboard.press('Control+s');
             await page.getByLabel('File name').fill('Styles');

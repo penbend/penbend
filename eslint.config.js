@@ -198,11 +198,6 @@ export default defineConfig(
         languageOptions: { globals: { ...globals.browser, Vue: "readonly" } },
       },
       {
-        files: ['tests/browser/**/*.cjs'],
-        languageOptions: { sourceType: 'commonjs', globals: { ...globals.node, ...globals.browser } },
-        rules: { '@typescript-eslint/no-require-imports': 'off' },
-      },
-      {
         files: ['src/**/*.vue'],
         rules: {
           'vue/no-bare-strings-in-template': ['error', {

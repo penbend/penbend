@@ -7,6 +7,7 @@ import { errorMessage } from '../../core/utilities';
 import { SelectControl, ToolButton } from '../controls';
 import { activate, keyFor, previews, restoring } from '../preview/session';
 import { type Catalog, localCatalog, renderVite } from '../preview/vite';
+import Pager from './Pager.vue';
 
 import type { Instance, Page } from '../../core/model';
 
@@ -261,24 +262,11 @@ function place(source: Instance, event?: PointerEvent): void {
         </ToolButton>
       </div>
     </div>
-    <div
-      v-if="group.type === 'component' && group.files.length > limit"
-      class="row justify-between"
-    >
-      <ToolButton
-        :disabled="!offset"
-        @click="offset -= limit"
-      >
-        {{ $t('previous') }}
-      </ToolButton>
-      <span class="muted">{{ offset + 1 }}{{ $t('symbol8211') }}{{ Math.min(offset + limit, group.files.length) }} {{ $t('of') }}
-        {{ group.files.length }}</span>
-      <ToolButton
-        :disabled="offset + limit >= group.files.length"
-        @click="offset += limit"
-      >
-        {{ $t('next') }}
-      </ToolButton>
-    </div>
+    <Pager
+      v-if="group.type === 'component'"
+      v-model="offset"
+      :limit="limit"
+      :total="group.files.length"
+    />
   </template>
 </template>

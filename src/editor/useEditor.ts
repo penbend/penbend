@@ -18,6 +18,7 @@ import { useProjectReview } from './review/useProjectReview';
 import { useProjectFiles } from './sidebar/useProjectFiles';
 import { useCommands } from './useCommands';
 import { useComponentEditing } from './useComponentEditing';
+import { type Images, useImages } from './useImages';
 import { useTemplateEditing } from './useTemplateEditing';
 
 import type { SelectionTarget } from '../core/layerSelection';
@@ -26,6 +27,7 @@ export interface EditorSession {
     canvas: ReturnType<typeof useCanvas>;
     templateEditing: ReturnType<typeof useTemplateEditing>;
     projectFiles: ReturnType<typeof useProjectFiles>;
+    images: Images;
     viewport: ReturnType<typeof useViewportEditing>;
     projectReview: ReturnType<typeof useProjectReview>;
     componentEditing: ReturnType<typeof useComponentEditing>;
@@ -62,6 +64,7 @@ export function useEditor(
     const templateEditing = useTemplateEditing(canvas, (source, focusId, consumedFrame) =>
         viewport.structureChanged(source, focusId, consumedFrame),
     );
+    const images = useImages(canvas, templateEditing);
     const treeHover = ref<SelectionTarget>();
     const tokenFilter = ref('');
 
@@ -252,6 +255,7 @@ export function useEditor(
         },
         vue: openReviewOrExport,
         toggleTheme: toggleAppearance,
+        images,
         insert: insertVue,
     });
 
@@ -259,6 +263,7 @@ export function useEditor(
         canvas,
         templateEditing,
         projectFiles,
+        images,
         viewport,
         projectReview,
         componentEditing,

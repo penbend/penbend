@@ -41,6 +41,7 @@ export function choices(layer: Layer, excluded: string[] = []): ReviewChoices {
                 sites.find((item) => item.id === step.id) ??
                 original.find((item) => item.id === step.id);
             let name = site?.name ?? step.id;
+            let operation = step.kind;
 
             if ('path' in step) {
                 name = step.path.split('/').at(-1)!;
@@ -48,9 +49,12 @@ export function choices(layer: Layer, excluded: string[] = []): ReviewChoices {
                 name = step.tag;
             } else if (step.kind === 'defaults') {
                 name = Object.keys(step.changes).join(', ');
+            } else if (step.kind === 'image') {
+                name = step.image.split('/').at(-1)!;
+                operation = step.placement === 'replace' ? 'swap' : 'insert';
             }
 
-            items.push({ id, name, operation: step.kind, value: '' });
+            items.push({ id, name, operation, value: '' });
 
             if (! excluded.includes(id)) {
                 checked.push(index);

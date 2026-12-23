@@ -15,6 +15,7 @@ import { exportVue } from '../../frameworks/vue/export';
 import { DialogSurface, SegmentedControl, ToolButton } from '../controls';
 import { keyFor, previewFor, previews } from '../preview/session';
 import { localCatalog } from '../preview/vite';
+import ImageFiles from './_ImageFiles.vue';
 import ReviewDiff from './_ReviewDiff.vue';
 
 const props = defineProps<{
@@ -56,6 +57,8 @@ const drafts = computed(() =>
             path,
             original: layer.source.path,
             name: path.split('/').at(-1)!,
+            images: preview?.images ?? [],
+            project: layer.source.vite,
         };
 
         try {
@@ -126,6 +129,15 @@ const output = computed(() => {
     }
 });
 const code = computed(() => output.value.code);
+const images = computed(() => {
+    const names = showDraft.value
+        ? showDraft.value.images
+        : data.value.nodes.flatMap((layer) =>
+              layer.kind === 'image' && layer.image ? ['public/' + layer.image] : [],
+          );
+
+    return [...new Set(names)];
+});
 const warning = computed(() => output.value.error);
 
 function choose(id: string): void {
@@ -290,7 +302,7 @@ function download(): void {
         {{ $t('placeTheFileBesideExamplePlaceCardVueAnd') }}
       </p>
       <p
-        v-if="data.nodes.some((n) => ['card', 'image'].includes(n.kind))"
+        v-if="data.nodes.some((n) => n.kind === 'card' || (n.kind === 'image' && !n.image))"
         class="muted"
       >
         {{ $t('imagesReferenceTheSampleSPublicPhotosDirectory') }}
@@ -302,6 +314,17 @@ function download(): void {
         {{ $t('importsAreRelativeToTheSelectedFolderSave') }}
       </p>
     </template>
+    <div
+      v-if="images.length"
+      class="muted my-2"
+    >
+      {{ $t('saveImages') }}
+      <ImageFiles
+        :paths="images"
+        :project="showDraft ? showDraft.project : undefined"
+        :drafts="data.nodes"
+      />
+    </div>
     <pre
       v-if="!warning"
       class="vue-source"

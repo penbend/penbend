@@ -8,10 +8,15 @@ import type { Box, Point } from '../../core/model';
 
 type Hit = Box & { id: string; texts?: (Box & { key: string })[] };
 
+// A layer of the page, a component of the project, a drawn frame or an image.
+export type DropItem = string | { path: string } | { frame: true } | { replace: boolean };
+
 export interface DropTarget {
     id: string;
     name: string;
     placement: 'before' | 'after' | 'inside';
+    // The image under the pointer gets another picture.
+    replace?: boolean;
     slotKey?: string;
     beforeLabel?: boolean;
     marker: Box;
@@ -117,7 +122,7 @@ function flow(
 export function dropTarget(
     entry: EntrySource,
     layers: Hit[],
-    item: string | { path: string } | { frame: true },
+    item: DropItem,
     point: Point,
 ): DropTarget | undefined {
     const views = layers.filter(hasArea);
@@ -132,6 +137,25 @@ export function dropTarget(
     // Hit boxes follow template order, with children above their parents.
     const box = views.findLast((view) => contains(view, point));
     const hit = box && sites.find((site) => site.id === box.id);
+
+    if (
+        typeof item !== 'string' &&
+        'replace' in item &&
+        item.replace &&
+        box &&
+        hit?.element?.image
+    ) {
+        const { x, y, w: width, h: height } = box;
+
+        return {
+            id: hit.id,
+            name: hit.name,
+            placement: 'inside',
+            replace: true,
+            marker: { x, y, w: width, h: height },
+            steps: [],
+        };
+    }
 
     if (
         ! box ||
@@ -174,7 +198,7 @@ export function dropTarget(
                     ' slot' +
                     (empty ? '' : ' · ' + (beforeLabel ? 'before' : 'after') + ' label'),
                 marker: { x: box.x, y: box.y, w: box.w, h: box.h },
-                steps: 'frame' in item ? [] : [{ kind: 'component', ...target, path: item.path }],
+                steps: 'path' in item ? [{ kind: 'component', ...target, path: item.path }] : [],
             };
         }
     }
@@ -210,7 +234,7 @@ export function dropTarget(
             placement: 'inside',
             marker: { x, y, w: width, h: height },
             steps:
-                typeof item !== 'string' && 'frame' in item
+                typeof item !== 'string' && ! ('path' in item)
                     ? []
                     : [
                           typeof item === 'string'
@@ -245,9 +269,9 @@ export function dropTarget(
             placement,
             marker,
             steps:
-                'frame' in item
-                    ? []
-                    : [{ kind: 'component', id: target.id, path: item.path, placement }],
+                'path' in item
+                    ? [{ kind: 'component', id: target.id, path: item.path, placement }]
+                    : [],
         };
     }
 

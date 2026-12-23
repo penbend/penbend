@@ -8,6 +8,7 @@ import { copy } from '../../core/model';
 import { errorMessage } from '../../core/utilities';
 import { DialogSurface, SelectControl, ToolButton } from '../controls';
 import { type CreationPlan as Plan, planCreation, recoverFiles } from '../preview/vite';
+import ImageFiles from './_ImageFiles.vue';
 import NewFilesForm from './_NewFilesForm.vue';
 import NewFilesPreview from './_NewFilesPreview.vue';
 import NewFilesToolbar from './_NewFilesToolbar.vue';
@@ -453,6 +454,17 @@ async function create(): Promise<void> {
       >
         {{ $t('readOnlyProjectYouCanDownloadEachProposed') }}
       </p>
+      <div
+        v-if="!comparison && plan.images.length"
+        class="note muted"
+      >
+        {{ $t('newImages') }}
+        <ImageFiles
+          :paths="plan.images"
+          :project="project.id"
+          @moved="review"
+        />
+      </div>
     </template>
     <p
       v-if="failure"

@@ -4,6 +4,8 @@ import { historyKey, indexKey, readCanvas, readIndex } from '../../core/canvasFi
 import { createDocument, type DesignDoc, reconnectProject } from '../../core/document';
 import { history, type Page } from '../../core/model';
 
+import type { ImageStore } from '../host';
+
 export interface Info {
     root: string;
     cloud?: string;
@@ -73,6 +75,46 @@ export async function request<T>(action: string, data: object = {}): Promise<T> 
 
     return result;
 }
+
+async function base64(file: File): Promise<string> {
+    const reader = new FileReader();
+    await new Promise((resolve, reject) => {
+        reader.addEventListener('load', resolve);
+        reader.addEventListener('error', reject);
+        reader.readAsDataURL(file);
+    });
+
+    return (reader.result as string).split(',')[1] ?? '';
+}
+
+// The images are in a folder next to the designs.
+export const images: ImageStore = {
+    async add(file) {
+        const data = await base64(file);
+
+        return (await request<{ image: string }>('image', { name: file.name, data })).image;
+    },
+    url: (image) => '/images/' + image,
+    async list(project) {
+        const { designs, files, address } = await request<{
+            designs: string[];
+            files: string[];
+            address: string;
+        }>('images', { id: project });
+
+        return [
+            ...files.map((path) => ({
+                path,
+                project,
+                url: address + path.split('/').map(encodeURIComponent).join('/'),
+            })),
+            ...designs.map((path) => ({ path, url: images.url(path) })),
+        ];
+    },
+    async saveIn(project, folder) {
+        await request('images', { id: project, folder });
+    },
+};
 
 export function records(root: string): {
     list: () => Recent[];

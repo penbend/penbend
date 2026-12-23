@@ -6,6 +6,7 @@ import { createdComponents, type Structure } from '../../frameworks/shared/struc
 import { sandboxDocument, sandboxStyles } from './document';
 import {
     activate,
+    keyFor,
     type Preview,
     previewFor,
     previews,
@@ -127,6 +128,7 @@ type ViteResult = Pick<
     | 'diagnostics'
     | 'start'
     | 'answers'
+    | 'images'
 > & { js: string; css: string; exportName?: string };
 
 function projectPath(source: Instance): string {
@@ -226,6 +228,7 @@ function makePreview(
         entry,
         version,
         theme,
+        images: result.images,
         writable,
     };
 }
@@ -484,11 +487,33 @@ async function compileVariant(base: Preview, structure: Structure): Promise<Prev
     return preview;
 }
 
+// A changed template belongs to its original preview. Build the drafts for a new original first, so
+// they show without a gap. The canvas builds each other template when it needs one.
+export async function rebuildTemplates(project: string, drafts: Layer[]): Promise<void> {
+    const originals = [...previews].filter(([, { source }]) => source.vite === project);
+    const next = new Map(originals.map(([key, preview]) => [key, { ...preview }]));
+    await Promise.all(
+        drafts.map(({ source }) => {
+            const base = source && next.get(keyFor(source));
+
+            return base && source.structure && buildVariant(base, source.structure);
+        }),
+    );
+
+    for (const [key, preview] of originals) {
+        // The file can change in the meantime.
+        if (previews.get(key) === preview) {
+            previews.set(key, next.get(key)!);
+        }
+    }
+}
+
 export interface CreationPlan {
     baseline: string | undefined;
     fingerprint: string;
     patch: string;
     writable: boolean;
+    images: string[];
     files: {
         entry: Entry;
         path: string;
@@ -516,6 +541,7 @@ export async function planCreation(
         fingerprint: string;
         writable: boolean;
         patch: string;
+        images: string[];
     }>(fingerprint ? '/vite-create' : '/vite-plan', { id: catalog.id, design, fingerprint });
 
     return {
@@ -523,6 +549,7 @@ export async function planCreation(
         fingerprint: result.fingerprint,
         patch: result.patch,
         writable: result.writable,
+        images: result.images,
         files: result.files.map((file) => {
             const source = {
                 path: catalog.name + '/' + file.path,
@@ -565,6 +592,8 @@ export interface CombinedDrafts {
     fingerprint: string;
     // Changed files without a preview, for example a language file or a stylesheet.
     others: { path: string; patch: string }[];
+    // The project paths of the new images.
+    images: string[];
     files: {
         preview: Preview;
         path: string;
@@ -603,6 +632,7 @@ export async function combineDrafts(
         writable: boolean;
         fingerprint: string;
         texts: { path: string; patch: string }[];
+        images: string[];
         stylesheet?: { path: string; patch: string };
     }>(fingerprint ? '/vite-batch' : '/vite-changes', { id, files, fingerprint, theme }, signal);
 
@@ -624,6 +654,7 @@ export async function combineDrafts(
         patch: result.patch,
         writable: result.writable,
         fingerprint: result.fingerprint,
+        images: result.images,
         others: [...result.texts, ...(result.stylesheet ? [result.stylesheet] : [])],
         files: result.files.map((file, index) => {
             let preview: Preview;

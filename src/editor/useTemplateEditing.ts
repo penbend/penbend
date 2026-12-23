@@ -1,7 +1,16 @@
 import { computed, type ComputedRef, type Ref, ref, type ShallowRef, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { absolute, blockedLayer, type Instance, node, type Page, type Point } from '../core/model';
+import {
+    absolute,
+    blockedLayer,
+    type Box,
+    type Instance,
+    type Layer,
+    node,
+    type Page,
+    type Point,
+} from '../core/model';
 import { errorMessage } from '../core/utilities';
 import { type Site, targets } from '../frameworks/shared/nested';
 import {
@@ -11,7 +20,7 @@ import {
     resolveDraft,
     type Step,
 } from '../frameworks/shared/structure';
-import { dropTarget, type DropTarget } from './canvas/templateDrag';
+import { type DropItem, dropTarget, type DropTarget } from './canvas/templateDrag';
 import { measureComponent } from './preview/measureComponent';
 import { activate, childViews, keyFor, previewFor, previews } from './preview/session';
 import { buildVariant, renderVite } from './preview/vite';
@@ -19,8 +28,12 @@ import { buildVariant, renderVite } from './preview/vite';
 import type { Canvas } from './canvas/useCanvas';
 import type { ComponentFrame } from './canvas/usePlacement';
 
-interface TemplateDrag {
+export interface TemplateDrag {
     frame?: ComponentFrame;
+    // The image layer that gets a new picture.
+    replaced?: { id: string; name: string; marker: Box };
+    // The drop makes a layer on the open canvas.
+    open?: boolean;
     point: Point;
     target?: DropTarget;
     layerId?: string;
@@ -37,6 +50,13 @@ interface TemplateEditing {
     failure: Ref<string>;
     run: (step: Step | Step[], consumedFrame?: string) => Promise<void>;
     pointerDown: (event: PointerEvent) => void;
+    aim: (
+        event: MouseEvent,
+        component: string,
+        item: DropItem,
+        accepts: (source: Instance) => boolean,
+        frames?: boolean,
+    ) => Layer | undefined;
     insertComponent: (
         component: Instance,
         event?: PointerEvent,
@@ -122,7 +142,8 @@ export function useTemplateEditing(
             first.kind === 'duplicate' ||
             first.kind === 'insert' ||
             first.kind === 'wrap' ||
-            first.kind === 'component'
+            first.kind === 'component' ||
+            (first.kind === 'image' && first.placement !== 'replace')
         ) {
             focus = 'n' + previous.length;
         } else if (first.kind === 'defaults') {
@@ -177,12 +198,65 @@ export function useTemplateEditing(
                 canvas.pick(consumedFrame);
             }
 
-            if (! canvas.right.value || first.kind === 'extract' || first.kind === 'component') {
+            if (! canvas.right.value || ['extract', 'component', 'image'].includes(first.kind)) {
                 toast(failure.value.slice(0, 160));
             }
         } finally {
             busy.value = false;
         }
+    }
+
+    // Show the place of a drop: a frame, a slot, or a layer of the page under the pointer.
+    function aim(
+        event: MouseEvent,
+        component: string,
+        item: DropItem,
+        accepts: (source: Instance) => boolean,
+        frames = true,
+    ): Layer | undefined {
+        const point = position(event);
+        // Resize and spacing handles can sit on top of the actual drop target.
+        const layerId = document
+            .elementsFromPoint(event.clientX, event.clientY)
+            .find(
+                (element) =>
+                    element.matches('[data-layer]:not(.board-name)') &&
+                    canvas.stage.value?.contains(element),
+            )
+            ?.getAttribute('data-layer');
+        const hit = layerId && node(canvas.page.value, layerId);
+        drag.value = { point, component };
+
+        if (! hit || blockedLayer(canvas.page.value, hit.id)) {
+            return;
+        }
+
+        const destination = frames ? canvas.componentFrame(hit.id, point) : undefined;
+
+        if (destination) {
+            drag.value = { ...drag.value, frame: destination };
+        }
+
+        if (destination?.slotName || ! hit.source || ! accepts(hit.source)) {
+            return hit;
+        }
+
+        const origin = canvas.measure(hit.id) ?? absolute(canvas.page.value, hit.id);
+        const template = previewFor(hit.source)?.entry;
+        const views = childViews.get(hit.id);
+        const x = point.x - origin.x;
+        const y = point.y - origin.y;
+
+        if (template && views && x >= 0 && y >= 0 && x <= hit.w && y <= hit.h) {
+            drag.value = {
+                ...drag.value,
+                origin,
+                layerId: hit.id,
+                target: dropTarget(template, views, item, { x, y }),
+            };
+        }
+
+        return hit;
     }
 
     function insertComponent(
@@ -314,57 +388,13 @@ export function useTemplateEditing(
                     return;
                 }
 
-                const point = position(ev);
-                // Resize and spacing handles can sit on top of the actual drop target.
-                const layerId = document
-                    .elementsFromPoint(ev.clientX, ev.clientY)
-                    .find(
-                        (element) =>
-                            element.matches('[data-layer]:not(.board-name)') &&
-                            canvas.stage.value?.contains(element),
-                    )
-                    ?.getAttribute('data-layer');
-                const hit = layerId && node(canvas.page.value, layerId);
-                drag.value = { point, component: name };
-
-                if (! hit || blockedLayer(canvas.page.value, hit.id)) {
-                    return;
-                }
-
-                const destination = ! frame && canvas.componentFrame(hit.id, point);
-
-                if (destination) {
-                    drag.value = { ...drag.value, frame: destination };
-                }
-
-                if (destination && destination.slotName) {
-                    return;
-                }
-
-                if (
-                    ! hit.source ||
-                    hit.source.vite !== component.vite ||
-                    hit.source.path === component.path
-                ) {
-                    return;
-                }
-
-                const origin = canvas.measure(hit.id) ?? absolute(canvas.page.value, hit.id);
-                const template = previewFor(hit.source)?.entry;
-                const views = childViews.get(hit.id);
-                const x = point.x - origin.x;
-                const y = point.y - origin.y;
-
-                if (! template || ! views || x < 0 || y < 0 || x > hit.w || y > hit.h) {
-                    return;
-                }
-
-                drag.value = {
-                    ...drag.value,
-                    origin,
-                    layerId: hit.id,
-                    target: dropTarget(template, views, { path }, { x, y }),
-                };
+                aim(
+                    ev,
+                    name,
+                    { path },
+                    (source) => source.vite === component.vite && source.path !== component.path,
+                    ! frame,
+                );
             },
             (abort) => {
                 const active = drag.value;
@@ -484,5 +514,16 @@ export function useTemplateEditing(
         );
     }
 
-    return { site, options, drag, busy, failure, run, pointerDown, insertComponent, insertion };
+    return {
+        site,
+        options,
+        drag,
+        busy,
+        failure,
+        run,
+        pointerDown,
+        aim,
+        insertComponent,
+        insertion,
+    };
 }

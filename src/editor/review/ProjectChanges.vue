@@ -19,6 +19,7 @@ import {
 import { newFonts } from '../fonts/project';
 import { keyFor, previewFor, previews, sourceChanges } from '../preview/session';
 import { type ChangeInput, combineDrafts, ReviewConflict } from '../preview/vite';
+import ImageFiles from './_ImageFiles.vue';
 import { choices, type ReviewChoices, themeFor } from './choices';
 import ImpactFrame from './ImpactFrame.vue';
 import { rebaseOperations } from './operations';
@@ -224,6 +225,8 @@ const result = shallowRef<
         subsets: (PartialReview | undefined)[];
     }
 >();
+// The folder of these images can change, so keep the list while the review builds again.
+const images = shallowRef<string[]>([]);
 const retry = ref(0);
 const error = ref('');
 const activePath = ref<string>();
@@ -377,6 +380,7 @@ watch(
                     }
 
                     result.value = { ...plan, inputs: items, subsets };
+                    images.value = plan.images;
                 } catch (currentError) {
                     if (! signal.aborted) {
                         error.value = errorMessage(currentError);
@@ -664,6 +668,19 @@ function download(): void {
               />{{ color.name }}</label>
             <p>{{ color.reason || color.previous + ' → ' + color.value }}</p>
           </template>
+        </fieldset>
+        <fieldset
+          v-if="images.length"
+          :disabled="applying"
+        >
+          <h3>{{ $t('newImages') }}</h3>
+          <ImageFiles
+            :paths="images"
+            :project="project"
+            :drafts="drafts"
+            @move="result = undefined"
+            @moved="retry++"
+          />
         </fieldset>
         <fieldset v-if="unsaved.length">
           <h3>{{ $t('notSavedToCode') }}</h3>

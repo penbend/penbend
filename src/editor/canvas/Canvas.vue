@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Component as ComponentIcon, Diamond, GripVertical, Scan } from '@lucide/vue';
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { sizeDescription } from '../../core/canvasSizing';
 import { children, node, viewports } from '../../core/model';
@@ -21,6 +22,7 @@ import ViewportBar from './ViewportBar.vue';
 import type { EditorSession } from '../useEditor';
 
 const { editor } = defineProps<{ editor: EditorSession }>();
+const { t } = useI18n();
 const {
     canvas,
     templateEditing,
@@ -86,7 +88,11 @@ const { options: destinations, drag, busy } = templateEditing;
 const { child, echoes, activeScope, fluidFrame, responsive } = viewport;
 const { activeText, inspectorLayer } = text;
 
-const canvasTarget = computed(() => (! drag.value?.target && drag.value?.frame) || undefined);
+const canvasTarget = computed(() => {
+    const { target, replaced, frame } = drag.value ?? {};
+
+    return target ? undefined : (replaced ?? frame);
+});
 
 const marker = computed(
     () => canvasTarget.value?.marker ?? (frameDrop.value ?? drag.value)?.target?.marker,
@@ -101,13 +107,21 @@ const markerDirection = computed(() => {
 });
 
 const dropDescription = computed(() => {
-    const target = drag.value?.target;
+    const { target, replaced, open } = drag.value ?? {};
+
+    if (replaced || target?.replace) {
+        return t('replaceImage', { name: replaced?.name ?? target?.name });
+    }
 
     if (target) {
         return target.placement + ' ' + target.name;
     }
 
-    return canvasTarget.value ? 'Inside ' + canvasTarget.value.name : 'No drop here';
+    if (canvasTarget.value) {
+        return 'Inside ' + canvasTarget.value.name;
+    }
+
+    return open ? t('onTheCanvas') : 'No drop here';
 });
 
 const markerOrigin = computed(() =>
@@ -386,7 +400,7 @@ const trail = computed(() =>
     <div
       v-if="drag"
       class="template-hint"
-      :class="{ invalid: !drag.target && !canvasTarget }"
+      :class="{ invalid: !drag.target && !canvasTarget && !drag.open }"
       :style="{ left: drag.point.x + 'px', top: drag.point.y + 'px' }"
     >
       {{ drag.copy ? 'Copy · ' : '' }}{{ drag.component ? drag.component + ' · ' : ''

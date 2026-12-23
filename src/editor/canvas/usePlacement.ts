@@ -57,7 +57,7 @@ interface FrameInsertion extends FrameTarget {
 
 export type ComponentFrame = ComponentSlot | FrameInsertion;
 
-type ComponentLayer = Pick<Layer, 'source' | 'name' | 'w' | 'h'>;
+type PlacedLayer = Pick<Layer, 'source' | 'image' | 'name' | 'w' | 'h'>;
 
 export interface CanvasPlacement {
     activeSlot: Ref<string>;
@@ -79,9 +79,13 @@ export interface CanvasPlacement {
         count?: number,
     ) => CanvasInsertion;
     createFrame: (name: string, width: number, height: number) => void;
-    addCentered: (kind: Kind, event?: DragEvent, initial?: Partial<Layer>) => boolean;
+    addCentered: (
+        kind: Kind,
+        event?: Pick<MouseEvent, 'clientX' | 'clientY'>,
+        initial?: Partial<Layer>,
+    ) => boolean;
     componentFrame: (id: string, point?: Point) => ComponentFrame | undefined;
-    addToFrame: (destination: ComponentFrame, initial: ComponentLayer) => void;
+    addToFrame: (destination: ComponentFrame, initial: PlacedLayer) => void;
 }
 
 export function usePlacement(
@@ -318,7 +322,25 @@ export function usePlacement(
         }
     }
 
-    function addCentered(kind: Kind, event?: DragEvent, initial: Partial<Layer> = {}): boolean {
+    // Keep a large picture inside the space of its frame.
+    function fitPicture(item: Pick<Layer, 'image' | 'w' | 'h'>, frame: Layer): void {
+        const { w, h } = rect(frame);
+        const flow = frame.kind === 'frame' && frame.layout !== 'free';
+        const [top, right, bottom, left] =
+            (flow && frame.insets) || Array<number>(4).fill(flow ? frame.padding : 0);
+        const ratio = Math.min((w - left - right) / item.w, (h - top - bottom) / item.h);
+
+        if (item.image && ratio > 0 && ratio < 1) {
+            item.w = Math.max(1, Math.round(item.w * ratio));
+            item.h = Math.max(1, Math.round(item.h * ratio));
+        }
+    }
+
+    function addCentered(
+        kind: Kind,
+        event?: Pick<MouseEvent, 'clientX' | 'clientY'>,
+        initial: Partial<Layer> = {},
+    ): boolean {
         let shifted = false;
         const area = stage.value!.getBoundingClientRect();
         const center = position(
@@ -339,6 +361,11 @@ export function usePlacement(
             const origin = positionOf(draft, target);
             const item = add(draft, kind, 0, 0, target);
             Object.assign(item, initial);
+
+            if (frame) {
+                fitPicture(item, frame);
+            }
+
             item.x = Math.round((! event && frame ? frame.w / 2 : center.x - origin.x) - item.w / 2);
             item.y = Math.round((! event && frame ? frame.h / 2 : center.y - origin.y) - item.h / 2);
 
@@ -452,7 +479,7 @@ export function usePlacement(
         };
     }
 
-    function addToFrame(componentFrame: ComponentFrame, initial: ComponentLayer): void {
+    function addToFrame(componentFrame: ComponentFrame, initial: PlacedLayer): void {
         const { id, box, x, y, before } = componentFrame;
 
         function offset(center: number, size: number, extent: number): number {
@@ -460,14 +487,11 @@ export function usePlacement(
         }
 
         change((draft) => {
-            const item = add(
-                draft,
-                'vue',
-                offset(x, initial.w, box.w),
-                offset(y, initial.h, box.h),
-                id,
-            );
+            const item = add(draft, initial.image ? 'image' : 'vue', 0, 0, id);
             Object.assign(item, initial);
+            fitPicture(item, node(draft, id)!);
+            item.x = offset(x, item.w, box.w);
+            item.y = offset(y, item.h, box.h);
 
             if (componentFrame.slotName) {
                 item.slotName = componentFrame.slotName;

@@ -32,6 +32,20 @@ Select a layer to edit its properties in the right sidebar. For example, an **Au
 
 Open **…** in the sidebar header for the selected component’s source, CSS, box model and inherited styles. When available, **Edit inline CSS** and **Edit Tailwind classes** let you choose how to write an edit. Close the details or select another layer to return to the usual controls.
 
+## Images
+
+Drag an image from your computer onto the canvas, paste it with **Cmd/Ctrl+V** or choose **Add image…** in the command menu (**Cmd/Ctrl+K**). The place of the pointer decides what happens:
+
+- On the open canvas, the image becomes a layer with its own size. In a frame, a large image becomes smaller until it fits.
+- On an image, the new picture replaces the old one. The size and the style stay the same.
+- In a page or component of your project, the image becomes an `<img>` at the marked place.
+
+The **Assets** tab shows the images you already have: the ones in your project, per folder, and the ones in your designs. Search for a name or a folder. Drag an image to its place, or click it to add it at the selection. **Replace** in the inspector opens the same list for the selected image. A page uses the file of its own project. On the canvas, a design keeps its own copy, so it also works without the project. Penbend leaves out hidden folders, build folders and the paths under `penbend.exclude` in `package.json`.
+
+Penbend accepts PNG, JPG, WebP, AVIF, GIF and SVG files up to 10 MB. It saves them in a `penbend-images` folder at the top of your design folder and adds a part of the file’s hash to the name, as in `beach-3f9a1c2e.png`. Move this folder with your designs when you move them to another place.
+
+Your project does not change until you apply. **Review** lists each new image next to the changed code, and applying copies the images to your project. They go to its public folder, or to `src/assets` if there is none. Choose another folder under **Save in** next to the new images. Penbend remembers it for the project. Code for an image outside the public folder uses a relative path in Vue and an import in React. If your project already has the same picture, the code uses that file. Penbend never overwrites an image that is already there. A downloaded patch has no image files, so save them from the list yourself.
+
 ## React projects
 
 Use a React Vite project with React 18 or 19 and React DOM installed. Penbend uses the project's JSX transform and runtime. It recognizes `.jsx` and `.tsx` files with a default export or a single named component export. Files in pages and views folders and the root `src/App` component appear as pages. For components, edit string, number and boolean props inferred from literal destructuring defaults, inline TypeScript props or local prop interfaces and type literals. MCP can also inspect and insert these entries.

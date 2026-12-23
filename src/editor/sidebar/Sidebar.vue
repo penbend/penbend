@@ -4,6 +4,7 @@ import { computed, useTemplateRef } from 'vue';
 import { updateMetric } from '../../core/metrics';
 import { empty } from '../../core/model';
 import { type Step } from '../../frameworks/shared/structure';
+import AssetList from '../assets/AssetList.vue';
 import { definitionsFor } from '../componentFocus';
 import { SegmentedControl, ToolButton } from '../controls';
 import Canvases from './_Canvases.vue';
@@ -20,6 +21,7 @@ const {
     canvas,
     templateEditing,
     projectFiles,
+    images,
     projectReview,
     componentEditing,
     text,
@@ -58,6 +60,7 @@ const { projectActions, reviewTheme } = projectReview;
 const { opening } = componentEditing;
 const { sidebarPage, editRow } = text;
 const { context: showContext } = commands;
+const tabs = ['Design', 'Components', ...(images.available ? ['Assets'] : []), 'Theme'];
 
 function changeMetric(name: string, event: Event): void {
     const input = event.target as HTMLInputElement;
@@ -163,7 +166,7 @@ defineExpose({ rename });
       </p>
       <SegmentedControl>
         <ToolButton
-          v-for="name in ['Design', 'Components', 'Theme']"
+          v-for="name in tabs"
           :key="name"
           :active="tab === name"
           @click="openTab(name)"
@@ -199,6 +202,14 @@ defineExpose({ rename });
         :insert-component="insertComponent"
         :insert-vue="insertVue"
         @library="library = true"
+      />
+      <AssetList
+        v-if="tab === 'Assets'"
+        :images="images"
+        drag
+        :disabled="busy || opening || library || !!modal"
+        @pick="images.place"
+        @computer="images.fromComputer"
       />
       <Theme
         v-if="tab === 'Theme'"

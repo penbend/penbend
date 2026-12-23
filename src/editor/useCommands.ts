@@ -16,6 +16,7 @@ import {
     FolderOpen,
     Group,
     Image,
+    ImagePlus,
     Layers,
     LockKeyhole,
     Maximize2,
@@ -75,6 +76,7 @@ import { localCatalog, renderVite } from './preview/vite';
 import type { SelectionTarget } from '../core/layerSelection';
 import type { Canvas } from './canvas/useCanvas';
 import type { MenuAction as Action } from './controls';
+import type { Images } from './useImages';
 
 interface Hooks {
     blocked: () => boolean;
@@ -94,6 +96,7 @@ interface Hooks {
     vue: () => void;
     toggleTheme: () => void;
     insert: (source: Instance, page: boolean) => void;
+    images: Images;
 }
 
 // Survive a canvas switch without serializing source drafts onto the OS clipboard.
@@ -205,6 +208,12 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
             currentCanvas.selection.value,
             currentCanvas.measure,
         );
+
+        // The last copy wins. An older image on the clipboard must not come back at the next paste.
+        const names = currentCanvas.selection.value.map(
+            (id) => node(currentCanvas.basePage.value, id)?.name,
+        );
+        void navigator.clipboard?.writeText(names.join('\n')).catch(() => {});
 
         if (cut) {
             currentCanvas.remove();
@@ -485,6 +494,10 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                     t('edit'),
                     ! clipboard.value,
                 );
+            }
+
+            if (hooks.images.available) {
+                add(t('addImage'), ImagePlus, () => hooks.images.choose(), undefined, t('edit'));
             }
 
             if (currentLayer && ! root) {
@@ -789,6 +802,13 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
         return list;
     });
 
+    function inField(target: EventTarget | null): boolean {
+        return (
+            target instanceof Element &&
+            !! target.closest('dialog,input,textarea,select,[contenteditable=true]')
+        );
+    }
+
     function keydown(event: KeyboardEvent): void {
         const command = event.metaKey || event.ctrlKey;
         const shifted =
@@ -801,10 +821,9 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
             menu.value ||
             blocked() ||
             (! command && ! shifted) ||
-            (event.target instanceof Element &&
-                (event.target.closest('dialog') ||
-                    ((event.code !== 'KeyK' || event.altKey) &&
-                        event.target.closest('input,textarea,select,[contenteditable=true]'))))
+            (event.code === 'KeyK' && ! event.altKey
+                ? event.target instanceof Element && event.target.closest('dialog')
+                : inField(event.target))
         ) {
             return;
         }
@@ -837,6 +856,15 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
             return;
         }
 
+        // The paste event has the images of the clipboard. A held key pastes only once.
+        if (key === '⌘V' && hooks.images.available) {
+            if (event.repeat) {
+                event.preventDefault();
+            }
+
+            return;
+        }
+
         const action = actions.value.find((action) =>
             key === '⌘⌥G'
                 ? action.key === '⇧F' && ! currentCanvas.childId.value
@@ -855,10 +883,30 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
         }
     }
 
-    onMounted(() => window.addEventListener('keydown', keydown, true));
+    function pasteEvent(event: ClipboardEvent): void {
+        if (menu.value || blocked() || inField(event.target)) {
+            return;
+        }
+
+        event.preventDefault();
+
+        if (! hooks.images.paste(event)) {
+            const action = actions.value.find((action) => action.key === '⌘V');
+
+            if (action && ! action.disabled) {
+                action.run();
+            }
+        }
+    }
+
+    onMounted(() => {
+        window.addEventListener('keydown', keydown, true);
+        window.addEventListener('paste', pasteEvent);
+    });
     onUnmounted(() => {
         disposed = true;
         window.removeEventListener('keydown', keydown, true);
+        window.removeEventListener('paste', pasteEvent);
     });
 
     return { menu, actions, palette, context, loading };

@@ -8,7 +8,7 @@ import { Splash } from '../controls';
 import { fileKey } from '../host';
 import { clearProject, selectedRoot, selectProject } from '../project';
 import FilePicker from './_FilePicker.vue';
-import { blank, type Info, localFile, type Opened, records, request } from './files';
+import { blank, images, type Info, localFile, type Opened, records, request } from './files';
 import Home from './Home.vue';
 
 const Editor = defineAsyncComponent({
@@ -64,6 +64,7 @@ provide(fileKey, {
     get error() {
         return host().error;
     },
+    images,
     leave: () => void host().leave(),
     retry: () => host().retry(),
     saveCopy: choose,

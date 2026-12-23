@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue';
 
+import ImagePicker from './assets/ImagePicker.vue';
 import Canvas from './canvas/Canvas.vue';
 import { CommandMenu, Splash } from './controls';
 import Inspector from './inspector/Inspector.vue';
@@ -27,6 +28,7 @@ const {
     canvas,
     templateEditing,
     projectFiles,
+    images,
     text,
     commands,
     light,
@@ -36,9 +38,14 @@ const {
 } = editor;
 const { drawing, hand, point, pan, left, tool, wheel } = canvas;
 const { drag, pointerDown } = templateEditing;
-const { drop } = projectFiles;
 const { doubleClick } = text;
 const { menu, actions, palette, context: showContext } = commands;
+
+function drop(event: DragEvent): void {
+    if (! images.drop(event)) {
+        projectFiles.drop(event);
+    }
+}
 </script>
 <template>
   <div
@@ -78,12 +85,14 @@ const { menu, actions, palette, context: showContext } = commands;
       @dblclick="doubleClick"
       @wheel.prevent="wheel"
       @drop.prevent="drop"
-      @dragover.prevent
+      @dragover.prevent="images.over"
+      @dragleave="images.leave"
     >
       <Canvas :editor="editor" />
     </main>
     <Inspector :editor="editor" />
     <Review :editor="editor" />
+    <ImagePicker :images="images" />
     <Transition
       leave-active-class="pointer-events-none transition-opacity duration-300"
       leave-to-class="opacity-0"

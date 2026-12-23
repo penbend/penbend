@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, inject, ref } from 'vue';
 
 import { legacyCardProps } from '../../core/legacyCard';
 import { children, frameTag, type Layer, type Page } from '../../core/model';
 import { styleFor, variables } from '../../frameworks/shared/export';
+import { fileKey } from '../host';
 import LiveView from '../preview/LiveView.vue';
 import { inlineWidths, slotPositions } from '../preview/session';
 import LegacyCard from './LegacyCard.vue';
@@ -50,6 +51,14 @@ const projected = computed(() => {
         ? { position: 'absolute' as const, left: box.x + 'px', top: box.y + 'px' }
         : { visibility: 'hidden' as const };
 });
+
+const images = inject(fileKey, null)?.images;
+const picture = computed(() => {
+    const { kind, image } = props.layer;
+
+    return kind === 'image' && image ? images?.url(image) : undefined;
+});
+const broken = ref<string>();
 
 function textKey(event: KeyboardEvent): void {
     if (event.isComposing) {
@@ -119,6 +128,18 @@ function textKey(event: KeyboardEvent): void {
       :source="layer.source"
       :colors="layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined"
     />
+    <img
+      v-if="picture && broken !== picture"
+      class="picture"
+      :src="picture"
+      alt=""
+      draggable="false"
+      @error="broken = picture"
+    >
+    <span
+      v-if="layer.kind === 'image' && layer.image && (!picture || broken === picture)"
+      class="missing-picture"
+    >{{ $t('imageMissing') }}</span>
     <LegacyCard
       v-if="layer.kind === 'card' && !layer.source"
       v-bind="legacyCardProps(layer)"

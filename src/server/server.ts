@@ -112,14 +112,24 @@ export async function launch({
         }
 
         try {
+            const { pathname, search, searchParams } = new URL(request.url!, url);
+
+            // Many people type this name. It is another origin, so continue at the only address.
+            if (
+                request.method === 'GET' &&
+                request.headers.host === url.replace(/.*:/, 'localhost:')
+            ) {
+                response.writeHead(302, { Location: url + pathname + search });
+
+                return response.end();
+            }
+
             if (
                 'http://' + request.headers.host !== url ||
                 (request.headers.origin && request.headers.origin !== url)
             ) {
                 return reply(403);
             }
-
-            const { pathname, searchParams } = new URL(request.url!, url);
 
             if (request.method === 'GET' && searchParams.has('penbend-frame')) {
                 response.removeHeader('X-Frame-Options');

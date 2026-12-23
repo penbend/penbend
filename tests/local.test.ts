@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -107,6 +108,32 @@ test('local HTTP host requires matching origin and a per-launch token', async (c
     assert.equal((await stale.json()).conflict, true);
     assert.equal((await fetch(host.url + '/Example.penbend')).status, 404);
     assert.equal((await fetch(host.url + '/vite-project')).status, 403);
+});
+
+test('localhost leads to the address of the editor, and other names stay closed', async (context) => {
+    const { launch } = await import('../src/server/server.ts');
+    const directory = await mkdtemp(join(tmpdir(), 'penbend-name-'));
+    await writeFile(join(directory, 'index.html'), 'token=__TOKEN__');
+    const host = await launch({ dir: directory, dist: directory, projects: [], port: 0 });
+    context.after(() => host.close());
+    const { port } = new URL(host.url);
+
+    function visit(name: string, method = 'GET', path = '/?file=a'): Promise<[number, string?]> {
+        return new Promise((done, fail) => {
+            const headers = { Host: name + ':' + port };
+            request({ host: '127.0.0.1', port, path, method, headers }, (response) => {
+                response.resume();
+                done([response.statusCode!, response.headers.location]);
+            })
+                .on('error', fail)
+                .end();
+        });
+    }
+
+    assert.deepEqual(await visit('localhost'), [302, host.url + '/?file=a']);
+    assert.deepEqual(await visit('localhost', 'GET', '//other.invalid'), [302, host.url + '/']);
+    assert.deepEqual(await visit('localhost', 'POST'), [403, undefined]);
+    assert.deepEqual(await visit('other.invalid'), [403, undefined]);
 });
 
 test('a preview frame has an origin of its own at each address', async (context) => {

@@ -60,6 +60,7 @@ The local server accepts connections only from your own computer. Do not put it 
 ## Documentation
 
 - [Using Penbend](docs/guide.md): files, projects, layers, React, fonts and the MCP server for agents
+- [Editing in detail](docs/editing.md): every way to select, draw, change a page, review and recover
 - [Previews](docs/previews.md): your app around a component, page addresses, sample data and conflicts
 - [Architecture](docs/architecture.md): source layout and embedding the editor
 - [Contributing](CONTRIBUTING.md): development, tests and coding standards

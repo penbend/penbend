@@ -1,6 +1,6 @@
 # Using Penbend
 
-Start with the [quick start](../README.md#quick-start). This guide describes files, projects, editing, fonts and agents in more detail.
+Start with the [quick start](../README.md#quick-start). This guide describes files, projects, editing, fonts and agents in more detail. For every action on the canvas and on a page, see [Editing in detail](editing.md).
 
 ## Save a design
 

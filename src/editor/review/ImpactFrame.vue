@@ -2,6 +2,7 @@
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import { chosenFonts, usePreviewFonts } from '../fonts/preview';
+import { vDocument } from '../preview/frame';
 import { type Field, readFields } from '../preview/session';
 
 import type { PropValue } from '../../core/model';
@@ -23,6 +24,7 @@ const props = defineProps<{
     colors?: Record<string, string>;
     slots?: Record<string, string>;
     values?: Record<string, PropValue>;
+    address?: string;
 }>();
 const emit = defineEmits<{
     fields: [Field[]];
@@ -184,11 +186,11 @@ onUnmounted(() => {
     >
       <iframe
         ref="frame"
+        v-document="{ html: doc, address: instance?.address ?? address }"
         :inert="camera?.hand"
         referrerpolicy="no-referrer"
         sandbox="allow-scripts"
         :title="label"
-        :srcdoc="doc"
         :style="{
           width: width + 'px',
           height: height + 'px',

@@ -19,6 +19,10 @@ export interface Preview {
     styleSources?: StyleSource[];
     dependencies?: string[];
     watched?: [string, string][];
+    // The file that starts the application around this component.
+    start?: string;
+    // The sample answers of the project, by the name of their request.
+    answers?: Record<string, unknown>;
     diagnostics?: { aliases: string[]; plugins: string[]; tailwind: boolean };
     theme?: Theme;
     writable?: boolean;

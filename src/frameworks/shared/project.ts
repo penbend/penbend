@@ -57,6 +57,23 @@ export async function textFile(root: string, path: string): Promise<string> {
     return (await checkedFile(root, path, holdsText)).file;
 }
 
+export const optionalLimit = 500_000;
+
+// A missing or unreadable file here must not prevent a preview.
+export async function optionalFile(root: string, path: string): Promise<string | undefined> {
+    const file = join(root, path);
+
+    try {
+        const info = await lstat(file);
+
+        if (info.isFile() && info.size <= optionalLimit && (await realpath(file)) === file) {
+            return await readFile(file, 'utf8');
+        }
+    } catch {
+        // Continue without the file.
+    }
+}
+
 // Never leave a half-written file in the project. A check can stop the change at the last moment.
 export async function replaceFile(
     file: string,

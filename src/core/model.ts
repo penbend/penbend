@@ -25,6 +25,8 @@ export interface Instance {
     vite?: string;
     stylesheet?: string;
     values: Record<string, PropValue>;
+    // The page that the application shows around this instance. The first page is '/'.
+    address?: string;
 }
 
 export interface Point {

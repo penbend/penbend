@@ -118,6 +118,8 @@ type ViteResult = Pick<
     | 'dependencies'
     | 'watched'
     | 'diagnostics'
+    | 'start'
+    | 'answers'
 > & { js: string; css: string; exportName?: string };
 
 function projectPath(source: Instance): string {
@@ -135,11 +137,12 @@ function previewDocument({ js, css }: Pick<ViteResult, 'js' | 'css'>, scope = ''
     }
 
     return sandboxDocument(
-        'window.addEventListener("error",event=>parent.postMessage({preview:true,error:event.message},"*"));',
+        // Only until the canvas code of the preview can report its own errors.
+        'window.addEventListener("error",event=>window.startCanvas||parent.postMessage({preview:true,error:event.message},"*"));',
         setup,
         'document.head.appendChild(document.createElement("style")).textContent=' +
             JSON.stringify(sandboxStyles(css)),
-        js,
+        { module: js },
     );
 }
 
@@ -206,6 +209,8 @@ function makePreview(
         dependencies: result.dependencies,
         watched: result.watched,
         diagnostics: result.diagnostics,
+        start: result.start,
+        answers: result.answers,
         source: result.exportName ? { ...source, exportName: result.exportName } : source,
         document: previewDocument(result),
         fontStyles: result.css,
@@ -338,10 +343,50 @@ export async function sourceRevisions(
     return revisions;
 }
 
+// A build leaves out the pages that an application loads later. Remember the pages that the
+// previews of each project opened, so the next builds have them.
+const projectPages = new Map<string, Set<string>>();
+
+function openedPages(source: Instance): string[] {
+    return Array.from(projectPages.get(source.vite!) ?? []);
+}
+
+// Views of one component open the same pages together.
+const openings = new Map<string, Promise<Preview>>();
+
+// Build a preview again with the pages that its application opened, and show it.
+export function openPages(preview: Preview, paths: string[]): Promise<Preview> {
+    const { source, isPage, version } = preview;
+    projectPages.set(source.vite!, new Set([...openedPages(source), ...paths]));
+    const key = JSON.stringify([source.path, version, openedPages(source)]);
+
+    async function open(): Promise<Preview> {
+        const next = await renderVite(source, isPage);
+
+        if (next.version !== version) {
+            throw new Error('The saved file changed. Refresh previews.');
+        }
+
+        activate(next);
+
+        return next;
+    }
+
+    if (! openings.has(key)) {
+        openings.set(
+            key,
+            open().finally(() => openings.delete(key)),
+        );
+    }
+
+    return openings.get(key)!;
+}
+
 export async function renderVite(source: Instance, isPage: boolean): Promise<Preview> {
     const result = await request<ViteResult & { writable: boolean }>('/vite-preview', {
         id: source.vite,
         path: projectPath(source),
+        pages: openedPages(source),
     });
 
     return makePreview(source, isPage, result, result.writable);
@@ -405,6 +450,7 @@ async function compileVariant(base: Preview, structure: Structure): Promise<Prev
         id: base.source.vite,
         path: projectPath(base.source),
         structure,
+        pages: openedPages(base.source),
     });
     const preview = makePreview(base.source, base.isPage, result, result.writable);
     rememberVariant(base, structure, preview);
@@ -662,6 +708,7 @@ export function sharedDocument(
             edits: layer.source!.nested ?? {},
             structure: layer.source!.structure,
         })),
+        pages: openedPages(source),
     };
     const key = JSON.stringify(input);
     const last = sharedBuilds.get(base);

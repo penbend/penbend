@@ -11,13 +11,11 @@ import { planReactImports } from '../react/imports.ts';
 import { inspectReact, reactComponent, selectable, usageFields } from '../react/inspect.ts';
 import { instrumentReact, markReactPropText } from '../react/instrument.ts';
 import { reactPreview } from '../react/preview.ts';
-import { reactSetup } from '../react/setup.ts';
 import { planImports } from '../vue/componentImports.ts';
 import { linkedDefinition, vueImports } from '../vue/componentSources.ts';
 import { instrumentEntry } from '../vue/instrument.ts';
 import { vuePreview } from '../vue/preview.ts';
 import { declaredProps } from '../vue/props.ts';
-import { vueSetup } from '../vue/setup.ts';
 import { type CompiledClasses, readClasses } from './compiledClasses.ts';
 import { frameFiles } from './creation.ts';
 import { type EntrySource, type NestedValues, patchEntry, targets } from './nested.ts';
@@ -39,7 +37,15 @@ import {
 import { readPropSchema } from './propSchema.ts';
 import { publicImages } from './publicAssets.ts';
 import { canPreview, holdsText } from './scan.ts';
-import { readStartupFile, startup } from './setup.ts';
+import {
+    answersPath,
+    captureStart,
+    leaveOutPages,
+    readAnswers,
+    type Start,
+    startCode,
+    startFile,
+} from './start.ts';
 import { createdComponents } from './structure.ts';
 import { patchDeclaration } from './styleSources.ts';
 import {
@@ -88,6 +94,10 @@ export interface CompiledPreview {
     css: string;
     colors: Record<string, string>;
     entry?: EntrySource;
+    // The file that starts the application around this component.
+    start?: string;
+    // The sample answers of the project, by the name of their request.
+    answers?: Record<string, unknown>;
     version?: string;
     // Edits in the other files that hold a text of this component.
     files?: FileEdit[];
@@ -285,9 +295,14 @@ export async function renderShared(
     path: string,
     structure?: Structure,
     shared: SharedProposal[] = [],
+    pages: string[] = [],
 ): Promise<CompiledPreview> {
     if (! Array.isArray(shared) || shared.length > 6) {
         throw new Error('Choose up to six shared component drafts.');
+    }
+
+    if (! Array.isArray(pages)) {
+        throw new Error('Invalid page list.');
     }
 
     const sources = new Map<string, string>();
@@ -321,15 +336,45 @@ export async function renderShared(
         structure ? { draft: structure } : undefined,
         undefined,
         sources.size ? sources : undefined,
+        pages,
     );
 }
 
-export async function buildPreview(
-    project: Project,
+type PreviewRequest = [
     path: string,
     proposal?: Proposal | { stylesheet: string } | { draft: Structure },
     observation?: { file: string; original: string; replacement: string },
     virtual?: Map<string, string>,
+    // Only a canvas names the pages of the application. Other builds have all of them.
+    pages?: string[],
+];
+
+export async function buildPreview(
+    project: Project,
+    ...request: PreviewRequest
+): Promise<CompiledPreview> {
+    const [, proposal] = request;
+    const known = project.setup || (proposal && 'sourceOnly' in proposal && proposal.sourceOnly);
+    const start = known ? undefined : await startFile(project.root);
+
+    try {
+        return await compilePreview(project, start, ...request);
+    } catch (error) {
+        if (! start || error instanceof SourceConflict) {
+            throw error;
+        }
+
+        // The start file can import something that a preview cannot have.
+        const problem = String((error as Error).message).slice(0, 250);
+
+        return compilePreview(project, { ...start, problem }, ...request);
+    }
+}
+
+async function compilePreview(
+    project: Project,
+    start: Start | undefined,
+    ...[path, proposal, observation, virtual, pages]: PreviewRequest
 ): Promise<CompiledPreview> {
     const { root, config, css } = project;
     const features = capabilities(path);
@@ -452,34 +497,27 @@ export async function buildPreview(
             'utf8',
         ),
     );
-    const preferences = await readFile(new URL('./preferences.js', import.meta.url), 'utf8');
-    const setupPath = join(root, 'src/__penbend_preview_setup__.js');
-
-    async function read(path: string): Promise<string | undefined> {
-        const source = await readStartupFile(root, path);
-
-        if (virtual && source !== undefined && ! virtual.has(join(root, path))) {
-            inputs.set(path, hash(source));
-        }
-
-        return source;
-    }
-
-    const main = project.setup ? undefined : await startup(read, react);
-    const unresolved = new Set<string>();
-    const setup = project.setup ? join(root, project.setup) : setupPath;
+    const browser = await readFile(new URL('./browser.js', import.meta.url), 'utf8');
+    const starter = start && (await readFile(new URL('./runProject.js', import.meta.url), 'utf8'));
     const previewEntry = adapter.entry({
         component,
         style,
-        boot,
+        boot: [starter, boot].join('\n'),
         path,
-        setup,
+        setup: project.setup && join(root, project.setup),
+        start: start && startCode(root, start),
         source: reactSource,
     });
     let original: EntrySource | undefined;
     let files: FileEdit[] = [];
     const texts: Record<string, string> = {};
-    const graph = previewGraph(project, component, !! virtual?.has(component), observation?.file);
+    const graph = previewGraph(
+        project,
+        component,
+        !! virtual?.has(component),
+        observation?.file,
+        start && join(root, start.path),
+    );
     const directChildren = new Set<string>();
     const reactChildren = new Map<string, Set<string>>();
     const canvasFields = new Map<string, ReturnType<typeof usageFields>>();
@@ -513,6 +551,8 @@ export async function buildPreview(
         logLevel: 'silent',
         publicDir: false,
         plugins: [
+            ...(start ? [captureStart(entry)] : []),
+            ...(start && pages ? [leaveOutPages(project, component, [start.path, ...pages])] : []),
             {
                 name: 'canvas-entry',
                 enforce: 'pre',
@@ -559,10 +599,6 @@ export async function buildPreview(
                         }
                     }
 
-                    if (main && id === setupPath) {
-                        return setupPath;
-                    }
-
                     if (id === entry) {
                         return entry;
                     }
@@ -577,7 +613,6 @@ export async function buildPreview(
                         ! virtual.has(id) &&
                         ! (stylesheet !== undefined && id === style) &&
                         id !== entry &&
-                        id !== setupPath &&
                         isAbsolute(id) &&
                         ! /[?#\0]/.test(id)
                     ) {
@@ -588,7 +623,7 @@ export async function buildPreview(
                         }
                     }
 
-                    if (id !== entry && id !== setupPath && isAbsolute(id) && ! /[?#\0]/.test(id)) {
+                    if (id !== entry && isAbsolute(id) && ! /[?#\0]/.test(id)) {
                         const local = sourcePath(project, id);
 
                         if (canPreview(local) && ! watched.has(local)) {
@@ -967,26 +1002,6 @@ export async function buildPreview(
                     return result.code;
                 },
                 async load(id): Promise<string | undefined> {
-                    if (main && id === setupPath) {
-                        // Infer only project-local wrappers. Package setup belongs in the preview hook.
-                        const local = async (source: string): Promise<boolean> => {
-                            const resolved = await this.resolve(source, setupPath);
-
-                            if (! resolved || ! isAbsolute(resolved.id)) {
-                                return false;
-                            }
-
-                            const file = relative(root, resolved.id);
-
-                            return canPreview(file) && ! /^src[/\\]main\.[jt]sx?$/.test(file);
-                        };
-
-                        const context = { main, read, local, unresolved };
-                        const code = react ? await reactSetup(context) : await vueSetup(context);
-
-                        return code ?? 'export default undefined';
-                    }
-
                     if (virtual?.has(id)) {
                         return virtual.get(id);
                     }
@@ -1026,8 +1041,7 @@ export async function buildPreview(
             sourcemap: false,
             lib: {
                 entry,
-                formats: ['iife'],
-                name: 'CanvasPreview',
+                formats: ['es'],
                 fileName: 'preview',
                 cssFileName: 'preview',
             },
@@ -1047,9 +1061,25 @@ export async function buildPreview(
     });
     const { script, sheet } = built ? previewBundle(built, entry) : { script: '', sheet: '' };
     const { colors, theme } = styles.analyze(sheet);
+    const answers = await readAnswers(root);
+
+    if (answers) {
+        watched.set(answersPath, await sourceDigest(project, answersPath));
+    }
 
     if (original) {
         watched.set(path, hash(original.source));
+    }
+
+    // Another component of the application must not refresh this preview.
+    if (start && ! graph.root) {
+        const own = new Set([path, start.path, ...graph.dependencies]);
+
+        for (const file of watched.keys()) {
+            if (capabilities(file) && ! own.has(file)) {
+                watched.delete(file);
+            }
+        }
     }
 
     return {
@@ -1062,11 +1092,9 @@ export async function buildPreview(
         relation: graph.relation,
         diagnostics,
         js:
-            preferences +
+            (answers ? 'window.$canvasAnswers=' + JSON.stringify(answers) + ';\n' : '') +
+            browser +
             '\n' +
-            (unresolved.size
-                ? 'window.$canvasMissing=' + JSON.stringify([...unresolved]) + ';\n'
-                : '') +
             (react
                 ? 'window.$canvasFields=' + JSON.stringify(Object.fromEntries(canvasFields)) + ';\n'
                 : '') +
@@ -1074,6 +1102,8 @@ export async function buildPreview(
         css: sheet,
         colors,
         entry: original,
+        ...(answers ? { answers } : {}),
+        ...((project.setup ?? start) ? { start: project.setup ?? start?.path } : {}),
         version: original && hash(original.source),
         ...(files.length ? { files } : {}),
     };

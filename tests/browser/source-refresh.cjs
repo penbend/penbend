@@ -88,7 +88,7 @@ async function workspace(t, framework, draft) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
     page.setDefaultTimeout(18000);
     const button = (name) => page.getByRole('button', { name, exact: true }).first();
-    const frame = (index) => page.locator('.world iframe').nth(index).contentFrame();
+    const frame = (index) => page.locator('.world iframe').nth(index).contentFrame().locator('#preview');
     const builds = [];
     page.on('request', (request) => {
         if (request.url().endsWith('/vite-preview')) {

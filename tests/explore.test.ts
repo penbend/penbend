@@ -58,6 +58,9 @@ test('comparison separates loaded source, live edits, stale edits, and disconnec
         $text: { Original: 'Edited' },
     });
     assert.deepEqual(resolveDraft(source, true).values, {});
+    source.address = '/users/7';
+    assert.equal(resolveDraft(source).address, '/users/7');
+    assert.equal(resolveDraft(source, true).address, '/users/7');
     assert.equal(resolveDraft(source, true).overrides, undefined);
     source.nested = { old: { $text: 'Stale' } };
     assert.throws(() => resolveDraft(source), /changed/);

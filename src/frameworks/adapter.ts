@@ -30,6 +30,7 @@ export interface PreviewAdapter {
         component: string;
         style?: string;
         setup?: string;
+        start?: string;
         boot: string;
         source: string;
     }): string;

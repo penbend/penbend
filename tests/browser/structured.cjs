@@ -237,7 +237,7 @@ async function workspace(t, react, review) {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
     page.setDefaultTimeout(16000);
-    const frame = (index) => page.locator('.world iframe').nth(index).contentFrame();
+    const frame = (index) => page.locator('.world iframe').nth(index).contentFrame().locator('#preview');
     const button = (name) => page.getByRole('button', { name, exact: true }).first();
     const select = () =>
         page.locator('.layer-tree').getByText(layer.name, { exact: true }).first().click();
@@ -774,7 +774,7 @@ for (const framework of ['Vue', 'React']) {
         await include.uncheck();
         await button('Apply 1 change to Message.' + (framework === 'Vue' ? 'vue' : 'tsx')).waitFor();
         await include.check();
-        await dialog.frameLocator('iframe').first().locator('main[style*="DM Sans"]').waitFor();
+        await dialog.frameLocator('iframe').first().locator('#preview').locator('main[style*="DM Sans"]').waitFor();
         await button('Apply 2 changes to 2 files').click();
         await button('Confirm update').click();
         await dialog.waitFor({ state: 'detached' });
@@ -834,7 +834,7 @@ for (const framework of ['Vue', 'React']) {
         await page.locator('aside.right header').getByRole('button', { name: /^Review \d+$/ }).click();
         const dialog = page.locator('dialog.project-changes');
         await dialog.locator('label.change').filter({ hasText: 'font-size' }).getByRole('checkbox').uncheck();
-        await dialog.frameLocator('iframe').locator('main[style*="12px"]:not([style*="22px"])').waitFor();
+        await dialog.frameLocator('iframe').locator('#preview').locator('main[style*="12px"]:not([style*="22px"])').waitFor();
         await dialog.getByRole('button', { name: /Apply \d+ change/ }).click();
         await button('Confirm update').click();
         await dialog.waitFor({ state: 'detached' });
@@ -1059,7 +1059,7 @@ for (const framework of ['Vue', 'React']) {
         const original = await card.boundingBox();
         await card.dblclick({ position: { x: 5, y: 5 } });
         await page.locator('.component-path').waitFor();
-        await preview.contentFrame().getByText(/short First Studio/).waitFor();
+        await preview.contentFrame().locator('#preview').getByText(/short First Studio/).waitFor();
         assert.equal(await preview.count(), 1);
         assert.equal(await preview.evaluate((element) => element.offsetWidth), 768);
         const focused = await page.locator('.world .site[data-site-name="div"]').boundingBox();
@@ -1109,7 +1109,7 @@ for (const framework of ['Vue', 'React']) {
         await frame(0).getByText(/Header Studio/).waitFor();
         await page.locator('aside.right header').getByRole('button', { name: /^Review \d+$/ }).click();
         const dialog = page.locator('dialog.project-changes');
-        await dialog.frameLocator('iframe').getByText(/Header Studio/).waitFor();
+        await dialog.frameLocator('iframe').locator('#preview').getByText(/Header Studio/).waitFor();
         assert.equal(await fs.readFile(source, 'utf8'), base);
         await shot('caller');
         await dialog.getByRole('button', { name: /Apply 1 change/ }).click();
@@ -1124,7 +1124,7 @@ for (const framework of ['Vue', 'React']) {
         const dialog = page.locator('dialog.project-changes');
         await page.locator('aside.right header').getByRole('button', { name: /^Review \d+$/ }).click();
         await dialog.getByRole('checkbox').first().uncheck();
-        await dialog.frameLocator('iframe').getByText(/short/).waitFor();
+        await dialog.frameLocator('iframe').locator('#preview').getByText(/short/).waitFor();
         const external = base.replace('First', 'New title');
         await fs.writeFile(source, external);
         await dialog.getByText(/Close this review and review the full draft/).waitFor();
@@ -1145,7 +1145,7 @@ for (const framework of ['Vue', 'React']) {
             async function chooseInsertion() {
                 await page.locator('aside.right header').getByRole('button', { name: /^Review \d+$/ }).click();
                 await dialog.getByRole('checkbox').first().uncheck();
-                const preview = dialog.frameLocator('iframe');
+                const preview = dialog.frameLocator('iframe').locator('#preview');
                 await preview.getByText(/short/).waitFor();
                 assert.deepEqual(await preview.locator('main p').allTextContents(), [
                     'First',

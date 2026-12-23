@@ -7,6 +7,8 @@ interface PreviewGraph {
     dependencies: Set<string>;
     inserted: Set<string>;
     relation: 'direct' | 'indirect' | 'dynamic' | 'none';
+    // The start file imports this component, which then holds all pages.
+    root: boolean;
     plugin: Plugin;
 }
 
@@ -15,11 +17,13 @@ export function previewGraph(
     component: string,
     generated: boolean,
     observed?: string,
+    start?: string,
 ): PreviewGraph {
     const graph: PreviewGraph = {
         dependencies: new Set(),
         inserted: new Set(),
         relation: 'none',
+        root: false,
         plugin: {
             name: 'penbend-preview-graph',
             enforce: 'pre',
@@ -27,6 +31,9 @@ export function previewGraph(
                 if (error) {
                     return;
                 }
+
+                graph.root =
+                    !! start && !! this.getModuleInfo(start)?.importedIds.includes(component);
 
                 // Walk from the page only. A preview provider may import unrelated components.
                 const visited = new Set<string>();

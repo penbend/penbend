@@ -5,7 +5,7 @@ export const reactPreview: PreviewAdapter = {
     capabilities: react,
     // The JSX transform must match the runtime bundled for the sandbox.
     mode: 'production',
-    entry({ component, style, setup, path, boot, source }): string {
+    entry({ component, style, setup, start, path, boot, source }): string {
         const exported = reactComponent(source);
 
         if (! exported) {
@@ -25,6 +25,8 @@ export const reactPreview: PreviewAdapter = {
                 (setup ? 'configurePreview' : 'undefined') +
                 ',' +
                 JSON.stringify(path) +
+                ',' +
+                start +
                 ')',
         ].join('\n');
     },

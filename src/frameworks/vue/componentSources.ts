@@ -1,14 +1,15 @@
 import { parse } from '@vue/compiler-sfc';
 
+import { type Binding, bindings, statements } from '../shared/bindings.ts';
 import {
     componentFile,
     linkedSource,
+    optionalFile,
     type Project,
     sourceLocation,
     sourcePath,
 } from '../shared/project.ts';
 import { canPreview } from '../shared/scan.ts';
-import { type Binding, bindings, readStartupFile, statements } from '../shared/setup.ts';
 
 import type { Statement } from '@babel/types';
 import type { TemplateChildNode } from '@vue/compiler-dom';
@@ -85,7 +86,7 @@ async function resolveVue(
         }
 
         const location = sourceLocation(project, path);
-        const source = await readStartupFile(location.root, location.path);
+        const source = await optionalFile(location.root, location.path);
         const next = source && exportedBinding(statements(source), binding.name);
 
         if (! next) {

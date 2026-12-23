@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { extname, join } from 'node:path';
 
 import { type SourceLink, viteProject } from '../frameworks/shared/project.ts';
+import { frame } from './frame.ts';
 import { createLibrary, limit, RevisionConflict } from './library.ts';
 import { command, createBuilder } from './projectCommand.ts';
 import { sourceStatus } from './sourceStatus.ts';
@@ -109,6 +110,13 @@ export async function launch({
             }
 
             const { pathname, searchParams } = new URL(request.url!, url);
+
+            if (request.method === 'GET' && searchParams.has('penbend-frame')) {
+                response.removeHeader('X-Frame-Options');
+                response.writeHead(200, frame.headers);
+
+                return response.end(frame.body);
+            }
 
             if (request.method === 'GET' && pathname === '/') {
                 response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

@@ -1,6 +1,6 @@
 // Bundled with the project's own React runtime. The instrumented JSX only
 // runs inside this frame and never changes the component files on disk.
-window.mountReact = function (Component, React, createRoot, fields, setup, path) {
+window.mountReact = function (Component, React, createRoot, fields, setup, path, start) {
     window.startCanvas(({ canvasRef, fail, committed, projected, projectedLayers }) => {
         const { createElement: h, cloneElement } = React
         const container = document.getElementById('preview')
@@ -11,6 +11,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
         const components = new Map()
         let current
         let configured
+        let contexts = new Map()
 
         function describe(name, definitions, values = {}) {
             return definitions.map((field) => {
@@ -84,6 +85,8 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
 
         window.useCanvasDraft = () => React.useContext(Draft)
         window.$canvasNode = (template, node, name, draft, key) => {
+            // The application out of sight has no draft.
+            if (!draft) return node
             const id = window.$canvasItem(template, key)
             const edits = draft.nested?.[template] ?? {}
             const props = {}
@@ -141,7 +144,81 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
         function Preview({ draft }) {
             React.useLayoutEffect(committed)
             const view = () => render(draft)
-            return h(Draft.Provider, { value: draft }, context.wrap ? context.wrap(view) : view())
+            const content = Array.from(contexts).reduce(
+                (child, [{ Provider }, value]) => h(Provider, { value }, child),
+                context.wrap ? context.wrap(view) : view(),
+            )
+            return h(Draft.Provider, { value: draft }, content)
+        }
+        // React has no public way to read the contexts of a running application. Without this
+        // private one, a component only misses the values around it. Without the component on
+        // the page, use the values of the whole application.
+        function contextsIn(container) {
+            const link = Object.keys(container).find((key) => key.startsWith('__reactContainer$'))
+            const kind = Symbol.for(refAsProp ? 'react.context' : 'react.provider')
+            const found = new Map()
+            let place
+            function add({ type, memoizedProps }) {
+                if (type?.$$typeof !== kind) return
+                const context = type._context ?? type
+                if (!found.has(context)) found.set(context, memoizedProps.value)
+            }
+            function visit(fiber) {
+                for (let next = fiber; next && !place; next = next.sibling) {
+                    if (next.type === Component || next.elementType === Component) place = next
+                    else {
+                        add(next)
+                        visit(next.child)
+                    }
+                }
+            }
+            visit(container[link]?.stateNode.current)
+            if (place) {
+                found.clear()
+                for (let parent = place.return; parent; parent = parent.return) add(parent)
+            }
+            return found
+        }
+        // A page that breaks without its data also removes the providers around it.
+        function withoutPages(node) {
+            if (!React.isValidElement(node)) return node
+            const { children } = node.props
+            return children ? cloneElement(node, undefined, React.Children.map(children, withoutPages)) : null
+        }
+        async function runApplication(show) {
+            const quiet = { onUncaughtError() {}, onCaughtError() {}, onRecoverableError() {} }
+            let application
+            const mounted = new Promise((resolve) => {
+                window.$canvasCreateRoot = (target) => {
+                    target.textContent = ''
+                    const own = createRoot(target, quiet)
+                    return {
+                        unmount: () => own.unmount(),
+                        render(tree) {
+                            application ??= { target, tree }
+                            own.render(tree)
+                            resolve(target)
+                        },
+                    }
+                }
+            })
+            await window.runProject(start, mounted)
+            if (!application) return
+            contexts = contextsIn(application.target)
+            if (!contexts.size) {
+                const target = document.createElement('div')
+                createRoot(target, quiet).render(withoutPages(application.tree))
+                await new Promise((resolve) => setTimeout(resolve, 25))
+                contexts = contextsIn(target)
+            }
+            // An answer from the server can change a value later.
+            new MutationObserver(() => {
+                const next = contextsIn(application.target)
+                if (!next.size || Array.from(next).every(([key, value]) => Object.is(contexts.get(key), value)))
+                    return
+                contexts = next
+                show()
+            }).observe(application.target, { attributes: true, childList: true, characterData: true, subtree: true })
         }
 
         return {
@@ -167,9 +244,11 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path)
             },
             update(data) {
                 current = data
-                const mount = () => root.render(h(Preview, { draft: data }))
-                if (!setup) return mount()
-                configured ??= Promise.resolve().then(() => setup(React, context))
+                const mount = () => root.render(h(Preview, { draft: current }))
+                if (!setup && !start) return mount()
+                configured ??= Promise.resolve().then(() =>
+                    setup ? setup(React, context) : runApplication(mount),
+                )
                 configured.then(mount).catch(fail)
             },
         }

@@ -191,6 +191,7 @@ async function apply(): Promise<void> {
         :doc="review[side]"
         :values="active.values"
         :slots="active.slots"
+        :address="active.address"
         :width="frameWidth"
         :actual-size="actualSize"
         :component-preview="!page"

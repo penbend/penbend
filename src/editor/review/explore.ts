@@ -19,6 +19,7 @@ interface DraftPreview {
     doc: string;
     values: Instance['values'];
     slots?: Instance['slots'];
+    address?: string;
     overrides?: ReturnType<typeof previewEdits>;
 }
 
@@ -76,8 +77,10 @@ export function resolveDraft(source: Instance, baseline = false): DraftPreview {
         throw new Error('Reconnect the preview or check the template draft on the canvas.');
     }
 
+    const page = source.address ? { address: source.address } : {};
+
     if (baseline) {
-        return { doc: preview.document, values: {}, overrides: undefined };
+        return { doc: preview.document, values: {}, overrides: undefined, ...page };
     }
 
     const edits = copy(source.nested ?? {});
@@ -95,6 +98,7 @@ export function resolveDraft(source: Instance, baseline = false): DraftPreview {
         values: copy(source.values),
         ...(source.slots ? { slots: copy(source.slots) } : {}),
         overrides: previewEdits(preview.entry, edits),
+        ...page,
     };
 }
 

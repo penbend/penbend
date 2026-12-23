@@ -1,6 +1,11 @@
-export function sandboxDocument(...scripts: string[]): string {
-    function script(source: string): string {
-        return '<script>' + source.replace(/<\/script/gi, '<\\/script') + '\n</script>';
+// A project bundle is a module, because a start file can wait at its top level.
+export function sandboxDocument(...scripts: (string | { module: string })[]): string {
+    function script(source: string | { module: string }): string {
+        const module = typeof source !== 'string';
+        // An HTML parser can read these characters in a text as the start or the end of a script.
+        const code = (module ? source.module : source).replace(/<(?=!--|\/?script)/gi, '\\x3C');
+
+        return `<script${module ? ' type="module"' : ''}>${code}\n</script>`;
     }
 
     return (

@@ -8,7 +8,10 @@ import { previewEdits } from '../../core/utilities';
 import { hexColor, Skeleton } from '../controls';
 import { chosenFonts, usePreviewFonts } from '../fonts/preview';
 import { inspectionFrames } from '../inspector/boxModel';
+import { vDocument } from './frame';
 import {
+    type Application,
+    applications,
     childViews,
     componentHeights,
     fields,
@@ -20,6 +23,7 @@ import {
     previews,
     readChildren,
     readFields,
+    readRequests,
     restoreFailures,
     restoring,
     schemaFields,
@@ -27,7 +31,7 @@ import {
     slotPositions,
 } from './session';
 import { componentPreview, filterDrafts, markers } from './useComponentPreview';
-import { buildVariant, sharedDocument } from './vite';
+import { buildVariant, openPages, sharedDocument } from './vite';
 
 import type { Instance, Layer } from '../../core/model';
 
@@ -48,7 +52,7 @@ const props = defineProps<{
 }>();
 const key = computed(() => keyFor(props.source));
 const emit = defineEmits<{ ready: []; error: [message: string] }>();
-const preview = computed(() => props.candidate ?? previewFor(props.source));
+const preview = computed(() => previewFor(props.source) ?? props.candidate);
 const controller = inject(componentPreview, null);
 const shared = controller?.active;
 const scope = computed(() => (shared?.value?.owner === props.layerId ? shared.value : undefined));
@@ -99,7 +103,7 @@ watch(
 );
 // A changed document loads out of sight behind the page on screen, and replaces
 // that page after it reports its layers.
-const documents = shallowRef<{ id: number; html: string }[]>([]);
+const documents = shallowRef<{ id: number; html: string; address?: string }[]>([]);
 // Which edits need a build is only known after these components are restored.
 const restoringDrafts = computed(() =>
     dependencies.value.some(({ source }) => source && restoring.has(keyFor(source))),
@@ -202,6 +206,7 @@ watch(error, (value) => {
     }
 });
 let timer = 0;
+let application: Application = { requests: [] };
 
 // Messages go to the newest document.
 function setFrame(element: unknown, index: number): void {
@@ -306,8 +311,44 @@ function receive(event: MessageEvent): void {
     updateFonts(event.data);
     clearTimeout(timer);
 
+    if (event.data.requests || event.data.problem) {
+        const requests = new Map(application.requests.map((item) => [item.name, item]));
+
+        for (const item of readRequests(event.data.requests)) {
+            requests.set(item.name, item);
+        }
+
+        application = {
+            requests: Array.from(requests.values()),
+            problem: event.data.problem
+                ? String(event.data.problem).slice(0, 250)
+                : application.problem,
+        };
+
+        // Before that, the inspector shows the previous document.
+        if (ready.value) {
+            applications.set(props.layerId, application);
+        }
+
+        return;
+    }
+
     if (typeof event.data.error === 'string') {
-        error.value = event.data.error.slice(0, 250);
+        const { problem } = application;
+        applications.set(props.layerId, application);
+        // An app that did not start is probably the cause, and the person can correct that.
+        error.value =
+            (problem ? t('applicationProblem', { problem }).replace(/\.?$/, '. ') : '') +
+            event.data.error.slice(0, 250);
+
+        return;
+    }
+
+    if (Array.isArray(event.data.pages)) {
+        const base = previews.get(key.value) ?? preview.value!;
+        openPages(base, event.data.pages).catch((currentError) => {
+            error.value = String(currentError);
+        });
 
         return;
     }
@@ -438,6 +479,7 @@ function receive(event: MessageEvent): void {
         schemaFields(readFields(event.data.fields), preview.value?.entry?.schema),
     );
     ready.value = true;
+    applications.set(props.layerId, application);
     emit('ready');
     send();
 
@@ -528,6 +570,7 @@ function forgetLayers(): void {
 window.addEventListener('message', receive);
 onUnmounted(() => {
     forgetLayers();
+    applications.delete(props.layerId);
     pendingViews.delete(props.layerId);
     window.removeEventListener('message', receive);
     clearTimeout(timer);
@@ -535,8 +578,8 @@ onUnmounted(() => {
 let id = 0;
 let shownEntry = preview.value?.entry;
 watch(
-    doc,
-    (html) => {
+    [doc, () => props.source.address],
+    ([html, address], previous) => {
         onScreen.value &&= !! html;
 
         // Layer IDs belong to one version of the source.
@@ -547,8 +590,10 @@ watch(
 
         shownEntry = preview.value?.entry;
         const current = onScreen.value ? documents.value.slice(0, 1) : [];
-        documents.value = html ? [...current, { id: id++, html }] : [];
+        documents.value = html ? [...current, { id: id++, html, address }] : [];
         ready.value = false;
+        // The same page sends the same requests again. Keep their rows in the inspector.
+        application = { requests: address === previous?.[1] ? application.requests : [] };
         error.value = '';
         clearTimeout(timer);
 
@@ -581,13 +626,13 @@ watch(
 </script>
 <template>
   <iframe
-    v-for="({ id: documentId, html }, i) in documents"
+    v-for="({ id: documentId, html, address }, i) in documents"
     :key="documentId"
     :ref="(el) => setFrame(el, i)"
+    v-document="{ html, address }"
     :class="{ incoming: i }"
     sandbox="allow-scripts"
     referrerpolicy="no-referrer"
-    :srcdoc="html"
     :style="{ backgroundColor: backdrop }"
     :title="source.path"
     tabindex="-1"

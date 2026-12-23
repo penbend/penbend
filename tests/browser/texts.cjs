@@ -95,7 +95,7 @@ for (const [framework, list] of Object.entries(cases)) {
             Object.assign(frame, { width: 900, height: 900, srcdoc: doc });
             frame.sandbox = 'allow-scripts';
             document.body.append(frame);
-        }, sandboxDocument(js));
+        }, sandboxDocument({ module: js }));
         await page.waitForFunction(() => window.messages.some(message => message.fields));
 
         const fields = [{ key: 'heading', kind: 'string', required: false }];

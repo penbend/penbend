@@ -37,7 +37,7 @@ test('connect a React project, edit an instance, save and reopen the preview', a
         await shot('connected');
         await button('Browse components').click();
         await button('Add Notice to canvas').click();
-        const card = page.frameLocator('iframe').first().locator('article').first();
+        const card = page.frameLocator('iframe').first().locator('#preview').locator('article').first();
         await card.getByText('Upcoming events').waitFor();
         assert.equal(await card.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(228, 223, 255)');
         const title = page.getByLabel('title', { exact: true });
@@ -53,12 +53,12 @@ test('connect a React project, edit an instance, save and reopen the preview', a
         await card.getByText('Design workshop').waitFor();
         await button('Components').first().click();
         await button('Add Overview to canvas').click();
-        await page.frameLocator('iframe').last().getByText('Type in motion').waitFor();
+        await page.frameLocator('iframe').last().locator('#preview').getByText('Type in motion').waitFor();
         assert.equal(await fs.readFile(component, 'utf8'), code);
         await page.goto(server.url);
         await page.reload();
         await button('Explore Atlas').click();
-        await page.frameLocator('iframe').first().getByText('Studio day').waitFor();
+        await page.frameLocator('iframe').first().locator('#preview').getByText('Studio day').waitFor();
     } catch (e) {
         console.log((await page.locator('body').innerText()).slice(0, 1300));
         await shot('react-failure');
@@ -122,7 +122,7 @@ async function editNestedTitle(t, { compiler }) {
         await page.goto(server.url);
         await button('Browse components').click();
         await button('Add Overview to canvas').click();
-        const card = page.frameLocator('iframe').first().locator('article').first();
+        const card = page.frameLocator('iframe').first().locator('#preview').locator('article').first();
         const text = card.getByText('Type in motion');
         await text.waitFor();
         const originalCard = await card.elementHandle();
@@ -139,11 +139,11 @@ async function editNestedTitle(t, { compiler }) {
         await page.keyboard.press('Control+Shift+z');
         await card.getByText('Design workshop').waitFor();
         assert.ok(await originalCard.evaluate(el => el.isConnected));
-        await page.frameLocator('iframe').first().getByText('Colour studies').waitFor();
+        await page.frameLocator('iframe').first().locator('#preview').getByText('Colour studies').waitFor();
         await shot('react-page');
         await page.locator('aside.right header').getByRole('button', { name: /^Review(?: \d+)?$/ }).click();
         const review = page.locator('.project-changes');
-        await review.frameLocator('iframe').first().getByText('Design workshop').waitFor();
+        await review.frameLocator('iframe').first().locator('#preview').getByText('Design workshop').waitFor();
         await shot('react-review');
         await button('Show patch').click();
         const patch = await review.locator('pre').innerText();
@@ -192,7 +192,7 @@ test('browser-only React folder import renders TSX children in a sandbox without
         await page.locator('input[webkitdirectory]').setInputFiles(project);
         await page.getByText('Studio/src/pages/Overview.jsx', { exact: true }).waitFor();
         await page.getByRole('button', { name: 'Run & insert' }).first().click();
-        const frame = page.frameLocator('iframe').first();
+        const frame = page.frameLocator('iframe').first().locator('#preview');
         await frame.getByText('Type in motion').waitFor();
         await frame.getByText('Reserve a seat ↗').waitFor();
     } catch (e) {

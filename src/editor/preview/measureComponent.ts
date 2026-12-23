@@ -1,3 +1,6 @@
+import { showDocument } from './frame';
+import { openPages } from './vite';
+
 import type { Preview } from './session';
 
 // Resolve size before committing the new layer, so Undo removes the entire drop.
@@ -16,7 +19,7 @@ export function measureComponent(
             'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;border:0;height:260px;width:' +
             width +
             'px';
-        const timer = window.setTimeout(() => finish(), 2500);
+        const timer = window.setTimeout(() => finish(), 5000);
 
         function finish(currentWidth?: number, height?: number, error?: string): void {
             clearTimeout(timer);
@@ -45,7 +48,12 @@ export function measureComponent(
                 return;
             }
 
-            if (typeof event.data.error === 'string') {
+            if (Array.isArray(event.data.pages)) {
+                openPages(preview, event.data.pages).then(
+                    ({ document }) => showDocument(frame, { html: document }),
+                    (error) => finish(undefined, undefined, String(error)),
+                );
+            } else if (typeof event.data.error === 'string') {
                 finish(undefined, undefined, event.data.error);
             } else if (event.data.measured) {
                 finish(event.data.w, event.data.h);
@@ -58,7 +66,7 @@ export function measureComponent(
         }
 
         window.addEventListener('message', receive);
-        frame.srcdoc = preview.document;
         document.body.append(frame);
+        showDocument(frame, { html: preview.document });
     });
 }

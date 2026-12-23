@@ -29,7 +29,6 @@ async function render(t, dir, file) {
     const { buildPreview, viteProject } = await import('../../src/frameworks/shared/vite.ts');
     const { sandboxDocument } = await import('../../src/editor/preview/document.ts');
     const { js } = await buildPreview(await viteProject(dir), 'src/' + file);
-    assert.doesNotMatch(js, /production startup/);
 
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
     t.after(() => browser.close());
@@ -40,59 +39,24 @@ async function render(t, dir, file) {
         frame.sandbox = 'allow-scripts';
         window.addEventListener('message', ({ data }) => {
             if (data.error) window.failure = data.error;
+            if (data.problem) window.problem = data.problem;
             if (data.fields) frame.contentWindow.postMessage({ action: 'props', values: {} }, '*');
             if (data.sites) window.mounted = data.sites;
         });
         frame.srcdoc = doc;
         document.body.append(frame);
-    }, sandboxDocument(js));
+    }, sandboxDocument({ module: js }));
     await page.waitForFunction(() => window.failure || window.mounted);
 
     return page;
 }
 
-test('Vue uses project wrappers and global components without executing startup or plugins', async t => {
-    const dir = await project(t, 'vue', {
-        'main.ts': `
-            import { createApp } from 'vue'
-            import App from './App.vue'
-            import Tag from '@/Tag.vue'
-            import plugin from './plugin'
-            const app = createApp(App).use(plugin)
-            app.component('ProjectTag', Tag)
-            throw Error('production startup')
-        `,
-        'plugin.ts': "throw Error('production plugin')",
-        'App.vue': `<script setup>import ColorProvider from './ColorProvider.vue'</script>
-            <template><ColorProvider><Page /></ColorProvider></template>`,
-        'ColorProvider.vue': `<script setup>
-            import { provide } from 'vue'
-            provide('mode', localStorage.getItem('theme') || 'light')
-        </script><template><slot /></template>`,
-        'Tag.vue': '<template><b>Tag</b></template>',
-        'Page.vue': `<script setup>
-            import { inject } from 'vue'
-            const mode = inject('mode')
-        </script><template><div><ProjectTag /> {{ mode }}</div></template>`,
-    });
-    const page = await render(t, dir, 'Page.vue');
-    assert.equal(await page.evaluate(() => window.failure), undefined);
-    await page.frameLocator('iframe').getByText('Tag light').waitFor();
-});
-
-test('React reconstructs root wrappers with aliases and isolated preferences before module evaluation', async t => {
+test('React uses the root wrappers with aliases and isolated preferences before module evaluation', async t => {
     const dir = await project(t, 'react', {
         'main.tsx': `
+            import { createRoot } from 'react-dom/client';
             import { PreferenceProvider } from '@/shell';
-            import { ExternalProvider } from 'example';
-            import App from './App';
-            createRoot(root).render(<ExternalProvider><PreferenceProvider><App /></PreferenceProvider></ExternalProvider>);
-            throw Error('production startup');
-        `,
-        'node_modules/example/package.json': '{"type":"module","exports":"./index.js"}',
-        'node_modules/example/index.js': `
-            throw Error('A package provider needs explicit setup');
-            export function ExternalProvider() {}
+            createRoot(document.getElementById('root')).render(<PreferenceProvider><p>App</p></PreferenceProvider>);
         `,
         'shell.tsx': `
             import { createContext } from 'react';
@@ -121,12 +85,11 @@ test('React reconstructs root wrappers with aliases and isolated preferences bef
     }), ['null', '', 'one', null]);
 });
 
-test('unsupported providers only add a hint to failures, and explicit setup replaces inference', async t => {
+test('a start file that cannot run gives its reason, and explicit setup replaces it', async t => {
     const dir = await project(t, 'react', {
         'main.tsx': `
-            import { AuthProvider } from './account';
             import { ThemeProvider } from './missing';
-            createRoot(root).render(<ThemeProvider><AuthProvider client={live}><App /></AuthProvider></ThemeProvider>);
+            createRoot(root).render(<ThemeProvider><App /></ThemeProvider>);
         `,
         'Page.tsx': "export default function Page() { throw Error('Missing account'); return <div/> }",
         'Card.tsx': "export default function Card() { return <div>OK</div> }",
@@ -134,7 +97,8 @@ test('unsupported providers only add a hint to failures, and explicit setup repl
     const card = await render(t, dir, 'Card.tsx');
     await card.frameLocator('iframe').getByText('OK').waitFor();
     const page = await render(t, dir, 'Page.tsx');
-    assert.match(await page.evaluate(() => window.failure), /Missing account.*AuthProvider.*penbend.preview.ts/);
+    assert.match(await page.evaluate(() => window.failure), /Missing account/);
+    assert.match(await page.evaluate(() => window.problem), /missing/);
     await fs.writeFile(join(dir, 'penbend.preview.js'), `
         export default function setup(React, context) {
             context.wrap = render => React.createElement("section", null, "Custom", render())

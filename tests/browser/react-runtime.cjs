@@ -51,7 +51,7 @@ test('React preview reports live text, nested props, styles and projected childr
         frame.sandbox = 'allow-scripts';
         frame.srcdoc = doc;
         document.body.append(frame);
-    }, sandboxDocument(js));
+    }, sandboxDocument({ module: js }));
     async function receive(key) {
         const handle = await page.waitForFunction(key =>
             window.messages.find(message => key in message || message.error), key);

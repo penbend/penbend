@@ -868,6 +868,7 @@ export default {
     v: '· v',
     commit: 'Commit',
     openingPenbend: 'Opening Penbend…',
+    applicationProblem: 'Your app did not start here: {problem}',
     password: 'Password',
     showPassword: 'Show password',
     hidePassword: 'Hide password',

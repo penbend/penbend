@@ -240,7 +240,13 @@ async function run(line: string): Promise<void> {
                     );
                     break;
                 case 'preview':
-                    result = await renderShared(project, target, structure, input.shared);
+                    result = await renderShared(
+                        project,
+                        target,
+                        structure,
+                        input.shared,
+                        input.pages,
+                    );
                     break;
                 default:
                     throw new Error('Unknown preview action.');

@@ -50,7 +50,7 @@ for (const [extension, source] of Object.entries(fixtures)) {
             frame.sandbox = 'allow-scripts';
             frame.srcdoc = doc;
             document.body.append(frame);
-        }, sandboxDocument(js));
+        }, sandboxDocument({ module: js }));
         await page.waitForFunction(() => window.messages.some(message => message.fields));
         const items = [{ id: 'a', name: 'Recent' }, { id: 'b', name: 'Starred' }];
         const send = options => page.evaluate(options => {

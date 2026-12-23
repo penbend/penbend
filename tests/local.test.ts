@@ -109,6 +109,29 @@ test('local HTTP host requires matching origin and a per-launch token', async (c
     assert.equal((await fetch(host.url + '/vite-project')).status, 403);
 });
 
+test('a preview frame has an origin of its own at each address', async (context) => {
+    const { launch } = await import('../src/server/server.ts');
+    const directory = await mkdtemp(join(tmpdir(), 'penbend-frame-'));
+    await writeFile(join(directory, 'index.html'), 'token=__TOKEN__');
+    const host = await launch({ dir: directory, dist: directory, projects: [], port: 0 });
+    context.after(() => host.close());
+
+    for (const path of ['/', '/users/7', '/local/open', '/index.html']) {
+        const response = await fetch(host.url + path + '?penbend-frame');
+        assert.equal(response.status, 200);
+        assert.equal(
+            response.headers.get('Content-Security-Policy'),
+            'sandbox allow-scripts; frame-ancestors \'self\'',
+        );
+        assert.equal(response.headers.get('X-Frame-Options'), null);
+        // The page must not give the token of the editor to a preview.
+        assert.doesNotMatch(await response.text(), /token=/);
+    }
+
+    const shell = await fetch(host.url);
+    assert.equal(shell.headers.get('X-Frame-Options'), 'DENY');
+});
+
 test('two source roots and a reviewed Vue edit stay independent', async (context) => {
     const { cp, rm } = await import('node:fs/promises');
     const { resolve } = await import('node:path');

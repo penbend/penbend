@@ -19,7 +19,7 @@ for (const framework of ['vue', 'react', 'shared']) {
     const boot = 'frameworks/' + framework + '/boot.js';
     cpSync('src/' + boot, join(stage, 'runtime', boot));
 }
-cpSync('src/frameworks/shared/preferences.js', join(stage, 'runtime/frameworks/shared/preferences.js'));
+for (const file of ['frameworks/shared/browser.js', 'frameworks/shared/runProject.js', 'server/frame.html']) cpSync('src/' + file, join(stage, 'runtime', file));
 cpSync('dist', join(stage, 'dist'), { recursive: true });
 const { name, license, engines, dependencies, devDependencies, exports } = JSON.parse(readFileSync('package.json', 'utf8'));
 for (const key of ['@babel/parser', '@babel/types', '@tailwindcss/oxide', '@tailwindcss/vite', '@vitejs/plugin-vue', '@vue/compiler-dom',

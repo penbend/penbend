@@ -277,6 +277,26 @@ const pauseKey = browserKey('previews.paused');
 export const restorePaused = ref(false);
 export const restoring = shallowReactive(new Set<string>());
 export const restoreFailures = shallowReactive(new Map<string, string>());
+
+// What the application around each layer reported.
+export interface Application {
+    // The reason that the application did not start.
+    problem?: string;
+    requests: { name: string; answered: boolean }[];
+}
+
+export const applications = shallowReactive(new Map<string, Application>());
+
+export function readRequests(items: unknown): Application['requests'] {
+    return (Array.isArray(items) ? items : [])
+        .slice(0, 60)
+        .flatMap((item) =>
+            typeof item?.name === 'string' && item.name.length <= 512
+                ? { name: item.name, answered: item.answered === true }
+                : [],
+        );
+}
+
 // Layers whose preview, with the edits of the design, is not on screen yet.
 export const pendingViews = shallowReactive(new Set<string>());
 

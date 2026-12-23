@@ -66,6 +66,11 @@ function changeContext(event: Event): void {
     void check(currentIndex);
 }
 
+// The page of the application that the chosen canvas layer shows.
+const address = computed(
+    () =>
+        choices.value.find((layer) => layer.id === contextIds.value[index.value])?.source?.address,
+);
 const empty = {};
 const values = ref<Record<number, Record<string, PropValue>>>({});
 const version = previews.get(keyFor(props.source))?.version;
@@ -338,6 +343,7 @@ onUnmounted(() => {
               :measurable="current.measurable"
               :overrides="current.overrides"
               :values="values[index] ?? empty"
+              :address="address"
               :colors="colors"
               @resize="camera.resize"
               @fields="fields = $event"
@@ -351,6 +357,7 @@ onUnmounted(() => {
               :measurable="current.measurable"
               :overrides="current.overrides"
               :values="values[index] ?? empty"
+              :address="address"
               :colors="colors"
             />
           </div>

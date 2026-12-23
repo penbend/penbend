@@ -4,13 +4,25 @@
 // same edit gestures. Only rendering and resolving live refs are framework-specific.
 window.startCanvas = function startCanvas(createRenderer) {
     const report = (message) => parent.postMessage({ preview: true, ...message }, '*')
-    const fail = (error) => {
-        const missing = window.$canvasMissing?.join(', ')
-        const hint = missing ? ' Check ' + missing.slice(0, 75) + ' in penbend.preview.ts.' : ''
-        report({ error: String(error?.message || error).slice(0, 250 - hint.length) + hint })
+    const empty = () => {
+        const { childElementCount, textContent } = document.getElementById('preview')
+        return !childElementCount && !textContent.trim()
     }
-    window.addEventListener('error', (e) => fail(e.message))
-    window.addEventListener('unhandledrejection', (e) => fail(e.reason))
+    const fail = (error) => {
+        const missing = window.$canvasUnanswered?.(error)
+        if (!missing) return report({ error: String(error?.message || error).slice(0, 250) })
+        setTimeout(() => {
+            if (empty()) report({ error: 'Add sample data for ' + missing.slice(0, 200) + '.' })
+        })
+    }
+    // Only an empty preview tells that the error is not from the application out of sight.
+    const failOutside = (error) => {
+        if (window.$canvasStartFailed) window.$canvasStartFailed(error)
+        else if (!window.runProject) fail(error)
+        else setTimeout(() => empty() && fail(error), 100)
+    }
+    window.addEventListener('error', (e) => failOutside(e.error ?? e.message))
+    window.addEventListener('unhandledrejection', (e) => failOutside(e.reason))
     try {
         const refs = new Map()
         // The same key follows a row through filtering and reordering.
@@ -23,6 +35,8 @@ window.startCanvas = function startCanvas(createRenderer) {
         // for it and the original text, which leads to its place in the code.
         const texts = new Map()
         window.$canvasText = (id, key, value, draft) => {
+            // The application out of sight has no draft.
+            if (draft === null) return value
             if (typeof value !== 'string' && typeof value !== 'number') return value
             const original = String(value).trim()
             if (!original) return value
@@ -273,7 +287,8 @@ window.startCanvas = function startCanvas(createRenderer) {
             const overridden = entries.filter(entry => entry.origin && !entry.fromParent && !winners.has(entry))
             for (const entry of rules) {
                 if (entry.selector && entry.origin) {
-                    entry.count = document.querySelectorAll(entry.selector).length
+                    entry.count = Array.from(document.querySelectorAll(entry.selector))
+                        .filter((element) => !element.closest('[data-canvas-hidden]')).length
                 }
             }
             // Resolved pixels cannot distinguish auto from a fixed length.

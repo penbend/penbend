@@ -1,0 +1,20 @@
+<!doctype html>
+<script>
+    // An application reads its page from the address. The host serves this file at each address
+    // with ?penbend-frame, and the editor then sends the preview, which keeps the address.
+    const address = new URL(location.href);
+    address.searchParams.delete('penbend-frame');
+    history.replaceState(null, '', address);
+    addEventListener(
+        'message',
+        ({ source, data }) => {
+            if (source === parent) {
+                document.open();
+                document.write(data);
+                document.close();
+            }
+        },
+        { once: true },
+    );
+    parent.postMessage('penbend-frame', '*');
+</script>

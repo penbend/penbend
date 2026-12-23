@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { blockedLayer, bounds, type Page } from '../core/model.ts';
 import { renderShared } from '../frameworks/shared/vite.ts';
+import { frame } from '../server/frame.ts';
 import { check, getLayer } from './canvas.ts';
 import { catalog, type Connection } from './project.ts';
 
@@ -85,6 +86,7 @@ export async function render(
                         path: string;
                         structure: Parameters<typeof renderShared>[2];
                         shared: Parameters<typeof renderShared>[3];
+                        pages: Parameters<typeof renderShared>[4];
                     };
                 };
                 abort(): Promise<void>;
@@ -94,6 +96,7 @@ export async function render(
                     path?: string;
                     body?: string;
                     contentType?: string;
+                    headers?: Record<string, string>;
                 }): Promise<void>;
             }) => {
                 const currentRequest = route.request();
@@ -105,6 +108,10 @@ export async function render(
                 }
 
                 try {
+                    if (url.searchParams.has('penbend-frame')) {
+                        return route.fulfill(frame);
+                    }
+
                     if (path === '/') {
                         return route.fulfill({ contentType: 'text/html', body: html });
                     }
@@ -141,6 +148,7 @@ export async function render(
                             input.path,
                             input.structure,
                             input.shared,
+                            input.pages,
                         );
 
                         return route.fulfill({ json: { ...preview, writable: false } });
@@ -177,7 +185,7 @@ export async function render(
             );
             element.querySelectorAll('.board-name').forEach((node) => node.remove());
         }, region);
-        const frame = tab.locator('body > .free-canvas');
+        const view = tab.locator('body > .free-canvas');
 
         if (instances.length) {
             const expected = instances.filter(
@@ -204,15 +212,15 @@ export async function render(
             await tab.waitForTimeout(300);
         }
 
-        function layer(id: string): ReturnType<typeof frame.locator> {
+        function layer(id: string): ReturnType<typeof view.locator> {
             getLayer(page, id);
             check(/^[\w-]+$/.test(id) && ! blockedLayer(page, id, true), 'Choose a visible layer.');
 
-            return frame.locator('[data-layer="' + id + '"]').first();
+            return view.locator('[data-layer="' + id + '"]').first();
         }
 
         if (currentInput.ids) {
-            const base = await frame.boundingBox();
+            const base = await view.boundingBox();
             const styles = [];
 
             for (const id of currentInput.ids) {
@@ -260,7 +268,7 @@ export async function render(
             return { styles, warnings: [...warnings] };
         }
 
-        const image = await (currentInput.id ? layer(currentInput.id) : frame).screenshot({
+        const image = await (currentInput.id ? layer(currentInput.id) : view).screenshot({
             type: 'png',
             animations: 'disabled',
         });

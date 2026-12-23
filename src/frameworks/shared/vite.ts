@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { chmod, lstat, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { lstat, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import postcss from 'postcss';
@@ -31,6 +31,7 @@ import {
     indexable,
     linkedSource,
     type Project,
+    replaceFile,
     sourceLocation,
     sourcePath,
     textFile,
@@ -1337,16 +1338,7 @@ async function reviewedWrite<T>(
     }
 
     const { code, result } = await prepare(before);
-    const staging = file + '.' + randomUUID() + '.tmp';
-
-    try {
-        await writeFile(staging, code, { flag: 'wx', mode: 0o600 });
-        await chmod(staging, (await lstat(file)).mode & 0o777);
-        await check();
-        await rename(staging, file);
-    } finally {
-        await rm(staging, { force: true });
-    }
+    await replaceFile(file, code, check);
 
     return result;
 }

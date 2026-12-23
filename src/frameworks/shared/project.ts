@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { chmod, lstat, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 
 import { isReact } from '../adapter.ts';
@@ -55,6 +55,25 @@ export async function fileAt(root: string, path: string): Promise<string> {
 // A script or language file that holds the text of a component.
 export async function textFile(root: string, path: string): Promise<string> {
     return (await checkedFile(root, path, holdsText)).file;
+}
+
+// Never leave a half-written file in the project. A check can stop the change at the last moment.
+export async function replaceFile(
+    file: string,
+    contents: string,
+    check?: () => Promise<unknown>,
+): Promise<void> {
+    const staging = file + '.' + randomUUID() + '.tmp';
+    const mode = (await lstat(file).catch(() => undefined))?.mode ?? 0o644;
+
+    try {
+        await writeFile(staging, contents, { flag: 'wx', mode: 0o600 });
+        await chmod(staging, mode & 0o777);
+        await check?.();
+        await rename(staging, file);
+    } finally {
+        await rm(staging, { force: true });
+    }
 }
 
 // Links are granted by the host connection. Never derive roots from imports or preview requests.

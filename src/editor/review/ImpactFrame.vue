@@ -26,7 +26,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
     fields: [Field[]];
-    ready: [boolean];
+    ready: [done: boolean, error: string];
     resize: [width: number, height: number, pageWidth: number, pageHeight: number];
 }>();
 const frame = ref<HTMLIFrameElement>();
@@ -120,7 +120,7 @@ function receive(event: MessageEvent): void {
     }
 }
 
-watch([count, error], () => emit('ready', count.value !== undefined && ! error.value));
+watch([count, error], () => emit('ready', count.value !== undefined || !! error.value, error.value));
 watch(() => props.values, send, { deep: true });
 onMounted(() => {
     window.addEventListener('message', receive);

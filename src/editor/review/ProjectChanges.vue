@@ -23,6 +23,7 @@ import ImpactFrame from './ImpactFrame.vue';
 import { rebaseOperations } from './operations';
 import { type PartialReview, reviewOperations } from './partialReview';
 import { rebaseDrafts, templateConflict } from './rebase';
+import { useReviewFrames } from './useReviewFrames';
 
 import type { Preview } from '../preview/session';
 import type { ReviewFrame } from './reviewFrame';
@@ -285,10 +286,15 @@ function newComponents(path: string): {
     return files.filter((file) => file.created && parent?.related.includes(file.path));
 }
 
-const ready = ref<Record<number, boolean>>({});
-const allReady = computed(() => result.value?.files.every((_, index) => ready.value[index]));
+const {
+    allReady,
+    waiting,
+    failed,
+    report,
+    reset: resetFrames,
+} = useReviewFrames(() => result.value?.files.map((file) => file.path));
 watch(width, () => {
-    ready.value = {};
+    resetFrames();
     confirming.value = false;
 });
 // Invalidate the previous patch immediately, but coalesce rapid checkbox changes.
@@ -302,7 +308,7 @@ watch(
         confirming.value = false;
         result.value = undefined;
         error.value = '';
-        ready.value = {};
+        resetFrames();
 
         if (stale.value || ! drafts.length || total.value > 6) {
             return;
@@ -736,7 +742,7 @@ function download(): void {
                 :instance="instances[i]"
                 :component-preview="!file.preview.isPage"
                 standalone
-                @ready="ready[i] = $event"
+                @ready="(done, problem) => report(i, done, problem)"
               />
             </div>
           </div>
@@ -824,14 +830,17 @@ function download(): void {
       <span role="status">{{ $t('recheckingThePreviewAndUpdatingTheSelectedFiles') }}</span>
     </footer>
     <footer v-if="! (confirming) && ! (applying)">
-      <span v-if="result && !allReady">{{ $t('waitingFor') }}
-        {{ result.files.filter((_, i) => !ready[i]).map((f) => f.path.split('/').at(-1)).join(', ') }}
-      </span>
+      <span v-if="result && !allReady">{{ $t('waitingFor') }} {{ waiting }}</span>
       <span
         v-if="allReady && blocked"
         class="error"
       >{{ blocked }}</span>
-      <span v-if="allReady && !blocked">
+      <span
+        v-if="allReady && !blocked && failed"
+        class="error"
+        role="status"
+      >{{ $t('previewsFailed', { files: failed }) }}</span>
+      <span v-if="allReady && !blocked && !failed">
         {{ result?.writable && result.files.some((f) => f.created)
           ? $t('applyingCreatesTheNewComponentsAndUpdatesThe')
           : canApply ? $t('onlyCheckedFilesWillChange') : $t('downloadAPatchWithoutWritingToTheProject') }}

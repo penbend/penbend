@@ -499,6 +499,7 @@ export default {
         'Update the existing page on disk and clear canvas undo history?',
     confirmInsertion: 'Confirm insertion',
     waitingFor: 'Waiting for',
+    previewsFailed: 'No preview for {files}. Check the code before you continue.',
     buildReview: 'Build & review',
     createAndInsert: 'Create and insert',
     retry: 'Retry',

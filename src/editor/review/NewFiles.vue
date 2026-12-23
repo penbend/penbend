@@ -12,6 +12,7 @@ import NewFilesPreview from './_NewFilesPreview.vue';
 import NewFilesToolbar from './_NewFilesToolbar.vue';
 import { type CreationContext, useCreationForm } from './useCreationForm';
 import { useCreationVersions } from './useCreationVersions';
+import { useReviewFrames } from './useReviewFrames';
 
 import type { Creation } from '../../core/creation';
 
@@ -110,7 +111,7 @@ const comparison = computed(() => {
 
 function compareSavedPage(): void {
     confirming.value = false;
-    ready.value = {};
+    resetFrames();
     savedPage.value = true;
 }
 
@@ -137,7 +138,7 @@ async function compare(): Promise<void> {
         }
 
         const plan = await planCreation(project, design);
-        ready.value = {};
+        resetFrames();
         comparing.value = { plan, name, design };
     } catch (error) {
         failure.value = String(error);
@@ -166,17 +167,22 @@ function useAlternative(): void {
     load(other.design);
     reviewed.value = other.design;
     plan.value = other.plan;
-    ready.value = {};
+    resetFrames();
     comparing.value = undefined;
 }
 
 const plan = shallowRef<Plan>();
 const active = ref(0);
 const width = ref(768);
-const ready = ref<Record<number, boolean>>({});
 const file = computed(() => plan.value?.files[active.value]);
 const count = computed(() => plan.value?.files.length ?? 0);
-const allReady = computed(() => plan.value?.files.every((_, index) => ready.value[index]));
+const {
+    allReady,
+    waiting,
+    failed,
+    report,
+    reset: resetFrames,
+} = useReviewFrames(() => plan.value?.files.map((created) => created.path));
 
 function close(): void {
     if (! busy.value) {
@@ -192,7 +198,7 @@ watch([active, plan], () => {
     savedPage.value = false;
 });
 watch(width, () => {
-    ready.value = {};
+    resetFrames();
 });
 
 async function review(): Promise<void> {
@@ -209,7 +215,7 @@ async function review(): Promise<void> {
         selectedOption.value = '';
         reviewed.value = spec;
         active.value = result.files.length - 1;
-        ready.value = {};
+        resetFrames();
         plan.value = result;
     } catch (error) {
         failure.value = String(error);
@@ -403,7 +409,7 @@ async function create(): Promise<void> {
         :plan="plan"
         :busy="busy"
         :comparison="!!comparison"
-        :all-ready="!!allReady"
+        :all-ready="allReady"
         @compare="compare"
         @compare-saved-page="compareSavedPage"
         @show-source="showSource"
@@ -414,7 +420,7 @@ async function create(): Promise<void> {
         :active="active"
         :files="plan.files"
         :comparison="comparison"
-        @ready="(index, loaded) => ready[index] = loaded"
+        @ready="report"
       />
       <p
         v-if="savedPage"
@@ -521,13 +527,12 @@ async function create(): Promise<void> {
         v-if="plan && !allReady && !busy"
         role="status"
         class="muted"
-      >{{ $t('waitingFor') }}
-        {{
-          plan.files
-            .filter((_, i) => !ready[i])
-            .map((f) => f.path.split('/').at(-1))
-            .join(', ')
-        }}</span>
+      >{{ $t('waitingFor') }} {{ waiting }}</span>
+      <span
+        v-if="plan && allReady && failed && !busy"
+        role="status"
+        class="problem"
+      >{{ $t('previewsFailed', { files: failed }) }}</span>
       <span
         v-if="busy"
         class="muted"

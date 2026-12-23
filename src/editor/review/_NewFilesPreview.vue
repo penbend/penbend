@@ -12,7 +12,7 @@ defineProps<{
 }>();
 const width = defineModel<number>('width', { required: true });
 const sourceView = defineModel<boolean>('sourceView', { required: true });
-const emit = defineEmits<{ ready: [index: number, loaded: boolean] }>();
+const emit = defineEmits<{ ready: [index: number, done: boolean, error: string] }>();
 const empty = {};
 </script>
 
@@ -57,7 +57,7 @@ const empty = {};
             :width="width"
             :values="empty"
             standalone
-            @ready="emit('ready', i, $event)"
+            @ready="(done, error) => emit('ready', i, done, error)"
           />
         </div>
       </div>

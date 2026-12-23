@@ -7,7 +7,7 @@ import { SelectControl, ToolButton } from '../controls';
 import { activate, keyFor, previews, restoring } from '../preview/session';
 import { type Catalog, localCatalog, renderVite } from '../preview/vite';
 
-import type { Instance } from '../../core/model';
+import type { Instance, Page } from '../../core/model';
 
 const { t } = useI18n();
 const props = defineProps<{
@@ -18,7 +18,7 @@ const props = defineProps<{
     focused: boolean;
 }>();
 const emit = defineEmits<{
-    place: [source: Instance, e?: PointerEvent];
+    place: [source: Instance, e?: PointerEvent, frame?: Page, addToCanvas?: () => void];
     insert: [source: Instance, page: boolean];
 }>();
 const pending = ref('');
@@ -142,6 +142,12 @@ async function add(source: Instance, page: boolean): Promise<void> {
         pending.value = '';
     }
 }
+
+function place(source: Instance, event?: PointerEvent): void {
+    const addToCanvas =
+        props.placement || props.focused ? undefined : () => void add(source, false);
+    emit('place', source, event, undefined, addToCanvas);
+}
 </script>
 <template>
   <div
@@ -208,7 +214,7 @@ async function add(source: Instance, page: boolean): Promise<void> {
       v-if="group.type === 'component'"
       class="muted px-2 mb-1"
     >
-      {{ placement || 'Drag onto a frame or page' }}
+      {{ placement || $t(focused ? 'dragComponentOntoPage' : 'clickOrDragComponent') }}
     </p>
     <div>
       <div
@@ -224,8 +230,8 @@ async function add(source: Instance, page: boolean): Promise<void> {
           class="component-grip"
           :tooltip="source.path"
           :disabled="busy || !!pending"
-          @pointerdown.prevent="emit('place', source, $event)"
-          @click="!$event.detail && emit('place', source)"
+          @pointerdown.prevent="place(source, $event)"
+          @click="!$event.detail && place(source)"
         >
           <Diamond class="pink" /><span class="truncate">{{ name }}</span><Plus
             v-if="placement"

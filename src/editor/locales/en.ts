@@ -544,6 +544,8 @@ export default {
     dragTheFrameOntoAPageToUse:
         'Drag the frame onto a page to use as a component. Hold Shift to move only.',
     dragOntoAPageToInsert: 'Drag onto a page to insert',
+    clickOrDragComponent: 'Click to add, or drag onto a frame or page',
+    dragComponentOntoPage: 'Drag onto a frame or page',
     editComponent: 'Edit component',
     componentActions: 'Component actions',
     viewSource: 'View source',

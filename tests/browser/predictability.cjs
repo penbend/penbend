@@ -46,6 +46,25 @@ test('common actions preserve the selection and match the rendered result', asyn
         return { page, button, row, field, nav, key };
     }
 
+    await t.test('a click on a component name adds it to the canvas or to the selected frame', async t => {
+        const { page, button } = await open(t);
+        const world = page.locator('.world');
+        const name = page.locator('.component-grip').filter({ hasText: /^Notice$/ });
+        await button('Browse components').or(button('Components')).first().click();
+        await name.click();
+        await world.locator('iframe').contentFrame().locator('nav').waitFor();
+        assert.equal(await world.locator('> [data-layer]:not(.board-name)').count(), 1);
+
+        await page.keyboard.press('ControlOrMeta+z');
+        await world.locator('iframe').waitFor({ state: 'detached' });
+        await page.getByText('Start with a frame').click();
+        await button('Components').click();
+        await name.click();
+        await world.locator('iframe').contentFrame().locator('nav').waitFor();
+        assert.equal(await world.locator('> [data-layer]:not(.board-name)').count(), 1);
+        assert.equal(await world.locator('[data-layer] [data-layer] iframe').count(), 1);
+    });
+
     await t.test('opening the palette does not arm Cut', async t => {
         const { page, key, row } = await open(t, true);
         await row('Notice').click();

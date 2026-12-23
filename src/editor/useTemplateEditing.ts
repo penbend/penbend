@@ -36,7 +36,12 @@ interface TemplateEditing {
     failure: Ref<string>;
     run: (step: Step | Step[], consumedFrame?: string) => Promise<void>;
     pointerDown: (event: PointerEvent) => void;
-    insertComponent: (component: Instance, event?: PointerEvent, frame?: Page) => void;
+    insertComponent: (
+        component: Instance,
+        event?: PointerEvent,
+        frame?: Page,
+        addToCanvas?: () => void,
+    ) => void;
     insertion: ComputedRef<{ site: Site; placement: 'inside' | 'after' } | undefined>;
 }
 
@@ -179,7 +184,12 @@ export function useTemplateEditing(
         }
     }
 
-    function insertComponent(component: Instance, event?: PointerEvent, frame?: Page): undefined {
+    function insertComponent(
+        component: Instance,
+        event?: PointerEvent,
+        frame?: Page,
+        addToCanvas?: () => void,
+    ): undefined {
         if (busy.value || ! component.vite) {
             return;
         }
@@ -260,6 +270,13 @@ export function useTemplateEditing(
                 source.value.path === component.path
             ) {
                 canvas.library.value = false;
+
+                if (addToCanvas) {
+                    addToCanvas();
+
+                    return;
+                }
+
                 toast(
                     source.value?.path === component.path
                         ? t('recursiveComponent')

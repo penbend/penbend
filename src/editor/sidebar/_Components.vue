@@ -6,8 +6,9 @@ import { previews } from '../preview/session';
 import { type Catalog, localCatalog } from '../preview/vite';
 import ProjectEntries from './ProjectEntries.vue';
 
-import type { Instance, Page } from '../../core/model';
+import type { Instance } from '../../core/model';
 import type { definitionsFor } from '../componentFocus';
+import type { useTemplateEditing } from '../useTemplateEditing';
 
 const componentFilter = defineModel<string>({ required: true });
 defineProps<{
@@ -17,7 +18,7 @@ defineProps<{
     busy: boolean;
     blocked: boolean;
     placement?: string;
-    insertComponent: (source: Instance, event?: PointerEvent, frame?: Page) => void;
+    insertComponent: ReturnType<typeof useTemplateEditing>['insertComponent'];
     insertVue: (source: Instance, isPage: boolean) => void;
 }>();
 const emit = defineEmits<{ library: [] }>();

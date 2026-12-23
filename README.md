@@ -29,7 +29,7 @@ npm start -- --project ~/Code/my-app --write
 ```
 
 1. Choose **Browse components** beside your project.
-2. Click **+** beside a page or a component to add it to the canvas.
+2. Click a page or a component to add it to the canvas.
 3. Double-click a text until you can type. Each double-click goes one layer deeper. Press Enter when you are done.
 4. Select a layer to change its spacing, layout, colors and other styles in the right sidebar.
 5. Choose **Review** to see the changed files. **Show patch** shows the exact difference.

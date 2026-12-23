@@ -110,6 +110,8 @@ const restoringDrafts = computed(() =>
 );
 const composing = computed(() => !! dependencies.value.length && ! composed.value);
 const composeFailed = ref(false);
+// The newest document does not have the last shared edits while the project still builds them.
+const outdated = ref(false);
 const doc = computed(() => {
     // The first page on screen already has the edits in its shared components.
     if (composing.value && ! composeFailed.value && ! documents.value.length) {
@@ -224,7 +226,12 @@ function showNewest(): void {
 function sendScope(): void {
     if (ready.value) {
         frame.value?.contentWindow?.postMessage(
-            { action: 'scope', scope: request.value, styles: drafts.value.styles },
+            {
+                action: 'scope',
+                // An older document cannot find the layers of the last edits, and would clear them.
+                scope: outdated.value ? undefined : request.value,
+                styles: drafts.value.styles,
+            },
             '*',
         );
     }
@@ -243,6 +250,16 @@ watch(
             sendScope();
         }
     },
+);
+// After an undo, the document on screen has the last edits again and does not load again.
+watch(
+    outdated,
+    (value) => {
+        if (! value && ! composeFailed.value) {
+            sendScope();
+        }
+    },
+    { flush: 'post' },
 );
 watch(scopedLayer, (current, _previous, cleanup) => {
     if (current) {
@@ -526,6 +543,7 @@ watch(
     ],
     ([base], _, cleanup) => {
         composeFailed.value = false;
+        outdated.value = !! base && !! dependencies.value.length;
 
         if (! base || ! dependencies.value.length) {
             composed.value = '';
@@ -545,11 +563,13 @@ watch(
             .then((document) => {
                 if (! stale) {
                     composed.value = document;
+                    outdated.value = false;
                 }
             })
             .catch(async (currentError) => {
                 if (! stale) {
                     composeFailed.value = true;
+                    outdated.value = false;
                     // The saved page loads first, because a new document clears the error.
                     await nextTick();
                     error.value = errorMessage(currentError);

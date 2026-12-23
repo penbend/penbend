@@ -284,6 +284,44 @@ test('a shared Tailwind preview keeps the inline gap and selection through cance
     assert.equal(await root.getAttribute('aria-current'), 'true');
 });
 
+for (const last of ['rounded-lg', 'rounded-4xl']) {
+    test('a shared Tailwind change to ' + last + ' keeps its tool open while the project builds', async t => {
+        const { page, frame, button } = await workspace(t, false, 'scope');
+        const rows = page.locator('.layer-tree button.item');
+        await rows.filter({ hasText: 'Info' }).last().dblclick();
+        await rows.filter({ hasText: 'button' }).first().click();
+        await button('Component actions').click();
+        await page.getByRole('menuitem', { name: 'Edit Tailwind classes' }).click();
+        const radius = page.getByLabel('Tailwind Radius', { exact: true });
+        await radius.waitFor();
+        const opened = await radius.elementHandle();
+
+        // The preview of the first change starts while the project still builds the second change.
+        const hold = async (url, matches = () => true) => {
+            const gate = Promise.withResolvers();
+            await page.route(url, async route => {
+                if (matches(route.request())) await gate.promise;
+                await route.fallback();
+            });
+            return gate.resolve;
+        };
+        const startPreview = await hold(/penbend-frame/);
+        await radius.selectOption('rounded-4xl');
+        await page.locator('.world iframe').nth(1).waitFor({ state: 'attached' });
+        const finishBuild = await hold(/vite/, request => request.method() === 'POST');
+        await radius.selectOption('rounded-lg');
+        startPreview();
+        await frame(0).locator('button.rounded-4xl').first().waitFor();
+        await page.waitForFunction(() => document.querySelectorAll('.world iframe').length === 1);
+        await radius.selectOption(last);
+        finishBuild();
+        await frame(0).locator('button.' + last).first().waitFor();
+        const size = last === 'rounded-lg' ? '8px' : '32px';
+        await page.locator('aside.right').getByText(size, { exact: true }).first().waitFor({ timeout: 5000 });
+        assert.equal(await opened.evaluate(element => element.isConnected), true);
+    });
+}
+
 for (const react of [false, true]) {
     test((react ? 'React' : 'Vue') + ' keeps the options in place while hovering previews one', async t => {
         const { page, frame } = await workspace(t, react, 'scope');

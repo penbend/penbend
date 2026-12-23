@@ -9,6 +9,6 @@ Run the development build on a trusted workstation. The editor binds to loopback
 
 ## Reporting a concern
 
-Use **Security → Report a vulnerability** on the repository when private reporting is available. Otherwise contact a maintainer privately through the channel that provided access. If you need contact details, request them without posting the vulnerability.
+Do not open a public issue for a security problem. Use **Security → Report a vulnerability** on the repository, or send an email to [security@temperate.works](mailto:security@temperate.works). Penbend is a product of Temperate B.V.
 
 Include the revision, operating system, connection type, expected behavior, observed impact and a minimal reproduction with invented data. Omit private code, personal files and credentials.

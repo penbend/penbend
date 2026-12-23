@@ -167,8 +167,131 @@
 .studio .right .view-tabs {
     margin: 0;
 }
-.studio .right :is(.structure, .utilities, .element-fields) {
+.studio .right :is(.structure, .utilities) {
     gap: 7px;
+}
+/* The settings of a page element are in one section. Their own sections use its full width. */
+.studio .right .element-fields {
+    margin: 0 -12px -10px;
+    gap: 0;
+    border-top: 1px solid var(--edge);
+}
+.studio .right .element-fields > section:last-of-type {
+    border-bottom: 0;
+}
+.studio .right .panel-section .row,
+.studio .right .paint-part {
+    gap: 6px;
+}
+.studio .right .panel-section .row > button.icon {
+    flex: none;
+    width: 24px;
+    padding: 0;
+}
+.studio .right .paint-part {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+.studio .right .pair {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    min-width: 0;
+}
+.studio .right .with-slider {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 82px;
+    align-items: center;
+    gap: 10px;
+}
+.studio .right .with-slider > input {
+    order: -1;
+}
+/* Fields for one value, such as the four lengths of a shadow. */
+.studio .right .joined {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    min-width: 0;
+}
+.studio .right .joined .field {
+    gap: 3px;
+    padding: 0 0 0 6px;
+    border-radius: 0;
+}
+.studio .right .joined .field:first-child {
+    border-radius: var(--tool-radius) 0 0 var(--tool-radius);
+}
+.studio .right .joined .field:last-child {
+    border-radius: 0 var(--tool-radius) var(--tool-radius) 0;
+}
+.studio .right .with-icon {
+    position: relative;
+    display: grid;
+}
+.studio .right .with-icon > svg {
+    position: absolute;
+    left: 7px;
+    align-self: center;
+    pointer-events: none;
+    color: var(--subtle-ui);
+}
+#editor .right .with-icon > select.control {
+    padding-left: 27px;
+}
+.studio .right .metric span svg {
+    display: block;
+    width: 13px;
+    height: 13px;
+}
+/* The size and its mode are one field. A fixed size only shows the arrow of the mode. */
+.studio .right .sized {
+    position: relative;
+    min-width: 0;
+}
+#editor .right .sized > select.control {
+    position: absolute;
+    inset: 1px 1px 1px auto;
+    height: auto;
+    width: 20px;
+    padding: 0;
+    color: transparent;
+    background-color: transparent;
+    background-position: right 6px center;
+    border: 0;
+}
+.studio .right .sized:has(> select) > .field {
+    padding-right: 20px;
+}
+#editor .right .sized.hugging > select.control {
+    width: auto;
+    max-width: 50%;
+    padding-right: 20px;
+    color: var(--subtle-ui);
+}
+.studio .right .sized.hugging > .field {
+    padding-right: 52px;
+}
+.studio .right .geometry {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 24px 24px;
+    gap: 6px;
+    align-items: center;
+}
+.studio .right .geometry > button {
+    padding: 0;
+}
+.studio .right .geometry > .sized:nth-child(3) {
+    grid-area: 2 / 1;
+}
+.studio .right .geometry > .sized:nth-child(4) {
+    grid-area: 2 / 2;
+}
+.studio .right .wide {
+    width: 100%;
+    background: var(--surface);
 }
 .studio .right .tools button,
 .studio .right .item.duplicate,

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 
 import { type ElementStyle } from '../../core/elementStyle';
+import { ratioOf } from '../../core/imageSize';
 import { layoutFields } from '../../core/layout';
 import { typeKeys } from '../../core/typography';
 import {
@@ -11,11 +12,12 @@ import {
     type Utility,
     utilityForCascade,
 } from '../../core/utilities';
-import { ColorField, SelectControl, ToolButton } from '../controls';
+import { ColorField, PanelSection, SelectControl, ToolButton } from '../controls';
 import DetailedStyles from './_DetailedStyles.vue';
-import ElementEffects from './_ElementEffects.vue';
 import StyleConflict from './_StyleConflict.vue';
+import Appearance from './Appearance.vue';
 import { designValues } from './designValues';
+import ImageSection from './ImageSection.vue';
 import InlineMetrics from './InlineMetrics.vue';
 import LayoutEditor from './LayoutEditor.vue';
 import {
@@ -30,6 +32,8 @@ import TypeControls from './TypeControls.vue';
 import UtilityEditor from './UtilityEditor.vue';
 
 import type { PropValue } from '../../core/model';
+import type { Picture } from '../../core/preview';
+import type { Styles } from './appearance';
 import type { BoxModel } from './boxModel';
 
 const props = defineProps<{
@@ -49,8 +53,12 @@ const props = defineProps<{
     classStyles?: string[];
     stylesheetProperties?: string[];
     importantProperties?: string[];
+    // An image has no text of its own, but it has a picture.
+    picture?: Picture;
+    replaceable?: boolean;
 }>();
 const emit = defineEmits<{
+    chooseImage: [];
     inline: [];
     state: [name: string];
     scope: [name: string];
@@ -124,10 +132,11 @@ const conflict = computed(() => {
         canOverride: plan.canOverride,
     };
 });
-const metricConflict = computed(
+// The part with this property shows the message.
+const placedConflict = computed(
     () =>
         conflict.value &&
-        /^(width|height|gap|row-gap|column-gap|margin-.+|padding-.+|border-radius|opacity)$/.test(
+        /^(?:width|height|gap|(?:row|column)-gap|visibility|opacity|filter|scale|aspect-ratio|(?:margin|padding|border|outline|box|mix|background|object)-.+)$/.test(
             conflict.value.property,
         ),
 );
@@ -244,17 +253,43 @@ const overrides = computed(() => {
     return changes;
 });
 
-const labels = {
-    color: 'Text color',
-    'background-color': 'Fill',
-};
-const colors = ['color', 'background-color'] as const;
 const typeValues = computed(() => Object.fromEntries(typeKeys.map((key) => [key, display(key)])));
 
 function finishInput(event: KeyboardEvent): void {
     if (event.target instanceof HTMLInputElement) {
         event.target.blur();
     }
+}
+
+const look = computed<Styles>(() => ({
+    ...props.styleValues,
+    ...Object.fromEntries(
+        Object.entries(visualValues.value).map(([key, value]) => [key, String(value)]),
+    ),
+    // The browser reports pixels for the sides, also for a value from a class.
+    'border-width': String(props.values['border-width'] ?? props.styleValues['border-width'] ?? ''),
+    'background-color': display('background-color'),
+}));
+
+const ratio = computed(() => {
+    const { width = '', height = '', 'aspect-ratio': kept = 'auto' } = props.styleValues;
+    const free = design.value?.source.height ?? props.values.height ?? 'auto';
+
+    if (kept !== 'auto') {
+        return ratioOf(kept.replace(/^auto /, ''));
+    }
+
+    return free === 'auto' ? parseFloat(width) / parseFloat(height) : undefined;
+});
+
+// A box with another ratio than the file cuts the picture. It never changes its form.
+function keepRatio(ratio?: string): void {
+    const cut = props.styleValues['object-fit'] === 'fill' ? { 'object-fit': 'cover' } : {};
+    applyStyles(
+        ratio
+            ? { 'aspect-ratio': ratio, height: 'auto', ...cut }
+            : { 'aspect-ratio': 'auto', height: props.styleValues.height },
+    );
 }
 
 function display(key: keyof ElementStyle): string {
@@ -354,7 +389,7 @@ function display(key: keyof ElementStyle): string {
     </ToolButton>
   </div>
   <StyleConflict
-    v-if="conflict && !metricConflict"
+    v-if="conflict && !placedConflict"
     v-bind="conflict"
     @apply="useInline"
     @dismiss="pending = undefined"
@@ -421,41 +456,81 @@ function display(key: keyof ElementStyle): string {
         @dismiss="pending = undefined"
       />
     </InlineMetrics>
-    <TypeControls
-      class="after-layout"
-      :design="design"
-      :values="typeValues"
-      :overrides="visualValues"
-      @edit="(key, value) => applyStyles({ [key]: value })"
-      @preview="(key, value) => applyStyles(value === undefined ? undefined : { [key]: value }, true)"
-      @reset="(keys) => applyStyles(Object.fromEntries(keys.map((k) => [k, undefined])))"
-    />
-    <div
-      v-for="key in colors"
-      :key="key"
-      class="prop"
+    <section v-if="!picture">
+      <TypeControls
+        :design="design"
+        :values="typeValues"
+        :overrides="visualValues"
+        @edit="(key, value) => applyStyles({ [key]: value })"
+        @preview="(key, value) => applyStyles(value === undefined ? undefined : { [key]: value }, true)"
+        @reset="(keys) => applyStyles(Object.fromEntries(keys.map((k) => [k, undefined])))"
+      />
+    </section>
+    <PanelSection
+      v-if="!picture"
+      :label="$t('textColor')"
+      :changed="'color' in visualValues"
+      @reset="applyStyles({ color: undefined })"
     >
-      {{ labels[key] }}
       <ColorField
         project
-        :label="labels[key]"
-        :value="display(key)"
-        :resolved="styleValues[key]"
+        :label="$t('textColor')"
+        :value="display('color')"
+        :resolved="styleValues.color"
         :tokens="tokens"
-        :reset="key in visualValues"
-        @edit="applyStyles({ [key]: $event })"
-        @preview="applyStyles($event === undefined ? undefined : { [key]: $event }, true)"
-        @reset="applyStyles({ [key]: undefined })"
+        @edit="applyStyles({ color: $event })"
+        @preview="applyStyles($event === undefined ? undefined : { color: $event }, true)"
+        @reset="applyStyles({ color: undefined })"
       />
-    </div>
-    <ElementEffects
-      v-if="!method"
-      :values="visualValues"
-      :style-values="styleValues"
+    </PanelSection>
+    <Appearance
+      project
+      rounded
+      :fill="$t(picture ? 'background' : 'fill')"
+      :values="look"
+      :changed="visualValues"
       :tokens="tokens"
+      :conflict="conflict?.property"
       @edit="applyStyles($event)"
       @preview="applyStyles($event, true)"
-    />
+    >
+      <template
+        v-if="picture"
+        #image
+      >
+        <ImageSection
+          :values="look"
+          :changed="values"
+          :name="picture.name"
+          :url="picture.url"
+          :natural="picture.natural"
+          :box="{ w: parseFloat(styleValues.width ?? '0'), h: parseFloat(styleValues.height ?? '0') }"
+          :ratio="ratio"
+          :alt="picture.alt"
+          :fixed-alt="picture.fixedAlt"
+          :replaceable="replaceable"
+          @edit="applyStyles($event)"
+          @preview="applyStyles($event, true)"
+          @alt="emit('edit', 'alt', $event)"
+          @choose="emit('chooseImage')"
+          @resize="applyStyles({ width: 'auto', height: 'auto', 'aspect-ratio': 'auto' })"
+          @ratio="keepRatio"
+        >
+          <StyleConflict
+            v-if="conflict && /^(object-|aspect-ratio)/.test(conflict.property)"
+            v-bind="conflict"
+            @apply="useInline"
+            @dismiss="pending = undefined"
+          />
+        </ImageSection>
+      </template>
+      <StyleConflict
+        v-if="conflict"
+        v-bind="conflict"
+        @apply="useInline"
+        @dismiss="pending = undefined"
+      />
+    </Appearance>
     <DetailedStyles
       v-if="method"
       :authored="authored"

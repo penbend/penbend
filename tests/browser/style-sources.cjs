@@ -78,7 +78,7 @@ for (const framework of ['vue', 'react']) {
             };
             assert.equal(await button('Inline CSS').count(), 0);
             assert.equal(await button('Tailwind').count(), 0);
-            const dimensions = page.locator('.inline-metrics .size-row select');
+            const dimensions = page.locator('.instance .sized select');
             const autoHeight = dimensions.nth(1).locator('option:checked').filter({ hasText: 'Auto' });
             await autoHeight.waitFor({ state: 'attached' });
             assert.equal(await dimensions.first().inputValue(), '320px');
@@ -103,13 +103,16 @@ for (const framework of ['vue', 'react']) {
             await page.frameLocator('.world iframe').first().locator('button[style*="border"]').waitFor();
             assert.equal(await target.evaluate(node => getComputedStyle(node).borderTopWidth), '1px');
             await button('Reset border').click();
-            await label('Shadow').selectOption({ label: 'Medium' });
+            await button('Add shadow').click();
+            await button('Shadow size').click();
+            await page.getByRole('menuitemradio', { name: 'Medium', exact: true }).click();
             await page.frameLocator('.world iframe').first().locator('button[style*="box-shadow"]').waitFor();
             await button('Reset shadow').click();
+            await button('Add filter').click();
             await label('Blur').fill('3');
             await label('Blur').press('Enter');
             await page.frameLocator('.world iframe').first().locator('button[style*="blur(3px)"]').waitFor();
-            await button('Reset blur').click();
+            await button('Reset filters').click();
             await page.locator('details.limits summary').click();
             await label('Min width').fill('128');
             // The preview reports a new size before the user finishes the value.
@@ -127,7 +130,7 @@ for (const framework of ['vue', 'react']) {
             await button('Close details').click();
             await dimensions.nth(1).selectOption('fit-content');
             await dimensions.nth(1).locator('option:checked').filter({ hasText: 'Hug' }).waitFor({ state: 'attached' });
-            await button('Reset height').click();
+            await button('Reset size').click();
             await autoHeight.waitFor({ state: 'attached' });
             await tool('Inherited styles');
             await page.locator('.rules').getByText(/line-height: 1.5/).first().waitFor();

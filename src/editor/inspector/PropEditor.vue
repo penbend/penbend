@@ -56,8 +56,11 @@ const props = defineProps<{
     scope?: string;
     shared?: boolean;
     responsive?: boolean;
+    // The host can put another picture in this image.
+    replaceable?: boolean;
 }>();
 const emit = defineEmits<{
+    chooseImage: [];
     resetSlot: [name: string];
     scope: [name: string];
     update: [source: Instance];
@@ -99,6 +102,14 @@ const styleTarget = computed(() => {
     }
 
     return target;
+});
+
+// The design can already have another text for the image.
+const picture = computed(() => {
+    const current = styleTarget.value?.element?.picture;
+    const alt = props.source.nested?.[templateId(styleTarget.value?.id ?? '')]?.alt;
+
+    return current && typeof alt === 'string' ? { ...current, alt } : current;
 });
 
 const { t } = useI18n();
@@ -680,6 +691,9 @@ function edit(field: Field, event: Event): void {
       :tokens="{ ...previews.get(key)?.colors, ...overrides }"
       :authored="entry?.elements.find((site) => site.id === templateId(styleTarget!.id))?.element?.style?.value"
       :state="previewState"
+      :picture="picture"
+      :replaceable="replaceable"
+      @choose-image="emit('chooseImage')"
       @inline="activeTool = 'editInline'"
       @state="previewState = $event"
       @scope="changeScope"

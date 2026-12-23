@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ToolButton from './ToolButton.vue';
 
-defineProps<{ active: number; disabled?: boolean[] }>();
+defineProps<{ active: number; disabled?: boolean[]; label?: string }>();
 defineEmits<{ place: [index: number] }>();
 const positions = [
     'Top left',
@@ -17,17 +17,17 @@ const positions = [
 </script>
 <template>
   <div
-    :aria-label="$t('flexAlignment')"
+    :aria-label="label ?? $t('flexAlignment')"
     class="points"
     role="group"
   >
     <ToolButton
-      v-for="(label, index) in positions"
-      :key="label"
-      :aria-label="$t('alignName', { name: label.toLowerCase() })"
+      v-for="(place, index) in positions"
+      :key="place"
+      :aria-label="$t('alignName', { name: place.toLowerCase() })"
       :aria-pressed="active === index"
       :disabled="disabled?.[index]"
-      :tooltip="label"
+      :tooltip="place"
       @click="$emit('place', index)"
     >
       <i />

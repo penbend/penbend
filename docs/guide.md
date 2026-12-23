@@ -32,6 +32,8 @@ Select a layer to edit its properties in the right sidebar. For example, an **Au
 
 Open **…** in the sidebar header for the selected component’s source, CSS, box model and inherited styles. When available, **Edit inline CSS** and **Edit Tailwind classes** let you choose how to write an edit. Close the details or select another layer to return to the usual controls.
 
+**Fill**, **Outline**, **Border**, **Shadow**, **Inner shadow** and **Filters** start as one line. Press **+** to add one. The eye hides it without losing its values, and **−** removes it. A fill is a color or a gradient. Your code never gets the values of a hidden part.
+
 ## Images
 
 Drag an image from your computer onto the canvas, paste it with **Cmd/Ctrl+V** or choose **Add image…** in the command menu (**Cmd/Ctrl+K**). The place of the pointer decides what happens:
@@ -41,6 +43,12 @@ Drag an image from your computer onto the canvas, paste it with **Cmd/Ctrl+V** o
 - In a page or component of your project, the image becomes an `<img>` at the marked place.
 
 The **Assets** tab shows the images you already have: the ones in your project, per folder, and the ones in your designs. Search for a name or a folder. Drag an image to its place, or click it to add it at the selection. **Replace** in the inspector opens the same list for the selected image. A page uses the file of its own project. On the canvas, a design keeps its own copy, so it also works without the project. Penbend leaves out hidden folders, build folders and the paths under `penbend.exclude` in `package.json`.
+
+Select an image to change it in the inspector. The options are the same on the canvas and in a page, and each one becomes normal CSS or HTML. The file itself does not change.
+
+- **Fit** and the nine points set which part of the picture shows, and **Ratio** keeps the form of the box. The button next to it goes back to the size of the file.
+- **Alt text** describes the image for people who cannot see it. Select **Decorative** for an image without a meaning.
+- **Background** is the color behind a transparent image or an image that does not fill its box.
 
 Penbend accepts PNG, JPG, WebP, AVIF, GIF and SVG files up to 10 MB. It saves them in a `penbend-images` folder at the top of your design folder and adds a part of the file’s hash to the name, as in `beach-3f9a1c2e.png`. Move this folder with your designs when you move them to another place.
 

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { fromChannels, fromHsv, hexColor, toChannels, toHsv } from '../src/core/color.ts';
 import { simpleStyle, styleEdit, validStyle } from '../src/core/elementStyle.ts';
 import { googleFonts, googleImport, googleUrl } from '../src/core/googleFonts.ts';
 import { add, atBreakpoint, empty } from '../src/core/model.ts';
 import { textStyle, typePatch } from '../src/core/typography.ts';
-import { hexColor, toHex, toHSV } from '../src/editor/controls/color.ts';
 import { sandboxStyles } from '../src/editor/preview/document.ts';
 import { exportReact } from '../src/frameworks/react/export.ts';
 import { styleFor } from '../src/frameworks/shared/export.ts';
@@ -100,10 +100,11 @@ test('picker accepts short hex and preserves channel values when converting to a
         '#aef681',
         '#ac55bf',
     ]) {
-        assert.equal(toHex(toHSV(style)), style);
+        const [red, green, blue, alpha] = toChannels(style);
+        assert.equal(fromChannels([...fromHsv(toHsv([red, green, blue])), alpha]), style);
     }
 
-    for (const currentStyle of ['#ffeeee00', 'var(--accent)', 'red', '#12', 'bad;']) {
+    for (const currentStyle of ['var(--accent)', 'red', '#12', 'bad;']) {
         assert.equal(hexColor(currentStyle), undefined);
     }
 });

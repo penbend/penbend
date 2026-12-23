@@ -112,6 +112,8 @@ export interface CommandMenuState {
     palette: () => void;
     context: (event: MouseEvent, target?: SelectionTarget) => void;
     loading: Ref<boolean>;
+    // Put the selected layers in a new flex frame.
+    wrap: () => void;
 }
 
 export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuState {
@@ -909,5 +911,5 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
         window.removeEventListener('paste', pasteEvent);
     });
 
-    return { menu, actions, palette, context, loading };
+    return { menu, actions, palette, context, loading, wrap: () => wrap('flex') };
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import ControlGroup from './ControlGroup.vue';
 import DecimalInput from './DecimalInput.vue';
@@ -20,7 +20,8 @@ const p = withDefaults(
         expression?: string;
         unit?: string;
         stops?: number[];
-        slider?: boolean;
+        // A slider can stop before the largest value of the field.
+        slider?: boolean | number;
         precision?: number;
         step?: number;
         pixelsPerStep?: number;
@@ -33,6 +34,7 @@ const p = withDefaults(
 );
 const emit = defineEmits<{ reset: []; preview: [value?: number]; edit: [value: number] }>();
 const { drag, onLabelClick } = useFieldDrag();
+const sliderMax = computed(() => (typeof p.slider === 'number' ? p.slider : p.max));
 const live = ref<number>();
 // A remeasurement in the iframe may arrive between a keystroke and blur.
 const typing = ref<string>();
@@ -104,7 +106,7 @@ function start(event: PointerEvent, slider = false): void {
 
         const delta = distance * p.step * (ev.shiftKey ? 10 : 1);
         const value = slider
-            ? p.min + ((p.max - p.min) * (ev.clientX - track.left)) / track.width
+            ? p.min + ((sliderMax.value - p.min) * (ev.clientX - track.left)) / track.width
             : initial + delta;
 
         // A numeric prop can be signed or fractional and has no pixel limits.
@@ -173,14 +175,11 @@ function start(event: PointerEvent, slider = false): void {
       />
     </slot>
     <small v-if="unit">{{ unit }}</small>
-    <template v-if="slider">
-      %
-    </template>
   </component>
   <InputControl
     v-if="slider"
     :aria-label="label + ' slider'"
-    :max="max"
+    :max="sliderMax"
     :min="min"
     :value="live ?? value"
     class="opacity-range"

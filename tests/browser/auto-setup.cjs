@@ -153,10 +153,10 @@ for (const framework of ['vue', 'react']) {
         const canvas = page.frameLocator('iframe').first();
         assert.deepEqual(await checkLogo(canvas), [44, '0px']);
         await page.getByText('Root styles', { exact: true }).waitFor();
-        const radius = page.getByLabel('Corner radius', { exact: true });
+        const radius = page.getByLabel('Radius', { exact: true });
         await radius.fill('16');
         await radius.blur();
-        await button('Reset border-radius').waitFor();
+        await button('Reset radius').waitFor();
         await button('Component actions').click();
         await page.getByRole('menuitem', {name:'Check impact'}).click();
         const impact = page.locator('.impact');
@@ -258,11 +258,11 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     assert.equal(Number(await label('Width').inputValue()), originalWidth);
     await label('Width').focus();
     await label('Width').blur();
-    assert.equal(await button('Reset width').count(), 0);
+    assert.equal(await button('Reset size').count(), 0);
     await label('Width').fill('240');
     await label('Width').press('Enter');
     await widthMode.locator('option:checked').filter({hasText: 'Fixed'}).waitFor({state: 'attached'});
-    await button('Reset width').click();
+    await button('Reset size').click();
     await percentage.waitFor({state: 'attached'});
     assert.equal(await nav.evaluate(el => parseFloat(getComputedStyle(el).width)), originalWidth);
 
@@ -393,7 +393,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     await tool('Inspect box model');
     await page.locator('.box-model .metrics').getByText('3px').waitFor();
     await page.locator('.layer-tree').getByText('div', {exact:true}).first().click();
-    await inspector.locator('.inline-metrics').waitFor();
+    await label('CSS width').waitFor();
     assert.equal(await inspector.locator('.box-model').count(), 0);
     await tool('Edit Tailwind classes');
     await inspector.getByText(/overrides gap-6/).waitFor();

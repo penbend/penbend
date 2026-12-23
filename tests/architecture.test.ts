@@ -73,7 +73,9 @@ test('documents and shared controls stay independent of host and editor state', 
     const forbidden = ['editor', 'server', 'mcp', 'cli', 'frameworks/vue', 'frameworks/react'];
 
     checkImports('core', (target) => forbidden.some((folder) => inside(target, folder)));
-    checkImports('editor/controls', (target) => ! inside(target, 'editor/controls'));
+    checkImports('editor/controls', (target) => {
+        return target !== 'core/color' && ! inside(target, 'editor/controls');
+    });
 });
 
 test('the editor can run without loading the local host or server', () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Check } from '@lucide/vue';
 import { type Component, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 
 import Popover from './Popover.vue';
@@ -6,7 +7,9 @@ import ToolButton from './ToolButton.vue';
 
 export interface DropdownItem {
     label: string;
-    icon: Component;
+    icon?: Component;
+    // One choice of a group. The menu shows a check mark at the current choice.
+    checked?: boolean;
     danger?: boolean;
     disabled?: boolean;
     separator?: boolean;
@@ -28,7 +31,7 @@ let last = false;
 
 function focusItem(key: string): void {
     const buttons = Array.from(
-        menu.value?.panel?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled') ?? [],
+        menu.value?.panel?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:enabled') ?? [],
     );
 
     if (! buttons.length) {
@@ -137,16 +140,17 @@ function select(item: DropdownItem): void {
           role="separator"
         />
         <ToolButton
+          :aria-checked="item.checked"
           :disabled="item.disabled"
+          :role="item.checked === undefined ? 'menuitem' : 'menuitemradio'"
           class="w-full justify-start focus-visible:bg-selected"
-          role="menuitem"
           tabindex="-1"
           variant="item"
           @click="select(item)"
         >
           <component
-            :is="item.icon"
-            :class="item.danger ? 'text-critical' : 'text-muted'"
+            :is="item.icon ?? Check"
+            :class="[item.danger ? 'text-critical' : 'text-muted', { invisible: item.checked === false }]"
           />
           <span :class="{ 'text-critical': item.danger }">{{ item.label }}</span>
           <span

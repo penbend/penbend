@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { Blocks, Check, Plus, RotateCcw, Unlink, X } from '@lucide/vue';
+import { Blocks, Check, Pipette, Plus, Unlink, X } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 
-import { hexColor, toHex, toHSV } from './color';
+import { fromChannels, hexColor, toChannels } from '../../core/color';
+import ColorPicker from './_ColorPicker.vue';
 import ColorSwatch from './ColorSwatch.vue';
 import ControlGroup from './ControlGroup.vue';
+import DecimalInput from './DecimalInput.vue';
 import { InputControl } from './inputs';
 import Popover from './Popover.vue';
 import ToolButton from './ToolButton.vue';
-import { useInspectorDrag } from './useInspectorDrag';
 
 const p = defineProps<{
     label: string;
@@ -18,7 +19,6 @@ const p = defineProps<{
     tokens: Record<string, string>;
     palette?: string[];
     project?: boolean;
-    reset?: boolean;
 }>();
 const emit = defineEmits<{
     edit: [value: string];
@@ -27,11 +27,17 @@ const emit = defineEmits<{
     create: [name: string, value: string];
 }>();
 
+// Not every browser can take a color from the screen.
+const eyeDropper = (
+    window as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }
+).EyeDropper;
 const anchor = ref<HTMLElement>();
 const open = ref(false);
+const tab = ref<'color' | 'tokens'>('color');
 const query = ref('');
 const adding = ref(false);
 const name = ref('');
+const temporary = ref('');
 const link = computed(() => /^var\((--[\w-]+)\)$/.exec(p.value)?.[1]);
 const color = computed(() => {
     if (link.value && p.resolved) {
@@ -40,11 +46,9 @@ const color = computed(() => {
 
     return hexColor(p.tokens[link.value ?? ''] ?? p.value) ?? hexColor(p.resolved ?? '');
 });
-const hsv = ref(toHSV(color.value ?? '#ffffff'));
-const temporary = ref('');
-const shown = computed(
-    () => temporary.value || color.value || (link.value && p.resolved) || p.value,
-);
+const live = computed(() => temporary.value || color.value);
+const shown = computed(() => live.value?.slice(0, 7) || (link.value && p.resolved) || p.value);
+const opacity = computed(() => (live.value ? Math.round(toChannels(live.value)[3] * 100) : 100));
 const tokens = computed(() =>
     Object.entries(p.tokens).filter(
         ([token, value]) =>
@@ -55,32 +59,30 @@ const tokens = computed(() =>
 const invalid = computed(
     () => ! /^([a-z][\w-]{0,80})$/i.test(name.value) || '--' + name.value in p.tokens,
 );
-const drag = useInspectorDrag();
-watch(color, (value) => {
-    if (! value || temporary.value || toHex(hsv.value) === value) {
-        return;
-    }
-
-    hsv.value = toHSV(value);
-});
 watch(open, (visible) => {
     if (! visible) {
-        emit('preview');
+        preview();
     }
 });
 
-function toggle(): void {
+function toggle(next: typeof tab.value): void {
     if (! open.value) {
         query.value = '';
         adding.value = false;
         name.value = '';
     }
 
-    open.value = ! open.value;
+    open.value = ! open.value || tab.value !== next;
+    tab.value = next;
+}
+
+function preview(value?: string): void {
+    temporary.value = value && hexColor(value) ? value : '';
+    emit('preview', value);
 }
 
 function pick(value: string): void {
-    emit('preview');
+    preview();
 
     if (value !== p.value) {
         emit('edit', value);
@@ -98,14 +100,29 @@ function restore(event: Event): void {
     input.blur();
 }
 
+function withOpacity(hex: string, percent: number): string {
+    const [red, green, blue] = toChannels(hex);
+
+    return fromChannels([red, green, blue, Math.max(0, Math.min(100, percent)) / 100]);
+}
+
+// A color without an opacity of its own keeps the opacity of the field.
+function read(text: string): string | undefined {
+    const hex = hexColor(text);
+
+    if (hex) {
+        return hex.length === 7 && opacity.value ? withOpacity(hex, opacity.value) : hex;
+    }
+
+    return p.project && (text === 'transparent' || /^var\(--[\w-]{1,120}\)$/.test(text))
+        ? text
+        : undefined;
+}
+
 function change(event: Event): void {
     const input = event.target as HTMLInputElement;
     const raw = input.value.trim();
-    const value =
-        hexColor(raw) ??
-        (p.project && (raw === 'transparent' || /^var\(--[\w-]{1,120}\)$/.test(raw))
-            ? raw
-            : undefined);
+    const value = read(raw);
 
     if (value) {
         pick(value);
@@ -113,43 +130,23 @@ function change(event: Event): void {
         emit('reset');
     }
 
-    input.value = value ?? shown.value;
+    input.value = value && hexColor(value) ? value.slice(0, 7) : (value ?? shown.value);
 }
 
-function start(event: PointerEvent, hue = false): void {
-    const area = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const before = { ...hsv.value };
+function changeOpacity(event: Event): void {
+    const text = (event.target as HTMLInputElement).value;
 
-    function clamp(value: number): number {
-        return Math.max(0, Math.min(1, value));
+    if (text && live.value) {
+        pick(withOpacity(live.value, Number(text)));
     }
+}
 
-    function move(ev: PointerEvent): void {
-        const x = clamp((ev.clientX - area.left) / area.width);
+async function takeColor(): Promise<void> {
+    const taken = await new eyeDropper!().open().catch(() => undefined);
 
-        if (hue) {
-            hsv.value.h = x * 360;
-        } else {
-            hsv.value.s = x;
-            hsv.value.v = 1 - clamp((ev.clientY - area.top) / area.height);
-        }
-
-        temporary.value = toHex(hsv.value);
-        emit('preview', temporary.value);
+    if (taken) {
+        pick(read(taken.sRGBHex)!);
     }
-
-    move(event);
-    drag(event, move, (abort) => {
-        const value = temporary.value;
-        emit('preview');
-        temporary.value = '';
-
-        if (abort) {
-            hsv.value = before;
-        } else if (value !== toHex(before)) {
-            emit('edit', value);
-        }
-    });
 }
 
 function create(): void {
@@ -157,7 +154,7 @@ function create(): void {
         return;
     }
 
-    emit('create', name.value, color.value);
+    emit('create', name.value, color.value.slice(0, 7));
     adding.value = false;
     name.value = '';
     query.value = '';
@@ -178,9 +175,9 @@ function create(): void {
         class="swatch"
         type="button"
         variant="icon"
-        @click="toggle"
+        @click="toggle('color')"
       >
-        <ColorSwatch :color="shown" />
+        <ColorSwatch :color="live ?? shown" />
       </ToolButton>
       <InputControl
         v-memo="[shown, inputLabel, label]"
@@ -196,10 +193,22 @@ function create(): void {
         v-if="link"
         :tooltip="link"
         class="linked"
-        @click="toggle"
+        @click="toggle('tokens')"
       >
         {{ link.slice(2) }}
       </ToolButton>
+      <label
+        v-if="!link && live"
+        class="percent"
+      ><DecimalInput
+        :aria-label="$t('opacityOf', { name: label.toLowerCase() })"
+        :max="100"
+        :min="0"
+        :value="opacity"
+        variant="bare"
+        @change="changeOpacity"
+        @keydown.enter="($event.target as HTMLInputElement).blur()"
+      />%</label>
     </ControlGroup>
     <ToolButton
       v-if="link && color"
@@ -213,19 +222,20 @@ function create(): void {
       v-if="! (link && color)"
       :tooltip="$t('chooseNameToken', { name: label.toLowerCase() })"
       variant="icon"
-      @click="toggle"
+      @click="toggle('tokens')"
     >
       <Blocks />
     </ToolButton>
-    <ToolButton
-      v-if="project"
-      :disabled="!reset"
-      :tooltip="$t('resetName', { name: label.toLowerCase() })"
-      variant="icon"
-      @click="emit('reset')"
-    >
-      <RotateCcw />
-    </ToolButton>
+    <slot>
+      <ToolButton
+        v-if="eyeDropper"
+        :tooltip="$t('takeColor')"
+        variant="icon"
+        @click="takeColor"
+      >
+        <Pipette />
+      </ToolButton>
+    </slot>
     <Popover
       v-model="open"
       :anchor="anchor"
@@ -236,7 +246,29 @@ function create(): void {
       data-keyboard-scope
     >
       <div class="row">
-        <strong class="grow">{{ label }}</strong>
+        <div class="picker-tabs grow">
+          <ToolButton
+            :active="tab === 'color'"
+            @click="tab = 'color'"
+          >
+            {{ $t('color') }}
+          </ToolButton>
+          <ToolButton
+            :active="tab === 'tokens'"
+            @click="tab = 'tokens'"
+          >
+            {{ $t('commandTokens') }}
+          </ToolButton>
+        </div>
+        <ToolButton
+          v-if="tab === 'tokens' && !project"
+          :disabled="!color"
+          :tooltip="$t('saveAsCanvasToken')"
+          variant="icon"
+          @click="adding = !adding"
+        >
+          <Plus />
+        </ToolButton>
         <ToolButton
           :tooltip="$t('closeNamePicker', { name: label.toLowerCase() })"
           variant="icon"
@@ -245,108 +277,82 @@ function create(): void {
           <X />
         </ToolButton>
       </div>
-      <div
-        :style="{ backgroundColor: 'hsl(' + hsv.h + ' 100% 50%)' }"
-        class="spectrum"
-        @pointerdown.left.prevent="start($event)"
-      >
-        <i :style="{ left: hsv.s * 100 + '%', top: (1 - hsv.v) * 100 + '%' }" />
-      </div>
-      <div
-        class="hue"
-        @pointerdown.left.prevent="start($event, true)"
-      >
-        <i :style="{ left: hsv.h / 3.6 + '%' }" />
-      </div>
-      <ControlGroup>
-        {{ $t('hex') }}<InputControl
-          v-memo="[shown, label]"
-          :aria-label="label + ' hex'"
-          :value="shown"
-          spellcheck="false"
-          variant="bare"
-          @change="change"
-          @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+      <template v-if="open && tab === 'color'">
+        <ColorPicker
+          :color="color ?? '#ffffff'"
+          :label="label"
+          @edit="pick"
+          @preview="preview"
         />
-      </ControlGroup>
-      <div
-        v-if="palette?.length"
-        :aria-label="$t('colorsOnThisCanvas')"
-        class="palette"
-      >
-        <ToolButton
-          v-for="c in palette"
-          :key="c"
-          :tooltip="$t('useName', { name: c })"
-          class="swatch"
-          variant="icon"
-          @click="pick(c)"
-          @pointerenter="emit('preview', c)"
-          @pointerleave="emit('preview')"
+        <div
+          v-if="palette?.length"
+          :aria-label="$t('colorsOnThisCanvas')"
+          class="palette"
         >
-          <ColorSwatch :color="c" />
-        </ToolButton>
-      </div>
-      <div class="token-head row">
-        <strong class="grow">{{ project ? 'Project' : 'Canvas' }} {{ $t('tokens') }}</strong>
-        <ToolButton
-          v-if="!project"
-          :disabled="!color"
-          :tooltip="$t('saveAsCanvasToken')"
-          variant="icon"
-          @click="adding = !adding"
+          <ToolButton
+            v-for="c in palette"
+            :key="c"
+            :tooltip="$t('useName', { name: c })"
+            class="swatch"
+            variant="icon"
+            @click="pick(c)"
+            @pointerenter="preview(c)"
+            @pointerleave="preview()"
+          >
+            <ColorSwatch :color="c" />
+          </ToolButton>
+        </div>
+      </template>
+      <template v-if="open && tab === 'tokens'">
+        <div
+          v-if="adding"
+          class="row"
         >
-          <Plus />
-        </ToolButton>
-      </div>
-      <div
-        v-if="adding"
-        class="row"
-      >
+          <InputControl
+            v-model.trim="name"
+            :aria-label="$t('newTokenName')"
+            :placeholder="$t('tokenName')"
+            maxlength="81"
+            @keydown.enter.prevent="create"
+          />
+          <ToolButton
+            :disabled="invalid"
+            :tooltip="$t('createAndLinkToken')"
+            variant="icon"
+            @click="create"
+          >
+            <Check />
+          </ToolButton>
+        </div>
         <InputControl
-          v-model.trim="name"
-          :aria-label="$t('newTokenName')"
-          :placeholder="$t('tokenName')"
-          maxlength="81"
-          @keydown.enter.prevent="create"
+          v-if="! (adding) && (Object.keys(p.tokens).length > 5)"
+          v-model.trim="query"
+          :aria-label="$t('searchColorTokens')"
+          :placeholder="$t('searchTokens')"
+          type="search"
         />
-        <ToolButton
-          :disabled="invalid"
-          :tooltip="$t('createAndLinkToken')"
-          variant="icon"
-          @click="create"
-        >
-          <Check />
-        </ToolButton>
-      </div>
-      <InputControl
-        v-if="! (adding) && (Object.keys(p.tokens).length > 5)"
-        v-model.trim="query"
-        :aria-label="$t('searchColorTokens')"
-        :placeholder="$t('searchTokens')"
-        type="search"
-      />
-      <div class="token-list">
-        <ToolButton
-          v-for="[token, hex] in tokens"
-          :key="token"
-          :aria-pressed="link === token"
-          :tooltip="token"
-          @click="chooseToken(token)"
-          @pointerenter="emit('preview', 'var(' + token + ')')"
-          @pointerleave="emit('preview')"
-        >
-          <ColorSwatch :color="hex" /><span class="truncate">{{
-            token.slice(2)
-          }}</span><small>{{ hex }}</small><Check v-if="link === token" />
-        </ToolButton>
-        <p
-          v-if="!tokens.length"
-          class="muted"
-        >
-          {{ query ? 'No matches' : 'No color tokens' }}
-        </p>
-      </div>
+        <div class="token-list">
+          <ToolButton
+            v-for="[token, hex] in tokens"
+            :key="token"
+            :aria-pressed="link === token"
+            :tooltip="token"
+            @click="chooseToken(token)"
+            @pointerenter="preview('var(' + token + ')')"
+            @pointerleave="preview()"
+          >
+            <ColorSwatch :color="hex" /><span class="truncate">{{
+              token.slice(2)
+            }}</span><small>{{ hex }}</small><Check v-if="link === token" />
+          </ToolButton>
+          <p
+            v-if="!tokens.length"
+            class="muted"
+          >
+            {{ $t(query ? 'noMatches' : 'noColorTokens') }}
+          </p>
+        </div>
+      </template>
     </Popover>
   </div>
 </template>
@@ -354,11 +360,12 @@ function create(): void {
 .paint {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 6px;
     min-width: 0;
 }
 .paint .paint-field {
     min-width: 0;
+    flex: 1;
     padding: 0 6px;
 }
 .paint-field input {
@@ -366,9 +373,20 @@ function create(): void {
     min-width: 0;
     flex: 1;
 }
+.percent {
+    display: flex;
+    align-items: center;
+    flex: none;
+}
+.paint .percent input {
+    width: 26px;
+    flex: none;
+    text-align: right;
+}
 .paint > button,
-.paint-picker .row button {
-    padding: 0 4px;
+.paint-picker .row button.icon {
+    width: 24px;
+    padding: 0;
     flex-shrink: 0;
 }
 .paint-field .linked {
@@ -387,68 +405,34 @@ function create(): void {
     min-height: 24px;
     min-width: 24px;
 }
-.paint .swatch {
-    flex: none;
-    background: repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 0/8px 8px;
-}
-.paint-picker {
-    width: 254px;
-}
 .paint-picker:popover-open {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
 }
-.spectrum,
-.hue {
-    position: relative;
-    touch-action: none;
-    cursor: crosshair;
+.paint-picker:not(:has(.picker)) {
+    width: 254px;
 }
-.spectrum {
-    height: 132px;
-    border-radius: 6px;
-    background-image:
-        linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+.picker-tabs {
+    display: flex;
+    gap: 2px;
 }
-.hue {
-    height: 12px;
-    border-radius: 12px;
-    background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
-    margin: 2px 0;
+.picker-tabs button {
+    color: var(--subtle-ui);
 }
-.paint-picker .spectrum i,
-.paint-picker .hue i {
-    position: absolute;
-    width: 13px;
-    height: 13px;
-    border: 2px solid white;
-    border-radius: 50%;
-    box-shadow:
-        0 1px 3px #0008,
-        inset 0 0 1px #0008;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
-}
-.paint-picker .hue i {
-    top: 50%;
-    border-radius: 3px;
-    height: 16px;
-    width: 7px;
+.picker-tabs button[aria-pressed='true'] {
+    color: var(--ink-ui);
+    background: var(--active);
 }
 .palette {
     display: flex;
     gap: 7px;
     flex-wrap: wrap;
 }
-.token-head {
-    border-top: 1px solid var(--divider);
-    padding-top: 8px;
-}
 .token-list {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    max-height: 145px;
+    max-height: 220px;
     overflow: auto;
     scrollbar-width: thin;
 }

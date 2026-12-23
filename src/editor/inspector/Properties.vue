@@ -1,17 +1,10 @@
 <script setup lang="ts">
-import {
-    ArrowDown,
-    ArrowUp,
-    Copy,
-    Link2,
-    Minus,
-    Plus,
-    RotateCcw,
-    Trash2,
-    Unlink,
-} from '@lucide/vue';
-import { computed, useTemplateRef } from 'vue';
+import { ArrowDown, ArrowUp, Copy, ImagePlus, Link2, RotateCcw, Trash2, Unlink } from '@lucide/vue';
+import { computed, inject, useTemplateRef } from 'vue';
+import { useI18n } from 'vue-i18n';
 
+import { ratioOf } from '../../core/imageSize';
+import { layerPatch, layerStyle } from '../../core/layerStyle';
 import { alignmentPoints } from '../../core/layout';
 import {
     type Breakpoint,
@@ -42,19 +35,27 @@ import {
     MetricField,
     SegmentedControl,
     SelectControl,
+    shortcut,
     TextareaControl,
     ToolButton,
 } from '../controls';
+import { fileKey } from '../host';
 import { componentHeights, inlineWidths } from '../preview/session';
+import { localCatalog } from '../preview/vite';
 import { vOptionPreview } from '../review/optionPreview';
 import AppSection from './_AppSection.vue';
+import FlipButtons from './_FlipButtons.vue';
+import Appearance from './Appearance.vue';
 import EdgeFields from './EdgeFields.vue';
+import ImageSection from './ImageSection.vue';
 import MetricLinks from './MetricLinks.vue';
 import PropEditor from './PropEditor.vue';
 import TypeControls from './TypeControls.vue';
 
 import type { MetricKey } from '../../core/metrics';
+import type { StyleChanges } from './styleEdits';
 
+const { t } = useI18n();
 const p = defineProps<{
     page: Page;
     layer: Layer;
@@ -66,8 +67,10 @@ const emit = defineEmits<{
     bindMetric: [key: MetricKey, name: string, value?: number];
     patch: [value: Partial<Layer>];
     preview: [value?: Partial<Layer>];
-    createToken: [key: 'fill' | 'border', name: string, value: string];
+    createToken: [name: string, value: string, style: Partial<Layer>];
+    wrap: [];
     browse: [];
+    chooseImage: [];
     scope: [key: Breakpoint | 'base'];
     resetSlot: [name: string];
     resetScope: [key?: (typeof layoutKeys)[number]];
@@ -76,6 +79,18 @@ const emit = defineEmits<{
     order: [step: -1 | 1];
     parent: [id: string | null];
 }>();
+const images = inject(fileKey, null)?.images;
+const styles = computed(() => layerStyle(p.layer));
+const own = computed(() => ! p.layer.source && p.layer.kind !== 'card');
+const fillName = computed(() => {
+    const { kind, source, image } = p.layer;
+
+    if (source || kind === 'text' || kind === 'card' || (kind === 'image' && ! image)) {
+        return undefined;
+    }
+
+    return t(kind === 'image' ? 'background' : 'fill');
+});
 const localOverrides = computed(() => {
     const overrides = p.breakpoint === 'base' ? undefined : p.layer.responsive?.[p.breakpoint];
 
@@ -215,6 +230,30 @@ function dimension(key: 'w' | 'h'): number {
     return Math.round((p.rendered?.[key] ?? p.layer[key]) * 100) / 100;
 }
 
+const modes = { w: 'widthMode', h: 'heightMode' } as const;
+const hasModes = computed(() => {
+    const { kind, id } = p.layer;
+
+    return (
+        kind === 'frame' ||
+        auto.value ||
+        text.value ||
+        inlineWidths.has(id) ||
+        componentHeights.has(id)
+    );
+});
+
+function canHug(key: 'w' | 'h'): boolean {
+    const { kind, id, layout } = p.layer;
+
+    return (
+        text.value ||
+        inlineWidths.has(id) ||
+        (key === 'h' && componentHeights.has(id)) ||
+        (kind === 'frame' && layout !== 'free')
+    );
+}
+
 function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
     const value = val(event);
     const key = axis === 'widthMode' ? 'w' : 'h';
@@ -222,6 +261,31 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
         [axis]: value,
         ...(value === 'fixed' ? { [key]: Math.max(8, dimension(key)) } : {}),
     });
+}
+
+function restyle(changes: StyleChanges): void {
+    emit('patch', layerPatch(p.layer, changes));
+}
+
+function previewStyle(changes?: StyleChanges): void {
+    emit('preview', changes && layerPatch(p.layer, changes));
+}
+
+function fixed(size: { w: number; h: number }): Partial<Layer> {
+    return { ...size, widthMode: 'fixed', heightMode: 'fixed' };
+}
+
+function keepRatio(ratio?: string): void {
+    const w = dimension('w');
+    emit(
+        'patch',
+        ratio
+            ? {
+                  ...fixed({ w, h: Math.max(8, Math.round(w / ratioOf(ratio))) }),
+                  proportional: true,
+              }
+            : { proportional: false },
+    );
 }
 
 const componentEditor = useTemplateRef('componentEditor');
@@ -349,34 +413,17 @@ defineExpose({ componentEditor });
         @change="emit('patch', { text: val($event) })"
       />
     </section>
-    <section v-if="!layer.source && !['image', 'card'].includes(layer.kind)">
-      <div class="row">
-        <h4 class="grow">
-          {{ text ? 'Text color' : 'Fill' }}
-        </h4>
-        <ToolButton
-          v-if="!text"
-          variant="icon"
-          :tooltip="layer.fill === 'transparent' ? $t('addFill') : $t('removeFill')"
-          @click="
-            emit('patch', {
-              fill: layer.fill === 'transparent' ? 'var(--surface)' : 'transparent',
-            })
-          "
-        >
-          <Plus v-if="layer.fill === 'transparent'" /><Minus v-if="! (layer.fill === 'transparent')" />
-        </ToolButton>
-      </div>
+    <section v-if="text">
+      <h4>{{ $t('textColor') }}</h4>
       <ColorField
-        v-if="text || layer.fill !== 'transparent'"
-        :label="text ? 'Text color' : 'Fill'"
+        :label="$t('textColor')"
         input-label="Custom fill"
         :value="layer.fill"
         :tokens="tokens"
         :palette="palette"
         @edit="emit('patch', { fill: $event })"
         @preview="emit('preview', $event ? { fill: $event } : undefined)"
-        @create="(name, value) => emit('createToken', 'fill', name, value)"
+        @create="(name, value) => emit('createToken', name, value, { fill: 'var(--' + name + ')' })"
       />
     </section>
     <AppSection
@@ -390,15 +437,6 @@ defineExpose({ componentEditor });
         <h4 class="grow">
           {{ $t(layer.source ? 'canvasPlacement' : 'layout') }}
         </h4>
-        <ToolButton
-          variant="icon"
-          class="ratio"
-          :tooltip="layer.proportional ? $t('unlinkDimensions') : $t('linkDimensions')"
-          :aria-pressed="!!layer.proportional"
-          @click="emit('patch', { proportional: !layer.proportional })"
-        >
-          <Link2 v-if="layer.proportional" /><Unlink v-if="! (layer.proportional)" />
-        </ToolButton>
         <ToolButton
           variant="icon"
           :tooltip="$t('moveEarlier')"
@@ -461,48 +499,41 @@ defineExpose({ componentEditor });
           {{ prettyKey(key) }} <RotateCcw />
         </ToolButton>
       </div>
-      <div class="grid grid-cols-2 gap-2">
-        <MetricField
+      <div class="geometry">
+        <div
           v-for="k in axes"
           :key="k"
-          :label="k.toUpperCase()"
-          :min="k === 'x' || k === 'y' ? -100000 : 8"
-          :max="k === 'x' || k === 'y' ? 100000 : 9999"
-          :disabled="auto && (k === 'x' || k === 'y')"
-          :value="
-            k === 'x' || k === 'y'
-              ? auto && rendered?.localPosition
-                ? rendered.localPosition[k]
-                : local(page, layer)[k]
-              : dimension(k)
-          "
-          @edit="emit('patch', geometry(k, $event)!)"
-          @preview="emit('preview', geometry(k, $event))"
-        />
-      </div>
-      <div
-        v-if="layer.kind === 'frame' || auto || text || inlineWidths.has(layer.id) || componentHeights.has(layer.id)"
-        class="grid grid-cols-2 gap-2"
-      >
-        <label
-          v-for="axis in ['widthMode', 'heightMode'] as const"
-          :key="axis"
-          class="prop"
-        >{{ axis === 'widthMode' ? 'Width' : 'Height' }}
+          class="sized"
+          :class="{ hugging: hasModes && (k === 'w' || k === 'h') && (layer[modes[k]] ?? 'fixed') !== 'fixed' }"
+        >
+          <MetricField
+            :label="k.toUpperCase()"
+            :min="k === 'x' || k === 'y' ? -100000 : 8"
+            :max="k === 'x' || k === 'y' ? 100000 : 9999"
+            :disabled="auto && (k === 'x' || k === 'y')"
+            :value="
+              k === 'x' || k === 'y'
+                ? auto && rendered?.localPosition
+                  ? rendered.localPosition[k]
+                  : local(page, layer)[k]
+                : dimension(k)
+            "
+            @edit="emit('patch', geometry(k, $event)!)"
+            @preview="emit('preview', geometry(k, $event))"
+          />
           <SelectControl
-            v-option-preview="(v) => emit('preview', v ? { [axis]: v } : undefined)"
-            :aria-label="axis === 'widthMode' ? $t('widthMode') : $t('heightMode')"
-            :value="layer[axis] ?? 'fixed'"
-            @change="sizeMode(axis, $event)"
+            v-if="hasModes && (k === 'w' || k === 'h')"
+            v-option-preview="(v) => emit('preview', v ? { [modes[k as 'w' | 'h']]: v } : undefined)"
+            :aria-label="$t(modes[k])"
+            :title="$t(modes[k])"
+            :value="layer[modes[k]] ?? 'fixed'"
+            @change="sizeMode(modes[k as 'w' | 'h'], $event)"
           >
-            <option value="fixed">{{ $t('fixed') }}</option>
+            <option value="fixed">
+              {{ $t('fixed') }}
+            </option>
             <option
-              v-if="
-                text ||
-                  inlineWidths.has(layer.id) ||
-                  (axis === 'heightMode' && componentHeights.has(layer.id)) ||
-                  (layer.kind === 'frame' && layer.layout !== 'free')
-              "
+              v-if="canHug(k)"
               value="hug"
             >
               {{ $t('hug') }}
@@ -510,10 +541,33 @@ defineExpose({ componentEditor });
             <option
               v-if="auto || layer.kind === 'frame'"
               value="fill"
-            >{{ $t('fill') }}</option>
+            >
+              {{ $t('fill') }}
+            </option>
           </SelectControl>
-        </label>
+        </div>
+        <FlipButtons
+          v-if="own"
+          :scale="styles.scale"
+          @edit="restyle"
+        />
+        <ToolButton
+          variant="icon"
+          class="ratio"
+          :tooltip="layer.proportional ? $t('unlinkDimensions') : $t('linkDimensions')"
+          :aria-pressed="!!layer.proportional"
+          @click="emit('patch', { proportional: !layer.proportional })"
+        >
+          <Link2 v-if="layer.proportional" /><Unlink v-if="! (layer.proportional)" />
+        </ToolButton>
       </div>
+      <ToolButton
+        v-if="!rootLocked && layer.kind !== 'frame'"
+        class="wide"
+        @click="emit('wrap')"
+      >
+        {{ $t('wrapInFlex') }} <kbd>{{ shortcut('⇧A') }}</kbd>
+      </ToolButton>
       <details
         v-if="!layer.source || auto"
         class="size-limits"
@@ -692,26 +746,39 @@ defineExpose({ componentEditor });
         </template>
       </template>
     </section>
-    <section v-if="!componentEditor?.activeTool">
-      <h4>{{ $t(layer.source ? 'layerAppearance' : 'appearance') }}</h4>
-      <EdgeFields
-        v-if="layer.kind !== 'circle' && !text && !layer.source"
-        kind="radius"
-        :layer="layer"
-        @patch="emit('patch', $event)"
-        @preview="emit('preview', $event)"
-      />
-      <div class="alpha">
-        <MetricField
-          :label="$t('opacity')"
-          :max="100"
-          :value="layer.opacity"
-          slider
-          @preview="emit('preview', $event === undefined ? undefined : { opacity: $event })"
-          @edit="emit('patch', { opacity: $event })"
+    <Appearance
+      v-if="!componentEditor?.activeTool"
+      :values="styles"
+      :tokens="tokens"
+      :palette="palette"
+      :rounded="layer.kind !== 'circle' && !text && !layer.source"
+      :fill="fillName"
+      :blend-only="!own"
+      @edit="restyle"
+      @preview="previewStyle"
+      @create="(name, value, changes) => emit('createToken', name, value, layerPatch(layer, changes))"
+    >
+      <template
+        v-if="layer.kind === 'image' && layer.image"
+        #image
+      >
+        <ImageSection
+          :values="styles"
+          :name="layer.image"
+          :url="images?.url(layer.image)"
+          :box="{ w: dimension('w'), h: dimension('h') }"
+          :ratio="layer.proportional ? dimension('w') / dimension('h') : undefined"
+          :alt="layer.alt"
+          :replaceable="!!images"
+          @edit="restyle"
+          @preview="previewStyle"
+          @alt="emit('patch', { alt: $event })"
+          @choose="emit('chooseImage')"
+          @resize="emit('patch', fixed($event))"
+          @ratio="keepRatio"
         />
-      </div>
-    </section>
+      </template>
+    </Appearance>
     <section v-if="layer.kind === 'card'">
       <h4>{{ $t('placeCardProps') }}</h4>
       <TextareaControl
@@ -725,58 +792,33 @@ defineExpose({ componentEditor });
         @change="emit('patch', { country: val($event) })"
       /></label>
     </section>
-    <section v-if="layer.kind === 'image' || layer.kind === 'card'">
+    <section v-if="(layer.kind === 'image' && !layer.image) || layer.kind === 'card'">
       <h4>{{ $t('image') }}</h4>
-      <div class="grid grid-cols-3 gap-2">
+      <ToolButton
+        v-if="layer.kind === 'image' && images"
+        variant="item"
+        class="mb-2"
+        @click="emit('chooseImage')"
+      >
+        <ImagePlus />{{ $t('chooseImage') }}
+      </ToolButton>
+      <div
+        v-if="layer.kind === 'card' || !images || !localCatalog"
+        class="grid grid-cols-3 gap-2"
+      >
         <ToolButton
           v-for="(name, k) in photos"
           :key="k"
           class="photo-choice"
-          :class="{ chosen: layer.photo === k }"
+          :class="{ chosen: !layer.image && layer.photo === k }"
           :tooltip="name"
-          @click="emit('patch', { photo: k })"
+          @click="emit('patch', { photo: k, image: undefined })"
         >
           <img
             :src="photoUrl(k)"
             :alt="name"
           >
         </ToolButton>
-      </div>
-    </section>
-    <section v-if="!text && !layer.source && layer.kind !== 'card' && layer.kind !== 'image'">
-      <div class="row">
-        <h4 class="grow">
-          {{ $t('stroke') }}
-        </h4>
-        <ToolButton
-          variant="icon"
-          :tooltip="layer.stroke ? $t('removeStroke') : $t('addStroke')"
-          @click="emit('patch', { stroke: layer.stroke ? 0 : 1 })"
-        >
-          <Minus v-if="layer.stroke" /><Plus v-if="! (layer.stroke)" />
-        </ToolButton>
-      </div>
-      <div
-        v-if="layer.stroke"
-        class="stroke-controls"
-      >
-        <ColorField
-          :label="$t('strokeColor')"
-          :value="layer.border"
-          :tokens="tokens"
-          :palette="palette"
-          @edit="emit('patch', { border: $event })"
-          @preview="emit('preview', $event ? { border: $event } : undefined)"
-          @create="(name, value) => emit('createToken', 'border', name, value)"
-        />
-        <MetricField
-          :label="$t('strokeWidth')"
-          short="px"
-          :max="100"
-          :value="layer.stroke"
-          @preview="emit('preview', $event === undefined ? undefined : { stroke: $event })"
-          @edit="emit('patch', { stroke: $event })"
-        />
       </div>
     </section>
   </div>
@@ -817,21 +859,8 @@ defineExpose({ componentEditor });
     width: 11px;
 }
 
-.alpha {
-    display: grid;
-    grid-template-columns: minmax(112px, 1fr) minmax(0, 1fr);
-    gap: 10px;
-    align-items: center;
-}
 .ratio[aria-pressed='true'] {
     background: var(--surface);
     color: var(--signal);
-}
-
-.stroke-controls {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 63px;
-    gap: 6px;
-    align-items: center;
 }
 </style>

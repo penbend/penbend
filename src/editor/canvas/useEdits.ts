@@ -31,7 +31,7 @@ interface RepeatedCopies {
 }
 
 export interface CanvasEdits {
-    createToken: (key: 'fill' | 'border', name: string, color: string) => void;
+    createToken: (name: string, color: string, style: Partial<Layer>) => void;
     commitText: (
         id: string,
         source: NonNullable<Layer['source']>,
@@ -61,7 +61,8 @@ export function useEdits(
 ): CanvasEdits {
     const { t } = useI18n();
 
-    function createToken(key: 'fill' | 'border', name: string, color: string): void {
+    // Save a color as a token of the design. The style already uses the token.
+    function createToken(name: string, color: string, style: Partial<Layer>): void {
         if (
             ! /^[a-z][\w-]{0,80}$/i.test(name) ||
             name in page.value.tokens ||
@@ -77,13 +78,12 @@ export function useEdits(
                 return;
             }
 
+            const { fill, ...others } = style;
             draft.tokens[name] = color;
-            const value = 'var(--' + name + ')';
+            Object.assign(item, others);
 
-            if (key === 'fill') {
-                setGeometry(item, breakpoint.value, { fill: value });
-            } else {
-                item.border = value;
+            if (fill) {
+                setGeometry(item, breakpoint.value, { fill });
             }
         });
     }

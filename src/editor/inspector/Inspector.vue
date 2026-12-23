@@ -27,6 +27,7 @@ const {
     canvas,
     templateEditing,
     projectFiles,
+    images,
     viewport,
     projectReview,
     componentEditing,
@@ -329,11 +330,13 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
         :scope="activeScope"
         :child="child"
         :shared="!!focus"
+        :replaceable="images.available && !!site?.element?.image && !busy"
         :overrides="layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined"
         @scope="manualScope = $event"
         @preview="previewStyle($event ? { source: $event } : undefined)"
         @update="patch({ source: $event })"
         @browse="library = true"
+        @choose-image="images.choose(true)"
       />
       <StructureEditor
         v-if="site && destinations"
@@ -373,7 +376,9 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
       @remove="remove"
       @order="order"
       @parent="parent"
+      @wrap="commands.wrap"
       @browse="library = true"
+      @choose-image="images.choose(true)"
     />
     <Overview
       v-if="!multiple && !layer"

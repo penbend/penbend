@@ -379,18 +379,20 @@ test('a chosen option fits on one line beside its reset button', async t => {
 test('the border fields describe the sides that have a border', async t => {
     const { page, frame } = await workspace(t, false, 'border');
     const row = name => page.locator('.layer-tree').getByRole('button', { name });
-    const color = page.getByLabel('Stroke color', { exact: true });
-    const style = page.getByLabel('Border style', { exact: true });
+    const color = page.getByLabel('Border color', { exact: true });
     await row(/^p short/).click();
     await color.waitFor();
     assert.equal(await color.inputValue(), '#336699');
-    assert.equal(await style.inputValue(), 'solid');
+    assert.equal(await page.getByLabel('Border side', { exact: true }).inputValue(), 'bottom');
+    await page.getByRole('button', { name: 'Border style', exact: true }).click();
+    assert.equal(await page.getByRole('menuitemradio', { checked: true }).innerText(), 'Solid');
+    await page.keyboard.press('Escape');
     await color.fill('#ff8800');
     await page.keyboard.press('Enter');
     await frame(0).locator('p[style*="255, 136, 0"]').waitFor();
     assert.equal(await frame(0).locator('p').evaluate(element => getComputedStyle(element).borderWidth), '0px 0px 1px');
     await row(/^i long/).click();
-    await page.waitForFunction(() => document.querySelector('[aria-label="Stroke color"]')?.value === 'Mixed');
+    await page.waitForFunction(() => document.querySelector('[aria-label="Border color"]')?.value === 'Mixed');
 });
 
 for (const react of [false, true]) {

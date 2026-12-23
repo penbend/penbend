@@ -193,7 +193,7 @@ export function useKeyboard(
             key === 'escape' &&
             focus.value &&
             ! editing.value &&
-            ! (event.target as Element).matches('input,textarea')
+            ! (event.target as Element).matches('input:not([type=range],[type=checkbox]),textarea')
         ) {
             event.preventDefault();
             exitFocus();

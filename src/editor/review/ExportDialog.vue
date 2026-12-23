@@ -5,6 +5,7 @@ import { computed, ref } from 'vue';
 import { creationName, reactExtension } from '../../core/creation';
 import { forExport, type Layer, type Page } from '../../core/model';
 import { exportSelection } from '../../core/selectionEdits';
+import { errorMessage } from '../../core/utilities';
 import { isReact } from '../../frameworks/adapter.ts';
 import { exportReact } from '../../frameworks/react/export.ts';
 import { exportPath, isolate } from '../../frameworks/shared/export';
@@ -72,7 +73,7 @@ const drafts = computed(() =>
 
             return [{ ...info, ...patch, error: '' }];
         } catch (error) {
-            return [{ ...info, code: '', changes: [], files: [], error: String(error) }];
+            return [{ ...info, code: '', changes: [], files: [], error: errorMessage(error) }];
         }
     }),
 );
@@ -121,7 +122,7 @@ const output = computed(() => {
 
         return { code, error: drafts.value.find((draft) => draft.error)?.error };
     } catch (currentError) {
-        return { code: '', error: String(currentError) };
+        return { code: '', error: errorMessage(currentError) };
     }
 });
 const code = computed(() => output.value.code);

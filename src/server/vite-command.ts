@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { setFlagsFromString } from 'node:v8';
 
+import { errorMessage } from '../core/utilities.ts';
 import { componentInputs } from '../frameworks/shared/creation.ts';
 import { linkedSource, type SourceLink } from '../frameworks/shared/project.ts';
 import { renderShared } from '../frameworks/shared/vite.ts';
@@ -271,7 +272,7 @@ async function run(line: string): Promise<void> {
         respond({
             conflict: error instanceof SourceConflict,
             disk: error instanceof SourceConflict ? error.disk : undefined,
-            error: String(error)
+            error: errorMessage(error)
                 .replace(new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g'), '')
                 .slice(0, 480),
         });

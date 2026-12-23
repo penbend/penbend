@@ -3,6 +3,7 @@ import { Diamond, File, Plus } from '@lucide/vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { errorMessage } from '../../core/utilities';
 import { SelectControl, ToolButton } from '../controls';
 import { activate, keyFor, previews, restoring } from '../preview/session';
 import { type Catalog, localCatalog, renderVite } from '../preview/vite';
@@ -136,7 +137,7 @@ async function add(source: Instance, page: boolean): Promise<void> {
         }
     } catch (currentError) {
         if (current()) {
-            error.value = String(currentError).slice(0, 200);
+            error.value = errorMessage(currentError).slice(0, 200);
         }
     } finally {
         pending.value = '';

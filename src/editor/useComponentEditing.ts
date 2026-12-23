@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n';
 
 import { creationName, projectFolders } from '../core/creation';
 import { copy, type Instance, node, type Variant } from '../core/model';
+import { errorMessage } from '../core/utilities';
 import { type NestedValues, type Site, targets } from '../frameworks/shared/nested';
 import { createdComponents, drawnComponents, type Step } from '../frameworks/shared/structure';
 import { markupText } from '../frameworks/shared/texts';
@@ -222,7 +223,7 @@ export function useComponentEditing(
             activate(base);
             enterFocus({ ...target, saved, version: base.version });
         } catch (error) {
-            toast(String(error));
+            toast(errorMessage(error));
         } finally {
             opening.value = false;
         }
@@ -263,7 +264,7 @@ export function useComponentEditing(
                 insertVue(source, false);
             }
         } catch (error) {
-            toast(error instanceof Error ? error.message : String(error));
+            toast(errorMessage(error));
         } finally {
             opening.value = false;
         }

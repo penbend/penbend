@@ -2,6 +2,7 @@ import { computed, type ComputedRef, nextTick, type Ref, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n';
 
 import { add, type Instance, placePreview, viewports } from '../../core/model';
+import { errorMessage } from '../../core/utilities';
 import { refreshConsumers } from '../preview/refreshConsumers';
 import { activate, keyFor, previewFor, previews } from '../preview/session';
 import {
@@ -64,7 +65,7 @@ export function useProjectFiles(
             openedCatalog.value = catalog.id;
             localCatalog.value = catalog;
         } catch (error) {
-            toast(String(error));
+            toast(errorMessage(error));
         } finally {
             indexing.value = false;
         }
@@ -106,7 +107,7 @@ export function useProjectFiles(
             componentFilter.value = '';
             openTab('Components');
         } catch (error) {
-            toast(String(error));
+            toast(errorMessage(error));
         }
     });
 
@@ -177,7 +178,7 @@ export function useProjectFiles(
             localCatalog.value = project;
             modal.value = 'create';
         } catch (error) {
-            toast(String(error));
+            toast(errorMessage(error));
         } finally {
             indexing.value = false;
         }
@@ -189,7 +190,7 @@ export function useProjectFiles(
             library.value = true;
             toast(message);
         } catch (error) {
-            toast(String(error));
+            toast(errorMessage(error));
         }
     }
 

@@ -1,5 +1,6 @@
 import { computed, type ComputedRef, ref, type Ref, shallowRef, watch } from 'vue';
 
+import { errorMessage } from '../../core/utilities';
 import { isReact } from '../../frameworks/adapter.ts';
 import { type Catalog, loadTargets } from '../preview/vite';
 
@@ -117,7 +118,7 @@ export function usePageInsertion(
                 }
             } catch (currentError) {
                 if (! stale) {
-                    error.value = String(currentError);
+                    error.value = errorMessage(currentError);
                 }
             }
         },

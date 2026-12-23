@@ -2,6 +2,7 @@
 import { Download, FileWarning } from '@lucide/vue';
 import { ref } from 'vue';
 
+import { errorMessage } from '../../core/utilities';
 import { DialogSurface, ToolButton } from '../controls';
 import { type Catalog, restoreChanges } from '../preview/vite';
 
@@ -31,7 +32,7 @@ async function resolve(operation: 'release' | 'restore'): Promise<void> {
         const result = await restoreChanges(props.catalog, operation);
         emit('done', result.restored);
     } catch (currentError) {
-        error.value = String(currentError);
+        error.value = errorMessage(currentError);
     } finally {
         busy.value = false;
     }

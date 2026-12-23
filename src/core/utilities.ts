@@ -4,6 +4,11 @@ import { overlaps } from './cssProperties.ts';
 import type { EntrySource, NestedValues, Site } from '../frameworks/shared/nested.ts';
 import type { PropValue } from './model.ts';
 
+// A person needs the reason, without the name of its JavaScript class.
+export function errorMessage(error: unknown): string {
+    return (error instanceof Error && error.message) || String(error);
+}
+
 export type PreviewState = 'hover' | 'focus' | 'disabled';
 
 export interface Utility {

@@ -14,6 +14,7 @@ import {
 } from '@lucide/vue';
 import { computed, onMounted, onUnmounted, ref, shallowReactive } from 'vue';
 
+import { errorMessage } from '../../core/utilities';
 import { isReact } from '../../frameworks/adapter';
 import { DialogSurface, InputControl, SelectControl, ToolButton } from '../controls';
 import { type Field, keyFor, previewFor, previews } from '../preview/session';
@@ -113,7 +114,7 @@ async function check(start?: number): Promise<void> {
                 props.contexts.find((layer) => layer.id === contextIds.value[currentIndex])?.source,
             );
         } catch (currentError) {
-            results[currentIndex] = { error: String(currentError) };
+            results[currentIndex] = { error: errorMessage(currentError) };
         }
     }
 

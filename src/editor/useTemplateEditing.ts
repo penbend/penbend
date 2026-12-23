@@ -2,6 +2,7 @@ import { computed, type ComputedRef, type Ref, ref, type ShallowRef, shallowRef,
 import { useI18n } from 'vue-i18n';
 
 import { absolute, blockedLayer, type Instance, node, type Page, type Point } from '../core/model';
+import { errorMessage } from '../core/utilities';
 import { type Site, targets } from '../frameworks/shared/nested';
 import {
     type Destinations,
@@ -170,7 +171,7 @@ export function useTemplateEditing(
                 return;
             }
 
-            failure.value = error instanceof Error ? error.message : String(error);
+            failure.value = errorMessage(error);
 
             if (consumedFrame) {
                 canvas.pick(consumedFrame);
@@ -247,7 +248,7 @@ export function useTemplateEditing(
                 canvas.addToFrame(destination, { source, name, ...size });
             } catch (error) {
                 if (current()) {
-                    toast(String(error).slice(0, 160));
+                    toast(errorMessage(error).slice(0, 160));
                 }
             } finally {
                 busy.value = false;

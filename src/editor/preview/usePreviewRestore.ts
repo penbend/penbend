@@ -1,5 +1,6 @@
 import { computed, ref, type ShallowReactive, watch } from 'vue';
 
+import { errorMessage } from '../../core/utilities';
 import {
     activate,
     connect,
@@ -178,7 +179,7 @@ export function usePreviewRestore(
                     }
                 } catch (error) {
                     if (current()) {
-                        restoreFailures.set(key, String(error).slice(0, 240));
+                        restoreFailures.set(key, errorMessage(error).slice(0, 240));
                     }
                 } finally {
                     if (active) {

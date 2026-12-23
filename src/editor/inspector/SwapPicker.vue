@@ -3,6 +3,7 @@ import { ArrowLeftRight, Check, Diamond, Search, X } from '@lucide/vue';
 import { computed, onUnmounted, ref, shallowRef } from 'vue';
 
 import { editInstance } from '../../core/instanceChanges';
+import { errorMessage } from '../../core/utilities';
 import { isReact } from '../../frameworks/adapter';
 import { resolveDraft, type Structure } from '../../frameworks/shared/structure';
 import { DialogSurface, InputControl, ToolButton } from '../controls';
@@ -184,7 +185,7 @@ async function choose(file: string): Promise<void> {
         proposal.value = { ...source, nested: result.nested, structure: result.structure };
     } catch (error) {
         if (token === current) {
-            failure.value = error instanceof Error ? error.message : String(error);
+            failure.value = errorMessage(error);
         }
     } finally {
         if (token === current) {

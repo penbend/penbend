@@ -4,7 +4,7 @@ import { computed, inject, nextTick, onUnmounted, ref, shallowRef, watch } from 
 import { useI18n } from 'vue-i18n';
 
 import { readTextHits, type TextHit, textTarget } from '../../core/directText';
-import { previewEdits } from '../../core/utilities';
+import { errorMessage, previewEdits } from '../../core/utilities';
 import { hexColor, Skeleton } from '../controls';
 import { chosenFonts, usePreviewFonts } from '../fonts/preview';
 import { inspectionFrames } from '../inspector/boxModel';
@@ -263,7 +263,7 @@ function send(): void {
             JSON.parse(JSON.stringify(props.source.nested ?? {})),
         );
     } catch (currentError) {
-        error.value = String(currentError);
+        error.value = errorMessage(currentError);
 
         return;
     }
@@ -347,7 +347,7 @@ function receive(event: MessageEvent): void {
     if (Array.isArray(event.data.pages)) {
         const base = previews.get(key.value) ?? preview.value!;
         openPages(base, event.data.pages).catch((currentError) => {
-            error.value = String(currentError);
+            error.value = errorMessage(currentError);
         });
 
         return;
@@ -506,7 +506,7 @@ watch(
             await buildVariant(base, structure);
         } catch (currentError) {
             if (! stale) {
-                error.value = String(currentError);
+                error.value = errorMessage(currentError);
             }
         }
     },
@@ -552,7 +552,7 @@ watch(
                     composeFailed.value = true;
                     // The saved page loads first, because a new document clears the error.
                     await nextTick();
-                    error.value = String(currentError);
+                    error.value = errorMessage(currentError);
                 }
             });
     },

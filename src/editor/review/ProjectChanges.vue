@@ -4,6 +4,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 
 import { copy, type Layer, type Page } from '../../core/model';
 import { reviewColors } from '../../core/theme';
+import { errorMessage } from '../../core/utilities';
 import { isReact } from '../../frameworks/adapter';
 import { type NestedValues, patchEntry } from '../../frameworks/shared/nested';
 import { createdComponents } from '../../frameworks/shared/structure';
@@ -90,7 +91,7 @@ function prepare(layer: Layer): Option {
             },
         };
     } catch (error) {
-        return { reason: String(error) };
+        return { reason: errorMessage(error) };
     }
 }
 
@@ -378,7 +379,7 @@ watch(
                     result.value = { ...plan, inputs: items, subsets };
                 } catch (currentError) {
                     if (! signal.aborted) {
-                        error.value = String(currentError);
+                        error.value = errorMessage(currentError);
                     }
                 }
             },
@@ -488,7 +489,7 @@ async function apply(): Promise<void> {
             return;
         }
 
-        error.value = String(currentError);
+        error.value = errorMessage(currentError);
     } finally {
         applying.value = false;
     }

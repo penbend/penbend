@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n';
 
 import { unusedNames } from '../../core/creationDrafts';
 import { copy } from '../../core/model';
+import { errorMessage } from '../../core/utilities';
 import { DialogSurface, SelectControl, ToolButton } from '../controls';
 import { type CreationPlan as Plan, planCreation, recoverFiles } from '../preview/vite';
 import NewFilesForm from './_NewFilesForm.vue';
@@ -56,7 +57,7 @@ async function recover(operation: 'finish' | 'release'): Promise<void> {
 
         emit('recovered', result.finished);
     } catch (error) {
-        failure.value = String(error);
+        failure.value = errorMessage(error);
     } finally {
         busy.value = false;
     }
@@ -141,7 +142,7 @@ async function compare(): Promise<void> {
         resetFrames();
         comparing.value = { plan, name, design };
     } catch (error) {
-        failure.value = String(error);
+        failure.value = errorMessage(error);
     } finally {
         busy.value = false;
     }
@@ -218,7 +219,7 @@ async function review(): Promise<void> {
         resetFrames();
         plan.value = result;
     } catch (error) {
-        failure.value = String(error);
+        failure.value = errorMessage(error);
     } finally {
         busy.value = false;
     }
@@ -281,7 +282,7 @@ async function create(): Promise<void> {
 
         emit('created', result, reviewed.value);
     } catch (error) {
-        failure.value = String(error);
+        failure.value = errorMessage(error);
     } finally {
         busy.value = false;
     }

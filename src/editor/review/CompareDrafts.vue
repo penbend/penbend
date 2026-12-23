@@ -2,6 +2,7 @@
 import { ArrowRight, Columns2, Monitor, Plus, Smartphone, Tablet, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
+import { errorMessage } from '../../core/utilities';
 import { DialogSurface, InputControl, SelectControl, ToolButton } from '../controls';
 import { alternatives, resolveDraft } from './explore';
 import ImpactFrame from './ImpactFrame.vue';
@@ -39,7 +40,7 @@ const panels = computed(() =>
 
             return { id, layer, display: resolveDraft(source, ! id) };
         } catch (currentError) {
-            return { id, error: String(currentError) };
+            return { id, error: errorMessage(currentError) };
         }
     }),
 );

@@ -1,3 +1,4 @@
+import { errorMessage } from '../../core/utilities';
 import { showDocument } from './frame';
 import { openPages } from './vite';
 
@@ -51,7 +52,7 @@ export function measureComponent(
             if (Array.isArray(event.data.pages)) {
                 openPages(preview, event.data.pages).then(
                     ({ document }) => showDocument(frame, { html: document }),
-                    (error) => finish(undefined, undefined, String(error)),
+                    (error) => finish(undefined, undefined, errorMessage(error)),
                 );
             } else if (typeof event.data.error === 'string') {
                 finish(undefined, undefined, event.data.error);

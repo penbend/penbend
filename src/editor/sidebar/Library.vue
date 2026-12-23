@@ -11,6 +11,7 @@ let inputs = new Map<string, File | string>();
 const mode = shallowRef<'sample' | 'folder' | 'vite'>('folder');
 </script>
 <script setup lang="ts">
+import { errorMessage } from '../../core/utilities';
 import {
     canPreview,
     type Entry,
@@ -208,7 +209,7 @@ async function localVite(refresh = false): Promise<void> {
             emit('close');
         }
     } catch (error) {
-        failure.value = String(error).slice(0, 480);
+        failure.value = errorMessage(error).slice(0, 480);
     } finally {
         progress.value = '';
     }
@@ -379,7 +380,7 @@ async function run(entry: Entry): Promise<void> {
             emit('insert', source, entry.type === 'page');
         }
     } catch (error) {
-        failure.value = entry.name + ' · ' + String(error).slice(0, 420);
+        failure.value = entry.name + ' · ' + errorMessage(error).slice(0, 420);
     } finally {
         progress.value = '';
     }

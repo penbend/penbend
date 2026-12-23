@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { browserKey } from '../core/browserStorage.ts';
 import { canvasSnapshot } from '../core/canvasFiles';
 import { node } from '../core/model';
+import { errorMessage } from '../core/utilities';
 import { frameDropAt, frameStep } from './canvas/frameDrop';
 import { useCanvas } from './canvas/useCanvas';
 import { useText } from './canvas/useText';
@@ -160,7 +161,7 @@ export function useEditor(
                     pick(hit.layerId);
                     void run(step, hit.frameId);
                 } catch (error) {
-                    toast(String(error));
+                    toast(errorMessage(error));
                 }
             });
         }

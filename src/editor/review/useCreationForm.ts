@@ -10,6 +10,7 @@ import {
 } from '../../core/creation';
 import { unusedNames } from '../../core/creationDrafts';
 import { copy, type Layer, type Page } from '../../core/model';
+import { errorMessage } from '../../core/utilities';
 import { isReact } from '../../frameworks/adapter.ts';
 import { isolate } from '../../frameworks/shared/export';
 import { type Catalog, loadInputs } from '../preview/vite';
@@ -208,7 +209,7 @@ export function useCreationForm(props: CreationContext, failure: Ref<string>): C
                 }
             } catch (error) {
                 if (! stale) {
-                    inputError.value = String(error);
+                    inputError.value = errorMessage(error);
                 }
             }
         },

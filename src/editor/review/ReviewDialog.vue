@@ -2,6 +2,7 @@
 import { X } from '@lucide/vue';
 import { ref } from 'vue';
 
+import { errorMessage } from '../../core/utilities';
 import { DialogSurface, ToolButton } from '../controls';
 
 const props = defineProps<{
@@ -29,7 +30,7 @@ async function apply(): Promise<void> {
     try {
         await props.submit();
     } catch (error) {
-        failure.value = error instanceof Error ? error.message : String(error);
+        failure.value = errorMessage(error);
     } finally {
         busy.value = false;
     }

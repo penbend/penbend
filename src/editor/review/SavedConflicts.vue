@@ -2,6 +2,7 @@
 import { Archive, X } from '@lucide/vue';
 import { ref, shallowRef, watch } from 'vue';
 
+import { errorMessage } from '../../core/utilities';
 import { DialogSurface, SelectControl, ToolButton } from '../controls';
 import { type ConflictCopy, loadConflict, removeConflict, savedConflicts } from './conflictStore';
 import ConflictView from './ConflictView.vue';
@@ -33,7 +34,7 @@ watch(
             }
         } catch (currentError) {
             if (! stale) {
-                error.value = String(currentError);
+                error.value = errorMessage(currentError);
             }
         }
     },
@@ -56,7 +57,7 @@ async function remove(): Promise<void> {
             id.value = savedConflicts.value[0].id;
         }
     } catch (currentError) {
-        error.value = String(currentError);
+        error.value = errorMessage(currentError);
     } finally {
         busy.value = false;
     }

@@ -66,6 +66,7 @@ import {
     wrapFlexSelection,
     wrapSelection,
 } from '../core/selectionEdits';
+import { errorMessage } from '../core/utilities';
 import { editable } from './componentFocus';
 import { capturePaint, pastePaint } from './inspector/styleClipboard';
 import { activate, childViews, keyFor, previewFor, previews } from './preview/session';
@@ -342,7 +343,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
             activate(result);
             hooks.insert(source, isPage);
         } catch (error) {
-            currentCanvas.toast(String(error).slice(0, 160));
+            currentCanvas.toast(errorMessage(error).slice(0, 160));
         } finally {
             loading.value = false;
         }

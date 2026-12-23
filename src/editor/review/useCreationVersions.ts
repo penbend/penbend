@@ -6,6 +6,7 @@ import {
     saveOption,
     writeOptions,
 } from '../../core/creationDrafts';
+import { errorMessage } from '../../core/utilities';
 
 import type { Creation } from '../../core/creation';
 
@@ -60,7 +61,7 @@ export function useCreationVersions(
 
             return true;
         } catch (error) {
-            failure.value = 'Could not save versions. ' + String(error);
+            failure.value = 'Could not save versions. ' + errorMessage(error);
 
             return false;
         }
@@ -77,7 +78,7 @@ export function useCreationVersions(
                 selectedOption.value = '';
             }
         } catch (error) {
-            failure.value = String(error);
+            failure.value = errorMessage(error);
         }
     }
 

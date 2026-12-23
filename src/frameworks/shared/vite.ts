@@ -35,7 +35,7 @@ import {
     textFile,
 } from './project.ts';
 import { readPropSchema } from './propSchema.ts';
-import { publicImages } from './publicAssets.ts';
+import { iconSheets, publicImages } from './publicAssets.ts';
 import { canPreview, holdsText } from './scan.ts';
 import {
     answersPath,
@@ -1062,6 +1062,7 @@ async function compilePreview(
     const { script, sheet } = built ? previewBundle(built, entry) : { script: '', sheet: '' };
     const { colors, theme } = styles.analyze(sheet);
     const answers = await readAnswers(root);
+    const sheets = await iconSheets(root, loaded.config.publicDir, script);
 
     if (answers) {
         watched.set(answersPath, await sourceDigest(project, answersPath));
@@ -1093,6 +1094,7 @@ async function compilePreview(
         diagnostics,
         js:
             (answers ? 'window.$canvasAnswers=' + JSON.stringify(answers) + ';\n' : '') +
+            (sheets ? 'window.$canvasSheets=' + JSON.stringify(sheets) + ';\n' : '') +
             browser +
             '\n' +
             (react

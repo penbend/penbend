@@ -4,6 +4,8 @@ import { join, relative, resolve } from 'node:path';
 import { parse } from '@babel/parser';
 import { traverseFast } from '@babel/types';
 
+import { optionalFile } from './project.ts';
+
 import type { StringLiteral } from '@babel/types';
 import type { Plugin } from 'vite';
 
@@ -24,6 +26,28 @@ async function imageFile(root: string, folder: string, id: string): Promise<stri
     if (info?.isFile() && (await realpath(file)) === file) {
         return file;
     }
+}
+
+// An icon sheet is one public file with many icons. The page can compose the name of an icon, so
+// find the files that the script names and keep them whole.
+export async function iconSheets(
+    root: string,
+    directory: string | false = 'public',
+    script: string,
+): Promise<Record<string, string> | undefined> {
+    const sheets: Record<string, string> = {};
+
+    for (const [, path] of script.matchAll(/["'`}]\/?([\w@./-]+\.svg)(?=["'`#])/g)) {
+        const id = '/' + path;
+        const file = directory && (await imageFile(root, resolve(root, directory), id));
+        const sheet = file && (await optionalFile(root, relative(root, file)));
+
+        if (sheet && /<symbol|\sid=/.test(sheet)) {
+            sheets[id] = sheet;
+        }
+    }
+
+    return Object.keys(sheets).length ? sheets : undefined;
 }
 
 function imageSources(code: string): StringLiteral[] {

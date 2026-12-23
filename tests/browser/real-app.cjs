@@ -250,6 +250,58 @@ test('a React component gets the providers of an app without a place for childre
     assert.deepEqual((await state()).failures, []);
 });
 
+// One file with many icons, in the public folder and as an import. Both have an icon with the same name.
+const sheet = width => `<svg xmlns="http://www.w3.org/2000/svg">
+    <symbol id="one"><rect width="${width}" height="5"/></symbol>
+    <symbol id="two"><rect width="${width * 2}" height="5"/></symbol>
+</svg>`;
+const icons = {
+    vue: ['src/Icons.vue', `<script setup>
+        import { ref } from 'vue'
+        import own from './own.svg'
+        const name = ref('one')
+        const base = import.meta.env.BASE_URL
+    </script><template><button @click="name = 'two'">
+        <svg><use href="/icons.svg#one" /></svg>
+        <svg><use xlink:href="/icons.svg#two" /></svg>
+        <svg><use :href="'/icons.svg#' + name" /></svg>
+        <svg><use :href="\`\${base}icons.svg#two\`" /></svg>
+        <svg><use :href="own + '#one'" /></svg>
+    </button></template>`],
+    react: ['src/Icons.tsx', `import { useState } from 'react'
+        import own from './own.svg'
+        const base = import.meta.env.BASE_URL
+        export default function Icons() {
+            const [name, setName] = useState('one')
+            return <button onClick={() => setName('two')}>
+                <svg><use href="/icons.svg#one" /></svg>
+                <svg><use xlinkHref="/icons.svg#two" /></svg>
+                <svg><use href={'/icons.svg#' + name} /></svg>
+                <svg><use href={\`\${base}icons.svg#two\`} /></svg>
+                <svg><use href={own + '#one'} /></svg>
+            </button>
+        }`],
+};
+
+for (const [framework, [file, source]] of Object.entries(icons)) {
+    test(framework + ' shows icons from a file with many icons', async t => {
+        const dir = await project(t, framework, {
+            'vite.config.ts': `import plugin from '@vitejs/plugin-${framework}'; export default { base: '/shop/', plugins: [plugin()] };`,
+            [file]: source,
+            'public/icons.svg': sheet(10),
+            'src/own.svg': sheet(7),
+        });
+        const { preview, state } = await render(t, dir, file, '/users/7');
+        const widths = () => preview.locator('use').evaluateAll(all => all.map(use => use.getBBox().width));
+        await preview.locator('use').first().waitFor({ state: 'attached' });
+        assert.deepEqual(await widths(), [10, 20, 10, 20, 7]);
+        await preview.locator('button').evaluate(button => button.click());
+        await preview.locator('use[href$="two"]').nth(1).waitFor({ state: 'attached' });
+        assert.deepEqual(await widths(), [10, 20, 20, 20, 7]);
+        assert.deepEqual((await state()).failures, []);
+    });
+}
+
 test('sample answers replace the server, and each missing answer has a name', async t => {
     const dir = await project(t, 'react', reactApp);
     const missing = await render(t, dir, 'src/Card.tsx', '/users/7');

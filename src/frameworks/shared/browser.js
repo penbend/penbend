@@ -55,6 +55,58 @@
         }
     };
 
+    // A browser shows an icon of another file only from the same origin, and this frame has none.
+    // Put the file in the page, with names of its own, and show the icon from there.
+    const sheets = window.$canvasSheets ?? {};
+    const shown = new Map();
+
+    function readSheet(address) {
+        if (!address.startsWith('data:image/svg')) {
+            // The project can have a base path before the name of the file.
+            const { pathname } = new URL(address, document.baseURI);
+
+            return sheets[Object.keys(sheets).find((path) => pathname.endsWith(path))];
+        }
+
+        const [, base64, body] = /^data:[^,]*?(;base64)?,(.*)$/s.exec(address);
+        const bytes = base64 && Uint8Array.from(atob(body), (character) => character.charCodeAt(0));
+
+        return bytes ? new TextDecoder().decode(bytes) : decodeURIComponent(body);
+    }
+
+    function showIcon(attribute) {
+        const [, address, name] = /^([^#]+)#([^#]+)$/.exec(attribute.value) ?? [];
+        const sheet = address && readSheet(address);
+
+        if (!sheet) {
+            return;
+        }
+
+        if (!shown.has(sheet)) {
+            const prefix = 'penbend-icons-' + shown.size + '-';
+            const holder = document.createElement('div');
+            holder.setAttribute('data-canvas-hidden', '');
+            holder.style.cssText = 'position:absolute;top:0;width:0;height:0;overflow:hidden';
+            holder.innerHTML = sheet.replace(/(\sid=["']|url\(["']?#|href=["']#)/g, '$1' + prefix);
+            document.documentElement.append(holder);
+            shown.set(sheet, prefix);
+        }
+
+        attribute.value = '#' + shown.get(sheet) + name;
+    }
+
+    new MutationObserver(() => {
+        for (const use of document.getElementsByTagName('use')) {
+            Array.from(use.attributes)
+                .filter(({ name }) => /(^|:)href$/.test(name))
+                .forEach(showIcon);
+        }
+    }).observe(document, {
+        attributeFilter: ['href', 'xlink:href'],
+        childList: true,
+        subtree: true,
+    });
+
     const answers = window.$canvasAnswers ?? {};
     const requests = new Map();
 

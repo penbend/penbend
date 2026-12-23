@@ -6,6 +6,7 @@ Your app starts out of sight, in the same sandbox. The preview then takes over i
 
 - Each preview starts with empty, temporary browser storage. It has no network and no account.
 - Root-relative image paths in Vue templates and literal JSX image sources use the project's public directory.
+- An icon from a file with many icons, such as `<use href="/icons.svg#search">`, works for a public file and for an import.
 - An app can load many pages later. A preview contains only the pages that the app opens.
 
 If the start file breaks or mounts no app, the component still shows, without the app around it. The **App** section of the inspector gives the reason.

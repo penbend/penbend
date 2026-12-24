@@ -1,5 +1,5 @@
 import { Archive, FilePlus2, Files, Redo2 } from '@lucide/vue';
-import { computed, type ComputedRef, reactive, type Ref, ref } from 'vue';
+import { computed, type ComputedRef, type Ref, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { forExport, type Layer, node, type Page } from '../../core/model';
@@ -20,14 +20,12 @@ import { rebaseDrafts } from './rebase';
 import type { Canvas } from '../canvas/useCanvas';
 import type { DropdownItem } from '../controls';
 import type { EditorHost } from '../host';
-import type { GitHubAccess } from '../sidebar/github';
 import type { useProjectFiles } from '../sidebar/useProjectFiles';
 
 interface ProjectReview {
     completePage: ComputedRef<Page>;
     changeDrafts: ComputedRef<Layer[]>;
-    githubAccess?: GitHubAccess;
-    githubDrafts: ComputedRef<Layer[]>;
+    remoteDrafts: ComputedRef<Layer[]>;
     pendingTheme: ComputedRef<string | undefined>;
     themeId: Ref<string>;
     initialReview: Ref<string | undefined>;
@@ -37,7 +35,6 @@ interface ProjectReview {
     count: ComputedRef<number>;
     reactActive: ComputedRef<boolean>;
     projectActions: ComputedRef<DropdownItem[]>;
-    synced(revision: string): void;
     reviewTheme(id: string): void;
     colorsApplied(updates: Preview[], names: string[]): void;
     changesApplied(next: Page, updates: Preview[], css?: boolean): void;
@@ -108,38 +105,19 @@ export function useProjectReview(
                 (draft.source.structure || Object.keys(draft.source.nested ?? {}).length),
         ),
     );
-    const sourceProject = managedFile?.file.project;
-    const githubAccess =
-        sourceProject?.connection === 'github-app' && managedFile
-            ? reactive({
-                  file: managedFile.file.id,
-                  repositoryId: sourceProject.repository_id!,
-                  revision: sourceProject.revision!,
-              })
-            : undefined;
-
-    const githubDrafts = computed(() =>
-        githubAccess
+    const remote = managedFile?.remote;
+    const remoteDrafts = computed(() =>
+        remote?.review
             ? forExport(history.value.current).nodes.filter(
                   ({ source }) =>
-                      source?.github?.repositoryId === githubAccess.repositoryId &&
-                      source.github.repo === sourceProject?.repository &&
-                      Object.keys(source.nested ?? {}).length,
+                      source && remote.owns(source) && Object.keys(source.nested ?? {}).length,
               )
             : [],
     );
 
-    function synced(revision: string): void {
-        if (githubAccess && sourceProject) {
-            githubAccess.revision = revision;
-            sourceProject.revision = revision;
-        }
-    }
-
     const { retryPreviews, restoreFailures, restoring } = usePreviewRestore(
         () => history.value.current,
-        sourceProject?.repository,
-        githubAccess,
+        remote,
     );
 
     function changesApplied(next: Page, updates: Preview[], css = false): void {
@@ -270,10 +248,10 @@ export function useProjectReview(
         }
 
         if (
-            githubDrafts.value.length &&
+            remoteDrafts.value.length &&
             (! changeDrafts.value.length || layer.value?.source?.github)
         ) {
-            modal.value = 'github';
+            modal.value = 'remote';
 
             return;
         }
@@ -381,14 +359,14 @@ export function useProjectReview(
             });
         }
 
-        if (githubDrafts.value.length) {
+        if (remote?.review && remoteDrafts.value.length) {
             items.push({
-                label: t('githubReview'),
+                label: remote.review.label,
                 icon: Files,
-                count: githubDrafts.value.length,
+                count: remoteDrafts.value.length,
                 disabled: busy.value,
                 action: () => {
-                    modal.value = 'github';
+                    modal.value = 'remote';
                 },
             });
         }
@@ -420,8 +398,7 @@ export function useProjectReview(
     return {
         completePage,
         changeDrafts,
-        githubAccess,
-        githubDrafts,
+        remoteDrafts,
         pendingTheme,
         themeId,
         initialReview,
@@ -431,7 +408,6 @@ export function useProjectReview(
         count,
         reactActive,
         projectActions,
-        synced,
         reviewTheme,
         colorsApplied,
         changesApplied,

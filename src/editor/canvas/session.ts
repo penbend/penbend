@@ -12,7 +12,7 @@ export type CanvasModal =
     | 'export'
     | 'review'
     | 'colors'
-    | 'github'
+    | 'remote'
     | 'impact'
     | 'compare'
     | 'create'

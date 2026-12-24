@@ -1,3 +1,5 @@
+import type { Instance } from '../core/model';
+import type { Entry } from '../frameworks/shared/scan';
 import type { DropdownItem } from './controls';
 import type { Component, InjectionKey, Ref } from 'vue';
 
@@ -17,6 +19,37 @@ export interface ImageStore {
     saveIn: (project: string, folder: string) => Promise<void>;
 }
 
+// Where the files of a layer come from. A design keeps this with the layer.
+export type Origin = NonNullable<Instance['github']>;
+
+export interface RemoteFiles {
+    name: string;
+    entries: Entry[];
+    sources: Map<string, string>;
+    skipped: number;
+    // What each new layer from these files keeps.
+    origin: Origin;
+}
+
+// How the host reads a project that is not on this computer. The editor does not know the service,
+// its address or the account.
+export interface RemoteSource {
+    load: (progress: (text: string) => void) => Promise<RemoteFiles>;
+    read: (origin: Origin, path: string) => Promise<string>;
+    owns: (source: Instance) => boolean;
+    // A new layer needs the current revision. An existing layer keeps its own.
+    isCurrent: (origin: Origin) => boolean;
+}
+
+export interface RemoteProject extends RemoteSource {
+    // The texts in the library: its button, its access and what happens to changes.
+    label: string;
+    access: string;
+    note: string;
+    // Where a person sends the changed layers. The component gets them as `drafts`.
+    review?: { label: string; component: Component };
+}
+
 // The places where a host can add its own components. Each component gets the editor session as
 // `editor`. For a new place, add its name here and put a HostSlot in the editor.
 export type SlotName =
@@ -29,13 +62,7 @@ export interface EditorHost {
     file: {
         id: string;
         name: string;
-        project?: {
-            connection: string;
-            repository?: string | null;
-            repository_id?: number | null;
-            revision?: string | null;
-            branch?: string | null;
-        } | null;
+        project?: { connection: string } | null;
     };
     store: Pick<Storage, 'getItem' | 'setItem'>;
     revision: Ref<number>;
@@ -45,7 +72,7 @@ export interface EditorHost {
     // Without a place for images, the editor does not offer them.
     images?: ImageStore;
     slots?: Partial<Record<SlotName, Component>>;
-    review?: Component;
+    remote?: RemoteProject;
     actions?: () => DropdownItem[];
     retry: () => void;
     saveCopy: () => void;

@@ -82,7 +82,7 @@ const {
 } = viewport;
 const {
     changeDrafts,
-    githubDrafts,
+    remoteDrafts,
     pendingTheme,
     canReview,
     count,
@@ -129,7 +129,7 @@ function bindSelected(key: MetricKey, name: string, value?: number): void {
 }
 
 const hasProjectChanges = computed(() =>
-    Boolean(changeDrafts.value.length || githubDrafts.value.length || pendingTheme.value),
+    Boolean(changeDrafts.value.length || remoteDrafts.value.length || pendingTheme.value),
 );
 
 const sourceChange = computed(

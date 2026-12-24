@@ -13,7 +13,7 @@ import {
 import { type Catalog, loadCatalog, localCatalog, renderVite, selectedRoot } from './vite';
 
 import type { Instance, Page } from '../../core/model';
-import type { GitHubAccess } from '../sidebar/github';
+import type { RemoteSource } from '../host';
 
 // Linked widths and explorations share a base preview. LiveView applies each
 // draft's props and template edits separately once the base becomes available.
@@ -25,21 +25,14 @@ export interface PreviewRestore {
 
 export function usePreviewRestore(
     page: () => Page,
-    repository?: string | null,
-    access?: GitHubAccess,
+    remote?: Pick<RemoteSource, 'owns' | 'read'>,
 ): PreviewRestore {
     const sources = computed(() => {
         const { definitions, nodes } = page();
         const entries = new Map<string, Instance>();
 
         for (const { source } of [...(definitions ?? []), ...nodes]) {
-            if (
-                source?.vite ||
-                source?.sample ||
-                (source?.github &&
-                    source.github.repo === repository &&
-                    source.github.repositoryId === access?.repositoryId)
-            ) {
+            if (source && (source.vite || source.sample || remote?.owns(source))) {
                 entries.set(keyFor(source), source);
             }
         }
@@ -134,21 +127,15 @@ export function usePreviewRestore(
                         if (current()) {
                             activate(base);
                         }
-                    } else if (
-                        source.github &&
-                        source.github.repo === repository &&
-                        source.github.repositoryId === access?.repositoryId
-                    ) {
-                        const { githubFile } = await import('../sidebar/github');
+                    } else if (source.github && remote?.owns(source)) {
                         const { catalogFile } = await import('../../frameworks/shared/scan');
-                        const { repo, sha } = source.github;
-                        const text = await githubFile(repo, sha, path, access);
+                        const origin = source.github;
+                        const text = await remote.read(origin, path);
                         const entry = catalogFile(path, text);
                         await connect(
-                            { path, github: source.github, values: {} },
+                            { path, github: origin, values: {} },
                             entry.type === 'page',
-                            async (name) =>
-                                name === path ? text : githubFile(repo, sha, name, access),
+                            async (name) => (name === path ? text : remote.read(origin, name)),
                             current,
                         );
                     } else {

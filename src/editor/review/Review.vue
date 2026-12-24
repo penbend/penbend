@@ -53,14 +53,12 @@ const { child } = viewport;
 const {
     completePage,
     changeDrafts,
-    githubAccess,
-    githubDrafts,
+    remoteDrafts,
     themeId,
     initialReview,
     reviewing,
     recoveryEdits,
     reactActive,
-    synced,
     colorsApplied,
     changesApplied,
     review,
@@ -77,7 +75,6 @@ const {
     promote,
 } = componentEditing;
 
-const sourceProject = managedFile?.file.project;
 const SavedConflicts = defineAsyncComponent(() => import('./SavedConflicts.vue'));
 const RecoverUpdates = defineAsyncComponent(() => import('./RecoverUpdates.vue'));
 const ProjectChanges = defineAsyncComponent(() => import('./ProjectChanges.vue'));
@@ -164,13 +161,11 @@ function useVariant(variant: Variant): void {
     @close="modal = false"
   />
   <component
-    :is="managedFile.review"
-    v-if="managedFile?.review && modal === 'github' && githubAccess && githubDrafts.length"
-    :access="githubAccess"
-    :drafts="githubDrafts"
+    :is="managedFile.remote.review.component"
+    v-if="managedFile?.remote?.review && modal === 'remote' && remoteDrafts.length"
+    :drafts="remoteDrafts"
     :canvas="activeCanvas.id"
     :initial="selected"
-    @sync="synced"
     @export="modal = 'export'"
     @close="modal = false"
   />
@@ -206,9 +201,7 @@ function useVariant(variant: Variant): void {
   />
   <Library
     v-if="library"
-    :repository="sourceProject?.repository"
-    :github-access="githubAccess"
-    :branch="sourceProject?.branch"
+    :remote="managedFile?.remote"
     :layers="layers"
     :placement="placement"
     :busy="busy"

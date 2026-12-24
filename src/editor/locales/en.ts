@@ -214,7 +214,6 @@ export default {
     localAgentSource: 'Let the agent read the source of {name}',
     localSave: 'Save design',
     localSubmit: 'Save',
-    githubReview: 'Review GitHub changes',
     drawingTools: 'Drawing tools',
     canvasControls: 'Canvas controls',
     backToFiles: 'Back to files',
@@ -277,7 +276,6 @@ export default {
     closeLibrary: 'Close library',
     browsePagesComponentsAndCSSTokensLocalVite:
         'Browse pages, components and CSS tokens. Local Vite uses the project\'s configuration.\n        Choose folder scans files in this tab.',
-    gitHub: 'GitHub ·',
     localVite: 'Local Vite',
     chooseFolder: 'Choose folder',
     tryExample: 'Try example',

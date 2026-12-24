@@ -88,6 +88,18 @@ test('the editor can run without loading the local host or server', () => {
     });
 });
 
+test('only the host knows an online service or the address of its own server', () => {
+    const address = /['"`]\/api\/|api\.github\.com|githubusercontent\.com/;
+    const files = readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' });
+    const violations = files.filter(
+        (name) =>
+            /\.(ts|vue|js)$/.test(name) &&
+            address.test(readFileSync(join(sourceRoot, name), 'utf8')),
+    );
+
+    assert.deepEqual(violations, []);
+});
+
 test('every copyable paint property is measured by the preview', () => {
     const measured = new Set<string>(styleKeys);
 

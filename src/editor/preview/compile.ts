@@ -202,7 +202,7 @@ export async function bundlePreview(
 
                 return file;
             } catch {
-                // A pinned GitHub tree or user-selected directory can omit any candidate.
+                // The files of a host or of a selected folder can omit any candidate.
             }
         }
 

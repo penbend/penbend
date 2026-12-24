@@ -6,7 +6,7 @@ import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 const entries = shallowRef<Entry[]>([]);
 const project = shallowRef('');
 const skipped = shallowRef(0);
-let remote: Instance['github'];
+let origin: Origin | undefined;
 let inputs = new Map<string, File | string>();
 const mode = shallowRef<'sample' | 'folder' | 'vite'>('folder');
 </script>
@@ -41,6 +41,7 @@ import { loadCatalog, renderVite, localCatalog as vite } from '../preview/vite';
 import { weekendEntries, weekendSources } from './weekend';
 
 import type { Instance, Layer } from '../../core/model';
+import type { Origin, RemoteProject } from '../host';
 
 const emit = defineEmits<{
     insert: [source: Instance, page: boolean];
@@ -50,9 +51,7 @@ const emit = defineEmits<{
     useColor: [name: string, value: string];
 }>();
 const props = defineProps<{
-    repository?: string | null;
-    githubAccess?: import('./github').GitHubAccess;
-    branch?: string | null;
+    remote?: RemoteProject;
     layers?: Layer[];
     placement?: string;
     placing?: boolean;
@@ -131,7 +130,7 @@ function complete(
         vite.value = undefined;
     }
 
-    remote = undefined;
+    origin = undefined;
     inputs = sources;
     mode.value = kind;
     entries.value = list;
@@ -143,13 +142,8 @@ function complete(
 }
 
 // A project update advances new inserts while existing layers keep their revision.
-if (
-    remote?.repositoryId &&
-    (remote.repositoryId !== props.githubAccess?.repositoryId ||
-        remote.sha !== props.githubAccess.revision ||
-        remote.repo !== props.repository)
-) {
-    remote = undefined;
+if (origin && ! props.remote?.isCurrent(origin)) {
+    origin = undefined;
     project.value = '';
     entries.value = [];
     inputs = new Map();
@@ -215,26 +209,20 @@ async function localVite(refresh = false): Promise<void> {
     }
 }
 
-async function github(): Promise<void> {
-    if (! props.repository || progress.value) {
+async function openRemote(): Promise<void> {
+    if (! props.remote || progress.value) {
         return;
     }
 
     failure.value = '';
-    progress.value = 'Opening GitHub…';
+    progress.value = 'Opening ' + props.remote.label + '…';
 
     try {
-        const { githubProject } = await import('./github');
-        const repo = props.repository;
-        const { list, sources, missed, revision } = await githubProject(
-            repo,
-            (s) => (progress.value = s),
-            props.githubAccess,
-        );
+        const files = await props.remote.load((text) => (progress.value = text));
 
         if (! stopped) {
-            complete(list, repo + ' · ' + revision.slice(0, 7), missed, sources);
-            remote = { repo, sha: revision, repositoryId: props.githubAccess?.repositoryId };
+            complete(files.entries, files.name, files.skipped, files.sources);
+            origin = files.origin;
         }
     } catch (error) {
         failure.value = (error as Error).message;
@@ -321,7 +309,7 @@ function reference(entry: Entry): Instance {
     return {
         path: entry.path,
         exportName: entry.exportName,
-        github: remote,
+        github: origin,
         sample: mode.value === 'sample',
         values: {},
     };
@@ -410,7 +398,7 @@ function use(token: Token, value: string): void {
         <FolderOpen />
         <h2>{{ $t('projectLibrary') }}</h2>
         <span class="tag">{{
-          remote?.repositoryId ? 'GitHub drafts' : mode === 'vite' && vite?.writable ? 'Reviewed writes' : 'Read-only'
+          origin && remote ? remote.access : mode === 'vite' && vite?.writable ? 'Reviewed writes' : 'Read-only'
         }}</span>
         <ToolButton
           variant="icon"
@@ -434,15 +422,15 @@ function use(token: Token, value: string): void {
       >
       <div class="row flex-wrap my-4">
         <ToolButton
-          v-if="repository"
+          v-if="remote"
           variant="primary"
           :disabled="!!progress"
-          @click="github"
+          @click="openRemote"
         >
-          {{ $t('gitHub') }} {{ repository }}{{ branch ? ' · ' + branch : '' }}
+          {{ remote.label }}
         </ToolButton>
         <ToolButton
-          :class="{ primary: !repository }"
+          :class="{ primary: !remote }"
           :disabled="!!progress"
           @click="localVite()"
         >
@@ -572,11 +560,7 @@ function use(token: Token, value: string): void {
           class="muted mb-2"
         >
           {{ $t('onlyRunProjectsYouTrustPreviewsExecuteVue') }}
-          {{
-            remote?.repositoryId ? 'Review template edits before publishing. Publishing requires GitHub write access.' : remote
-              ? 'The file keeps the commit, paths and prop overrides.'
-              : 'Paths and prop overrides are saved in this browser.'
-          }}
+          {{ origin && remote ? remote.note : 'Paths and prop overrides are saved in this browser.' }}
         </p>
         <p
           v-if="canPlace"

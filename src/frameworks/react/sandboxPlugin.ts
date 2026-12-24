@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { build, type Plugin } from 'vite';
 
 // Build the trusted runtime once from Penbend's own dependencies. Project
-// modules only execute inside the isolated preview, including for GitHub files.
+// modules only execute inside the isolated preview, including for files that a host reads.
 export function reactSandbox(): Plugin {
     const id = 'virtual:penbend-react-runtime?raw';
 

@@ -72,7 +72,6 @@
     "./editor": "./src/editor/index.ts",
     "./editor.css": "./src/editor/editor.css",
     "./editor/example": "./src/editor/preview/example.ts",
-    "./editor/github": "./src/editor/sidebar/github.ts",
     "./editor/project": "./src/editor/project.ts",
     "./editor/preview": "./src/editor/preview/browser.ts",
     "./editor/document": "./src/editor/preview/document.ts",

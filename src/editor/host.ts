@@ -17,6 +17,14 @@ export interface ImageStore {
     saveIn: (project: string, folder: string) => Promise<void>;
 }
 
+// The places where a host can add its own components. Each component gets the editor session as
+// `editor`. For a new place, add its name here and put a HostSlot in the editor.
+export type SlotName =
+    // On top of the canvas, below the panels.
+    | 'canvas'
+    // In the rail, after the buttons that open a panel.
+    | 'rail';
+
 export interface EditorHost {
     file: {
         id: string;
@@ -34,10 +42,9 @@ export interface EditorHost {
     status: Ref<string>;
     error: Ref<string>;
     conflict?: Ref<boolean>;
-    userId?: number;
     // Without a place for images, the editor does not offer them.
     images?: ImageStore;
-    tools?: Component;
+    slots?: Partial<Record<SlotName, Component>>;
     review?: Component;
     actions?: () => DropdownItem[];
     retry: () => void;

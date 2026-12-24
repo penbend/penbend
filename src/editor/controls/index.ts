@@ -17,6 +17,7 @@ export { default as Overlay } from './Overlay.vue';
 export { default as Panel } from './Panel.vue';
 export { default as PanelSection } from './PanelSection.vue';
 export { default as Popover } from './Popover.vue';
+export { default as RailPanel } from './RailPanel.vue';
 export { default as SearchSelect } from './SearchSelect.vue';
 export { default as SegmentedControl } from './SegmentedControl.vue';
 export { default as SelectField } from './SelectField.vue';

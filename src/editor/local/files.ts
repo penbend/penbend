@@ -5,10 +5,12 @@ import { createDocument, type DesignDoc, reconnectProject } from '../../core/doc
 import { history, type Page } from '../../core/model';
 
 import type { ImageStore } from '../host';
+import type { AgentServer } from './agent';
 
 export interface Info {
     root: string;
     cloud?: string;
+    mcp: AgentServer;
     projects: {
         id: string;
         name: string;
@@ -143,6 +145,7 @@ export function records(root: string): {
 
 export interface LocalFileSession {
     file: { id: string; name: string; project: { connection: string } };
+    path: Ref<string>;
     status: Ref<string>;
     error: Ref<string>;
     store: { getItem: (id: string) => string | null; setItem(id: string, value: string): void };
@@ -209,7 +212,7 @@ export function localFile(
     });
     const status = ref(initial.path ? 'Saved' : 'Unsaved');
     const error = ref('');
-    let path = initial.path;
+    const path = ref(initial.path);
     let revision = initial.revision;
     let sequence = 0;
     let saved = recovered ? -1 : 0;
@@ -224,17 +227,20 @@ export function localFile(
 
             cache.set(id, value);
             sequence++;
-            status.value = path && ! conflict.value ? 'Saving…' : 'Unsaved';
+            status.value = path.value && ! conflict.value ? 'Saving…' : 'Unsaved';
 
             try {
-                localStorage.setItem(key, JSON.stringify({ path, document: snapshot() }));
+                localStorage.setItem(
+                    key,
+                    JSON.stringify({ path: path.value, document: snapshot() }),
+                );
             } catch {
                 error.value = 'Recovery storage is full. Save this file before leaving.';
             }
 
             clearTimeout(timer);
 
-            if (path && ! conflict.value) {
+            if (path.value && ! conflict.value) {
                 timer = window.setTimeout(() => void save(), 450);
             }
         },
@@ -267,18 +273,22 @@ export function localFile(
     }
 
     async function refresh(paused: () => boolean): Promise<void> {
-        if (! path || refreshing || running || conflict.value || paused()) {
+        if (! path.value || refreshing || running || conflict.value || paused()) {
             return;
         }
 
-        const target = path;
+        const target = path.value;
         const expected = revision;
         refreshing = true;
 
         try {
-            const changes = await request<FileChanges>('changes', { path, revision, stamp });
+            const changes = await request<FileChanges>('changes', {
+                path: target,
+                revision,
+                stamp,
+            });
 
-            if (running || path !== target || revision !== expected || paused()) {
+            if (running || path.value !== target || revision !== expected || paused()) {
                 return;
             }
 
@@ -311,7 +321,7 @@ export function localFile(
             return save(as);
         }
 
-        if (! as && (! path || conflict.value)) {
+        if (! as && (! path.value || conflict.value)) {
             choose();
 
             return false;
@@ -324,26 +334,26 @@ export function localFile(
         const at = sequence;
         status.value = 'Saving…';
         running = request<{ path: string; revision: string }>('save', {
-            path: as || path,
+            path: as || path.value,
             revision: as ? null : revision,
             document: snapshot(),
         })
             .then((result) => {
-                path = result.path;
+                path.value = result.path;
                 conflict.value = false;
                 stamp = undefined;
                 revision = result.revision;
-                file.name = path.split('/').pop()!.slice(0, -8);
+                file.name = result.path.split('/').pop()!.slice(0, -8);
                 saved = at;
                 error.value = '';
                 status.value = 'Saved';
-                window.history.replaceState(null, '', '#file=' + encodeURIComponent(path));
+                window.history.replaceState(null, '', '#file=' + encodeURIComponent(result.path));
 
                 if (sequence === saved) {
                     localStorage.removeItem(key);
                 }
 
-                recent.touch(path);
+                recent.touch(result.path);
             })
             .catch((currentError) => {
                 if (currentError instanceof RevisionConflict) {
@@ -369,6 +379,7 @@ export function localFile(
 
     return {
         file,
+        path,
         status,
         error,
         store,
@@ -379,16 +390,16 @@ export function localFile(
         saveCopy: choose,
         retry: () => void save(),
         leave: async () => {
-            if (path && ! (await save())) {
+            if (path.value && ! (await save())) {
                 return;
             }
 
-            if (! path && error.value) {
+            if (! path.value && error.value) {
                 return choose();
             }
 
             location.assign(location.pathname);
         },
-        unsaved: () => sequence !== saved && Boolean(path || error.value),
+        unsaved: () => sequence !== saved && Boolean(path.value || error.value),
     };
 }

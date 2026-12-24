@@ -242,6 +242,7 @@ test('common actions preserve the selection and match the rendered result', asyn
             shown[7],
             'Components',
             'Theme',
+            'Connect an agent',
             'Use light appearance',
         ]);
         assert.match(shown[7], /^Search commands \(.+K\)$/);

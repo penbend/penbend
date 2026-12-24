@@ -1,12 +1,21 @@
 <script setup lang="ts">
 import { Check, Folder, Save, SaveAll } from '@lucide/vue';
-import { defineAsyncComponent, onBeforeUnmount, provide, ref, shallowRef } from 'vue';
+import {
+    defineAsyncComponent,
+    h,
+    onBeforeUnmount,
+    provide,
+    ref,
+    shallowRef,
+    type VNode,
+} from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { add } from '../../core/model';
 import { Splash } from '../controls';
 import { fileKey } from '../host';
 import { clearProject, selectedRoot, selectProject } from '../project';
+import AgentPanel from './_AgentPanel.vue';
 import FilePicker from './_FilePicker.vue';
 import { blank, images, type Info, localFile, type Opened, records, request } from './files';
 import Home from './Home.vue';
@@ -45,6 +54,18 @@ function switchSource(id: string): void {
     selectProject(id);
 }
 
+function agentPanel(): VNode {
+    const { root, mcp, projects } = info.value!;
+    const path = host().path.value;
+
+    return h(AgentPanel, {
+        server: mcp,
+        design: path && root + '/' + path,
+        project: projects.find((project) => project.id === selectedRoot.value),
+        onSave: () => void host().save(),
+    });
+}
+
 provide(fileKey, {
     get file() {
         return host().file;
@@ -65,6 +86,7 @@ provide(fileKey, {
         return host().error;
     },
     images,
+    slots: { rail: agentPanel },
     leave: () => void host().leave(),
     retry: () => host().retry(),
     saveCopy: choose,

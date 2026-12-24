@@ -87,6 +87,7 @@ const emit = defineEmits<{
     >
       <Palette />
     </ToolButton>
+    <slot />
     <ToolButton
       variant="icon"
       class="mt-auto"

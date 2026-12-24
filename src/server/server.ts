@@ -6,6 +6,7 @@ import { extname, join } from 'node:path';
 import { imageFolder, validImage } from '../core/images.ts';
 import { type SourceLink, viteProject } from '../frameworks/shared/project.ts';
 import { projectImage } from '../frameworks/shared/projectImages.ts';
+import { agentServer } from './agentServer.ts';
 import { frame } from './frame.ts';
 import { listImages, readImage, saveImage } from './images.ts';
 import { createLibrary, limit, RevisionConflict } from './library.ts';
@@ -102,6 +103,7 @@ export async function launch({
     const library = createLibrary(root);
     const images = join(root, imageFolder);
     const builder = createBuilder();
+    const mcp = await agentServer();
     const token = randomBytes(32).toString('hex');
     const page = (await readFile(join(dist, 'index.html'), 'utf8')).replace('__TOKEN__', token);
     // The images of a project have an address that only this editor knows.
@@ -224,6 +226,7 @@ export async function launch({
                 return reply(200, {
                     root,
                     cloud,
+                    mcp,
                     missing: folders?.missing(),
                     projects: projects.map(
                         ({ id, name, writable, root, css, stack, example, aliases }) => ({

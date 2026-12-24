@@ -183,3 +183,49 @@ test('inspector drags preview size limits, grid gaps and numeric component props
     await page.keyboard.press('ControlOrMeta+z');
     await card.getByText('45 min').waitFor();
 });
+
+test('the rail shows how to connect an agent to the open design', async (t) => {
+    const dir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'penbend-agent-')));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const server = await launch({ dir, dist: 'dist', port: 0, projects: [] });
+    t.after(() => server.close());
+    const browser = await openBrowser(t);
+    const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        permissions: ['clipboard-read', 'clipboard-write'],
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    await page.goto(server.url);
+    await page.getByRole('button', { name: 'New file', exact: true }).click();
+
+    const trigger = page.locator('.rail').getByRole('button', { name: 'Connect an agent' });
+    const panel = page.getByRole('dialog', { name: 'Connect an agent' });
+    await trigger.click();
+    // The server of an agent opens a file, so a new design needs a name first.
+    assert.equal(await panel.locator('pre').count(), 0);
+    await panel.getByRole('button', { name: 'Save design' }).click();
+    await page.getByLabel('File name').fill('Sketch');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForURL(/#file=Sketch.penbend/);
+
+    await trigger.click();
+    await panel.locator('pre').waitFor();
+    const bounds = await boxOf(panel);
+    const rail = await boxOf(page.locator('.rail'));
+    assert.ok(bounds.x >= rail.x + rail.width - 8, 'The panel covers the rail');
+    await panel.getByLabel('Let the agent change this design').check();
+    await panel.getByRole('button', { name: 'Copy' }).click();
+    await panel.getByRole('button', { name: 'Copied' }).waitFor();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    const { args } = JSON.parse(copied).mcpServers.penbend;
+    assert.deepEqual(args.slice(1), [join(dir, 'Sketch.penbend'), '--edit']);
+
+    // The button also closes the panel, and typing in it does not reach the canvas.
+    await trigger.click();
+    await panel.waitFor({ state: 'hidden' });
+    await trigger.click();
+    await panel.waitFor();
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+});

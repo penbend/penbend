@@ -75,7 +75,9 @@ For a new Google font in a connected component, review the stylesheet import alo
 
 ## Connect an agent
 
-Run `npm run --silent mcp -- /absolute/path/design.penbend` for a file-scoped stdio server. Add `--edit` to allow changes to that design, or `--project /trusted/checkout` to allow reading that project's supported sources. Call `get_basic_info` before editing. The editor shows its changes after your own edits are saved. Screenshot tools require a built editor, `PLAYWRIGHT_CORE` and a compatible Chromium installation.
+Save your design and choose **Connect an agent** in the rail. Copy the configuration and add it to the MCP servers of your agent. It gives access to this design only, and the agent cannot change it until you allow that. You can also let the agent read the source of the open project.
+
+To start the same stdio server yourself, run `npm run --silent mcp -- /absolute/path/design.penbend`. Add `--edit` to allow changes to that design, or `--project /trusted/checkout` to allow reading that project's supported sources. Call `get_basic_info` before editing. The editor shows its changes after your own edits are saved. Screenshot tools require a built editor, `PLAYWRIGHT_CORE` and a compatible Chromium installation.
 
 ## Link to a separate workspace
 

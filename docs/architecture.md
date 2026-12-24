@@ -58,6 +58,17 @@ The server builds previews through the connected project's Vite config. The adap
 
 For a working example, see `tests/installed/vite.config.mjs` and `tests/installed/entry.ts` in the repository. CI builds this standalone host against the installed tarball and renders Vue and React pages in Chromium.
 
-A Vue host imports `Editor`, `fileKey` and the `EditorHost` type from `penbend/editor`. Provide a store, status refs and file actions before mounting the editor. Optional tools and review components belong to the host. Set `images` to store the images that a person adds: `add` saves a file and returns its name, `url` gives its address, `list` returns the images for the Assets tab, and `saveIn` keeps the folder of a project for new images. Without it, the editor has no Assets tab and does not offer to add images. See `src/editor/local/App.vue` for the working local integration. A host with connected projects also serves the frame page, as described in [From a design to code](#from-a-design-to-code). Previews of sample components need no server. Import shared controls from `penbend/ui`, styles from `penbend/editor.css` after the host’s Tailwind import and document helpers from `penbend/core`.
+A Vue host imports `Editor`, `fileKey` and the `EditorHost` type from `penbend/editor`. Provide a store, status refs and file actions before mounting the editor. The optional review component belongs to the host, and so does each component in `slots` (see [Host slots](#host-slots)). Set `images` to store the images that a person adds: `add` saves a file and returns its name, `url` gives its address, `list` returns the images for the Assets tab, and `saveIn` keeps the folder of a project for new images. Without it, the editor has no Assets tab and does not offer to add images. See `src/editor/local/App.vue` for the working local integration. A host with connected projects also serves the frame page, as described in [From a design to code](#from-a-design-to-code). Previews of sample components need no server. Import shared controls from `penbend/ui`, styles from `penbend/editor.css` after the host’s Tailwind import and document helpers from `penbend/core`.
 
 Use Vite with Vue, TypeScript and Tailwind CSS for the source entries. Deduplicate Vue and Vue I18n when linking a checkout. Include the Vite plugin `reactSandbox()` from `penbend/react-sandbox` in the host. This bundles a separate React runtime for browser-only folder and GitHub previews. Connected projects keep using their installed runtime. The private development tarball includes compiled Node commands and the source entries consumed by Vue. Deeper module imports are implementation details.
+
+### Host slots
+
+A host can add its own components to the editor without a change to the editor itself. The code of such a component stays with the host.
+
+| Slot | Place |
+| --- | --- |
+| `canvas` | On top of the canvas, below the panels |
+| `rail` | In the rail, after the buttons that open a panel. Use `RailPanel` from `penbend/ui` for a button with a panel. |
+
+Give the components to the editor with `slots: { rail: MyPanel }` in the `EditorHost`. Each component gets the `EditorSession` as its `editor` prop. For a new place, add a name to `SlotName` in `src/editor/host.ts`, put `<HostSlot name="…" :editor="editor" />` at that place and add a row to this table. The local app uses the `rail` slot for **Connect an agent**.

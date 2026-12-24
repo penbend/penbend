@@ -4,6 +4,7 @@ import { useTemplateRef } from 'vue';
 import ImagePicker from './assets/ImagePicker.vue';
 import Canvas from './canvas/Canvas.vue';
 import { CommandMenu, Hints, Splash } from './controls';
+import HostSlot from './HostSlot.vue';
 import Inspector from './inspector/Inspector.vue';
 import Review from './review/Review.vue';
 import Sidebar from './sidebar/Sidebar.vue';
@@ -72,7 +73,12 @@ function drop(event: DragEvent): void {
       @hand="hand = true"
       @palette="palette"
       @appearance="toggleAppearance"
-    />
+    >
+      <HostSlot
+        name="rail"
+        :editor="editor"
+      />
+    </DrawingTools>
     <main
       ref="stage"
       class="free-canvas"

@@ -7,6 +7,7 @@ import { sizeDescription } from '../../core/canvasSizing';
 import { children, node, viewports } from '../../core/model';
 import { editable, mounted } from '../componentFocus';
 import { ToolButton } from '../controls';
+import HostSlot from '../HostSlot.vue';
 import { childViews, horizontalOverflow, layerName } from '../preview/session';
 import { icons, viewportIcon } from '../toolbar/tools';
 import Controls from './_Controls.vue';
@@ -23,28 +24,17 @@ import type { EditorSession } from '../useEditor';
 
 const { editor } = defineProps<{ editor: EditorSession }>();
 const { t } = useI18n();
-const {
-    canvas,
-    templateEditing,
-    viewport,
-    text,
-    managedFile,
-    renderPage,
-    treeHover,
-    frameDrop,
-    openTab,
-} = editor;
+const { canvas, templateEditing, viewport, text, renderPage, treeHover, frameDrop, openTab } =
+    editor;
 const {
     focus,
     context,
     exitFocus,
     backFocus,
-    activeCanvas,
     h: history,
     transparentBackdrop,
     page,
     selected,
-    selection,
     multiple,
     groupBox,
     groupBoxes,
@@ -64,8 +54,6 @@ const {
     hover,
     canvasHover,
     hoverHint,
-    modal,
-    library,
     editing,
     pan,
     box,
@@ -160,17 +148,9 @@ const trail = computed(() =>
 );
 </script>
 <template>
-  <component
-    :is="managedFile.tools"
-    v-if="managedFile?.tools"
-    :file="managedFile.file"
-    :user-id="managedFile.userId"
-    :selection="selection"
-    :canvas="activeCanvas.id"
-    :tx="tx"
-    :ty="ty"
-    :zoom="scale"
-    :paused="!!(focus || editing || drag || frameDrop || busy || modal || library)"
+  <HostSlot
+    name="canvas"
+    :editor="editor"
   />
   <div
     v-if="!layers.length && !drawing"

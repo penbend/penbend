@@ -12,8 +12,8 @@ import { inspectReact, reactComponent, selectable, usageFields } from '../react/
 import { instrumentReact, markReactPropText } from '../react/instrument.ts';
 import { reactPreview } from '../react/preview.ts';
 import { planImports } from '../vue/componentImports.ts';
-import { linkedDefinition, vueImports } from '../vue/componentSources.ts';
-import { instrumentEntry } from '../vue/instrument.ts';
+import { vueImports } from '../vue/componentSources.ts';
+import { importName, instrumentEntry } from '../vue/instrument.ts';
 import { vuePreview } from '../vue/preview.ts';
 import { declaredProps } from '../vue/props.ts';
 import { type CompiledClasses, readClasses } from './compiledClasses.ts';
@@ -192,11 +192,11 @@ function proposedEntry(
         throw new Error('Cannot safely match components after editing.');
     }
 
-    for (const [currentIndex, site] of next.entry.sites.entries()) {
-        site.props = entry.sites[currentIndex].props;
-        site.schema = entry.sites[currentIndex].schema;
-        site.componentPath = entry.sites[currentIndex].componentPath;
-        site.emptySlots = entry.sites[currentIndex].emptySlots;
+    for (const [index, site] of updated.entries()) {
+        site.props = original[index].props;
+        site.schema = original[index].schema;
+        site.componentPath = original[index].componentPath;
+        site.emptySlots = original[index].emptySlots;
     }
 
     return { ...next, files: patched.files };
@@ -518,7 +518,6 @@ async function compilePreview(
         observation?.file,
         start && join(root, start.path),
     );
-    const directChildren = new Set<string>();
     const reactChildren = new Map<string, Set<string>>();
     const canvasFields = new Map<string, ReturnType<typeof usageFields>>();
     const childBindings = new Map<
@@ -650,14 +649,33 @@ async function compilePreview(
                         return (await this.resolve(specifier, importer, { skipSelf: false }))?.id;
                     };
 
-                    async function markChild(source: string): Promise<string> {
-                        if (reactChildren.has(id)) {
-                            return markReactPropText(source, reactChildren.get(id));
+                    // A person can open every project component on the page, at each depth.
+                    async function markLayers(source: string): Promise<string | undefined> {
+                        if (/[?#\0]/.test(id) || ! canPreview(sourcePath(project, id))) {
+                            return;
                         }
 
-                        const imports = await vueImports(project, source, id, resolveModule);
+                        try {
+                            if (react && isReact(id)) {
+                                const names = reactChildren.get(id) ?? [];
 
-                        return instrumentEntry(source, undefined, undefined, imports, true).code;
+                                return markReactPropText(source, new Set(['default', ...names]));
+                            }
+
+                            if (! react && id.endsWith('.vue')) {
+                                const imports = await vueImports(
+                                    project,
+                                    source,
+                                    id,
+                                    resolveModule,
+                                );
+
+                                return instrumentEntry(source, undefined, undefined, imports, true)
+                                    .code;
+                            }
+                        } catch {
+                            // The page still works. Opening this component reports the problem.
+                        }
                     }
 
                     if (id === observation?.file) {
@@ -665,13 +683,13 @@ async function compilePreview(
                             changed('Shared component changed during preview. Refresh and retry.');
                         }
 
-                        return directChildren.has(id)
-                            ? markChild(observation.replacement)
-                            : observation.replacement;
+                        return (
+                            (await markLayers(observation.replacement)) ?? observation.replacement
+                        );
                     }
 
                     if (id !== component) {
-                        return directChildren.has(id) ? markChild(text) : undefined;
+                        return markLayers(text);
                     }
 
                     // Tailwind's output decides what each class of the component does.
@@ -859,15 +877,21 @@ async function compilePreview(
                         }
                     >();
 
-                    for (const site of parsed.entry.sites) {
-                        if (! declarations.has(site.name)) {
+                    for (const site of targets(parsed.entry)) {
+                        if (site.element && ! site.element.forwarded) {
+                            continue;
+                        }
+
+                        const tag = importName(site.name);
+
+                        if (! declarations.has(tag)) {
                             let outlets: string[] | undefined;
                             let props = {};
                             let childSchema: PropSchema | undefined;
                             let componentPath: string | undefined;
 
                             try {
-                                const specifier = parsed.imports.get(site.name)!;
+                                const specifier = parsed.imports.get(tag)!;
                                 const planned = resolve(dirname(id), specifier);
                                 const resolved =
                                     specifier.startsWith('.') && virtual?.has(planned)
@@ -889,11 +913,10 @@ async function compilePreview(
                                             componentPath = relative(root, file);
                                         }
 
-                                        directChildren.add(file);
                                         const names = reactChildren.get(file) ?? new Set<string>();
                                         names.add(child.name);
                                         reactChildren.set(file, names);
-                                        childBindings.set(site.name, { child, file });
+                                        childBindings.set(tag, { child, file });
 
                                         if (child.children) {
                                             outlets = ['default'];
@@ -902,15 +925,7 @@ async function compilePreview(
                                 } else if (! react && resolved?.id.endsWith('.vue')) {
                                     const file = await locate(sourcePath(project, resolved.id));
                                     componentPath = sourcePath(project, file);
-                                    directChildren.add(file);
                                     const childSource = await sourceOf(file);
-                                    componentPath =
-                                        (await linkedDefinition(
-                                            project,
-                                            childSource,
-                                            file,
-                                            resolveModule,
-                                        )) ?? componentPath;
                                     childSchema = await parameters(childSource, file);
                                     props = declaredProps(childSource, undefined, file);
 
@@ -924,7 +939,7 @@ async function compilePreview(
                                 /* Leave unresolved imports export-only. */
                             }
 
-                            declarations.set(site.name, {
+                            declarations.set(tag, {
                                 props,
                                 componentPath,
                                 outlets,
@@ -932,9 +947,16 @@ async function compilePreview(
                             });
                         }
 
-                        const { outlets, ...declaration } = declarations.get(site.name)!;
+                        const { outlets, ...declaration } = declarations.get(tag)!;
+
+                        if (site.element) {
+                            site.componentPath = declaration.componentPath;
+                            site.schema = declaration.schema;
+                            continue;
+                        }
+
                         Object.assign(site, declaration);
-                        const binding = childBindings.get(site.name);
+                        const binding = childBindings.get(tag);
 
                         if (binding) {
                             const fields = usageFields(binding.child, site, binding.file);

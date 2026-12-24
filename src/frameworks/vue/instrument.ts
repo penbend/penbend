@@ -20,13 +20,20 @@ import { addText, textPlace } from '../shared/texts.ts';
 import { slotOutlets } from './slotOutlets.ts';
 
 import type { ClassList, ElementClasses } from '../../core/utilities.ts';
-import type { Expression } from '@babel/types';
+import type { Expression, Node } from '@babel/types';
 import type {
     DirectiveNode,
     ElementNode,
     SimpleExpressionNode,
     TemplateChildNode,
 } from '@vue/compiler-dom';
+
+// A template can use an imported component as `TextField` or as `text-field`.
+export function importName(tag: string): string {
+    const name = camel(tag);
+
+    return name[0].toUpperCase() + name.slice(1);
+}
 
 function camel(value: string): string {
     return value.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
@@ -105,6 +112,22 @@ function directive(node: ElementNode, name: string): DirectiveNode | undefined {
     return node.props.find((prop): prop is DirectiveNode => prop.type === 7 && prop.name === name);
 }
 
+// Vue keeps `ref` and `key` out of `$attrs`, so this object cannot replace a marker.
+function passesAttributes(prop: DirectiveNode): boolean {
+    return (
+        prop.name === 'bind' &&
+        ! prop.arg &&
+        prop.exp?.type === 4 &&
+        prop.exp.content.trim() === '$attrs'
+    );
+}
+
+function slotName(node: ElementNode): string {
+    const name = directive(node, 'slot')?.arg;
+
+    return name?.type === 4 && name.isStatic ? name.content : 'default';
+}
+
 // These attributes show text. Other attributes only change how an element works.
 const textAttributes = new Set(['placeholder', 'title', 'alt', 'aria-label', 'label']);
 
@@ -143,6 +166,16 @@ function imagePlaces(
     return places;
 }
 
+function isPropsCall(node?: Node | null): boolean {
+    if (node?.type !== 'CallExpression' || node.callee.type !== 'Identifier') {
+        return false;
+    }
+
+    const { callee, arguments: values } = node;
+
+    return callee.name === 'withDefaults' ? isPropsCall(values[0]) : callee.name === 'defineProps';
+}
+
 export function instrumentEntry(
     source: string,
     utilities?: (
@@ -160,7 +193,8 @@ export function instrumentEntry(
     const expressions: TextExpression[] = [];
     const bindings: Binding[] = [];
     const untouched = { entry, code: source, imports, expressions, bindings };
-    const importedTags = new Set<string>();
+    // The imported components, with the address that they come from.
+    const importedTags = new Map<string, string>();
     const pictures = new Map<string, string>();
     const { descriptor } = parse(source);
     const template = descriptor.template;
@@ -214,63 +248,61 @@ export function instrumentEntry(
                 (spec.type === 'ImportDefaultSpecifier' ||
                     (spec.type === 'ImportSpecifier' && spec.importKind !== 'type'))
             ) {
-                importedTags.add(spec.local.name);
+                importedTags.set(spec.local.name, stmt.source.value);
             }
         }
     }
 
     const version = signature(template.content + (script?.content ?? ''));
-    // Let Vue distinguish a prop from a similarly named setup variable.
-    let kinds: ReturnType<typeof compileScript>['bindings'];
+    const declaresProps = ast.program.body.some(
+        (stmt) =>
+            (stmt.type === 'ExpressionStatement' && isPropsCall(stmt.expression)) ||
+            (stmt.type === 'VariableDeclaration' &&
+                stmt.declarations.some((decl) => isPropsCall(decl.init))),
+    );
+    let kinds: ReturnType<typeof compileScript>['bindings'] | null;
 
-    if (script && template.content.includes('{{')) {
-        try {
-            kinds = compileScript(descriptor, { id: 'canvas-text' }).bindings;
-        } catch {
-            /* Unknown bindings stay read-only. */
+    // Vue lists the props of the component. It cannot read a type from another file here.
+    function propKinds(): typeof kinds {
+        if (kinds === undefined) {
+            try {
+                kinds = compileScript(descriptor, { id: 'canvas-text' }).bindings ?? null;
+            } catch {
+                kinds = null;
+            }
         }
+
+        return kinds;
     }
 
-    const propObjects = new Set(['$props']);
+    // A name in the template is a prop, unless the script or the template around it has the name.
+    function ownProp(expression: string, at: number): string | undefined {
+        const [, owner, name] = /^(?:([\w$]+)\.)?([a-zA-Z][\w]*)$/.exec(expression) ?? [];
 
-    for (const stmt of ast.program.body) {
-        if (stmt.type !== 'VariableDeclaration' || stmt.kind !== 'const') {
-            continue;
-        }
-
-        for (const decl of stmt.declarations) {
-            if (decl.id.type !== 'Identifier' || decl.init?.type !== 'CallExpression') {
-                continue;
-            }
-
-            let call = decl.init;
-
-            if (
-                call.callee.type === 'Identifier' &&
-                call.callee.name === 'withDefaults' &&
-                call.arguments[0]?.type === 'CallExpression'
-            ) {
-                call = call.arguments[0];
-            }
-
-            if (call.callee.type === 'Identifier' && call.callee.name === 'defineProps') {
-                propObjects.add(decl.id.name);
-            }
-        }
-    }
-
-    // Vue names the component's own props. A setup variable can have the same name.
-    function ownProp(expression: string): string | undefined {
-        const match = /^(?:([\w$]+)\.)?([a-zA-Z][\w]*)$/.exec(expression);
-
-        if (! match || ! kinds || (match[1] && ! propObjects.has(match[1]))) {
+        if (! name || ! declaresProps) {
             return;
         }
 
-        const [, owner, name] = match;
-        const key = ! owner && kinds[name] === 'props-aliased' ? kinds.__propsAliases?.[name] : name;
+        const binding = bindings.findLast(
+            (candidate) =>
+                candidate.name === (owner ?? name) && candidate.start <= at && at <= candidate.end,
+        );
+        const fromProps = isPropsCall(binding?.node);
+        let key: string | undefined = name;
 
-        return key && kinds[key] === 'props' && ! (key in Object.prototype) ? key : undefined;
+        if (owner) {
+            key = owner === '$props' || (fromProps && ! binding!.keys.length) ? name : undefined;
+        } else if (binding) {
+            key = fromProps ? binding.keys[0] : undefined;
+        }
+
+        if (! key || key in Object.prototype) {
+            return;
+        }
+
+        const known = propKinds();
+
+        return ! known || known[key] === 'props' ? key : undefined;
     }
 
     // Slot content belongs to this file but is projected by another component.
@@ -287,6 +319,7 @@ export function instrumentEntry(
         re: 0,
         rc: 0,
         imported: 0,
+        added: 0,
     };
     const existingRefs = new Set<number>();
 
@@ -353,8 +386,7 @@ export function instrumentEntry(
                 continue;
             }
 
-            const tag = camel(node.tag);
-            const name = tag[0].toUpperCase() + tag.slice(1);
+            const name = importName(node.tag);
             // A scoped slot belongs to its provider. Style only the outer invocation,
             // and only if the preview confirms that attributes reach its root.
             const scoped = node.props.some(
@@ -592,10 +624,12 @@ export function instrumentEntry(
             ) {
                 let skip = false;
                 let style: StaticStyle | undefined;
+                // These tags were not layers before. Their own counter keeps the ids of the others.
+                let added = leaf && hasRef;
 
                 for (const p of node.props) {
                     if (p.type === 6) {
-                        if (p.name === 'ref' && (! hasRef || wrapper || leaf)) {
+                        if (p.name === 'ref' && (! hasRef || wrapper)) {
                             skip = true;
                         }
 
@@ -608,6 +642,8 @@ export function instrumentEntry(
                                 style = { start: p.loc.start.offset, end: p.loc.end.offset, value };
                             }
                         }
+                    } else if (passesAttributes(p)) {
+                        added = true;
                     } else if (
                         p.name === 'bind' &&
                         (p.arg?.type !== 4 ||
@@ -687,7 +723,9 @@ export function instrumentEntry(
 
                     let id: string;
 
-                    if (leaf) {
+                    if (added) {
+                        id = nextId('added');
+                    } else if (leaf) {
                         // New imports must not renumber stored native or repeated edits.
                         id = nextId('leaf');
                     } else if (node.tag === 'svg') {
@@ -714,6 +752,9 @@ export function instrumentEntry(
                             style,
                             classes,
                             ...(wrapper || leaf ? { forwarded: leaf ? 'leaf' : 'container' } : {}),
+                            ...(leaf && ! imports.has(name)
+                                ? { origin: importedTags.get(name) }
+                                : {}),
                             ...imagePlaces(node, insert, pictures),
                         },
                     });
@@ -722,6 +763,8 @@ export function instrumentEntry(
 
             if (native) {
                 switchChildren.push(() => visit(node.children, depth + 1, slot, loop));
+            } else if (wrapper) {
+                visit(node.children, depth + 1, slotName(node), loop);
             } else if (node.tagType !== 1) {
                 visit(node.children, depth + 1, slot, loop);
             }
@@ -912,7 +955,9 @@ export function instrumentEntry(
             const range = { start: part?.start ?? start.offset, end: part?.end ?? end.offset };
             const text = addText(site, prefix, {
                 ...range,
-                prop: fixed ? undefined : ownProp(source.slice(range.start, range.end).trim()),
+                prop: fixed
+                    ? undefined
+                    : ownProp(source.slice(range.start, range.end).trim(), range.start),
                 places: part ? literalPlaces(part, { code: source, markup }) : [],
             });
             const call = `$canvasText(${addressOf(site)}, '${text.key}', `;
@@ -1072,10 +1117,15 @@ export function instrumentEntry(
         const address = encode(addressOf(ordered[index]));
 
         if (definition) {
-            // Observe the actual vnode without taking over refs or passing extra props to controls.
+            // Observe the actual vnode without taking over refs.
             const track = `$canvasMark($event, ${address})`;
             const props = element && texts?.flatMap((text) => text.prop ?? []);
             let text = ` @vue:mounted="${track}" @vue:updated="${track}"`;
+
+            // Only this attribute shows if a style on the tag reaches the root of the component.
+            if (element?.forwarded) {
+                text += ` :data-canvas-root="${address}"`;
+            }
 
             if (props?.length) {
                 text += ' data-canvas-prop="' + props.join(' ') + '"';
@@ -1090,7 +1140,11 @@ export function instrumentEntry(
             : ` :ref="$canvasRef(${address})"`;
 
         if (element?.forwarded === 'leaf') {
-            reference = ` :ref="$canvasRoot(${address})" :data-canvas-root="${address}"`;
+            const root = `$canvasRoot(${address})`;
+            reference = existingRefs.has(start)
+                ? ` @vue:mounted="${root}($event.component?.proxy ?? $event.el)" @vue:before-unmount="${root}(null)"`
+                : ` :ref="${root}"`;
+            reference += ` :data-canvas-root="${address}"`;
         }
 
         let props = element ? ':style' : 'v-bind';

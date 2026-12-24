@@ -309,7 +309,75 @@ window.startCanvas = function startCanvas(createRenderer) {
             }
         }
 
-        function inspectBox(id) {
+        // The value that the code alone gives each style of a layer. The change is only for this
+        // function: it puts the attributes back before the browser paints. The transitions of the
+        // page must not start, also not on a layer that inherits a value.
+        const still = document.createElement('style')
+        still.textContent = '*,::before,::after{transition:none!important}'
+        document.head.append(still)
+        still.disabled = true
+        function codeStyles(el, id, { classes, authored }, shown) {
+            const before = { style: el.getAttribute('style'), class: el.getAttribute('class') }
+            const own = scope && addressOf(id)
+            const edits = scope ? styles?.[own.split('~', 1)[0]] : pageEdits[id.split('~', 1)[0]]
+            const names = measuredProperties.filter((name) => name in (edits ?? {}))
+            const code = document.createElement('i')
+            code.style.cssText = (scope ? styled.get(el)?.original : authored) ?? ''
+            // Another tag on the same element can have edits too. They stay.
+            for (const mark of scope ? renderer.marksAt(el) : []) {
+                if (mark.address === own || !renderer.takesStyle(mark)) continue
+                const values = styles?.[mark.address.split('~', 1)[0]] ?? {}
+                for (const [name, value] of Object.entries(values)) code.style.setProperty(name, value)
+            }
+            function restore() {
+                for (const [name, value] of Object.entries(before)) {
+                    if (value === null) el.removeAttribute(name)
+                    else el.setAttribute(name, value)
+                }
+            }
+            // A style and a class of the design can set the same property.
+            const edited = new Set([...names, ...classes.map(({ property }) => property)])
+            function withoutEdits(name) {
+                if (names.includes(name)) {
+                    const value = code.style.getPropertyValue(name)
+                    if (value) el.style.setProperty(name, value, code.style.getPropertyPriority(name))
+                    else el.style.removeProperty(name)
+                }
+                for (const { property, current, original } of classes) {
+                    if (property !== name || (current && !el.classList.contains(current))) continue
+                    if (current) el.classList.remove(current)
+                    if (original) el.classList.add(original)
+                }
+            }
+            const valueOf = (name, source) => ({
+                value: getComputedStyle(el).getPropertyValue(name),
+                ...(source ? { source } : {}),
+            })
+            still.disabled = false
+            try {
+                const values = Object.fromEntries(
+                    measuredProperties.map((name) => [name, valueOf(name, shown[name])]),
+                )
+                edited.forEach(withoutEdits)
+                const { specified } = inspectCascade(el, el.parentElement, getComputedStyle(el))
+                const alone = new Map([...edited].map((name) => [name, valueOf(name).value]))
+                restore()
+                for (const name of edited) {
+                    withoutEdits(name)
+                    values[name] = valueOf(name, specified[name])
+                    if (values[name].value !== alone.get(name)) values[name].depends = true
+                    restore()
+                }
+                for (const { key, property } of classes) values[key] = values[property]
+                return values
+            } finally {
+                restore()
+                void getComputedStyle(el).opacity
+                still.disabled = true
+            }
+        }
+
+        function inspectBox(id, edits) {
             const vm = activeRefs().get(id)
             const el = vm && nodeOf(vm)
             if (!el?.isConnected || renderer.isFragment?.(vm)) {
@@ -341,6 +409,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             const { specified, rules, overridden, overriddenClasses, stylesheetProperties, importantProperties } = inspectCascade(el, parent, style)
             return {
                 specified,
+                code: edits && codeStyles(el, id, edits, specified),
                 viewport: innerWidth,
                 tag: el.localName,
                 margin: edges('margin'),
@@ -758,6 +827,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             }
         }
         let scope
+        let opened
         let styles
         const styled = new Map()
         const localRefs = new Map()
@@ -773,44 +843,50 @@ window.startCanvas = function startCanvas(createRenderer) {
             return new Set(Array.from(entries.values(), (vm) => nodeOf(vm)))
         }
 
-        function* markedElements(owner) {
-            const root = nodeOf(owner)
-            if (!(root instanceof Element)) return
-            for (const element of [root, ...root.querySelectorAll('*')]) {
-                for (const { vm, address } of renderer.marksAt(element)) {
-                    const [key, repeat] = address.split(/~(.*)/s)
-                    yield { element, key, repeat, vm, address }
-                }
+        // Follow the opened components from the page to the last one.
+        function openedComponent() {
+            const [site, ...addresses] = scope.path
+            let vm = refs.get(site)
+            for (const address of addresses) {
+                if (!vm) return
+                vm = Array.from(renderer.marksIn(vm)).find((mark) => mark.address === address)?.vm
             }
+            if (nodeOf(vm)?.isConnected) return vm
         }
-
-        // A shared edit affects every use, but selection stays in the chosen one.
         function collectScope() {
             localRefs.clear()
-            if (!renderer.marksAt) return
-            if (!scope && !styles && !styled.size) return
+            localAddresses.clear()
+            opened = scope && openedComponent()
             const duplicates = new Set()
-            const current = new Map()
-            for (const [site, owner] of refs) {
-                const selected = scope?.site === site
-                const draft = styles?.[site.split('~', 1)[0]]
-                if (!selected && !draft) continue
-                for (const { element, key, repeat, vm, address } of markedElements(owner)) {
-                    if (draft?.[key]) current.set(element, draft[key])
-                    if (!selected || !Object.hasOwn(scope.markers, key)) continue
-                    const id = scope.markers[key] + (repeat ? '~' + repeat : '')
-                    if (localRefs.has(id)) duplicates.add(id)
-                    localRefs.set(id, vm)
-                    localAddresses.set(id, address)
-                }
+            for (const { vm, address } of opened ? renderer.marksIn(opened) : []) {
+                const [key, repeat] = address.split(/~(.*)/s)
+                if (!Object.hasOwn(scope.markers, key)) continue
+                const id = scope.markers[key] + (repeat ? '~' + repeat : '')
+                if (localRefs.has(id)) duplicates.add(id)
+                localRefs.set(id, vm)
+                localAddresses.set(id, address)
             }
             for (const id of duplicates) localRefs.delete(id)
-            applyStyles(current)
+        }
+        // An edit in a component shows in every use on the page. A style on the tag of a
+        // component comes after the styles of its root, as in the finished code.
+        function draftStyles() {
+            const current = new Map()
+            if (!styles) return current
+            for (const element of document.body.querySelectorAll('*')) {
+                for (const mark of renderer.marksAt(element)) {
+                    const values = styles[mark.address.split('~', 1)[0]]
+                    if (values && renderer.takesStyle(mark)) {
+                        current.set(element, { ...current.get(element), ...values })
+                    }
+                }
+            }
+            return current
         }
 
         function applyStyles(current) {
             for (const [element, previous] of styled) {
-                if (current.get(element) === previous.values) continue
+                if (JSON.stringify(current.get(element)) === JSON.stringify(previous.values)) continue
                 if (previous.original === null) element.removeAttribute('style')
                 else element.setAttribute('style', previous.original)
                 styled.delete(element)
@@ -859,6 +935,11 @@ window.startCanvas = function startCanvas(createRenderer) {
             const parent = getComputedStyle(el).display === 'contents' && el.parentElement
             return parent ? isRendered(parent) : el.getClientRects().length > 0
         }
+        function boxOf(vm) {
+            const el = nodeOf(vm)
+            const { x, y, width: w, height: h } = renderer.boundsFor?.(vm, el) ?? el.getBoundingClientRect()
+            return { x, y, w, h }
+        }
         function measuredSites(entries) {
             const sites = []
             const layers = layersOf(entries)
@@ -867,18 +948,18 @@ window.startCanvas = function startCanvas(createRenderer) {
             for (const [id, vm] of entries) {
                 const el = nodeOf(vm)
                 if (!el?.getBoundingClientRect || !el.isConnected) continue
-                const { x, y, width: w, height: h } = renderer.boundsFor?.(vm, el) ?? el.getBoundingClientRect()
+                const { x, y, w, h } = boxOf(vm)
                 // The layer list shows the page at its current width.
                 if (!w && !h && !isRendered(el)) continue
                 if (id.includes('~')) rows.push({ el, index: sites.length })
                 const box = { id, x, y, w, h }
-                const fields = renderer.fieldsFor(vm, id)
+                const address = entries === localRefs ? localAddresses.get(id) : id
+                const fields = renderer.fieldsFor(vm, address)
                 const parts = measureTexts(id, el, layers, entries === localRefs)
-                if (!fields) {
+                const site = { ...box, texts: parts }
+                if (!fields || renderer.takesStyle({ vm, address })) {
                     const style = getComputedStyle(el)
-                    sites.push({
-                        ...box,
-                        texts: parts,
+                    Object.assign(site, {
                         classes: el.getAttribute('class')?.slice(0, 512),
                         tag: el.localName,
                         style: computedStyle(style),
@@ -892,23 +973,25 @@ window.startCanvas = function startCanvas(createRenderer) {
                         label: el.childElementCount ? '' : (el.getAttribute('placeholder') || el.textContent.trim()).slice(0, 44),
                         fixedText: !parts.length && hasText(el, layers),
                     })
-                } else {
+                }
+                if (fields) {
                     const labels = [el, ...el.querySelectorAll('[data-canvas-prop]')].flatMap((label) =>
                         (label.getAttribute('data-canvas-prop')?.split(' ') ?? []).flatMap((key) => {
-                            const field = fields.find((f) => f.key === key)
+                            const field = fields.find((f) => f.key === key && !f.untyped)
                             if (typeof field?.initial !== 'string') return []
+                            if (renderer.hasLabel?.(vm, label) === false) return []
                             return textBox(label, key).filter(
                                 (hit) => hit.value === field.initial.trim(),
                             )
                         }),
                     )
-                    sites.push({
-                        ...box,
+                    Object.assign(site, {
                         fields,
                         texts: [...labels, ...parts],
-                        label: componentLabel(el),
+                        label: componentLabel(el) || site.label,
                     })
                 }
+                sites.push(site)
             }
             if (rows.length > 1) {
                 const sorted = rows.slice().sort((a, b) => {
@@ -930,6 +1013,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 pending = false
                 if (!ready) return
                 renderer.beforeMeasure?.(refs)
+                applyStyles(draftStyles())
                 collectScope()
                 applyState()
                 if (compare) {
@@ -957,7 +1041,8 @@ window.startCanvas = function startCanvas(createRenderer) {
                         sites: measuredSites(refs),
                         fonts: fonts(),
                         scope: scope?.token,
-                        definition: scope && measuredSites(localRefs),
+                        definition: opened && measuredSites(localRefs),
+                        opened: opened && boxOf(opened),
                         slotHits: slotBoxes(),
                         slotBoxes: layerBoxes(),
                         ...componentSize(),
@@ -984,7 +1069,14 @@ window.startCanvas = function startCanvas(createRenderer) {
             return callbacks.get(id)
         }
         window.addEventListener('resize', measure)
+        // A style that changes in steps has its final value only at the end.
+        for (const name of ['transitionend', 'transitioncancel', 'animationend']) {
+            document.addEventListener(name, (e) => {
+                if (!e.propertyName?.startsWith('--penbend')) measure()
+            })
+        }
         let compare = false
+        let pageEdits = {}
         let overrides = []
         window.addEventListener('message', (e) => {
             if (e.source !== parent) return
@@ -1017,7 +1109,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 return
             }
             if (e.data?.action === 'inspect-box' && e.ports[0]) {
-                e.ports[0].postMessage(inspectBox(e.data.id))
+                e.ports[0].postMessage(inspectBox(e.data.id, e.data.edits))
                 e.ports[0].close()
                 return
             }
@@ -1053,6 +1145,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             overrides = Object.keys(e.data.colors || {}).filter((key) => key.startsWith('--'))
             for (const name of overrides) root.setProperty(name, e.data.colors[name])
             ready = false
+            pageEdits = e.data.nested ?? {}
             measureOnly = e.data.measureOnly
             renderer.update(e.data)
         })

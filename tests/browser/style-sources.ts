@@ -170,6 +170,22 @@ for (const framework of ['vue', 'react']) {
                 .waitFor();
             await page.locator('details.limits').getByRole('button', { name: 'Reset' }).click();
             await page.locator('details.limits summary').click();
+
+            // A new size in a selected field stays selected, so the next number replaces it.
+            const height = label('Height').first();
+            const shown = await height.inputValue();
+            await height.focus();
+            await page.keyboard.press('ControlOrMeta+A');
+            await target.evaluate((node) => (node.style.paddingTop = '64px'));
+
+            for (let i = 0; i < 100 && (await height.inputValue()) === shown; i++) {
+                await page.waitForTimeout(20);
+            }
+
+            assert.notEqual(await height.inputValue(), shown);
+            await page.keyboard.type('50');
+            assert.equal(await height.inputValue(), '50');
+            await page.keyboard.press('Escape');
             await tool('View source');
             await page
                 .locator('.source-view mark')

@@ -20,6 +20,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
                     ...field,
                     options: setup?.choices?.[name]?.[field.key] ?? field.options,
                     initial: typeof value === field.kind ? value : undefined,
+                    isDefault: values[field.key] === undefined,
                 }
             })
         }
@@ -81,6 +82,24 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
                 fiber = fiber.return
             }
             return Array.from(found, (use) => ({ vm: use, address: use.address }))
+        }
+        function marksAt(el) {
+            const address = el.getAttribute('data-canvas-scope')
+            return address ? [...usesAt(el), { vm: el, address }] : usesAt(el)
+        }
+        function isInside(el, use) {
+            const link = Object.keys(el).find((key) => key.startsWith('__reactFiber$'))
+            for (let fiber = el[link]; fiber; fiber = fiber.return) {
+                if (uses.get(fiber.memoizedProps) === use) return true
+            }
+            return false
+        }
+        function* marksIn(vm) {
+            const elements =
+                vm instanceof Element
+                    ? [vm, ...vm.querySelectorAll('*')]
+                    : Array.from(document.body.querySelectorAll('*')).filter((el) => isInside(el, vm))
+            for (const el of elements) yield* marksAt(el)
         }
 
         window.useCanvasDraft = () => React.useContext(Draft)
@@ -224,10 +243,9 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
         return {
             fields: describe(path.split('/').pop().replace(/\.[jt]sx$/, ''), fields),
             nodeOf: (vm) => (vm instanceof Element ? vm : vm?.el),
-            marksAt(el) {
-                const address = el.getAttribute('data-canvas-scope')
-                return address ? [...usesAt(el), { vm: el, address }] : usesAt(el)
-            },
+            marksAt,
+            marksIn,
+            takesStyle: ({ vm }) => vm instanceof Element,
             fieldsFor: (vm, id) => vm.fields ?? components.get(id),
             beforeMeasure(refs) {
                 projected.clear()

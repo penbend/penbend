@@ -24,7 +24,7 @@ Open **Components** and insert a component or page. Edit a draft, use **Check im
 
 For Vue and React, **Properties** reads project-local prop types, including aliases and re-exports. Expand a known object or list to edit its fields. Top-level values stay in the design. Inside a page, literal props can be reviewed and applied to the caller. Dynamic bindings stay in code. Changing a shared literal default leaves explicit caller values in place.
 
-Double-click a direct component in Layers or on the canvas to edit its shared definition. Its surrounding page keeps the current viewport, props and slot content. Choose **Done** to return to the selected instance. Deeper components and unsaved drawings can open in isolation.
+Double-click a component in Layers or on the canvas to edit its shared definition. Its surrounding page keeps the current viewport, props and slot content. You can open a component inside it in the same way. Choose **Done** to return to the selected instance. Unsaved drawings open in isolation.
 
 ## Edit a layer
 
@@ -63,7 +63,7 @@ Use a React Vite project with React 18 or 19 and React DOM installed. Penbend us
 3. Choose **Review** for a visual review and a downloadable patch. A writable connection also offers **Apply** and a confirmation step. If a reviewed file changes on disk, review it again.
 4. Create pages and components from **New React files** in the project menu. Use existing Pages or Views and Components folders. Export a canvas or frame to JSX or TSX, or call the MCP tool `export_react`.
 
-Dynamic expressions, repeated callback bodies and spreads can limit editing. Package types and unrecognized wrappers may render without prop controls. React children use the default slot. Keep Vue and React components in separate exports.
+Dynamic expressions, repeated callback bodies and spreads can limit editing. The inspector shows the props that the code sets with their current values, and names the file that sets them. Package types and unrecognized wrappers may render without prop controls. React children use the default slot. Keep Vue and React components in separate exports.
 
 ## Fonts
 

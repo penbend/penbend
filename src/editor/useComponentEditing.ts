@@ -7,7 +7,7 @@ import { errorMessage } from '../core/utilities';
 import { type NestedValues, type Site, targets } from '../frameworks/shared/nested';
 import { createdComponents, drawnComponents, type Step } from '../frameworks/shared/structure';
 import { markupText } from '../frameworks/shared/texts';
-import { editable } from './componentFocus';
+import { editable, shownContent } from './componentFocus';
 import {
     activate,
     type ChildView,
@@ -221,7 +221,11 @@ export function useComponentEditing(
             }
 
             activate(base);
-            enterFocus({ ...target, saved, version: base.version });
+            enterFocus({
+                ...target,
+                saved: { ...saved, ...shownContent(site) },
+                version: base.version,
+            });
         } catch (error) {
             toast(errorMessage(error));
         } finally {

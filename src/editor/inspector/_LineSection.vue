@@ -90,10 +90,13 @@ function chooseSide(event: Event): void {
     emit('edit', { [widthKey.value]: widthsFor(value, size.value) });
 }
 
-function reset(): void {
-    const keys = [...Object.values(key), hiddenKey(key.width), props.kind + '-offset'];
-    emit('edit', Object.fromEntries(keys.map((property) => [property, undefined])));
-}
+const unset = Object.fromEntries(
+    [
+        ...Object.values(key),
+        hiddenKey(key.width),
+        ...(props.kind === 'outline' ? ['outline-offset'] : []),
+    ].map((property) => [property, undefined]),
+);
 </script>
 
 <template>
@@ -102,7 +105,7 @@ function reset(): void {
     :empty="empty"
     :changed="changed"
     @add="add"
-    @reset="reset"
+    @reset="emit('edit', unset)"
   >
     <template #actions>
       <DropdownMenu
@@ -168,7 +171,7 @@ function reset(): void {
         :name="name"
         :hidden="hidden"
         @toggle="emit('edit', toggleStyle(values, key.width, '0px'))"
-        @remove="emit('edit', { [key.width]: '0px', [hiddenKey(key.width)]: undefined })"
+        @remove="emit('edit', { ...unset, [key.width]: '0px' })"
       />
     </div>
     <ColorField

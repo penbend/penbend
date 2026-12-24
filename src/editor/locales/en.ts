@@ -123,7 +123,6 @@ export default {
     useLightAppearance: 'Use light appearance',
     createNameFrame: 'Create {name} frame',
     dragVueName: 'Drag Vue {name}',
-    dragNamePadding: 'Drag {name} padding',
     dragGap: 'Drag gap',
     dragToReorder: 'Drag {name} to reorder or nest',
     cycleWidthSizing: 'Cycle width sizing',
@@ -582,7 +581,6 @@ export default {
     shadow: 'Shadow',
     blur: 'Blur',
     newStyles: 'New styles',
-    styleConflict: 'No matching class for {property}. Override it on this element?',
     styleProtected:
         'Another rule controls {property}. Choose View CSS in the component menu to review it.',
     cancelChange: 'Dismiss',
@@ -662,6 +660,13 @@ export default {
     instanceSample: 'Sample data for this instance',
     unknownInputs: 'Unresolved prop types',
     dynamicInputs: 'Controlled by code',
+    setBy: 'Set by {name}',
+    notSet: 'Not set',
+    propsInCode: 'The code sets the props of this component.',
+    fromPackage:
+        '{name} comes from {origin}. Penbend can show it, but you can only change it in its own code.',
+    noLayersInComponent:
+        'This component has no layers that you can edit here. Change its content in the code.',
     unsupportedShape: 'Needs a project sample',
     invalidInput: 'Check the value and try again.',
     inheritedFromBase: '↳ Inherited from Base',
@@ -832,9 +837,10 @@ export default {
     textFixed: 'Edit this text in the code or in its own component.',
     sharedText: 'Every place that uses this text changes.',
     textReason: {
-        data: 'This text comes from data or a calculation.',
-        several: 'The same text is in more than one place in the code.',
-        changed: 'The app changes this text before it shows it.',
+        data: 'Not saved to code. This text comes from data or a calculation.',
+        prop: 'This text comes from a prop. Change it where the component is used.',
+        several: 'Not saved to code. The same text is in more than one place in the code.',
+        changed: 'Not saved to code. The app changes this text before it shows it.',
     },
     repeatScope: 'Settings apply to every item in the loop.',
     resetText: 'Reset text',

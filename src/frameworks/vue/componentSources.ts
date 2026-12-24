@@ -3,7 +3,6 @@ import { parse } from '@vue/compiler-sfc';
 import { type Binding, bindings, statements } from '../shared/bindings.ts';
 import {
     componentFile,
-    linkedSource,
     optionalFile,
     type Project,
     sourceLocation,
@@ -151,52 +150,4 @@ export async function vueImports(
     }
 
     return files;
-}
-
-// A bare import-only wrapper has no editable content of its own. Preserve
-// wrappers with any props, slots, setup logic or styles as distinct definitions.
-export async function linkedDefinition(
-    project: Project,
-    source: string,
-    file: string,
-    resolve: Resolver,
-): Promise<string | undefined> {
-    if (! project.links?.length) {
-        return;
-    }
-
-    const { scriptSetup, script, template, styles, customBlocks } = parse(source).descriptor;
-    const nodes = template?.ast?.children;
-
-    if (! scriptSetup || script || styles.length || customBlocks.length || nodes?.length !== 1) {
-        return;
-    }
-
-    const node = nodes[0];
-
-    if (node.type !== 1 || node.tagType !== 1 || node.props.length || node.children.length) {
-        return;
-    }
-
-    const body = statements(scriptSetup.content);
-    const binding = bindings(body).get(tagName(node.tag));
-
-    if (
-        ! binding ||
-        body.length !== 1 ||
-        body[0].type !== 'ImportDeclaration' ||
-        body[0].specifiers.length !== 1
-    ) {
-        return;
-    }
-
-    const target = await resolveVue(project, resolve, file, binding);
-
-    if (target) {
-        const path = sourcePath(project, target);
-
-        if (linkedSource(project, path)) {
-            return path;
-        }
-    }
 }

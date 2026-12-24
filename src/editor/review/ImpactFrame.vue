@@ -291,6 +291,8 @@ onUnmounted(() => {
     pointer-events: none;
 }
 iframe {
+    /* With the scheme of the dialog, the browser puts white behind a transparent page. */
+    color-scheme: normal;
     transform-origin: top left;
     display: block;
     border: 0;

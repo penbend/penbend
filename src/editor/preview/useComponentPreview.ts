@@ -10,15 +10,15 @@ import {
     targets,
 } from '../../frameworks/shared/nested';
 import { signature } from '../../frameworks/shared/signature';
-import { mounted } from '../componentFocus';
+import { type ComponentFocus, mounted, openedPath } from '../componentFocus';
 import { match } from './componentUsage';
-import { childViews, type Preview, previewFor } from './session';
+import { childViews, openedBoxes, type Preview, previewFor } from './session';
 
 import type { Canvas } from '../canvas/useCanvas';
 
 interface SharedScope {
     owner: string;
-    site: string;
+    path: ComponentFocus[];
     definition: Layer;
 }
 
@@ -39,7 +39,7 @@ export function useComponentPreview(canvas: Canvas): ComputedRef<Page> {
         const definition = page.value.nodes[0];
 
         if (mounted(current) && definition?.source) {
-            return { owner: current.owner, site: current.site, definition };
+            return { owner: current.owner, path: openedPath(current), definition };
         }
 
         return undefined;
@@ -48,22 +48,16 @@ export function useComponentPreview(canvas: Canvas): ComputedRef<Page> {
     track(canvas, () => canvas.toast(t('reselectComponent')));
 
     watch(
-        () => scope.value && childViews.get(scope.value.owner),
-        (children) => {
+        () => scope.value && openedBoxes.get(scope.value.definition.id),
+        (box) => {
             const active = focus.value;
-            const use = children?.find((child) => child.id === active?.site);
+            const origin = active && canvas.measure(active.owner);
 
-            if (! mounted(active) || ! use) {
-                return;
-            }
-
-            const origin = canvas.measure(active.owner);
-
-            if (origin) {
-                active.x = origin.x + use.x;
-                active.y = origin.y + use.y;
-                active.w = use.w;
-                active.h = use.h;
+            if (box && origin) {
+                active.x = origin.x + box.x;
+                active.y = origin.y + box.y;
+                active.w = box.w;
+                active.h = box.h;
             }
         },
     );
@@ -119,22 +113,27 @@ function track(canvas: Canvas, onChange: () => void): void {
             return;
         }
 
-        const version = current.watched?.find(([path]) => path === active.path)?.[1];
+        const versions = new Map(current.watched);
+        const path = openedPath(active);
+        const [first] = path;
         const before = previous.entry;
         const after = current.entry;
+        const unchanged = path.every(
+            (item) => (versions.get(item.path) ?? item.version) === item.version,
+        );
 
-        if (before && after && (! version || version === active.version)) {
+        if (before && after && unchanged) {
             const site =
-                before.source === after.source ? active.site : match(before, after, active.site);
+                before.source === after.source ? first.site : match(before, after, first.site);
 
             if (site) {
-                active.site = site;
+                first.site = site;
 
                 return;
             }
         }
 
-        active.site = '';
+        first.site = '';
         canvas.exitFocus();
         onChange();
     });
@@ -145,7 +144,8 @@ type Styles = Record<string, Record<string, string>>;
 interface PreviewDrafts {
     compatible: Layer[];
     blocked: string[];
-    styles: Record<string, Styles>;
+    // The styles that the page can show without a build, by the place of their layer in the code.
+    styles: Styles;
 }
 
 interface Markers {
@@ -182,14 +182,14 @@ interface LiveEdits {
     nested: NestedValues;
 }
 
-// Direct imports expose native elements in the mounted preview. Keep classes,
-// text, props and forwarded bindings on the usual source compilation path.
+// Project components expose their elements in the mounted preview. Keep classes,
+// text and props on the usual source compilation path.
 function liveStyles(entry: EntrySource, edits: NestedValues): LiveEdits {
     const nested = { ...edits };
     const inline: Styles = {};
 
-    for (const { id, element } of entry.elements) {
-        if (! edits[id] || element?.forwarded) {
+    for (const { id } of entry.elements) {
+        if (! edits[id]) {
             continue;
         }
 
@@ -237,7 +237,7 @@ export function filterDrafts(
 ): PreviewDrafts {
     const compatible: Layer[] = [];
     const blocked: string[] = [];
-    const styles: Record<string, Styles> = {};
+    const styles: Styles = {};
 
     if (! base?.dependencies?.length || ! definitions.length) {
         return { compatible, blocked, styles };
@@ -269,27 +269,16 @@ export function filterDrafts(
             continue;
         }
 
-        const uses = base.entry?.sites.filter((site) => site.componentPath === path);
         const component = previewFor(draft);
 
-        if (
-            ! version ||
-            ! uses?.length ||
-            ! component?.entry ||
-            component.version !== version ||
-            ! draft.nested
-        ) {
+        if (! version || ! component?.entry || component.version !== version || ! draft.nested) {
             compatible.push(layer);
             continue;
         }
 
         const live = liveStyles(component.entry, draft.nested);
 
-        if (Object.keys(live.styles).length) {
-            for (const use of uses) {
-                styles[use.id] = live.styles;
-            }
-        }
+        Object.assign(styles, live.styles);
 
         if (draft.structure || Object.keys(live.nested).length) {
             compatible.push({ ...layer, source: { ...draft, nested: live.nested } });
@@ -300,23 +289,39 @@ export function filterDrafts(
 }
 
 interface ScopeRequest {
-    site: string;
+    path: string[];
     token: string;
     markers: Record<string, string>;
 }
 
+// The page finds an opened component by its layer on the page, and each deeper one by
+// its place in the code of the component around it.
 export function markers(scope: SharedScope, compiled: Layer[]): ScopeRequest | undefined {
-    const source = scope.definition.source;
+    const [first, ...deeper] = scope.path;
+    const path = [first.site];
+    let around = definitionMarkers(first.saved, compiled);
+
+    for (const { site, saved } of deeper) {
+        const [template, repeat] = site.split(/~(.*)/s);
+        const address = Object.entries(around?.ids ?? {}).find(([, id]) => id === template)?.[0];
+
+        if (! address) {
+            return;
+        }
+
+        path.push(address + (repeat ? '~' + repeat : ''));
+        around = definitionMarkers(saved, compiled);
+    }
+
+    return around && { path, token: path.join(' ') + ':' + around.version, markers: around.ids };
+}
+
+function definitionMarkers(saved: Instance | undefined, compiled: Layer[]): Markers | undefined {
+    const draft = compiled.find(
+        ({ source }) => source?.path === saved?.path && source?.vite === saved?.vite,
+    );
+    const source = draft?.source ?? saved;
     const entry = source && previewFor(source)?.entry;
 
-    if (! source || ! entry) {
-        return;
-    }
-
-    const edits = compiled.find((layer) => layer.id === scope.definition.id)?.source?.nested;
-    const map = addresses(entry, edits);
-
-    if (map) {
-        return { site: scope.site, token: scope.site + ':' + map.version, markers: map.ids };
-    }
+    return entry && addresses(entry, source.nested);
 }

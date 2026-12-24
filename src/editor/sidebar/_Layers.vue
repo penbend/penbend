@@ -32,7 +32,7 @@ import { layerRows, type Page } from '../../core/model';
 import { moveSteps } from '../canvas/templateDrag';
 import { type ComponentFocus, editable } from '../componentFocus';
 import { InputControl, ToolButton, TreeRow, useInspectorDrag } from '../controls';
-import { type ChildView, childViews, previewFor, slotInitial } from '../preview/session';
+import { type ChildView, childViews, layerName, previewFor, slotInitial } from '../preview/session';
 
 import type { TextHit } from '../../core/directText';
 import type { SelectionTarget } from '../../core/layerSelection';
@@ -72,6 +72,11 @@ const icons = {
 
 function visibleTexts(child: ChildView): TextHit[] {
     return child.texts.filter((hit) => hit.key.startsWith('$') && ! hit.hidden);
+}
+
+// A text in a prop is part of its component, not a layer inside it.
+function isPropText({ key }: TextHit): boolean {
+    return key.startsWith('$attr-');
 }
 
 function siteIcon(child: ChildView, opensDefinition: boolean): LucideIcon {
@@ -221,8 +226,9 @@ const rows = computed(() => {
             );
             const title = currentChild.name + ' · line ' + currentChild.line;
             const texts = visibleTexts(currentChild);
+            const contents = texts.filter((text) => ! isPropText(text));
             // One text without other layers is the layer itself.
-            const ownRows = texts.length > 1 || parents.has(currentChild.id);
+            const ownRows = contents.length > 1 || parents.has(currentChild.id);
             append({
                 key: key + '/' + currentChild.id,
                 parent: currentChild.parentId ? key + '/' + currentChild.parentId : key,
@@ -233,9 +239,10 @@ const rows = computed(() => {
                 opensDefinition,
                 ownText: ownRows ? undefined : texts[0]?.key,
                 icon: siteIcon(currentChild, opensDefinition),
-                name: currentChild.classLabel ?? currentChild.name,
+                name: layerName(currentChild),
                 title: opensDefinition ? title + ' · Double-click to edit component' : title,
                 hint:
+                    texts.find(isPropText)?.value ??
                     (currentChild.element?.label || ownRows ? undefined : texts[0]?.value) ??
                     currentChild.element?.label ??
                     currentChild.slotLabel ??
@@ -248,7 +255,7 @@ const rows = computed(() => {
                 continue;
             }
 
-            for (const { key: text, value, start } of texts) {
+            for (const { key: text, value, start } of contents) {
                 append({
                     key: key + '/' + currentChild.id + '/text/' + text,
                     parent: key + '/' + currentChild.id,

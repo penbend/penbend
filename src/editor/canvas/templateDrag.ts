@@ -6,7 +6,7 @@ import { outletAt } from '../../frameworks/vue/slotOutlets.ts';
 
 import type { Box, Point } from '../../core/model';
 
-type Hit = Box & { id: string; texts?: (Box & { key: string })[] };
+type Hit = Box & { id: string; title?: string; texts?: (Box & { key: string })[] };
 
 // A layer of the page, a component of the project, a drawn frame or an image.
 export type DropItem = string | { path: string } | { frame: true } | { replace: boolean };
@@ -134,6 +134,10 @@ export function dropTarget(
         return;
     }
 
+    function nameOf(site: Site): string {
+        return layers.find((view) => view.id === site.id)?.title ?? site.name;
+    }
+
     // Hit boxes follow template order, with children above their parents.
     const box = views.findLast((view) => contains(view, point));
     const hit = box && sites.find((site) => site.id === box.id);
@@ -149,7 +153,7 @@ export function dropTarget(
 
         return {
             id: hit.id,
-            name: hit.name,
+            name: nameOf(hit),
             placement: 'inside',
             replace: true,
             marker: { x, y, w: width, h: height },
@@ -192,7 +196,7 @@ export function dropTarget(
             return {
                 ...target,
                 name:
-                    hit.name +
+                    nameOf(hit) +
                     ' · ' +
                     name +
                     ' slot' +
@@ -219,7 +223,7 @@ export function dropTarget(
         views,
     );
     const fraction = horizontal ? (point.x - box.x) / box.w : (point.y - box.y) / box.h;
-    const label = { id: target.id, name: target.name };
+    const label = { id: target.id, name: nameOf(target) };
     const parent = (options?.containers ?? sites).find((site) => site.start === tree.parent);
 
     if (! gap && tree.close !== undefined && (! parent || (fraction > 0.23 && fraction < 0.77))) {

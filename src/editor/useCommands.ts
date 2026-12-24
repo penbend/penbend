@@ -47,7 +47,7 @@ import {
 } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { editInstance, templateId } from '../core/instanceChanges';
+import { templateId } from '../core/instanceChanges';
 import { editRow } from '../core/layerActions';
 import {
     children,
@@ -69,6 +69,7 @@ import {
 } from '../core/selectionEdits';
 import { errorMessage } from '../core/utilities';
 import { editable } from './componentFocus';
+import { boxFor, editStyles } from './inspector/boxModel';
 import { capturePaint, pastePaint } from './inspector/styleClipboard';
 import { activate, childViews, keyFor, previewFor, previews } from './preview/session';
 import { localCatalog, renderVite } from './preview/vite';
@@ -419,7 +420,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                     Paintbrush,
                     () => {
                         paint.value = undefined;
-                        vuePaint.value = capturePaint(currentElement, values);
+                        vuePaint.value = capturePaint(currentElement, values, boxFor(child)?.code);
                         currentCanvas.toast(t('componentStyleCopied'));
                     },
                     '⌘⌥C',
@@ -434,11 +435,12 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                             currentElement,
                             hooks.scope(),
                             values,
+                            boxFor(child)?.code,
                         );
 
                         if (Object.keys(changes).length) {
                             currentCanvas.patch({
-                                source: editInstance(source, child.id, changes),
+                                source: editStyles(source, child, changes),
                             });
                         } else {
                             currentCanvas.toast(t('incompatibleStyle'));

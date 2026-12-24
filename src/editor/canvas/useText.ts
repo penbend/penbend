@@ -6,7 +6,14 @@ import { type Instance, type Layer, node, type Page } from '../../core/model';
 import { targets } from '../../frameworks/shared/nested';
 import { editable } from '../componentFocus';
 import { startInlineEdit } from '../preview/inlineEdit';
-import { type ChildView, fields, keyFor, previewFor, slotInitial } from '../preview/session';
+import {
+    type ChildView,
+    fields,
+    keyFor,
+    layerName,
+    previewFor,
+    slotInitial,
+} from '../preview/session';
 
 import type { SelectionTarget } from '../../core/layerSelection';
 import type { Canvas } from './useCanvas';
@@ -42,7 +49,9 @@ function textLabel(
     }
 
     return (
-        (child.element ? name : child.name + ' · ' + name) + ' · ' + source.path.split('/').at(-1)
+        (child.element ? name : layerName(child) + ' · ' + name) +
+        ' · ' +
+        source.path.split('/').at(-1)
     );
 }
 
@@ -76,7 +85,7 @@ export function useText(
     function explain(source: Instance, { reason }: TextTarget): void {
         if (reason) {
             explained.add(source.path);
-            toast(t('notSavedToCode') + '. ' + t('textReason.' + reason));
+            toast(t('textReason.' + reason));
         }
     }
 
@@ -248,11 +257,15 @@ export function useText(
             element?.closest<HTMLElement>('[data-text-index]') ??
             (only && ! second ? textElement(hit, only.key) : undefined);
 
-        if (text) {
+        const target = text && targetOf(text);
+        const opens = editable(layer.value?.source, view?.componentPath, focus.value);
+
+        // The text of a component can come from the place that uses it. Its layers are inside.
+        if (text && target && ! (opens && isReadOnly(target))) {
             return editHit(text);
         }
 
-        if (editable(layer.value?.source, child.value?.componentPath, focus.value)) {
+        if (opens) {
             void editComponent();
         } else if (view?.element?.fixedText) {
             toast(t('textFixed'));
@@ -269,21 +282,39 @@ export function useText(
         );
     }
 
-    function editHit(element: HTMLElement): void {
+    function targetOf(element: HTMLElement): TextTarget | undefined {
         const source = layer.value?.source;
         const view = child.value;
         const hit = view?.texts[Number(element.dataset.textIndex)];
-        const target = source && view && textTarget(view, hit, fields.get(keyFor(source)) ?? []);
+        const own = focus.value?.saved ? undefined : ((source && fields.get(keyFor(source))) ?? []);
 
-        // A shared component has no design of its own that can keep this text.
-        if (source && target?.scope === 'item' && focus.value) {
+        return source && view && textTarget(view, hit, own);
+    }
+
+    // A shared component has no design of its own that can keep a text without a place in the code.
+    function isReadOnly(target: TextTarget | undefined): boolean {
+        return target?.scope === 'item' && !! focus.value;
+    }
+
+    function editHit(element: HTMLElement): void {
+        const source = layer.value?.source;
+        const view = child.value;
+        const target = targetOf(element);
+
+        if (! source || ! view || ! target) {
+            return;
+        }
+
+        if (isReadOnly(target)) {
             return explain(source, target);
         }
 
-        if (target) {
-            const label = textLabel(target, source, view, t('notSavedToCode'));
-            startTextEdit(element, source, target, label);
-        }
+        startTextEdit(
+            element,
+            source,
+            target,
+            textLabel(target, source, view, t('notSavedToCode')),
+        );
     }
 
     // A text row in the layer tree starts the same edit as a double-click on the canvas.

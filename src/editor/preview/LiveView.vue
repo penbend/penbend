@@ -18,9 +18,12 @@ import {
     horizontalOverflow,
     inlineWidths,
     keyFor,
+    layerName,
+    openedBoxes,
     pendingViews,
     previewFor,
     previews,
+    readBox,
     readChildren,
     readFields,
     readRequests,
@@ -57,19 +60,16 @@ const controller = inject(componentPreview, null);
 const shared = controller?.active;
 const scope = computed(() => (shared?.value?.owner === props.layerId ? shared.value : undefined));
 const scopedLayer = computed(() => scope.value?.definition.id);
-const occurrence = computed(
-    () =>
-        scope.value &&
-        childViews.get(props.layerId)?.find((child) => child.id === scope.value?.site),
-);
 const overlay = computed(() => {
-    const use = occurrence.value;
-
-    if (! use) {
-        return scopedLayer.value ? { display: 'none' } : undefined;
+    if (! scopedLayer.value) {
+        return;
     }
 
-    return { left: use.x + 'px', top: use.y + 'px', width: use.w + 'px', height: use.h + 'px' };
+    const box = openedBoxes.get(scopedLayer.value);
+
+    return box
+        ? { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' }
+        : { display: 'none' };
 });
 
 // A positioned icon can precede the field it covers in source order. Keep
@@ -241,12 +241,12 @@ function sendScope(): void {
 // previous document would clear the selection while Vite is still working.
 watch(
     [
-        () => scope.value?.site,
+        () => request.value?.path.join(' '),
         () => request.value?.token,
         () => JSON.stringify(drafts.value.styles),
     ],
-    ([site, token], [previousSite, previousToken]) => {
-        if (site !== previousSite || token === previousToken) {
+    ([path, token], [previousPath, previousToken]) => {
+        if (path !== previousPath || token === previousToken) {
             sendScope();
         }
     },
@@ -263,7 +263,10 @@ watch(
 );
 watch(scopedLayer, (current, _previous, cleanup) => {
     if (current) {
-        cleanup(() => childViews.delete(current));
+        cleanup(() => {
+            childViews.delete(current);
+            openedBoxes.delete(current);
+        });
     }
 });
 
@@ -448,7 +451,12 @@ function receive(event: MessageEvent): void {
                       hit.value === (props.source.slots?.[hit.key] ?? entry.slots![hit.key]),
               )
             : [];
-        const children = readChildren(entry, event.data.sites, event.data.media);
+        const children = readChildren(
+            entry,
+            event.data.sites,
+            event.data.media,
+            props.source.nested,
+        );
 
         for (const child of children) {
             inspectionFrames.set(child, frame.value);
@@ -457,30 +465,36 @@ function receive(event: MessageEvent): void {
         childViews.set(props.layerId, children);
 
         const active = scope.value;
-        const use = occurrence.value;
+        const box = readBox(event.data.opened);
         const source = active?.definition.source;
         const definition = source && previewFor(source)?.entry;
 
         if (
             active &&
-            use &&
+            box &&
             definition &&
             event.data.scope === request.value?.token &&
             Array.isArray(event.data.definition)
         ) {
-            const local = readChildren(definition, event.data.definition, event.data.media);
+            const local = readChildren(
+                definition,
+                event.data.definition,
+                event.data.media,
+                source?.nested,
+            );
 
             for (const child of local) {
                 inspectionFrames.set(child, frame.value);
-                child.x -= use.x;
-                child.y -= use.y;
+                child.x -= box.x;
+                child.y -= box.y;
 
                 for (const hit of child.texts) {
-                    hit.x -= use.x;
-                    hit.y -= use.y;
+                    hit.x -= box.x;
+                    hit.y -= box.y;
                 }
             }
 
+            openedBoxes.set(active.definition.id, box);
             childViews.set(active.definition.id, local);
         }
 
@@ -669,7 +683,7 @@ watch(
       class="site"
       :class="{ targeted: hoverChild === c.id }"
       :data-site-name="c.name"
-      :title="hoverChild === c.id ? c.name : undefined"
+      :title="hoverChild === c.id ? layerName(c) : undefined"
       :style="{ left: c.x + 'px', top: c.y + 'px', width: c.w + 'px', height: c.h + 'px' }"
     >
       <template

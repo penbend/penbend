@@ -8,7 +8,12 @@ import {
     styleKeys,
     tokenLinks,
 } from '../../core/elementStyle.ts';
-import { type EntrySource, type Site, targets } from '../../frameworks/shared/nested.ts';
+import {
+    type EntrySource,
+    type NestedValues,
+    type Site,
+    targets,
+} from '../../frameworks/shared/nested.ts';
 
 import type { Box, Instance } from '../../core/model';
 import type { ChildView, Field, Picture, Preview } from '../../core/preview.ts';
@@ -84,12 +89,17 @@ const utilityPrefixes = new Set(
 
 // Keep source tag names intact for editing. Prefer a descriptive class over a
 // generic wrapper name, excluding utility classes and generated scope tokens.
-function wrapperLabel(classes: unknown, site: Site): string | undefined {
+function layerTitle(classes: unknown, tag: string | undefined, site: Site): string | undefined {
+    // The code chooses the element of a dynamic tag.
+    if (site.name === 'component') {
+        return tag;
+    }
+
     if (site.name !== 'div' || typeof classes !== 'string') {
         return;
     }
 
-    const utilities = site.element?.classes?.fields.map((field) => field.current);
+    const utilities = site.element?.classes?.names;
 
     return classes
         .slice(0, 512)
@@ -100,6 +110,7 @@ function wrapperLabel(classes: unknown, site: Site): string | undefined {
                 ! layoutUtilities.has(name) &&
                 ! /^[pm][trblxyse]?-/.test(name) &&
                 ! utilityPrefixes.has(name.split('-')[0]) &&
+                ! /-\d+$/.test(name) &&
                 ! utilities?.includes(name),
         );
 }
@@ -122,6 +133,11 @@ function readPicture(
     };
 }
 
+// Each part of the editor shows the same name for a layer.
+export function layerName({ title, name }: Pick<ChildView, 'title' | 'name'>): string {
+    return title ?? name;
+}
+
 // The address of a file can have percent signs that are not an encoding.
 function plainText(name: string): string {
     try {
@@ -131,10 +147,55 @@ function plainText(name: string): string {
     }
 }
 
+// A finite rectangle from the page, or nothing.
+export function readBox(value: unknown): Box | undefined {
+    const { x, y, w, h } = (value ?? {}) as Box;
+
+    return [x, y, w, h].every(Number.isFinite) ? { x, y, w, h } : undefined;
+}
+
+// The styles of a component belong to the layers in its own file. A wrapper keeps them on its tag
+// only if the code or the design already has some there.
+function hasStyles(site: Site, isMeasured: boolean, edits: NestedValues): boolean {
+    const { element, componentPath, id } = site;
+
+    if (! element?.forwarded) {
+        return !! element;
+    }
+
+    // Without attribute fallthrough, a style on the tag has no effect.
+    if (! isMeasured || element.forwarded === 'leaf' || ! componentPath) {
+        return isMeasured;
+    }
+
+    return !! (element.style?.value || element.classes?.value || edits[id]);
+}
+
+// A spread can set each prop that the tag does not write itself. The props of a wrapper have no
+// editor on this tag at all.
+function lockedProps(site: Site, fields: Field[]): string[] {
+    const locked = site.attrs
+        .filter((attribute) => attribute.locked)
+        .map((attribute) => attribute.key);
+
+    if (! site.spread && ! site.element) {
+        return locked;
+    }
+
+    const written = new Set(site.attrs.map((attribute) => attribute.key));
+    const names = new Set([
+        ...fields.map((field) => field.key),
+        ...Object.keys(site.schema ?? {}).filter((name) => name !== 'children'),
+    ]);
+
+    return [...locked, ...[...names].filter((name) => ! written.has(name))];
+}
+
 export function readChildren(
     entry: EntrySource,
     items: unknown[],
     media?: Record<string, unknown>,
+    edits: NestedValues = {},
 ): ChildView[] {
     const result: ChildView[] = [];
     const rows = new Map<string, string[]>();
@@ -196,7 +257,11 @@ export function readChildren(
         visibleParent.set(id, parent);
         const hit = hits.get(id);
 
-        if (! hit || (site.element?.forwarded && ! hit.style)) {
+        const { componentPath, element } = site;
+        const isUnknown = !! element?.forwarded && ! componentPath && ! hit?.style;
+
+        // The layers inside an unknown wrapper have their own rows.
+        if (! hit || (isUnknown && element.forwarded === 'container')) {
             return;
         }
 
@@ -206,13 +271,18 @@ export function readChildren(
             return;
         }
 
-        const locked = site.attrs
-            .filter((attribute) => attribute.locked)
-            .map((attribute) => attribute.key);
-        const written = site.attrs.map((attribute) => attribute.key);
-        const fields = schemaFields(readFields(hit.fields), site.schema).filter(
-            ({ key }) => ! locked.includes(key) && (! site.spread || written.includes(key)),
+        const reported = site.element && ! site.componentPath ? [] : readFields(hit.fields);
+        const known = schemaFields(
+            reported.filter((field) => ! field.untyped),
+            site.schema,
         );
+        // The current value is still useful when the type of the prop is not clear.
+        const unclear = reported.filter(({ key }) => ! known.some((field) => field.key === key));
+        const locked = lockedProps(site, [...known, ...unclear]);
+        const tag =
+            typeof hit.tag === 'string' && /^[a-z][a-z0-9-]{0,62}$/.test(hit.tag)
+                ? hit.tag
+                : undefined;
         const view: ChildView = {
             ...(site.repeated ? { repeated: true } : {}),
             ...(! site.element && typeof hit.label === 'string' && hit.label
@@ -228,16 +298,18 @@ export function readChildren(
             h: height,
             id,
             name: site.name,
-            classLabel: wrapperLabel(hit.classes, site),
+            title: layerTitle(hit.classes, tag, site),
+            ...(isUnknown ? { origin: element.origin } : {}),
             line: site.line,
-            fields,
+            fields: known.filter((field) => ! locked.includes(field.key)),
+            controlled: [...known, ...unclear].filter((field) => locked.includes(field.key)),
             locked,
             componentPath: site.componentPath,
             importName: site.importName,
             slot: site.slot,
         };
 
-        if (site.element) {
+        if (site.element && hasStyles(site, !! hit.style, edits)) {
             const style: ElementStyle = {};
 
             for (const key of styleKeys) {
@@ -252,10 +324,7 @@ export function readChildren(
             }
 
             view.element = {
-                tag:
-                    typeof hit.tag === 'string' && /^[a-z][a-z0-9-]{0,62}$/.test(hit.tag)
-                        ? hit.tag
-                        : undefined,
+                tag,
                 ...(site.element.forwarded === 'leaf' && hit.floating === true
                     ? { floating: true }
                     : {}),
@@ -301,6 +370,8 @@ export interface SourceChange {
 export const sourceChanges = shallowReactive(new Map<string, SourceChange>());
 export const previews = shallowReactive(new Map<string, Preview>());
 export const fields = shallowReactive(new Map<string, Field[]>());
+// The place of each opened component on its page.
+export const openedBoxes = shallowReactive(new Map<string, Box>());
 // Clear is an explicit disconnect. Only remember that choice, never the compiled code.
 const pauseKey = browserKey('previews.paused');
 export const restorePaused = ref(false);
@@ -389,6 +460,7 @@ export function schemaFields(runtime: Field[], schema?: PropSchema): Field[] {
             required: field.required,
             initial: current?.initial ?? field.initial,
             options: field.options ?? current?.options,
+            ...(current?.isDefault ? { isDefault: true } : {}),
         });
     }
 
@@ -430,6 +502,8 @@ export function readFields(value: unknown): Field[] {
             initial,
             required: !! field.required,
             ...(options ? { options } : {}),
+            ...(field.untyped === true ? { untyped: true } : {}),
+            ...(field.isDefault === true ? { isDefault: true } : {}),
         });
     }
 

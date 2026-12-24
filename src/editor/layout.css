@@ -265,14 +265,19 @@
 .studio .right .sized:has(> select) > .field {
     padding-right: 20px;
 }
+/* The number and the mode each have their own part of the field. */
+.studio .right .sized.hugging {
+    --mode-width: 52px;
+}
 #editor .right .sized.hugging > select.control {
     width: auto;
-    max-width: 50%;
+    max-width: var(--mode-width);
     padding-right: 20px;
+    text-overflow: ellipsis;
     color: var(--subtle-ui);
 }
 .studio .right .sized.hugging > .field {
-    padding-right: 52px;
+    padding-right: var(--mode-width);
 }
 .studio .right .geometry {
     display: grid;

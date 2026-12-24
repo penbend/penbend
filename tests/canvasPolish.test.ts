@@ -38,37 +38,35 @@ function steps(prefix: string): Record<string, string> {
     );
 }
 
-test('spacing prefers existing axis utilities, handles active breakpoints and respects inline values', () => {
-    const padding = {
-        key: 'tw-p',
-        label: 'Padding',
-        property: 'padding',
-        current: 'p-4',
-        choices: ['p-2', 'p-4', 'p-6'],
-        compiled: steps('p-'),
+test('a gap prefers the class of the active breakpoint and respects inline values', () => {
+    const gap = {
+        key: 'tw-gap',
+        label: 'Gap',
+        property: 'gap',
+        current: 'gap-4',
+        choices: ['gap-2', 'gap-4', 'gap-6'],
+        compiled: steps('gap-'),
         shadowed: false,
     };
-    const px = { ...padding, property: 'padding-inline', key: 'tw-px', current: 'px-2' };
     const md = {
-        ...padding,
-        key: 'tw-md-p',
+        ...gap,
+        key: 'tw-md-gap',
         breakpoint: 'md',
         matches: true,
-        current: 'md:p-4',
-        choices: ['md:p-4', 'md:p-8'],
+        current: 'md:gap-4',
+        choices: ['md:gap-4', 'md:gap-8'],
     };
-    const fields = [padding, md, px];
-    assert.equal(spacingField(fields, {}, 'left'), px);
-    assert.equal(spacingField(fields, {}, 'top'), md);
-    assert.equal(spacingField(fields, { 'padding-top': '8px' }, 'top'), undefined);
-    assert.equal(spacingField([{ ...padding, shadowed: true }], {}, 'bottom'), undefined);
-    assert.equal(spacingChange('top', 38, md, 5).value, 'md:p-8');
-    assert.equal(spacingChange('top', 22, md, 5).value, undefined);
-    const fractional = { ...padding, choices: ['p-1', 'p-2'] };
-    assert.equal(spacingChange('top', 4.8, fractional, 3.25).value, 'p-1');
-    assert.equal(spacingChange('top', 4.9, fractional, 3.25).value, 'p-2');
-    assert.equal(spacingChange('right', -1).value, '0px');
-    assert.equal(spacingChange('gap-y', 32).key, 'gap');
+    const fields = [gap, md];
+    assert.equal(spacingField(fields, {}), md);
+    assert.equal(spacingField(fields, { gap: '8px' }), undefined);
+    assert.equal(spacingField([{ ...gap, shadowed: true }], {}), undefined);
+    assert.equal(spacingChange(38, md, 5).value, 'md:gap-8');
+    assert.equal(spacingChange(22, md, 5).value, undefined);
+    const fractional = { ...gap, choices: ['gap-1', 'gap-2'] };
+    assert.equal(spacingChange(4.8, fractional, 3.25).value, 'gap-1');
+    assert.equal(spacingChange(4.9, fractional, 3.25).value, 'gap-2');
+    assert.equal(spacingChange(-1).value, '0px');
+    assert.equal(spacingChange(32).key, 'gap');
 });
 
 test('dragging a spacing grip preserves the active Tailwind priority', () => {
@@ -82,19 +80,19 @@ test('dragging a spacing grip preserves the active Tailwind priority', () => {
         shadowed: false,
     };
 
-    const draft = spacingField([gap], { 'tw-gap': 'gap-2!' }, 'gap-y');
-    assert.equal(spacingChange('gap-y', 16, draft).value, 'gap-4!');
-    const plain = spacingField([gap], {}, 'gap-y');
-    assert.equal(spacingChange('gap-y', 16, plain).value, 'gap-4');
-    const blocked = spacingField([gap], {}, 'gap-y', ['gap']);
-    assert.deepEqual(spacingChange('gap-y', 16, blocked), {
+    const draft = spacingField([gap], { 'tw-gap': 'gap-2!' });
+    assert.equal(spacingChange(16, draft).value, 'gap-4!');
+    const plain = spacingField([gap], {});
+    assert.equal(spacingChange(16, plain).value, 'gap-4');
+    const blocked = spacingField([gap], {}, ['gap']);
+    assert.deepEqual(spacingChange(16, blocked), {
         key: 'gap',
         value: '16px',
         label: '16 px',
     });
 });
 
-test('Vue handles use real grid gaps, excluding margins and descendants', () => {
+test('a component has bars for its gaps and none for its padding, margins or descendants', () => {
     const view = {
         id: 'a',
         x: 10,
@@ -112,9 +110,9 @@ test('Vue handles use real grid gaps, excluding margins and descendants', () => 
     ]);
     assert.deepEqual(
         grips.map((grip) => grip.side),
-        ['top', 'gap-x'],
+        ['gap-x'],
     );
-    assert.deepEqual(grips[1].area, { x: 60, y: 12, w: 8, h: 60 });
+    assert.deepEqual(grips[0].area, { x: 60, y: 12, w: 8, h: 60 });
 });
 
 test('a gesture builds an independent Vue draft and resetting the last field removes the override', () => {

@@ -1,14 +1,33 @@
 import { browserKey } from '../../core/browserStorage.ts';
 import { covers, overlaps } from '../../core/cssProperties.ts';
-import { isHiddenKey } from '../../core/elementStyle.ts';
+import { computedColor, isHiddenKey } from '../../core/elementStyle.ts';
+import {
+    readFilters,
+    readGradient,
+    readShadows,
+    writeFilters,
+    writeGradient,
+    writeShadows,
+} from '../../core/paint.ts';
 import { isOverridden, lengthOf, plainName } from '../../core/utilities.ts';
 import { utilityStops } from '../canvas/spacing.ts';
+import { readWidths } from './appearance.ts';
 
 import type { ElementStyle } from '../../core/elementStyle.ts';
 import type { PropValue } from '../../core/model.ts';
 import type { OverriddenClass, Utility } from '../../core/utilities.ts';
 
 export type StyleChanges = Record<string, string | undefined>;
+
+// What the code alone gives a style that the design also sets.
+export interface CodeStyle {
+    // The value that the browser calculates.
+    value: string;
+    // The value as the code writes it, if the code sets this style.
+    source?: string;
+    // Another edit of the design gives this value, for example a border style without a width.
+    depends?: boolean;
+}
 
 export type Preference = 'inline' | 'tailwind';
 
@@ -143,6 +162,137 @@ export function metricStops(context: Context, property: string): number[] {
     }
 
     return stops.map(({ size }) => size);
+}
+
+export function canonical(property: string, value: string): string {
+    const rounded = value.replace(/-?[\d.]+(?=px)/g, (size) =>
+        String(Math.round(+size * 100) / 100),
+    );
+
+    if (rounded !== value) {
+        return canonical(property, rounded);
+    }
+
+    if (value === 'normal' && /gap$|^letter-spacing$/.test(property)) {
+        return '0px';
+    }
+
+    if (/^border-(?:width|radius)$/.test(property)) {
+        return readWidths(value).join(' ');
+    }
+
+    if (property === 'box-shadow') {
+        const shadows = readShadows(value);
+
+        return shadows ? writeShadows(shadows) : value;
+    }
+
+    if (property === 'filter') {
+        const filters = readFilters(value);
+
+        return filters ? writeFilters(filters) : value;
+    }
+
+    if (property === 'background-image') {
+        const gradient = readGradient(value);
+
+        return gradient ? writeGradient(gradient) : value;
+    }
+
+    return property.endsWith('color') ? computedColor(value) : value;
+}
+
+// A relative or automatic size can change, so a fixed size is not the same.
+const flexible = /%|auto|content|\d(?:[sdl]?v(?:w|h|min|max)|cq\w+|ch)\b/;
+
+// The browser reports such a value in the form in which a field gives it.
+export function isFixed(value: string): boolean {
+    return ! flexible.test(value) && ! value.includes('var(');
+}
+
+function isFromCode(property: string, value: string, code?: CodeStyle): boolean {
+    if (! code || code.depends) {
+        return false;
+    }
+
+    const { source = '' } = code;
+
+    if (source === value) {
+        return true;
+    }
+
+    // The color field can replace a token by its current color.
+    const isDetached = property.endsWith('color') && /^var\(--[\w-]+\)$/.test(source);
+
+    return (
+        ! isDetached &&
+        ! flexible.test(source) &&
+        canonical(property, value) === canonical(property, code.value)
+    );
+}
+
+// An edit that gives the same result as the code is not a change, so the review does not show it.
+export function withoutCode(
+    changes: Record<string, PropValue | undefined>,
+    code: Record<string, CodeStyle> = {},
+    context: Context = { values: {} },
+): Record<string, PropValue | undefined> {
+    const fields = context.utilities ?? [];
+
+    // The page measures one width without a pointer, so it cannot compare these classes.
+    function isConditional(property: string): boolean {
+        return fields.some(
+            (field) =>
+                field.breakpoint &&
+                overlaps(field.property, property) &&
+                (context.values[field.key] ?? field.current),
+        );
+    }
+
+    function isSame(key: string, value: PropValue): boolean {
+        const field = fields.find((utility) => utility.key === key);
+
+        if (typeof value !== 'string' || field?.state || isConditional(field?.property ?? key)) {
+            return false;
+        }
+
+        if (field) {
+            return (
+                value === field.current ||
+                (!! code[key] &&
+                    ! code[key].depends &&
+                    hasValue(field, value, code[key].value, context))
+            );
+        }
+
+        const style = key.replace('width', 'style');
+
+        // The code draws no line. The design then has a width until the style of its line goes too.
+        if (/^(?:border|outline)-width$/.test(key) && code[style]?.value === 'none') {
+            return parseFloat(value) === 0 && style in changes && changes[style] === undefined;
+        }
+
+        return isFromCode(key, value, code[key]);
+    }
+
+    const kept = { ...changes };
+
+    for (const [key, value] of Object.entries(changes)) {
+        if (value === undefined || ! isSame(key, value)) {
+            continue;
+        }
+
+        kept[key] = undefined;
+
+        // The code has this value without the style and without the class of the design.
+        for (const field of fields) {
+            if (field.property === key && ! field.state && field.key in context.values) {
+                kept[field.key] = undefined;
+            }
+        }
+    }
+
+    return kept;
 }
 
 // A gesture may update several properties. Either the whole gesture is safe,

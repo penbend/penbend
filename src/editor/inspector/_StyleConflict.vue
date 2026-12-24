@@ -7,9 +7,8 @@ defineProps<{
     property: string;
     requested?: string;
     applied?: string;
-    canOverride?: boolean;
 }>();
-const emit = defineEmits<{ apply: []; dismiss: [] }>();
+const emit = defineEmits<{ dismiss: [] }>();
 
 function dismiss(event: KeyboardEvent): void {
     if (event.key === 'Escape' && ! event.defaultPrevented) {
@@ -28,14 +27,8 @@ onUnmounted(() => window.removeEventListener('keydown', dismiss, true));
     role="status"
   >
     <strong v-if="requested && applied">{{ applied }} {{ $t('arrowRight') }} {{ requested }}</strong>
-    {{ $t(canOverride ? 'styleConflict' : 'styleProtected', { property }) }}
+    {{ $t('styleProtected', { property }) }}
     <div class="row">
-      <ToolButton
-        v-if="canOverride"
-        @click="emit('apply')"
-      >
-        {{ $t('useInlineCSS') }}
-      </ToolButton>
       <ToolButton @click="emit('dismiss')">
         {{ $t('cancelChange') }}
       </ToolButton>

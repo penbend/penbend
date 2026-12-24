@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
 
-import { editInstance, templateId } from '../../core/instanceChanges';
+import { templateId } from '../../core/instanceChanges';
 import { ToolButton, useInspectorDrag } from '../controls';
-import { stylesheetPropertiesFor } from '../inspector/boxModel';
+import { boxFor, editStyles } from '../inspector/boxModel';
 import { loadPreference } from '../inspector/styleEdits';
 import { type ChildView } from '../preview/session';
 import { type Grip, spacingChange, spacingField, spacingGrips } from './spacing';
@@ -25,14 +25,12 @@ const grips = computed(() => spacingGrips(p.view, p.views));
 
 function start(event: PointerEvent, grip: Grip, index: number): void {
     const { view, source, zoom } = p;
-    const side = grip.side;
     const list = view.element?.utilities ?? [];
     const values = source.nested?.[templateId(view.id)] ?? {};
     const base = spacingField(
         list.filter((utility) => ! utility.breakpoint),
         values,
-        side,
-        stylesheetPropertiesFor(view),
+        boxFor(view)?.stylesheetProperties,
     );
     const existing = base && (values[base.key] ?? base.current);
     const preferUtility = existing || loadPreference(source.vite) === 'tailwind';
@@ -40,10 +38,7 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
     const field = p.scope
         ? list.find(
               (utility) =>
-                  utility.breakpoint === p.scope &&
-                  ! utility.shadowed &&
-                  utility.property ===
-                      (base?.property ?? (side.startsWith('gap') ? 'gap' : 'padding')),
+                  utility.breakpoint === p.scope && ! utility.shadowed && utility.property === 'gap',
           )
         : baseField;
 
@@ -55,20 +50,18 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
 
     function move(ev: PointerEvent): void {
         const delta =
-            (['left', 'right', 'gap-x'].includes(side)
-                ? ev.clientX - event.clientX
-                : ev.clientY - event.clientY) * (['right', 'bottom'].includes(side) ? -1 : 1);
+            grip.side === 'gap-x' ? ev.clientX - event.clientX : ev.clientY - event.clientY;
 
         if (! active.value && Math.abs(delta) < 2) {
             return;
         }
 
-        const change = spacingChange(side, grip.value + delta / zoom, field, view.element?.spacing);
-        const origin = spacingChange(side, grip.value, field, view.element?.spacing);
+        const change = spacingChange(grip.value + delta / zoom, field, view.element?.spacing);
+        const origin = spacingChange(grip.value, field, view.element?.spacing);
         next =
             change.value === origin.value
                 ? undefined
-                : editInstance(source, view.id, { [change.key]: change.value });
+                : editStyles(source, view, { [change.key]: change.value });
         active.value = { index, label: change.label };
         emit('preview', next);
     }
@@ -106,7 +99,7 @@ onUnmounted(() => {
       class="band"
       :class="{
         active: active?.index === i,
-        vertical: ['left', 'right', 'gap-x'].includes(g.side),
+        vertical: g.side === 'gap-x',
       }"
       :style="{
         left: g.area.x + 'px',
@@ -117,7 +110,7 @@ onUnmounted(() => {
     >
       <ToolButton
         :aria-label="$t('dragVueName', { name: g.side })"
-        :tooltip="g.side.startsWith('gap') ? $t('dragGap') : $t('dragNamePadding', { name: g.side })"
+        :tooltip="$t('dragGap')"
         :data-vue-spacing="g.side"
         :data-value="g.value"
         @pointerdown.left.stop.prevent="start($event, g, i)"

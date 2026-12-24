@@ -16,6 +16,10 @@ interface Binding {
 
 const typing = new WeakSet<HTMLElement>();
 
+function isAllSelected(field: HTMLInputElement | HTMLTextAreaElement): boolean {
+    return !! field.value && field.selectionStart === 0 && field.selectionEnd === field.value.length;
+}
+
 // A preview that reports new sizes draws the fields of the inspector again, and Vue then writes
 // each saved value again. Keep the text that the user types until that value itself changes.
 const savedValue: ObjectDirective<HTMLInputElement | HTMLTextAreaElement, unknown> = {
@@ -31,7 +35,13 @@ const savedValue: ObjectDirective<HTMLInputElement | HTMLTextAreaElement, unknow
         const text = String(value ?? '');
 
         if (field.value !== text && (value !== oldValue || ! typing.has(field))) {
+            // A new value drops the selection, and the next number would come behind the old one.
+            const isSelected = field.matches(':focus') && isAllSelected(field);
             field.value = text;
+
+            if (isSelected) {
+                field.select();
+            }
         }
     },
 };

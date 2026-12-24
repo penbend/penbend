@@ -8,7 +8,13 @@ import { createdComponents } from '../../frameworks/shared/structure';
 import { setGeometry } from '../canvas/useSelection';
 import { editable } from '../componentFocus';
 import { SegmentedControl, ToolButton } from '../controls';
-import { horizontalOverflow, keyFor, previewFor, sourceChanges } from '../preview/session';
+import {
+    childViews,
+    horizontalOverflow,
+    keyFor,
+    previewFor,
+    sourceChanges,
+} from '../preview/session';
 import { viewportIcon } from '../toolbar/tools';
 import Header from './_Header.vue';
 import Overview from './_Overview.vue';
@@ -140,6 +146,11 @@ const showReview = computed(
 
 const canEditChild = computed(() =>
     editable(layer.value?.source, child.value?.componentPath, focus.value),
+);
+
+// The layers of the opened component, as long as none of them is selected.
+const openedLayers = computed(() =>
+    focus.value?.saved && layer.value && ! child.value ? childViews.get(layer.value.id) : undefined,
 );
 
 const childEditor = useTemplateRef('childEditor');
@@ -329,7 +340,7 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
         :source="inspectorLayer?.source ?? layer.source"
         :scope="activeScope"
         :child="child"
-        :shared="!!focus"
+        :shared="!!focus?.saved"
         :replaceable="images.available && !!site?.element?.image && !busy"
         :overrides="layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined"
         @scope="manualScope = $event"
@@ -348,14 +359,20 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
         @run="run"
       />
     </template>
-    <section v-if="!multiple && layer && !(layer.source && child) && focus?.saved">
+    <section v-if="!multiple && layer && openedLayers">
       <ToolButton
-        v-if="layer.source && previewFor(layer.source)?.entry?.elements[0]"
+        v-if="openedLayers.length"
         variant="item"
-        @click="pick(layer.id, previewFor(layer.source!)!.entry!.elements[0].id)"
+        @click="pick(layer.id, openedLayers[0].id)"
       >
         <Layers />{{ $t('selectRootLayer') }}
       </ToolButton>
+      <p
+        v-if="!openedLayers.length"
+        class="muted"
+      >
+        {{ $t('noLayersInComponent') }}
+      </p>
     </section>
     <Properties
       v-if="!multiple && layer && !(layer.source && child) && !focus?.saved"

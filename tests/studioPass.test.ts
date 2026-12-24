@@ -183,6 +183,63 @@ test('copy style transfers border and effects without dimensions or unknown filt
     assert.ok(! capturePaint(element).some((entry) => entry.property === 'filter'));
 });
 
+test('copy style leaves out the color of a border without a line', () => {
+    // The browser gives a border without a width the color of the text.
+    const text = {
+        style: {
+            color: '#336699',
+            'border-width': '0px',
+            'border-style': 'none',
+            'border-color': '#336699',
+        },
+        label: 'Title',
+        depth: 1,
+        links: {},
+    };
+    const card = {
+        ...text,
+        style: {
+            color: '#111111',
+            'border-width': '2px',
+            'border-style': 'solid',
+            'border-color': '#111111',
+        },
+    };
+    const plain = {
+        ...text,
+        style: { ...text.style, color: '#111111', 'border-color': '#111111' },
+    };
+
+    assert.deepEqual(pastePaint(capturePaint(text), plain, ''), { color: '#336699' });
+    assert.deepEqual(pastePaint(capturePaint(text), card, ''), {
+        color: '#336699',
+        'border-width': '0px',
+        'border-style': 'none',
+    });
+    assert.equal(pastePaint(capturePaint(card), text, '')['border-color'], '#111111');
+});
+
+test('copy and paste style use the code when the last measurement still has a removed edit', () => {
+    const element = {
+        style: { color: '#336699', opacity: '0.4' },
+        label: 'Title',
+        depth: 1,
+        links: {},
+    };
+    const code = { color: { value: 'rgb(18, 52, 86)' }, opacity: { value: '1' } };
+
+    const copied = capturePaint(element, { opacity: '0.4' }, code);
+    assert.deepEqual(
+        copied.map(({ property, css }) => [property, css]),
+        [
+            ['opacity', '0.4'],
+            ['color', '#123456'],
+        ],
+    );
+    assert.deepEqual(pastePaint(copied, element, '', { opacity: '0.4' }, code), {});
+    assert.deepEqual(pastePaint(copied, element, '', {}, code), { opacity: '0.4' });
+});
+
 test('copy style accepts the browser syntax of one or more shadows', () => {
     const shadow = 'rgba(0, 0, 0, 0.1) 0px 1px 3px 0px inset';
     const element = {

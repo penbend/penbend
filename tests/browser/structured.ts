@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import { chromium, type Locator, type Page, type Request } from 'playwright-core';
@@ -234,12 +234,13 @@ async function workspace(
               '</template>';
     }
 
-    if (review === 'cards') {
+    if (review === 'cards' || review === 'untyped') {
+        const types = review === 'cards' ? ': { title: string }' : '';
         const cards = 'const cards = [{ id: 1, title: \'Red\' }, { id: 2, title: \'Blue\' }];';
         await fs.writeFile(
             join(root, childPath),
             react
-                ? 'export default function Info({title}){return <article><b>{title}</b><i>Open</i></article>}'
+                ? `export default function Info({title}${types}){return <article><b>{title}</b><i>Open</i></article>}`
                 : '<script setup>defineProps({title:String})</script><template><article><b>{{ title }}</b><i>Open</i></article></template>',
         );
         base = react
@@ -249,6 +250,77 @@ async function workspace(
             : '<script setup>import Info from \'../components/Info.vue\';' +
               cards +
               '</script><template><main><h1>short</h1><Info v-for="({ id, ...card }, index) in cards.filter(Boolean)" :key="id" v-bind="card" /></main></template>';
+    }
+
+    if (review === 'wrapper' || review === 'draft') {
+        await fs.appendFile(join(root, 'src/style.css'), '\nsection { transition: color 0.4s }');
+        await fs.writeFile(
+            join(root, 'src/controls.ts'),
+            `import { h } from 'vue'
+            export const Query = ({ modelValue, ...rest }) => h('input', { ...rest, value: modelValue })
+            Query.inheritAttrs = false`,
+        );
+        await fs.writeFile(
+            join(root, 'src/components/Frame.vue'),
+            `<script setup>defineProps({ label: String })</script>
+            <template><div><label>{{ label }}</label><slot id="query" /></div></template>`,
+        );
+        await fs.writeFile(
+            join(root, 'src/components/Badge.vue'),
+            '<script setup>defineProps({ name: String })</script><template><b>{{ name }}</b></template>',
+        );
+        await fs.writeFile(
+            join(root, childPath),
+            `<script setup lang="ts">
+                import { ref } from 'vue';
+                import { Query } from '../controls';
+                import Badge from './Badge.vue';
+                import Frame from './Frame.vue';
+                defineOptions({ inheritAttrs: false });
+                const sizes = { md: 1, lg: 2 };
+                withDefaults(defineProps<{ label: string; size?: keyof typeof sizes; hint?: string }>(), { size: 'md' });
+                const value = defineModel<string>({ required: true });
+                const field = ref();
+            </script>
+            <template>
+                <Frame v-slot="{ id }" :label="label">
+                    <section><Query :id="id" ref="field" v-model="value" v-bind="$attrs" /><Badge name="Show" /></section>
+                </Frame>
+            </template>`,
+        );
+        base = `<script setup lang="ts">
+            import Info from '../components/Info.vue';
+            const props = withDefaults(
+                defineProps<{ label?: string; modelValue?: string; size?: string }>(),
+                { label: 'short', modelValue: 'Penbend' },
+            );
+        </script>
+        <template><Info v-bind="props" /></template>`;
+    }
+
+    if (review === 'imported') {
+        await fs.writeFile(
+            join(root, 'src/controls.ts'),
+            `import { h } from 'vue';
+            export const Query = () => h('input');
+            Query.inheritAttrs = false;
+            export const Wrap = (props, { slots }) => h('div', slots.default());
+            Wrap.inheritAttrs = false;`,
+        );
+        await fs.writeFile(
+            join(root, childPath),
+            '<script setup>import { Query } from \'../controls\';</script><template><Query /></template>',
+        );
+        await fs.writeFile(
+            join(root, 'src/components/Bare.vue'),
+            '<script setup>import { Wrap } from \'../controls\';</script><template><Wrap>Only a text</Wrap></template>',
+        );
+        base = `<script setup>
+            import Bare from '../components/Bare.vue';
+            import Info from '../components/Info.vue';
+            const wide = true;
+        </script>
+        <template><main><h1>short</h1><Info /><Bare /><component :is="wide ? 'span' : 'a'">Wide</component></main></template>`;
     }
 
     if (review === 'usage') {
@@ -335,6 +407,36 @@ async function workspace(
         canvas.viteTokens = { [id]: { '--color-removed': '#aabbcc' } };
     }
 
+    if (review === 'draft') {
+        // This page comes first and imports Info from an index file, but it does not show Info.
+        await fs.writeFile(
+            join(root, 'src/components/index.ts'),
+            'export { default as Badge } from \'./Badge.vue\'; export { default as Info } from \'./Info.vue\';',
+        );
+        await fs.writeFile(
+            join(root, 'src/pages/Other.vue'),
+            '<script setup>import { Badge } from \'../components\';</script><template><Badge name="short" /></template>',
+        );
+        const other = add(canvas, 'vue', 0, 400);
+        other.source = { vite: id, path: 'Demo/src/pages/Other.vue', values: {} };
+        const child = (await command({ action: 'preview', id, path: childPath }, config)) as Pick<
+            CompiledPreview,
+            'entry' | 'version'
+        >;
+        const [section] = child.entry!.elements.filter(({ name }) => name === 'section');
+        // A draft from before Penbend kept the values of the opened component.
+        const draft = add(createDocument().canvases[0].page, 'vue', 0, 0);
+        draft.id = 'definition-' + id + '-Demo/' + childPath;
+        draft.definitionVersion = child.version;
+        draft.source = {
+            vite: id,
+            path: 'Demo/' + childPath,
+            values: {},
+            nested: { [section.id]: { color: '#ff8800' } },
+        };
+        canvas.definitions = [draft];
+    }
+
     const layer = add(canvas, 'vue', 0, 0);
     layer.name = review ? 'Message' : 'Info';
     layer.source = { vite: id, path: 'Demo/' + (review ? sourcePath : childPath), values: {} };
@@ -399,6 +501,442 @@ async function workspace(
 
     return { page, frame, button, select, source, base, shot, definition: join(root, childPath) };
 }
+
+test('a wrapper shows the values that it passes on, and its component opens with its layers', async (t) => {
+    const { page, frame, source, base, shot } = await workspace(t, false, 'wrapper');
+    const rows = page.locator('.layer-tree .tree-line');
+    const inspector = page.locator('aside.right');
+    await rows.filter({ hasText: 'Info' }).click();
+    await inspector.getByText('Set by Message', { exact: true }).waitFor();
+    const list = inspector.locator('.controlled');
+    assert.deepEqual(await list.locator('dt').allInnerTexts(), [
+        'label',
+        'hint',
+        'modelValue',
+        'size',
+    ]);
+    // The wrapper sets no size, so the component uses its own default.
+    assert.deepEqual(await list.locator('dd').allInnerTexts(), [
+        'short',
+        'Not set',
+        'Penbend',
+        'md',
+    ]);
+    assert.equal(await inspector.getByRole('textbox').count(), 0);
+    await shot('wrapper');
+
+    await rows.filter({ hasText: 'Info' }).dblclick();
+    await page.locator('.component-path').getByText('Done', { exact: true }).waitFor();
+    await rows.filter({ hasText: 'Badge' }).waitFor();
+    assert.deepEqual(
+        await rows.evaluateAll((lines: HTMLElement[]) =>
+            lines.map((line) => line.innerText.trim().split(/\s+/)[0]),
+        ),
+        ['Info', 'Frame', 'section', 'Query', 'Badge'],
+    );
+    await shot('wrapper-opened');
+
+    // The frame has its own file, so it shows its props here and its styles after it opens.
+    const wrapper = rows.filter({ hasText: 'Frame' });
+    await wrapper.locator('svg.pink').waitFor();
+    await wrapper.click();
+    await inspector.getByText('Set by Info', { exact: true }).waitFor();
+    assert.deepEqual(await list.locator('dd').allInnerTexts(), ['short']);
+    assert.equal(await inspector.getByLabel('Text color', { exact: true }).count(), 0);
+    assert.equal(await inspector.getByLabel('Radius', { exact: true }).count(), 0);
+
+    await rows.filter({ hasText: 'Query' }).click();
+    const box = await boxOf(page.locator('.selection'));
+    const input = await boxOf(frame(0).locator('input'));
+    assert.ok(Math.abs(box.x - input.x) < 2 && Math.abs(box.width - input.width) < 2);
+
+    await rows.filter({ hasText: 'Badge' }).click();
+    const name = inspector.getByRole('textbox', { name: 'name', exact: true });
+    await name.fill('Hide');
+    await name.press('Enter');
+    await frame(0).getByText('Hide').waitFor();
+    assert.equal(await frame(0).locator('input').inputValue(), 'Penbend');
+    assert.equal(await fs.readFile(source, 'utf8'), base);
+});
+
+test('a component opens in place inside another one, and its styles show at once', async (t) => {
+    const { page, frame, definition, source, base, shot } = await workspace(t, false, 'wrapper');
+    const rows = page.locator('.layer-tree .tree-line');
+    const path = page.locator('.component-path');
+    const inspector = page.locator('aside.right');
+    const builds: string[] = [];
+    page.on('request', (request) => {
+        const body = request.postData() ?? '';
+
+        if (body.includes('"shared":[{')) {
+            builds.push(body);
+        }
+    });
+
+    async function change(layer: string, name: string, value: string): Promise<void> {
+        await rows.filter({ hasText: layer }).click();
+        const field = inspector.getByLabel(name, { exact: true }).first();
+        await field.fill(value);
+        await field.press('Enter');
+    }
+
+    const label = frame(0).locator('label');
+    const before = await boxOf(label);
+    await rows.filter({ hasText: 'Info' }).dblclick();
+    await change('Query', 'Radius', '23');
+    await frame(0).locator('input[style*="23px"]').waitFor();
+
+    await rows.filter({ hasText: 'Frame' }).dblclick();
+    await path.getByText('Frame').waitFor();
+    await rows.filter({ hasText: 'label' }).waitFor();
+    assert.deepEqual(await boxOf(label), before);
+    assert.equal(await frame(0).locator('input').inputValue(), 'Penbend');
+    await rows.filter({ hasText: 'label' }).click();
+    const box = await boxOf(page.locator('.selection'));
+    assert.ok(Math.abs(box.x - before.x) < 2 && Math.abs(box.y - before.y) < 2);
+    await change('label', 'Text color', '#ff8800');
+    await frame(0).locator('label[style*="rgb(255, 136, 0)"]').waitFor();
+    await frame(0).locator('input[style*="23px"]').waitFor();
+    assert.deepEqual(builds, []);
+    await shot('wrapper-inside');
+
+    await path.getByText('Info').click();
+    await path.getByText('Message').waitFor();
+    assert.equal(
+        await rows.filter({ hasText: 'Frame' }).locator('button.item').getAttribute('aria-current'),
+        'true',
+    );
+    await path.getByText('Done', { exact: true }).click();
+    await path.waitFor({ state: 'detached' });
+    await frame(0).locator('label[style*="rgb(255, 136, 0)"]').waitFor();
+    assert.equal(await fs.readFile(source, 'utf8'), base);
+    const file = join(dirname(definition), 'Frame.vue');
+    assert.doesNotMatch(await fs.readFile(file, 'utf8'), /ff8800/);
+});
+
+test('a color stays after a drag in the picker, and a drag back adds no step', async (t) => {
+    const { page, frame, button } = await workspace(t, false, 'wrapper');
+    const rows = page.locator('.layer-tree .tree-line');
+    await rows.filter({ hasText: 'Info' }).dblclick();
+    await rows.filter({ hasText: 'section' }).click();
+    await button('Edit text color').click();
+    const square = await page.locator('.paint-picker:popover-open .spectrum').boundingBox();
+    assert.ok(square);
+    const { x, y } = square;
+    const root = frame(0).locator('section');
+    const field = page.locator('aside.right input[aria-label="Text color"]');
+
+    async function drag(from: number, to: number): Promise<void> {
+        await page.mouse.move(x + from, y + 40);
+        await page.mouse.down();
+
+        for (let step = 1; step <= 4; step++) {
+            await page.mouse.move(x + from + ((to - from) * step) / 4, y + 40);
+            await page.waitForTimeout(30);
+        }
+
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+    }
+
+    const before = await field.inputValue();
+    await drag(40, 150);
+    const first = await field.inputValue();
+    assert.notEqual(first, before);
+    assert.match((await root.getAttribute('style')) ?? '', /color: rgb/);
+
+    await drag(150, 60);
+    const second = await field.inputValue();
+    assert.notEqual(second, first);
+
+    // This drag ends at the color that is already there.
+    await drag(60, 60);
+    await button('Undo').click();
+    await page.waitForFunction(
+        (value) =>
+            document.querySelector<HTMLInputElement>('aside.right input[aria-label="Text color"]')
+                ?.value === value,
+        first,
+    );
+});
+
+test('a color token stays after a slow click', async (t) => {
+    const { page, frame, button } = await workspace(t, false, 'wrapper');
+    const rows = page.locator('.layer-tree .tree-line');
+    await rows.filter({ hasText: 'Info' }).dblclick();
+    await rows.filter({ hasText: 'section' }).click();
+    await button('Edit text color').click();
+    const picker = page.locator('.paint-picker:popover-open');
+    await picker.getByRole('button', { name: 'Tokens', exact: true }).click();
+    const name = '--color-black';
+    const token = picker.locator(`.token-list [data-tooltip="${name}"]`);
+    await token.hover();
+    const root = frame(0).locator(`section[style*="var(${name})"]`);
+    await root.waitFor();
+    await token.click();
+    await picker.waitFor({ state: 'detached' });
+    await page.mouse.move(700, 850);
+    await page.waitForTimeout(200);
+    assert.equal(await root.count(), 1);
+
+    // The page changes the color in steps. The field shows the last one.
+    await page.waitForFunction(
+        () =>
+            document.querySelector<HTMLInputElement>('aside.right input[aria-label="Text color"]')
+                ?.value === '#000000',
+    );
+});
+
+test('a double-click on the canvas opens each component down to its layers', async (t) => {
+    const { page, frame } = await workspace(t, false, 'wrapper');
+    const path = page.locator('.component-path');
+    const { x, y, width, height } = await boxOf(frame(0).locator('label'));
+
+    function open(): Promise<void> {
+        return page.mouse.dblclick(x + width / 2, y + height / 2);
+    }
+
+    await page.locator('.layer-tree .tree-line').filter({ hasText: 'Info' }).dblclick();
+    await path.getByText('Info').waitFor();
+    await open();
+    await path.getByText('Frame').waitFor();
+    await page.locator('.layer-tree .tree-line').filter({ hasText: 'label' }).waitFor();
+    assert.equal(await page.getByText('This text comes from').count(), 0);
+
+    // There is nothing left to open, so now the editor says where to change the text.
+    await open();
+    await page
+        .getByText('This text comes from a prop. Change it where the component is used.')
+        .first()
+        .waitFor();
+});
+
+test('each layer of an opened component has a row or a reason, and one name', async (t) => {
+    const { page } = await workspace(t, false, 'imported');
+    const rows = page.locator('.layer-tree .tree-line');
+    const inspector = page.locator('aside.right');
+    const wide = rows.filter({ hasText: 'span' });
+    await wide.click();
+    await inspector.getByText('span', { exact: true }).first().waitFor();
+    assert.equal(await page.locator('.world .site[data-site-name="component"]').count(), 1);
+    await wide.hover();
+    assert.equal(await rows.filter({ hasText: 'component' }).count(), 0);
+
+    await rows.filter({ hasText: 'Info' }).dblclick();
+    await page.locator('.component-path').getByText('Info').waitFor();
+    await rows.filter({ hasText: 'Query' }).waitFor();
+    await inspector
+        .getByText('Query comes from ../controls. Penbend can show it', { exact: false })
+        .waitFor();
+    await rows.first().click();
+    await page.getByRole('button', { name: 'Select root layer', exact: true }).click();
+    await inspector.getByText('Query comes from ../controls.', { exact: false }).waitFor();
+    await page.locator('.component-path').getByText('Done', { exact: true }).click();
+
+    await rows.filter({ hasText: 'Bare' }).dblclick();
+    await page.locator('.component-path').getByText('Bare').waitFor();
+    await inspector
+        .getByText('This component has no layers that you can edit here.', { exact: false })
+        .waitFor();
+    assert.equal(
+        await page.getByRole('button', { name: 'Select root layer', exact: true }).count(),
+        0,
+    );
+});
+
+test('Review shows a shared component with its values, on the background of the canvas', async (t) => {
+    const { page, shot } = await workspace(t, false, 'wrapper');
+    const rows = page.locator('.layer-tree .tree-line');
+    await rows.filter({ hasText: 'Info' }).dblclick();
+    await rows.filter({ hasText: 'Frame' }).dblclick();
+    await rows.filter({ hasText: 'label' }).click();
+    const field = page.locator('aside.right').getByLabel('Text color', { exact: true }).first();
+    await field.fill('#ff8800');
+    await field.press('Enter');
+    await page.locator('.component-path').getByText('Done', { exact: true }).click();
+    await page
+        .getByRole('button', { name: /^Review \d+$/ })
+        .last()
+        .click();
+    const frame = page.locator('dialog .viewport iframe');
+    await frame.contentFrame().locator('label').getByText('short').waitFor();
+    await shot('review-shared');
+    assert.equal(await frame.evaluate((el) => getComputedStyle(el).colorScheme), 'normal');
+
+    function background(el: Element): string {
+        return getComputedStyle(el).backgroundColor;
+    }
+
+    assert.equal(
+        await frame.locator('..').evaluate(background),
+        await page.locator('.studio').evaluate(background),
+    );
+});
+
+test('Review takes the values of an older draft from the layer that shows the component', async (t) => {
+    const { page, shot } = await workspace(t, false, 'draft');
+    await page
+        .getByRole('button', { name: /^Review \d+$/ })
+        .last()
+        .click();
+    const frame = page.locator('dialog .viewport iframe').contentFrame();
+    await frame.locator('section').waitFor();
+    await shot('review-draft');
+    await frame.locator('label').getByText('short').waitFor();
+    assert.equal(await frame.locator('input').inputValue(), 'Penbend');
+});
+
+test('the number and the mode of a size have their own space', async (t) => {
+    const { page } = await workspace(t, false, 'wrapper');
+    const rows = page.locator('.layer-tree .tree-line');
+    await rows.filter({ hasText: 'Info' }).dblclick();
+    await rows.filter({ hasText: 'section' }).click();
+    const sizes = page.locator('aside.right .sized.hugging');
+    await sizes.first().waitFor();
+    const gaps = await sizes.evaluateAll((fields) =>
+        fields.map((field) => {
+            const mode = field.querySelector('select')!;
+            const input = field.querySelector('input')!;
+            mode.add(new Option('spacing × 9', 'long', true, true));
+
+            return mode.getBoundingClientRect().left - input.getBoundingClientRect().right;
+        }),
+    );
+    assert.ok(gaps.length > 0 && gaps.every((gap) => gap >= -1), JSON.stringify(gaps));
+});
+
+for (const framework of ['Vue', 'React']) {
+    test(`${framework} keeps the width of a new line, also the width that a browser gives it`, async (t) => {
+        const { page, frame } = await workspace(t, framework === 'React', 'scope');
+        await page.locator('.layer-tree .tree-line').filter({ hasText: 'h1' }).first().click();
+        const target = frame(0).locator('h1').first();
+
+        for (const line of ['border', 'outline']) {
+            await page.getByRole('button', { name: 'Add ' + line, exact: true }).click();
+            const label = line === 'border' ? 'Border width' : 'Outline width';
+            const field = page.locator('aside.right').getByLabel(label, { exact: true });
+
+            // A line with a style and without a width has 3 pixels.
+            for (const width of ['5', '3']) {
+                await field.fill(width);
+                await field.press('Enter');
+                const style = await target.elementHandle();
+                await page.waitForTimeout(250);
+                assert.match(
+                    (await style!.getAttribute('style')) ?? '',
+                    new RegExp(`${line}(?:-width)?: [^;]*\\b${width}px`),
+                );
+            }
+        }
+    });
+
+    for (const place of ['page', 'opened component']) {
+        test(`${framework} has no change after each style of a ${place} goes back`, async (t) => {
+            const { page, frame } = await workspace(t, framework === 'React', 'scope');
+            const rows = page.locator('.layer-tree .tree-line');
+            const inspector = page.locator('aside.right');
+            const review = page.getByRole('button', { name: /^Review \d+$/ });
+            const [layer, element] = place === 'page' ? ['h1', 'h1'] : ['button', 'main button'];
+
+            if (place !== 'page') {
+                await rows.filter({ hasText: 'Info' }).first().dblclick();
+                await page.locator('.component-path').getByText('Done').waitFor();
+            }
+
+            await rows.filter({ hasText: layer }).first().click();
+            const target = frame(0).locator(element).first();
+
+            async function style(): Promise<string> {
+                return (await target.getAttribute('style')) ?? '';
+            }
+
+            const before = await style();
+
+            async function press(name: string): Promise<void> {
+                await page.getByRole('button', { name, exact: true }).first().click();
+            }
+
+            // The page follows the design after a short time.
+            async function follows(isReady: (value: string) => boolean): Promise<void> {
+                for (let tries = 0; tries < 40 && ! isReady(await style()); tries++) {
+                    await page.waitForTimeout(50);
+                }
+            }
+
+            async function unchanged(step: string): Promise<void> {
+                await follows((value) => value === before);
+                assert.equal(await style(), before, step);
+                await review.first().waitFor({ state: 'detached' });
+            }
+
+            for (const [on, off] of [
+                ['Hide layer', 'Show layer'],
+                ['Add shadow', 'Remove shadow'],
+                ['Add border', 'Remove border'],
+                ['Add fill', 'Remove fill'],
+            ]) {
+                const add = page.getByRole('button', { name: on, exact: true });
+
+                if (! (await add.count())) {
+                    // A button has a fill and a border from the browser.
+                    assert.match(on, /fill|border/);
+                    continue;
+                }
+
+                await press(on);
+                await review.first().waitFor();
+                await press(off);
+                await unchanged(off);
+            }
+
+            for (const [name, value] of [
+                ['Opacity', '40'],
+                ['Radius', '9'],
+                ['Text color', '#336699'],
+            ]) {
+                const field = inspector.getByLabel(name, { exact: true }).first();
+                const old = await field.inputValue();
+                const shown = await style();
+                await field.fill(value);
+                await field.press('Enter');
+                await review.first().waitFor();
+
+                // The answer of the page replaces the text of the color field.
+                await follows((next) => next !== shown);
+                await page.waitForTimeout(150);
+                await field.fill(old);
+                await field.press('Enter');
+                await unchanged(name);
+            }
+
+            // The styles of a layer are not a change for the same layer, also before the page
+            // answers the last edit.
+            const color = inspector.getByLabel('Text color', { exact: true }).first();
+            const old = await color.inputValue();
+            const shown = await style();
+            await color.fill('#336699');
+            await color.press('Enter');
+            await follows((next) => next !== shown);
+            await page.waitForTimeout(150);
+            await color.fill(old);
+            await color.press('Enter');
+            await page.keyboard.press('ControlOrMeta+Alt+KeyC');
+            await page.waitForTimeout(300);
+            await page.keyboard.press('ControlOrMeta+Alt+KeyV');
+            await page.waitForTimeout(300);
+            await unchanged('Paste style');
+        });
+    }
+}
+
+test('a component without known props says that the code sets them', async (t) => {
+    const { page } = await workspace(t, true, 'untyped');
+    await page.locator('.layer-tree .tree-line').filter({ hasText: 'Blue' }).click();
+    await page
+        .locator('aside.right')
+        .getByText('The code sets the props of this component.', { exact: true })
+        .waitFor();
+});
 
 test('a shared Tailwind preview keeps the inline gap and selection through cancellation', async (t) => {
     const { page, frame, button } = await workspace(t, false, 'scope');
@@ -637,7 +1175,7 @@ for (const react of [false, true]) {
 
             // An empty flexible element has a width, so the canvas can point at it.
             await row(/^spacer/).click();
-            await page.locator('.selection > span').filter({ hasText: 'div' }).waitFor();
+            await page.locator('.selection > span').filter({ hasText: 'spacer' }).waitFor();
             await page.getByLabel('Width', { exact: true }).first().waitFor();
 
             // A click on the canvas still passes a wrapper that has no box.
@@ -904,6 +1442,39 @@ for (const framework of ['Vue', 'React']) {
         assert.equal(await fs.readFile(source, 'utf8'), base);
     });
 
+    test(framework + ' opens a component inside an opened component in place', async (t) => {
+        const { page, frame, source, base } = await workspace(t, framework === 'React', 'nested');
+        const rows = page.locator('.layer-tree .tree-line');
+        const second = frame(0).getByText('Two').first();
+        await rows.filter({ hasText: 'Info' }).first().dblclick();
+        await rows.filter({ hasText: 'Pair' }).waitFor();
+        const before = await boxOf(second);
+        await rows.filter({ hasText: 'Badge' }).last().dblclick();
+        const layer = rows.filter({ hasText: /^\s*b\s*Two/ });
+        await layer.waitFor();
+        assert.equal(await page.locator('.world iframe').count(), 1);
+        assert.deepEqual(await boxOf(second), before);
+        await layer.click();
+        const box = await boxOf(page.locator('.selection'));
+        assert.ok(Math.abs(box.x - before.x) < 2 && Math.abs(box.y - before.y) < 2);
+
+        const radius = page.locator('aside.right').getByLabel('Radius', { exact: true }).first();
+        await radius.fill('9');
+        await radius.press('Enter');
+        await frame(0).locator('b[style*="9px"]').nth(3).waitFor();
+
+        await page.locator('.component-path').getByText('Info').click();
+        await rows.filter({ hasText: 'Pair' }).dblclick();
+        await rows.filter({ hasText: 'Right' }).waitFor();
+        assert.deepEqual(
+            await rows
+                .allInnerTexts()
+                .then((lines) => lines.map((line) => line.trim().replace(/\s+/g, ' '))),
+            ['Pair', 'i Left', 'i Right'],
+        );
+        assert.equal(await fs.readFile(source, 'utf8'), base);
+    });
+
     test(
         framework + ' selects and opens a card of a list, without fields for its data',
         async (t) => {
@@ -932,6 +1503,8 @@ for (const framework of ['Vue', 'React']) {
             const inspector = page.locator('aside.right');
             await inspector.getByText('Edit component', { exact: true }).waitFor();
             assert.equal(await inspector.getByRole('textbox').count(), 0);
+            await inspector.getByText('Set by Message', { exact: true }).waitFor();
+            assert.deepEqual(await inspector.locator('.controlled dd').allInnerTexts(), ['Blue']);
             await shot('card');
 
             await page.mouse.dblclick(blue.x + blue.width - 9, blue.y + 9);

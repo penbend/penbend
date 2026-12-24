@@ -8,7 +8,7 @@ import {
     type SelectionTarget,
 } from '../../core/layerSelection';
 import { blockedLayer, type Box, node, type Point } from '../../core/model';
-import { childViews } from '../preview/session';
+import { childViews, layerName } from '../preview/session';
 
 import type { CanvasSelection, CanvasSession, CanvasTools } from './session';
 
@@ -128,7 +128,7 @@ export function useHover(
             x: area.x + (child?.x ?? 0),
             y: area.y + (child?.y ?? 0),
             label:
-                (child?.name ?? item.name) +
+                (child ? layerName(child) : item.name) +
                 ' · ' +
                 Math.round(size.w) +
                 ' × ' +

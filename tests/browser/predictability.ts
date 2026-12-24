@@ -498,10 +498,10 @@ test('common actions preserve the selection and match the rendered result', asyn
         await page.frameLocator('iframe').first().locator('.gap-5').waitFor();
         await gap.fill('17');
         await key('Enter');
-        await button('Use Inline CSS').waitFor();
+        await page.frameLocator('iframe').first().locator('.gap-5[style*="17px"]').waitFor();
         assert.ok(Math.abs((await boxOf(gap)).y - box.y) < 10);
-        await key('Escape');
-        assert.equal(await button('Use Inline CSS').count(), 0);
+        await key('Control+z');
+        await page.frameLocator('iframe').first().locator('.gap-5:not([style*="17px"])').waitFor();
         assert.equal(await nav.evaluate((element) => getComputedStyle(element).gap), '20px');
         assert.equal(await field('Padding').inputValue(), '16');
         await field('Padding').fill('24');

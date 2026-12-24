@@ -113,13 +113,11 @@ function start(event: PointerEvent, area: 'field' | 'hue' | 'alpha'): void {
 
     move(event);
     drag(event, move, (abort) => {
-        const value = current.value;
-        emit('preview');
-
         if (abort) {
+            emit('preview');
             chosen.value = before;
         } else {
-            emit('edit', value);
+            emit('edit', current.value);
         }
     });
 }

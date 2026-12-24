@@ -69,6 +69,15 @@ test('vertical drop reorders multiple siblings and keeps draft styles with their
     );
     assert.equal(drop(three.id, 120, 14)?.placement, 'before');
 });
+test('a drop names its target as the layer tree does', () => {
+    const named = views.map((view) =>
+        view.id === section.id ? { ...view, title: 'cards' } : view,
+    );
+    const target = dropTarget(entry, named, one.id, { x: 200, y: 215 });
+    assert.equal(target?.id, section.id);
+    assert.equal(target?.name, 'cards');
+    assert.equal(drop(one.id, 200, 215)?.name, 'section');
+});
 test('horizontal drop uses the left and right edges of a row and ignores unchanged order', () => {
     const left = drop(beta.id, 21, 175)!;
     assert.deepEqual(left.marker, { x: 20, y: 155, w: 0, h: 50 });

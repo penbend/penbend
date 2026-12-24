@@ -30,7 +30,7 @@ import {
     travel,
     viewports,
 } from '../../core/model';
-import { type ComponentFocus, focusPage, mergeFocus, mounted } from '../componentFocus';
+import { type ComponentFocus, focusPage, mergeFocus, mounted, openedPath } from '../componentFocus';
 import { fileKey } from '../host';
 import { componentHeights } from '../preview/session';
 import { type CanvasCapture, useCapture } from './useCapture';
@@ -388,9 +388,7 @@ export function useCanvas(
         tool();
         pick(page.value.nodes[0].id, previous.site);
 
-        if (mounted(previous.parent)) {
-            restore();
-        } else {
+        if (! mounted(previous.parent)) {
             fitViewport();
         }
     }
@@ -415,7 +413,7 @@ export function useCanvas(
         tool();
         pick(
             node(page.value, previous.owner) ? previous.owner : '',
-            mounted(previous) ? previous.site : '',
+            mounted(previous) ? openedPath(previous)[0].site : '',
         );
     }
 

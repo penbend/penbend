@@ -33,6 +33,7 @@ import {
     type Field,
     fields,
     keyFor,
+    layerName,
     previewFor,
     previews,
     restoring,
@@ -40,9 +41,10 @@ import {
 } from '../preview/session';
 import { previewsOption } from '../review/optionPreview';
 import BoxModel from './_BoxModel.vue';
+import ControlledProps from './_ControlledProps.vue';
 import SourceView from './_SourceView.vue';
 import StructuredProp from './_StructuredProp.vue';
-import { inspectionFrames, useBoxModel } from './boxModel';
+import { editStyles, inspectionFrames, useBoxModel } from './boxModel';
 import ElementEditor from './ElementEditor.vue';
 
 import type { Instance, PropValue } from '../../core/model';
@@ -203,16 +205,26 @@ function setSlot(name: string, initial: string, input?: HTMLInputElement): void 
     emit('update', next);
 }
 
-// The same list as the canvas. A prop of a child already has its own field.
+// The same list as the canvas. A prop of a child already has its own field, and a prop that the
+// code sets is in the list of these props.
 const texts = computed(() => {
     const child = props.child;
+    const own = props.shared ? undefined : (fields.get(key.value) ?? []);
 
     return (child?.texts ?? []).flatMap((hit) => {
-        const target = textTarget(child!, hit, fields.get(key.value) ?? []);
+        const target = textTarget(child!, hit, own);
+        const isListed =
+            target?.scope === 'item' &&
+            child!.controlled.some((field) => hit.key === '$attr-' + field.key);
 
-        return target && target.scope !== 'nested' ? [target] : [];
+        return target && target.scope !== 'nested' && ! isListed ? [target] : [];
     });
 });
+const controlled = computed(() =>
+    (props.child?.controlled ?? []).filter(
+        (field) => ! texts.value.some((text) => text.key === '$attr-' + field.key),
+    ),
+);
 
 function changeText(target: TextTarget, event?: Event): void {
     const input = event?.target as HTMLInputElement | undefined;
@@ -268,12 +280,12 @@ interface StructuredField {
 
 const propGroups = computed(() => {
     const editable: StructuredField[] = [];
-    const controlled = new Set(props.child?.locked);
+    const setInCode = new Set(props.child?.locked);
     const unsupported: string[] = [];
     const unresolved: string[] = [];
 
     for (const [name, shape] of Object.entries(schema.value ?? {})) {
-        if (controlled.has(name)) {
+        if (setInCode.has(name)) {
             continue;
         }
 
@@ -292,7 +304,7 @@ const propGroups = computed(() => {
         const attribute = targetSite.value?.attrs.find((item) => item.key === name);
 
         if (attribute && (attribute.locked || ! accepts(shape, attribute.literal))) {
-            controlled.add(name);
+            setInCode.add(name);
         } else if (! supported(shape)) {
             unsupported.push(name);
         } else {
@@ -303,11 +315,32 @@ const propGroups = computed(() => {
     return {
         editable,
         readOnly: [
-            { label: 'dynamicInputs', names: [...controlled] },
+            { label: 'dynamicInputs', names: [...setInCode] },
             { label: 'unsupportedShape', names: unsupported },
             { label: 'unknownInputs', names: unresolved },
         ].filter((group) => group.names.length),
     };
+});
+
+// The code sets every prop, and none of them has a name or a value to show.
+const isSetInCode = computed(() => {
+    const { child } = props;
+
+    if (! child || child.element || child.fields.length || child.controlled.length) {
+        return false;
+    }
+
+    return (
+        ! texts.value.length &&
+        ! propGroups.value.editable.length &&
+        (!! targetSite.value?.spread || child.locked.some((name) => name !== 'key'))
+    );
+});
+
+const authoredStyle = computed(() => {
+    const id = templateId(styleTarget.value?.id ?? '');
+
+    return entry.value?.elements.find((site) => site.id === id)?.element?.style?.value;
 });
 
 const stale = computed(
@@ -318,8 +351,9 @@ const stale = computed(
         ),
 );
 
-const box = useBoxModel(() =>
-    ! stale.value && previews.has(key.value) ? styleTarget.value : undefined,
+const box = useBoxModel(
+    () => (! stale.value && previews.has(key.value) ? styleTarget.value : undefined),
+    () => ({ source: props.source, authored: authoredStyle.value, tokens: props.overrides }),
 );
 
 function update(name: string, value?: PropValue): void {
@@ -396,7 +430,11 @@ const method = computed(() => {
 defineExpose({ tools, activeTool });
 
 function updateMany(changes: Record<string, PropValue | undefined>): void {
-    emit('update', withChanges(changes));
+    const target = styleTarget.value;
+
+    if (target) {
+        emit('update', editStyles(props.source, target, changes));
+    }
 }
 
 function withChanges(changes: Record<string, PropValue | undefined>): Instance {
@@ -445,7 +483,7 @@ function edit(field: Field, event: Event): void {
       </ToolButton>
       <template v-if="!activeTool">
         <h4 class="grow truncate">
-          {{ child?.classLabel ?? child?.name ?? 'Properties' }}
+          {{ child ? layerName(child) : 'Properties' }}
         </h4>
         <span
           v-if="!child?.element && definitions?.length && !shared"
@@ -555,7 +593,7 @@ function edit(field: Field, event: Event): void {
           v-if="target.reason"
           class="muted"
         >
-          {{ $t('notSavedToCode') }}. {{ $t('textReason.' + target.reason) }}
+          {{ $t('textReason.' + target.reason) }}
         </p>
       </div>
       <p v-if="restoring.has(key) && !previews.has(key)">
@@ -668,6 +706,23 @@ function edit(field: Field, event: Event): void {
           />
         </details>
       </template>
+      <ControlledProps
+        v-if="controlled.length && !stale"
+        :path="source.path"
+        :fields="controlled"
+      />
+      <p
+        v-if="child?.origin"
+        class="muted break-words"
+      >
+        {{ $t('fromPackage', { name: child.name, origin: child.origin }) }}
+      </p>
+      <p
+        v-if="isSetInCode && !child?.origin && !stale"
+        class="muted"
+      >
+        {{ $t('propsInCode') }}
+      </p>
       <h4 v-if="!child && styleTarget?.element && !stale">
         {{ $t('rootStyles') }}
       </h4>
@@ -689,7 +744,7 @@ function edit(field: Field, event: Event): void {
       :style-values="styleTarget.element.style"
       :links="styleTarget.element.links"
       :tokens="{ ...previews.get(key)?.colors, ...overrides }"
-      :authored="entry?.elements.find((site) => site.id === templateId(styleTarget!.id))?.element?.style?.value"
+      :authored="authoredStyle"
       :state="previewState"
       :picture="picture"
       :replaceable="replaceable"

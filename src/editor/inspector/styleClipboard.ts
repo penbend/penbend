@@ -1,9 +1,11 @@
-import { outlineKeys, paintKeys, validStyle } from '../../core/elementStyle.ts';
+import { computedColor, outlineKeys, paintKeys, validStyle } from '../../core/elementStyle.ts';
 import { readShadows, writeShadows } from '../../core/paint.ts';
 import { minWidth } from '../../core/utilities.ts';
+import { readWidths } from './appearance.ts';
 
 import type { PropValue } from '../../core/model.ts';
 import type { ChildView } from '../preview/session.ts';
+import type { CodeStyle } from './styleEdits.ts';
 
 type Element = NonNullable<ChildView['element']>;
 
@@ -17,8 +19,14 @@ function paintValue(
     property: CopiedPaint['property'],
     element: Element,
     values: Record<string, PropValue>,
+    code: Record<string, CodeStyle>,
 ): PropValue | undefined {
-    const value = values[property] ?? element.links[property] ?? element.style[property];
+    // The measured style can still have an edit that the design removed a moment ago.
+    const measured = code[property]?.value ?? element.style[property];
+    const value =
+        values[property] ??
+        element.links[property] ??
+        (measured && property.endsWith('color') ? computedColor(measured) : measured);
 
     const shadows =
         property === 'box-shadow' && typeof value === 'string' ? readShadows(value) : undefined;
@@ -30,6 +38,7 @@ function paintValue(
 export function capturePaint(
     element: Element,
     values: Record<string, PropValue> = {},
+    code: Record<string, CodeStyle> = {},
 ): CopiedPaint[] {
     return paintKeys.flatMap((property) => {
         const field = element.utilities
@@ -48,13 +57,23 @@ export function capturePaint(
                       .split(':')
                       .at(-1)
                 : undefined;
-        const css = paintValue(property, element, values);
+        const css = paintValue(property, element, values, code);
+
+        // Without a line, a border still has the color of the text.
+        if (
+            property === 'border-color' &&
+            readWidths(String(paintValue('border-width', element, values, code))).every(
+                (width) => width === 0,
+            )
+        ) {
+            return [];
+        }
 
         // Without a line, an outline still has a color and a distance.
         if (
             property !== 'outline-style' &&
             outlineKeys.some((key) => key === property) &&
-            paintValue('outline-style', element, values) === 'none'
+            paintValue('outline-style', element, values, code) === 'none'
         ) {
             return [];
         }
@@ -68,11 +87,12 @@ export function pastePaint(
     element: Element,
     scope: string,
     values: Record<string, PropValue> = {},
+    code: Record<string, CodeStyle> = {},
 ): Record<string, string | undefined> {
     const changes: Record<string, string | undefined> = {};
 
     for (const { property, utility, css } of paint) {
-        const current = paintValue(property, element, values);
+        const current = paintValue(property, element, values, code);
 
         if (
             (property === 'filter' || property === 'box-shadow') &&

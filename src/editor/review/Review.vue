@@ -231,7 +231,7 @@ function useVariant(variant: Variant): void {
     v-if="modal === 'review' && reviewing"
     :layer="reviewing"
     :edits="recoveryEdits"
-    :instance="canvas.reviewInstance(reviewing)"
+    :instance="canvas.reviewInstance(reviewing, completePage)"
     :page="completePage"
     @applied="applied"
     @close="modal = false"

@@ -54,7 +54,8 @@ test('a linked Vue export exposes editable layers, shared drafts and package-rel
     project.links = [{ name: 'widgets', root: library }];
     const path = 'linked/widgets/Text.vue';
     const page = await buildPreview(project, 'Page.vue');
-    assert.equal(page.entry!.sites[0].componentPath, path);
+    // The page uses the wrapper, and the wrapper uses the component of the package.
+    assert.equal(page.entry!.sites[0].componentPath, 'Wrapper.vue');
     assert.ok(page.dependencies.includes(path));
     const wrapper = await buildPreview(project, 'Wrapper.vue');
     assert.equal(wrapper.entry!.sites[0].name, 'Heading');

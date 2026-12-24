@@ -35,7 +35,7 @@ const props = defineProps<{
     page: Page;
     initial?: string;
     preferred?: string;
-    reviewInstance: (draft: Layer) => ReviewFrame;
+    reviewInstance: (draft: Layer, saved: Page) => ReviewFrame;
 }>();
 const emit = defineEmits<{
     close: [];
@@ -238,7 +238,9 @@ const index = computed(() =>
 const active = computed(() => result.value?.files[index.value]);
 // combineDrafts verifies the selected files in order, followed by newly
 // created dependencies. New files have no canvas instance of their own.
-const instances = computed(() => selected.value.map(({ layer }) => props.reviewInstance(layer)));
+const instances = computed(() =>
+    selected.value.map(({ layer }) => props.reviewInstance(layer, props.page)),
+);
 
 function originalWidth(index: number): number {
     return instances.value[index]?.width ?? 768;

@@ -10,6 +10,8 @@ import {
 } from '../core/model.ts';
 import { drawnComponents } from '../frameworks/shared/structure.ts';
 
+import type { ChildView } from '../core/preview.ts';
+
 export type ComponentFocus = Box & {
     parent?: ComponentFocus;
     owner: string;
@@ -21,11 +23,14 @@ export type ComponentFocus = Box & {
     version?: string;
 };
 
-// Only a direct import has a measured instance in the page preview.
-export function mounted(
-    focus?: ComponentFocus,
-): focus is ComponentFocus & { saved: Instance; parent?: never } {
-    return !! focus?.saved && ! focus.parent;
+// A saved component opens in place on its page. A drawn component has its own frame.
+export function mounted(focus?: ComponentFocus): focus is ComponentFocus & { saved: Instance } {
+    return !! focus?.saved;
+}
+
+// The opened components, from the one on the page to the last one.
+export function openedPath(focus: ComponentFocus): ComponentFocus[] {
+    return focus.parent ? [...openedPath(focus.parent), focus] : [focus];
 }
 
 export function editable(
@@ -67,6 +72,33 @@ export function definitionsFor(page: Page): { project: string; path: string; fra
     return [...result.values()];
 }
 
+// The props and slot texts that the place of a component gives it. A preview of the component
+// alone needs them to show the same. A default stays in the component, where it can change.
+export function shownContent({
+    fields,
+    controlled,
+    texts,
+}: Pick<ChildView, 'fields' | 'controlled' | 'texts'>): Pick<Instance, 'values' | 'slots'> {
+    const values: Instance['values'] = {};
+    const slots: Record<string, string> = {};
+
+    for (const { key, initial, isDefault } of [...fields, ...controlled]) {
+        if (! isDefault && initial !== undefined && String(initial).length <= 1000) {
+            values[key] = initial;
+        }
+    }
+
+    for (const { key, value } of texts) {
+        const name = key === '$text' ? 'default' : /^\$slot-([\w-]+)$/.exec(key)?.[1];
+
+        if (name) {
+            slots[name] = value;
+        }
+    }
+
+    return Object.keys(slots).length ? { values, slots } : { values };
+}
+
 export function focusPage(page: Page, focus: ComponentFocus): Page | undefined {
     const owner = node(page, focus.owner);
 
@@ -87,6 +119,7 @@ export function focusPage(page: Page, focus: ComponentFocus): Page | undefined {
             definitionVersion: def?.definitionVersion ?? focus.version,
             w: focus.w,
             h: focus.h,
+            // An edit that waits for the server checks that this is still the same object.
             source: def?.source ?? focus.saved,
         });
         // Include edits to nested definitions when returning to their parent.
@@ -139,7 +172,15 @@ export function mergeFocus(page: Page, focus: ComponentFocus, working: Page): Pa
             root.source.structure ||
             Object.keys(root.source.nested ?? {}).length
         ) {
-            currentPage.definitions.push(copy(root));
+            const definition = copy(root);
+            const { values, slots } = focus.saved;
+            Object.assign(definition.source!, { values, slots });
+
+            if (! slots) {
+                delete definition.source!.slots;
+            }
+
+            currentPage.definitions.push(definition);
         }
 
         return currentPage;

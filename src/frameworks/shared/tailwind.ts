@@ -497,7 +497,11 @@ export function classFields(
         [...entry.declarations.keys()].filter((name) => ! name.startsWith('--')),
     );
 
-    return { fields, classStyles: [...new Set(classStyles)] };
+    return {
+        fields,
+        classStyles: [...new Set(classStyles)],
+        names: used.map((entry) => entry.name),
+    };
 }
 
 // Store each value once per preview, even when hundreds of elements offer it.

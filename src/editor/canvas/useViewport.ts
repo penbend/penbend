@@ -15,7 +15,14 @@ import {
     type Page,
     type Point,
 } from '../../core/model';
-import { inlineWidths, slotPositions } from '../preview/session';
+import { shownContent } from '../componentFocus';
+import {
+    type ChildView,
+    childViews,
+    inlineWidths,
+    previewFor,
+    slotPositions,
+} from '../preview/session';
 import { type ReviewFrame, reviewFrame } from '../review/reviewFrame';
 
 import type { CanvasSelection, CanvasSession } from './session';
@@ -102,7 +109,7 @@ export interface CanvasViewport {
     box: ComputedRef<SelectedBox | null>;
     insertion: Ref<CanvasInsertion | undefined>;
     previewOrder: ComputedRef<Record<string, number> | undefined>;
-    reviewInstance: (draft: Layer) => ReviewFrame;
+    reviewInstance: (draft: Layer, saved: Page) => ReviewFrame;
     fit: () => void;
     fitViewport: (id?: string) => void;
     zoom: (factor: number, x?: number, y?: number) => void;
@@ -131,11 +138,45 @@ export function useViewport(
             : null,
     );
 
-    function reviewInstance(draft: Layer): ReviewFrame {
+    function reviewInstance(draft: Layer, saved: Page): ReviewFrame {
         const current = layer.value;
         const id = current?.linked && current.linked === draft.linked ? current.id : draft.id;
+        const shown = node(page.value, id) ?? draft;
 
-        return reviewFrame(node(page.value, id) ?? draft, layerElement(id));
+        if (! draft.id.startsWith('definition-')) {
+            return reviewFrame(shown, layerElement(id));
+        }
+
+        const path = draft.source!.path.split('/').slice(1).join('/');
+        const users = saved.nodes.filter(
+            ({ id, source }) =>
+                source &&
+                source.vite === draft.source!.vite &&
+                ! id.startsWith('definition-') &&
+                previewFor(source)?.dependencies?.includes(path),
+        );
+
+        function viewIn({ id }: Layer): ChildView | undefined {
+            return childViews.get(id)?.find((child) => child.componentPath === path);
+        }
+
+        // A file can import a component without a use of it, for example from an index file.
+        const user = users.find(viewIn) ?? users[0];
+
+        if (! user) {
+            return reviewFrame(draft);
+        }
+
+        const frame = reviewFrame(draft, undefined, {
+            layer: user,
+            element: layerElement(user.id),
+        });
+        const view = viewIn(user);
+
+        // An older draft has no values, so take the ones that are on the canvas now.
+        return view && ! Object.keys(frame.values).length
+            ? { ...frame, ...shownContent(view) }
+            : frame;
     }
 
     // Preview the slot in CSS to avoid moving iframe nodes on each pointer event.

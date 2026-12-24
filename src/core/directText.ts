@@ -14,7 +14,7 @@ import type { Box, Instance } from './model';
 import type { ChildView, Field } from './preview';
 
 // Why an edit of a text stays in the design.
-export type TextReason = 'data' | 'several' | 'changed';
+export type TextReason = 'data' | 'prop' | 'several' | 'changed';
 
 export type TextHit = Box & {
     // How the running preview names this text.
@@ -119,10 +119,11 @@ export function readTextHits(
     return result;
 }
 
+// Without the fields, the component is open and its props come from the place that uses it.
 export function textTarget(
     child: ChildView,
     hit: TextHit | undefined,
-    fields: Field[],
+    fields: Field[] | undefined,
 ): TextTarget | undefined {
     if (! hit) {
         return;
@@ -136,14 +137,16 @@ export function textTarget(
 
     const own = hit.key.startsWith('$');
     const name = own ? hit.prop : hit.key;
-    const field = (own ? fields : child.fields).find(
+    const field = (own ? fields : child.fields)?.find(
         (field) => field.key === name && field.kind === 'string',
     );
 
     if (own) {
+        const reason = hit.reason ?? (hit.prop && ! fields ? 'prop' : 'data');
+
         return field
             ? { ...hit, id, scope: 'instance', field: field.key }
-            : { ...hit, id, scope: 'item', field: hit.key, reason: hit.reason ?? 'data' };
+            : { ...hit, id, scope: 'item', field: hit.key, reason };
     }
 
     if (! field || child.locked.includes(hit.key) || field.initial !== hit.value) {

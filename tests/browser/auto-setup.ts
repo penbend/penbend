@@ -560,9 +560,6 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     await nav.locator('div.p-4:not(.pl-2)').waitFor();
     await label('Gap').fill('13');
     await label('Gap').press('Enter');
-    await button('Use Inline CSS').waitFor();
-    assert.equal(await nav.locator('div').evaluate((el) => getComputedStyle(el).gap), '8px');
-    await button('Use Inline CSS').click();
     await nav.locator('div[style*="13px"]').waitFor();
     await button('Reset gap').click();
     await tool('Edit Tailwind classes');
@@ -572,7 +569,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     assert.equal(await fs.readFile(file, 'utf8'), source);
 });
 
-test('Vue exposes imported form controls and SVG icons only when their roots receive styles', async (t) => {
+test('Vue exposes imported controls, and only a root that receives styles has style fields', async (t) => {
     const source = `<script setup>
         import { ref } from 'vue'
         import { Icon as Lens, Field, Hidden } from './controls'
@@ -598,9 +595,12 @@ test('Vue exposes imported form controls and SVG icons only when their roots rec
     const views = readChildren(entry!, hits!);
     assert.deepEqual(
         views.map((view) => view.name),
-        ['div', 'Lens', 'Field', 'footer'],
+        ['div', 'Lens', 'Field', 'Hidden', 'footer'],
     );
-    const [container, icon, field, footer] = views;
+    const [container, icon, field, hidden, footer] = views;
+    assert.equal(hidden.element, undefined);
+    assert.equal(hidden.origin, './controls');
+    assert.equal(field.origin, undefined);
     assert.equal(icon.parentId, container.id);
     assert.equal(field.parentId, container.id);
     assert.equal(icon.w, 18);

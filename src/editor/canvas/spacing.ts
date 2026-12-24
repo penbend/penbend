@@ -4,7 +4,7 @@ import type { Box, PropValue } from '../../core/model';
 import type { Utility } from '../../core/utilities';
 import type { ChildView } from '../preview/session';
 
-export type Side = 'left' | 'right' | 'top' | 'bottom' | 'gap-x' | 'gap-y';
+export type Side = 'gap-x' | 'gap-y';
 
 export interface Grip {
     side: Side;
@@ -15,43 +15,17 @@ export interface Grip {
 export function spacingGrips(view: ChildView, views: ChildView[]): Grip[] {
     const style = view.element?.style;
 
-    if (! style) {
+    if (! style || ! ['flex', 'grid', 'inline-flex', 'inline-grid'].includes(style.display ?? '')) {
         return [];
-    }
-
-    const { w: width, h: height } = view;
-    const list: Grip[] = [];
-
-    for (const side of ['left', 'right', 'top', 'bottom'] as const) {
-        const value = parseFloat(style[('padding-' + side) as keyof typeof style] ?? '');
-
-        if (! value) {
-            continue;
-        }
-
-        const vertical = side === 'left' || side === 'right';
-        list.push({
-            side,
-            value,
-            area: {
-                x: side === 'right' ? width - value : 0,
-                y: side === 'bottom' ? height - value : 0,
-                w: vertical ? value : width,
-                h: vertical ? height : value,
-            },
-        });
-    }
-
-    if (! ['flex', 'grid', 'inline-flex', 'inline-grid'].includes(style.display ?? '')) {
-        return list;
     }
 
     const value = parseFloat(style.gap ?? '');
 
     if (! Number.isFinite(value) || style.gap?.includes(' ')) {
-        return list;
+        return [];
     }
 
+    const list: Grip[] = [];
     const items = views.filter((child) => child.parentId === view.id).slice(0, 100);
 
     for (const [index, currentChild] of items.entries()) {
@@ -85,40 +59,24 @@ export function spacingGrips(view: ChildView, views: ChildView[]): Grip[] {
 export function spacingField(
     fields: Utility[],
     values: Record<string, PropValue>,
-    side: Side,
     stylesheetProperties?: string[],
 ): Utility | undefined {
-    const gap = side.startsWith('gap');
-    const property = gap ? 'gap' : 'padding-' + side;
-
-    if (property in values) {
+    if ('gap' in values) {
         return;
     }
 
-    const props = gap
-        ? ['gap']
-        : [
-              property,
-              ['left', 'right'].includes(side) ? 'padding-inline' : 'padding-block',
-              'padding',
-          ];
-    // Prefer the most specific existing utility. Never invent breakpoint variants.
+    // Prefer the existing utility of the active breakpoint. Never invent breakpoint variants.
     const candidates = fields.filter(
         (utility) =>
+            utility.property === 'gap' &&
             ! utility.state &&
-            (! utility.breakpoint || utility.matches) &&
-            props.includes(utility.property),
+            (! utility.breakpoint || utility.matches),
     );
     const used = candidates.filter((utility) => utility.current || values[utility.key]);
     const field =
-        used.sort(
-            (first, second) =>
-                props.indexOf(first.property) - props.indexOf(second.property) ||
-                Number(!! second.breakpoint) - Number(!! first.breakpoint),
-        )[0] ??
-        candidates.find(
-            (utility) => ! utility.breakpoint && utility.property === (gap ? 'gap' : 'padding'),
-        );
+        used.find((utility) => utility.breakpoint) ??
+        used[0] ??
+        candidates.find((utility) => ! utility.breakpoint);
 
     if (field && ! field.shadowed) {
         const current = String(values[field.key] ?? field.current);
@@ -143,7 +101,6 @@ export function utilityStops(field: Utility, unit = 4): { size: number; value: s
 }
 
 export function spacingChange(
-    side: Side,
     desired: number,
     field?: Utility,
     unit = 4,
@@ -166,7 +123,7 @@ export function spacingChange(
     const px = Math.round(position);
 
     return {
-        key: side.startsWith('gap') ? 'gap' : 'padding-' + side,
+        key: 'gap',
         value: px + 'px',
         label: px + ' px',
     };

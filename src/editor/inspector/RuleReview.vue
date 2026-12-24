@@ -244,7 +244,6 @@ code + code {
     align-self: flex-start;
 }
 .frames :deep(.component iframe) {
-    color-scheme: light;
     background: transparent;
 }
 .frames :deep(.component) {

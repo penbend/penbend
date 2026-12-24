@@ -76,15 +76,20 @@ function toggle(next: typeof tab.value): void {
     tab.value = next;
 }
 
+// The host can show a preview as the current value, so keep the value from before it.
+let start: string | undefined;
+
 function preview(value?: string): void {
+    start = value === undefined ? undefined : (start ?? p.value);
     temporary.value = value && hexColor(value) ? value : '';
     emit('preview', value);
 }
 
 function pick(value: string): void {
+    const previous = start ?? p.value;
     preview();
 
-    if (value !== p.value) {
+    if (value !== previous) {
         emit('edit', value);
     }
 }

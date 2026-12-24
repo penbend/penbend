@@ -1,6 +1,6 @@
 // Runs inside the preview frame. Only the entry component has canvas refs.
 window.mountPreview = function mountPreview(load, css, setup, path, start) {
-    function describe(options, values, name) {
+    function describe(options, values, name, given) {
         const fields = []
         for (const [key, def] of Object.entries(options || {})) {
             const type = def?.type || def
@@ -21,13 +21,16 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                         ? 'boolean'
                         : null
             const initial = values ? values[key] : def?.default
-            if (kind)
+            const untyped = !kind && !!values && ['string', 'number', 'boolean'].includes(typeof initial)
+            if (kind || untyped)
                 fields.push({
                     key,
-                    kind,
+                    kind: kind ?? typeof initial,
                     options: optionsForKey,
-                    initial: typeof initial === kind ? initial : undefined,
+                    initial: untyped || typeof initial === kind ? initial : undefined,
                     required: !!def?.required,
+                    untyped,
+                    isDefault: !!given && !given.has(key),
                 })
         }
         return fields
@@ -64,14 +67,44 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
             range.setEndBefore(anchor)
             return range.getBoundingClientRect()
         }
-        // A wrapper component and the component inside it can share one element.
+        // A wrapper component and the component inside it can share one element. The owner is
+        // the component that has the tag in its own template, also if the tag fills a slot.
         const marks = new WeakMap()
+        // A functional component returns its element directly. The element can only take a
+        // style from the tag if it received the attributes of the tag.
+        const closed = new WeakMap()
+        function readRoot(vm, address) {
+            if (!(vm instanceof Element)) return
+            if (!closed.has(vm)) closed.set(vm, new Set())
+            if (vm.getAttribute('data-canvas-root') === address) closed.get(vm).delete(address)
+            else closed.get(vm).add(address)
+        }
         function mark(vnode, address) {
             const vm = vnode.component?.proxy ?? vnode.el
             const element = nodeOf(vm)
             if (!(element instanceof Element)) return
+            if (vnode.component) readRoot(vm, address)
             if (!marks.has(element)) marks.set(element, new Map())
-            marks.get(element).set(address, { vm, address })
+            marks.get(element).set(address, { vm, address, owner: vnode.ctx })
+        }
+        const marksAt = (element) => marks.get(element)?.values() ?? []
+        // A component can have several root elements, or show a part in another place.
+        function* marksIn(vm) {
+            for (const element of document.body.querySelectorAll('*')) {
+                for (const item of marksAt(element)) {
+                    if (item.owner === vm.$) yield item
+                }
+            }
+        }
+        // A style on a component only shows if the component passes it to its root element.
+        function passesStyle({ vnode, subTree, type }) {
+            const key = 'data-canvas-root'
+            if (type.inheritAttrs === false || subTree.props?.[key] !== vnode.props?.[key]) return false
+            return !subTree.component?.proxy || passesStyle(subTree.component)
+        }
+        function takesStyle({ vm, address }) {
+            if (vm instanceof Element) return !closed.get(vm)?.has(address)
+            return vm.$.vnode.props?.['data-canvas-root'] === address && passesStyle(vm.$)
         }
         const nested = Vue.shallowRef({})
         const classes = Vue.shallowRef({})
@@ -208,11 +241,21 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
             fields: describe(component.props, undefined, component.__name),
             nodeOf,
             boundsFor,
-            marksAt: (element) => marks.get(element)?.values() ?? [],
+            marksAt,
+            marksIn,
+            takesStyle,
+            // A text of a component belongs to the template of that component.
+            hasLabel: (vm, label) => !marks.has(label) || Array.from(marksAt(label)).some(({ owner }) => owner === vm.$),
             isFragment: (vm) => !(vm instanceof Element) && !(vm?.$el instanceof Element),
-            fieldsFor(vm, id) {
-                if (vm instanceof Element || nodeOf(vm).getAttribute('data-canvas-root') === id) return
-                return describe(vm.$options.props, vm.$props, vm.$options.__name)
+            fieldsFor(vm, address) {
+                if (vm instanceof Element) return takesStyle({ vm, address }) ? undefined : []
+                const given = Object.entries(vm.$.vnode.props ?? {}).filter(([, value]) => value !== undefined)
+                return describe(
+                    vm.$options.props,
+                    vm.$props,
+                    vm.$options.__name,
+                    new Set(given.map(([key]) => Vue.camelize(key))),
+                )
             },
             update(data) {
                 slotLayers = data.slotLayers ?? []
@@ -242,11 +285,9 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                     window.$canvasText(id, key, value, draft.value)
                 app.config.globalProperties.$canvasRef = canvasRef
                 app.config.globalProperties.$canvasMark = mark
-                // Functional components can return a DOM node directly, including SVG.
-                // Expose only roots that actually forwarded the instance attributes.
-                app.config.globalProperties.$canvasRoot = id => vm => {
-                    const el = nodeOf(vm)
-                    canvasRef(id)(el instanceof Element && el.getAttribute('data-canvas-root') === id ? el : null)
+                app.config.globalProperties.$canvasRoot = (id) => (vm) => {
+                    readRoot(vm, id)
+                    canvasRef(id)(vm)
                 }
                 app.config.globalProperties.$canvasClass = (id, initial) => classes.value[id] ?? initial
                 app.config.errorHandler = fail

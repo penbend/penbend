@@ -67,9 +67,12 @@ export interface ClassList {
     fields: Utility[];
     // Every CSS property that the element's Tailwind classes set.
     classStyles?: string[];
+    // The classes that Tailwind makes. The other ones are names of the project.
+    names?: string[];
 }
 
-export type ElementClasses = Required<Pick<ClassList, 'fields' | 'classStyles'>>;
+export type ElementClasses = Required<Pick<ClassList, 'fields' | 'classStyles'>> &
+    Pick<ClassList, 'names'>;
 
 // A class can lose one property and still set another, as text-xl does beside leading-none.
 export interface OverriddenClass {

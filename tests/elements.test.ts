@@ -295,16 +295,31 @@ test('scoped component roots accept styles without rewriting their slot or bound
     const path = 'src/editor/controls/TextField.vue';
     const original = await readFile(path, 'utf8');
     const base = await buildPreview(project, path);
-    const [field] = base.entry!.elements;
-    assert.equal(base.entry!.elements.length, 1);
+    const [field, ...content] = base.entry!.elements;
     assert.equal(field.name, 'Field');
+    assert.ok(content.length && content.every((element) => element.slot === 'default'));
     assert.ok(field.element?.forwarded);
     const { readChildren } = await import('../src/editor/preview/session.ts');
     const hit = { id: field.id, x: 0, y: 0, w: 376, h: 96 };
-    // Without attribute fallthrough the runtime can measure the node but cannot style it.
-    assert.deepEqual(readChildren(base.entry!, [hit]), []);
-    const [view] = readChildren(base.entry!, [{ ...hit, style: { display: 'grid' } }]);
+    // Its styles belong to the layers in its own file, and `Field` opens to show these.
+    const [component] = readChildren(base.entry!, [{ ...hit, style: { display: 'grid' } }]);
+    assert.equal(component.componentPath, 'src/editor/controls/Field.vue');
+    assert.equal(component.element, undefined);
+    assert.deepEqual(
+        component.controlled.map((prop) => prop.key),
+        ['label', 'id', 'hint', 'error'],
+    );
+    // A design that already has styles on the tag must be able to change and remove them.
+    const drafts = { [field.id]: { display: 'grid' } };
+    const [view] = readChildren(
+        base.entry!,
+        [{ ...hit, style: { display: 'grid' } }],
+        undefined,
+        drafts,
+    );
     assert.equal(view.element?.style.display, 'grid');
+    // Without attribute fallthrough the runtime can measure the node but cannot style it.
+    assert.equal(readChildren(base.entry!, [hit], undefined, drafts)[0].element, undefined);
     const fields = field.element.classes!.fields;
 
     for (const key of [
@@ -336,7 +351,8 @@ test('scoped component roots accept styles without rewriting their slot or bound
 
     for (const binding of ['ref="existing"', ':style="computedStyle"', 'v-bind="attrs"']) {
         const complex = original.replace('<Field\n', '<Field ' + binding + '\n');
-        assert.equal(instrumentEntry(complex).entry.elements.length, 0);
+        const { elements } = instrumentEntry(complex).entry;
+        assert.ok(! elements.some((element) => element.name === 'Field'));
     }
 });
 
@@ -375,7 +391,37 @@ test('generic wrappers use readable classes without replacing source tags', asyn
         })),
     );
     assert.equal(views[0].name, 'div');
-    assert.equal(views[0].classLabel, 'team-row');
+    assert.equal(views[0].title, 'team-row');
     assert.equal(views[0].element?.style['margin-bottom'], '18px');
-    assert.equal(views[1].classLabel, undefined);
+    assert.equal(views[1].title, undefined);
+});
+
+test('a class that Tailwind makes is not a name, and a dynamic tag has the name of its element', async () => {
+    const { layerName, readChildren } = await import('../src/editor/preview/session.ts');
+    const { entry } = instrumentEntry(
+        `<template>
+            <div class="end-1 flex" /><div class="order-2 text-caption" />
+            <div class="text-brand team-row" /><component :is="href ? 'a' : 'button'">Go</component>
+        </template>`,
+        (value) => ({
+            fields: [],
+            classStyles: ['color'],
+            names: value.split(' ').filter((name) => name === 'text-brand'),
+        }),
+    );
+    const views = readChildren(
+        entry,
+        entry.elements.map((element, index) => ({
+            id: element.id,
+            x: 0,
+            y: 0,
+            w: 160,
+            h: 40,
+            tag: index === 3 ? 'button' : 'div',
+            classes: element.element?.classes?.value,
+            style: { display: 'block' },
+        })),
+    );
+    assert.deepEqual(views.map(layerName), ['div', 'div', 'team-row', 'button']);
+    assert.equal(views[3].name, 'component');
 });

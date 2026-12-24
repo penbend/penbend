@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 
 import { type ElementStyle } from '../../core/elementStyle';
 import { ratioOf } from '../../core/imageSize';
@@ -21,6 +21,8 @@ import ImageSection from './ImageSection.vue';
 import InlineMetrics from './InlineMetrics.vue';
 import LayoutEditor from './LayoutEditor.vue';
 import {
+    canonical,
+    isFixed,
     loadPreference,
     metricStops,
     planStyles,
@@ -69,7 +71,7 @@ const emit = defineEmits<{
 const tailwind = computed(() => props.method === 'tailwind');
 const inline = computed(() => props.method === 'inline');
 const preference = ref<Preference>('inline');
-const pending = ref<{ property: string; edits: StyleChanges; canOverride?: boolean }>();
+const pending = ref<{ property: string; edits: StyleChanges }>();
 watch(
     () => props.project,
     (project) => {
@@ -78,9 +80,49 @@ watch(
     { immediate: true },
 );
 
+// The page needs a moment to show an edit. Until then, the fields show what the user gave.
+const given = shallowRef<ElementStyle>({});
+let isOwnEdit = false;
+const shownStyles = computed<ElementStyle>(() => ({ ...props.styleValues, ...given.value }));
+
 watch([() => props.method, () => props.scope, () => JSON.stringify(props.values)], () => {
     pending.value = undefined;
+
+    if (! isOwnEdit) {
+        given.value = {};
+    }
 });
+
+watch(
+    () => props.styleValues,
+    (styles) => {
+        given.value = Object.fromEntries(
+            Object.entries(given.value).filter(
+                ([key, value]) =>
+                    canonical(key, styles[key as keyof ElementStyle] ?? '') !==
+                    canonical(key, value),
+            ),
+        );
+    },
+);
+
+function showGiven(edits: StyleChanges): void {
+    const next: Record<string, string | undefined> = { ...given.value };
+
+    for (const [key, value] of Object.entries(edits)) {
+        const code = props.box?.code?.[key];
+        const style = value ?? (code?.depends ? undefined : code?.value);
+        delete next[key];
+
+        if (key in props.styleValues && style && isFixed(style)) {
+            next[key] = style;
+        }
+    }
+
+    given.value = next;
+    isOwnEdit = true;
+    void nextTick(() => (isOwnEdit = false));
+}
 
 function choosePreference(event: Event): void {
     preference.value =
@@ -129,7 +171,6 @@ const conflict = computed(() => {
         property: plan.property,
         requested: plan.edits[plan.property],
         applied: props.styleValues[plan.property as keyof ElementStyle],
-        canOverride: plan.canOverride,
     };
 });
 // The part with this property shows the message.
@@ -164,7 +205,7 @@ const visualValues = computed(() => {
                 ! (field.property in values)
             ) {
                 values[field.property] =
-                    props.styleValues[field.property as keyof ElementStyle] ?? '';
+                    shownStyles.value[field.property as keyof ElementStyle] ?? '';
             }
         }
     }
@@ -180,29 +221,25 @@ function applyStyles(edits?: StyleChanges, preview = false): void {
     }
 
     const plan = props.method ? { changes: edits } : planStyles(styleContext.value, edits);
+    // A value without a class goes on the element itself. The review shows it before Apply.
+    const changes = plan.canOverride ? edits : plan.changes;
 
     if (preview) {
-        emit('previewMetrics', plan.changes);
+        emit('previewMetrics', changes);
 
         return;
     }
 
-    if (plan.conflict) {
-        pending.value = { property: plan.conflict, edits, canOverride: plan.canOverride };
+    if (! changes) {
+        pending.value = { property: plan.conflict!, edits };
         emit('previewMetrics');
 
         return;
     }
 
     pending.value = undefined;
-    emit('layout', plan.changes!);
-}
-
-function useInline(): void {
-    if (pending.value) {
-        emit('layout', pending.value.edits);
-        pending.value = undefined;
-    }
+    showGiven(edits);
+    emit('layout', changes);
 }
 
 const blocked = computed(() => {
@@ -262,17 +299,17 @@ function finishInput(event: KeyboardEvent): void {
 }
 
 const look = computed<Styles>(() => ({
-    ...props.styleValues,
+    ...shownStyles.value,
     ...Object.fromEntries(
         Object.entries(visualValues.value).map(([key, value]) => [key, String(value)]),
     ),
     // The browser reports pixels for the sides, also for a value from a class.
-    'border-width': String(props.values['border-width'] ?? props.styleValues['border-width'] ?? ''),
+    'border-width': String(props.values['border-width'] ?? shownStyles.value['border-width'] ?? ''),
     'background-color': display('background-color'),
 }));
 
 const ratio = computed(() => {
-    const { width = '', height = '', 'aspect-ratio': kept = 'auto' } = props.styleValues;
+    const { width = '', height = '', 'aspect-ratio': kept = 'auto' } = shownStyles.value;
     const free = design.value?.source.height ?? props.values.height ?? 'auto';
 
     if (kept !== 'auto') {
@@ -284,11 +321,11 @@ const ratio = computed(() => {
 
 // A box with another ratio than the file cuts the picture. It never changes its form.
 function keepRatio(ratio?: string): void {
-    const cut = props.styleValues['object-fit'] === 'fill' ? { 'object-fit': 'cover' } : {};
+    const cut = shownStyles.value['object-fit'] === 'fill' ? { 'object-fit': 'cover' } : {};
     applyStyles(
         ratio
             ? { 'aspect-ratio': ratio, height: 'auto', ...cut }
-            : { 'aspect-ratio': 'auto', height: props.styleValues.height },
+            : { 'aspect-ratio': 'auto', height: shownStyles.value.height },
     );
 }
 
@@ -303,7 +340,7 @@ function display(key: keyof ElementStyle): string {
         return source;
     }
 
-    return String(props.values[key] ?? props.links[key] ?? props.styleValues[key] ?? '');
+    return String(props.values[key] ?? props.links[key] ?? shownStyles.value[key] ?? '');
 }
 </script>
 <template>
@@ -391,13 +428,12 @@ function display(key: keyof ElementStyle): string {
   <StyleConflict
     v-if="conflict && !placedConflict"
     v-bind="conflict"
-    @apply="useInline"
     @dismiss="pending = undefined"
   />
   <LayoutEditor
     v-if="!state && !(tailwind && currentScope)"
     :fields="tailwind ? utilities : undefined"
-    :style-values="styleValues"
+    :style-values="shownStyles"
     :values="visualValues"
     :design="design"
     @preview="applyStyles($event, true)"
@@ -408,7 +444,7 @@ function display(key: keyof ElementStyle): string {
     :all="utilities"
     :fields="otherFields"
     :values="values"
-    :style-values="styleValues"
+    :style-values="shownStyles"
     @preview="
       (key, v) =>
         emit(
@@ -431,7 +467,7 @@ function display(key: keyof ElementStyle): string {
     <InlineMetrics
       :design="design"
       :values="visualValues"
-      :style-values="styleValues"
+      :style-values="shownStyles"
       :stops="stops"
       :conflict="conflict?.property"
       @preview="applyStyles($event, true)"
@@ -444,7 +480,7 @@ function display(key: keyof ElementStyle): string {
         <DetailedStyles
           limits-only
           :values="visualValues"
-          :computed-style="styleValues"
+          :computed-style="shownStyles"
           :specified="design?.source"
           @edit="(key, value) => applyStyles({ [key]: value })"
         />
@@ -452,7 +488,6 @@ function display(key: keyof ElementStyle): string {
       <StyleConflict
         v-if="conflict"
         v-bind="conflict"
-        @apply="useInline"
         @dismiss="pending = undefined"
       />
     </InlineMetrics>
@@ -476,7 +511,7 @@ function display(key: keyof ElementStyle): string {
         project
         :label="$t('textColor')"
         :value="display('color')"
-        :resolved="styleValues.color"
+        :resolved="shownStyles.color"
         :tokens="tokens"
         @edit="applyStyles({ color: $event })"
         @preview="applyStyles($event === undefined ? undefined : { color: $event }, true)"
@@ -504,7 +539,7 @@ function display(key: keyof ElementStyle): string {
           :name="picture.name"
           :url="picture.url"
           :natural="picture.natural"
-          :box="{ w: parseFloat(styleValues.width ?? '0'), h: parseFloat(styleValues.height ?? '0') }"
+          :box="{ w: parseFloat(shownStyles.width ?? '0'), h: parseFloat(shownStyles.height ?? '0') }"
           :ratio="ratio"
           :alt="picture.alt"
           :fixed-alt="picture.fixedAlt"
@@ -519,7 +554,6 @@ function display(key: keyof ElementStyle): string {
           <StyleConflict
             v-if="conflict && /^(object-|aspect-ratio)/.test(conflict.property)"
             v-bind="conflict"
-            @apply="useInline"
             @dismiss="pending = undefined"
           />
         </ImageSection>
@@ -527,7 +561,6 @@ function display(key: keyof ElementStyle): string {
       <StyleConflict
         v-if="conflict"
         v-bind="conflict"
-        @apply="useInline"
         @dismiss="pending = undefined"
       />
     </Appearance>
@@ -535,7 +568,7 @@ function display(key: keyof ElementStyle): string {
       v-if="method"
       :authored="authored"
       :values="values"
-      :computed-style="styleValues"
+      :computed-style="shownStyles"
       @edit="(key, value) => emit('edit', key, value)"
     />
     <span

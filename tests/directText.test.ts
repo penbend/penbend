@@ -52,6 +52,34 @@ test('texts belong to their layer, and only a fixed text can change the code', (
     assert.throws(() => patchEntry(entry, { [heading.id]: { $text: 'Replace binding' } }), /text/i);
     assert.equal(markPropText(source).match(/data-canvas-prop="heading"/g)?.length, 2);
 });
+test('a prop keeps its name in an attribute and with an imported type', () => {
+    function propsOf(script: string, tag: string): (string | undefined)[] {
+        const { entry } = instrumentEntry(
+            `<script setup lang="ts">import Field from './Field.vue';${script}</script><template><main>${tag}</main></template>`,
+        );
+
+        return [...entry.sites, ...entry.elements]
+            .flatMap((site) => site.texts ?? [])
+            .map((text) => text.prop);
+    }
+
+    const local = 'defineProps<{ label: string }>();';
+    const imported =
+        'import type { FieldProps } from \'./types\'; const props = defineProps<FieldProps & { size?: string }>();';
+    assert.deepEqual(propsOf(local, '<Field :label="label" />'), ['label']);
+    assert.deepEqual(propsOf(imported, '<Field :label="label" />'), ['label']);
+    assert.deepEqual(propsOf(imported, '<Field :label="props.label" />'), ['label']);
+    assert.deepEqual(propsOf(imported, '<b>{{ label }}</b>'), ['label']);
+    // The names of the script and of the template around the text are not props.
+    assert.deepEqual(propsOf(imported + 'const label = \'A\' + Date.now();', '<b>{{ label }}</b>'), [
+        undefined,
+    ]);
+    assert.deepEqual(propsOf(imported, '<b v-for="label in rows()" :key="label">{{ label }}</b>'), [
+        undefined,
+    ]);
+    // Without props, an unknown name can be a global value.
+    assert.deepEqual(propsOf('', '<b>{{ label }}</b>'), [undefined]);
+});
 test('literal edits are plain text and coexist with tag edits in review', () => {
     const entry = instrumentEntry(source).entry;
     const id = entry.elements[1].id;

@@ -1,7 +1,10 @@
 import { shallowRef, type ShallowRef, toRaw, watch } from 'vue';
 
 import { type ElementStyle, styleKeys } from '../../core/elementStyle';
+import { editInstance, templateId } from '../../core/instanceChanges';
+import { type CodeStyle, withoutCode } from './styleEdits';
 
+import type { Instance, PropValue } from '../../core/model';
 import type { OverriddenClass } from '../../core/utilities';
 import type { ChildView } from '../preview/session';
 
@@ -18,6 +21,8 @@ export interface Declaration {
 
 export interface BoxModel {
     specified?: ElementStyle;
+    // What the code alone gives each style.
+    code?: Record<string, CodeStyle>;
     tag: string;
     viewport?: number;
     margin: number[];
@@ -39,11 +44,56 @@ export interface BoxModel {
 // a source and site ID. Only the current selection requests CSS rules.
 export const inspectionFrames = new WeakMap<ChildView, HTMLIFrameElement>();
 
-// The drag handles share the inspector's latest read for this rendered layer.
-const measuredProperties = new WeakMap<ChildView, string[]>();
+// The canvas shares the inspector's latest read for this rendered layer.
+const measurements = new WeakMap<ChildView, BoxModel>();
 
-export function stylesheetPropertiesFor(target: ChildView): string[] | undefined {
-    return measuredProperties.get(toRaw(target));
+export function boxFor(target: ChildView): BoxModel | undefined {
+    return measurements.get(toRaw(target));
+}
+
+// What the page cannot know about a layer when it calculates the styles of the code.
+interface Edits {
+    classes: { key: string; property: string; current: string; original: string }[];
+    // The style that the code writes on the tag.
+    authored?: string;
+}
+
+// The design around a measured layer.
+interface Design {
+    source: Instance;
+    authored?: string;
+    tokens?: Record<string, string>;
+}
+
+function editsOf({ id, element }: ChildView, { source, authored }: Design): Edits {
+    const values = source.nested?.[templateId(id)] ?? {};
+    const classes = (element?.utilities ?? [])
+        .filter((field) => field.key in values && ! field.state && field.matches !== false)
+        .map(({ key, property, current }) => ({
+            key,
+            property,
+            current: String(values[key]),
+            original: current,
+        }));
+
+    return { classes, authored };
+}
+
+// Save the styles of a layer. A style that is the same in the code again is not an edit.
+export function editStyles(
+    source: Instance,
+    view: ChildView,
+    changes: Record<string, PropValue | undefined>,
+): Instance {
+    const { utilities, spacing, style } = view.element ?? {};
+    const kept = withoutCode(changes, boxFor(view)?.code, {
+        values: source.nested?.[templateId(view.id)] ?? {},
+        utilities,
+        spacing,
+        styleValues: style,
+    });
+
+    return editInstance(source, view.id, kept);
 }
 
 function edges(value: unknown): boolean {
@@ -102,8 +152,18 @@ function readBox(value: BoxModel | undefined): BoxModel | undefined {
         }),
     );
 
+    const code = Object.fromEntries(
+        Object.entries(value.code ?? {}).filter(
+            ([, entry]) =>
+                typeof entry?.value === 'string' &&
+                entry.value.length <= 1000 &&
+                (entry.source === undefined || typeof entry.source === 'string'),
+        ),
+    );
+
     return {
         ...value,
+        code,
         specified,
         rules,
         overriddenClasses,
@@ -112,7 +172,11 @@ function readBox(value: BoxModel | undefined): BoxModel | undefined {
     };
 }
 
-function inspectBox(target: ChildView, update: (box?: BoxModel) => void): () => void {
+function inspectBox(
+    target: ChildView,
+    edits: Edits | undefined,
+    update: (box?: BoxModel) => void,
+): () => void {
     const preview = inspectionFrames.get(toRaw(target))?.contentWindow;
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = (event) => {
@@ -120,13 +184,18 @@ function inspectBox(target: ChildView, update: (box?: BoxModel) => void): () => 
         update(readBox(event.data));
     };
 
-    preview?.postMessage({ action: 'inspect-box', id: target.id }, '*', [port2]);
+    preview?.postMessage({ action: 'inspect-box', id: target.id, edits }, '*', [port2]);
 
     return () => port1.close();
 }
 
-export function useBoxModel(target: () => ChildView | undefined): ShallowRef<BoxModel | undefined> {
+export function useBoxModel(
+    target: () => ChildView | undefined,
+    design: () => Design,
+): ShallowRef<BoxModel | undefined> {
     const box = shallowRef<BoxModel>();
+    // The code gives the same values during a drag, so the page calculates them once for each edit.
+    let known: unknown[] = [];
 
     watch(
         target,
@@ -135,20 +204,34 @@ export function useBoxModel(target: () => ChildView | undefined): ShallowRef<Box
                 box.value = undefined;
             }
 
-            if (current) {
-                onCleanup(
-                    inspectBox(current, (measurement) => {
-                        if (measurement) {
-                            measuredProperties.set(
-                                toRaw(current),
-                                measurement.stylesheetProperties,
-                            );
-                        }
-
-                        box.value = measurement;
-                    }),
-                );
+            if (! current) {
+                return;
             }
+
+            const code = box.value?.code;
+
+            // An edit can come before the answer of the page.
+            if (box.value) {
+                measurements.set(toRaw(current), box.value);
+            }
+
+            const { source, authored, tokens } = design();
+            const frame = inspectionFrames.get(toRaw(current));
+            const state = [current.id, source, tokens, frame, frame?.clientWidth];
+            const isKnown = !! code && state.every((item, index) => item === known[index]);
+            const edits = isKnown ? undefined : editsOf(current, { source, authored });
+
+            onCleanup(
+                inspectBox(current, edits, (measurement) => {
+                    if (measurement) {
+                        known = state;
+                        box.value = isKnown ? { ...measurement, code } : measurement;
+                        measurements.set(toRaw(current), box.value);
+                    } else {
+                        box.value = undefined;
+                    }
+                }),
+            );
         },
         { immediate: true },
     );

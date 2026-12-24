@@ -7,7 +7,7 @@ import { sizeDescription } from '../../core/canvasSizing';
 import { children, node, viewports } from '../../core/model';
 import { editable, mounted } from '../componentFocus';
 import { ToolButton } from '../controls';
-import { childViews, horizontalOverflow } from '../preview/session';
+import { childViews, horizontalOverflow, layerName } from '../preview/session';
 import { icons, viewportIcon } from '../toolbar/tools';
 import Controls from './_Controls.vue';
 import Guides from './_Guides.vue';
@@ -153,7 +153,7 @@ const trail = computed(() =>
 
         return {
             ...item,
-            name: view ? view.name : (current?.name ?? ''),
+            name: view ? layerName(view) : (current?.name ?? ''),
             component: !! view && editable(current?.source, view.componentPath, focus.value),
         };
     }),
@@ -271,9 +271,9 @@ const trail = computed(() =>
         class="template-grip"
         :data-layer="box.id"
         :data-child="child.id"
-        :title="$t('dragToReorder', { name: child.name })"
-      ><GripVertical />{{ busy ? 'Building…' : child.name }}</span>
-      <span v-if="!destinations?.parent || pan || drawing">{{ child.name }}</span>
+        :title="$t('dragToReorder', { name: layerName(child) })"
+      ><GripVertical />{{ busy ? 'Building…' : layerName(child) }}</span>
+      <span v-if="!destinations?.parent || pan || drawing">{{ layerName(child) }}</span>
       <Spacing
         v-if="
           child.element &&

@@ -138,7 +138,7 @@ Penbend writes a Tailwind class when your project uses Tailwind CSS 4 with its V
 
 - Hover an option in a list to try it, click to keep it and press Esc to cancel. Some browsers do not support trying an option.
 - With **Tailwind breakpoint** you add or change a class for one width, such as `md:p-8`. The other widths stay the same. An arrow marks a value from a smaller breakpoint.
-- If a class already sets a style and no other class fits the new value, Penbend asks before it adds inline CSS.
+- If a class already sets a style and no other class fits the new value, Penbend adds inline CSS. The class stays, and **Review** shows the change.
 - Inline CSS applies at each width and can win from a class for one width.
 - The reset arrow beside a field removes the change.
 
@@ -176,6 +176,10 @@ Double-click the label of a button to change it for this instance. If a button s
 ## Change a shared component
 
 Double-click the background of an instance, or choose **Edit component**. The page stays visible around it, and the inspector shows **Shared**. A change now applies to each place that uses the component. Choose **Done** or press **Esc** to go back.
+
+A component can contain other components. A diamond in **Layers** marks each one that you can open. The inspector shows their props under **Set by**, with the name of the file that sets them. To change the look, open the component and select a layer inside it. You can also double-click on the page again to open the next component.
+
+A component without a file in your project, for example from a package, has a row too. Penbend can show it but cannot open it, and the inspector says where it comes from.
 
 **Check impact** compares the pages that use the component, before and after the change, at 390, 768 or 1440 px. It lists direct, indirect and lazy imports apart from the instances on the page. Penbend can miss a component that the app chooses while it runs. Choose a draft under **Page context** to include its changes on both sides. The hand tool moves and zooms both previews together: drag to pan, scroll to zoom, and use the arrow keys, + and −, and 0 to fit.
 
@@ -228,7 +232,7 @@ Open **Theme** and select a token to see where your project uses it. Change `--c
 
 ## Review and apply
 
-**Review** shows a preview, the changes per file and the patch. Clear the check mark of a change to leave it in the draft. **Download patch** works without write access. Check the file in your project with `git apply --check penbend.patch`.
+**Review** shows a preview, the changes per file and the patch. A shared component shows the props that it had when you opened it. A style that is the same as in your code again is not a change, so it leaves **Review**. A fixed size instead of an automatic one, or a fixed color instead of a token, stays a change. Clear the check mark of a change to leave it in the draft. **Download patch** works without write access. Check the file in your project with `git apply --check penbend.patch`.
 
 **Apply**, then **Confirm update**, writes the selected files. The history of the canvas starts again after that. Props and slots at the top level of a preview stay in the design, because no page in your project uses them.
 

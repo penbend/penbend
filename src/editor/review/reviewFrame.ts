@@ -14,8 +14,8 @@ export interface ReviewFrameData {
     background: string;
 }
 
-export function reviewFrame(layer: Layer, element?: HTMLElement | null): ReviewFrameData {
-    const source = layer.source!;
+// The color behind a layer on the canvas.
+function backgroundOf(layer: Layer, element?: HTMLElement | null): string {
     let background = 'var(--worktop, transparent)';
 
     const frame = element?.querySelector(':scope > iframe');
@@ -41,16 +41,27 @@ export function reviewFrame(layer: Layer, element?: HTMLElement | null): ReviewF
         }
     }
 
+    return background;
+}
+
+// A shared component has no place of its own, so it shows on the background of a layer that uses it.
+export function reviewFrame(
+    layer: Layer,
+    element?: HTMLElement | null,
+    user?: { layer: Layer; element?: HTMLElement | null },
+): ReviewFrameData {
+    const source = layer.source!;
+
     return {
         values: source.values,
         slots: source.slots,
-        address: source.address,
+        address: source.address ?? user?.layer.source?.address,
         width: element?.clientWidth || Math.ceil(layer.w),
         height: element?.clientHeight || Math.ceil(layer.h),
         fillWidth: layer.widthMode === 'fill',
         fillHeight: layer.heightMode === 'fill',
         autoHeight: ! layer.heightMode || layer.heightMode === 'hug',
-        background,
+        background: backgroundOf(user?.layer ?? layer, user ? user.element : element),
     };
 }
 

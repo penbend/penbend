@@ -47,6 +47,8 @@ export interface Site {
     };
     element?: {
         forwarded?: 'leaf' | 'container';
+        // Where a component without a file in the project comes from.
+        origin?: string;
         depth: number;
         style?: StaticStyle;
         classes?: ClassList;

@@ -8,6 +8,7 @@ import {
     editable,
     focusPage,
     mergeFocus,
+    shownContent,
 } from '../src/editor/componentFocus.ts';
 import { drawnComponents } from '../src/frameworks/shared/structure.ts';
 
@@ -88,6 +89,66 @@ test('editing one shared definition updates all uses in one history step, keepin
     assert.equal(drawnComponents(next.nodes[0].source?.structure)[0].frame.nodes[0].x, 0);
     travel(currentHistory, -1);
     assert.deepEqual(texts(), ['Default', 'Default', 'Default']);
+});
+test('a shared component keeps the values that it showed when it opened last', () => {
+    const content = shownContent({
+        fields: [{ key: 'label', kind: 'string', initial: 'Email', required: false }],
+        controlled: [
+            { key: 'size', kind: 'number', initial: 2, required: false },
+            { key: 'hint', kind: 'string', initial: undefined, required: false },
+            { key: 'body', kind: 'string', initial: 'x'.repeat(2000), required: false },
+            // The component can get another default, so its present one is not a value.
+            { key: 'tone', kind: 'string', initial: 'calm', required: false, isDefault: true },
+        ],
+        texts: [
+            { key: '$text', value: 'Save', x: 0, y: 0, w: 1, h: 1, size: 16, weight: 400 },
+            { key: '$slot-icon', value: 'plus', x: 0, y: 0, w: 1, h: 1, size: 16, weight: 400 },
+            { key: '$attr-title', value: 'Tip', x: 0, y: 0, w: 1, h: 1, size: 16, weight: 400 },
+        ],
+    });
+    assert.deepEqual(content, {
+        values: { label: 'Email', size: 2 },
+        slots: { default: 'Save', icon: 'plus' },
+    });
+    assert.deepEqual(shownContent({ fields: [], controlled: [], texts: [] }), { values: {} });
+
+    const page = empty();
+    const owner = add(page, 'vue', 0, 0);
+    const saved = { path: 'Demo/src/Field.vue', vite: 'project', values: { label: 'Email' } };
+    const focus: ComponentFocus = {
+        owner: owner.id,
+        site: 's',
+        project: 'project',
+        path: 'src/Field.vue',
+        name: 'Field',
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        saved,
+        version: 'v',
+    };
+    const working = copy(focusPage(page, focus)!);
+    working.nodes[0].source!.nested = { e0: { color: '#112233' } };
+    const next = mergeFocus(page, focus, working);
+    assert.deepEqual(next.definitions![0].source!.values, { label: 'Email' });
+
+    const again = { ...focus, saved: { ...saved, values: { label: 'Password' } } };
+    const reopened = focusPage(next, again)!;
+    const { source } = mergeFocus(next, again, reopened).definitions![0];
+    assert.deepEqual(source!.values, { label: 'Password' });
+    assert.deepEqual(source!.nested, { e0: { color: '#112233' } });
+
+    // The page can move during an edit. The edit compares the source, so it stays the same object.
+    for (const [current, opened] of [
+        [page, focus],
+        [next, again],
+    ] as const) {
+        const first = focusPage(current, opened)!.nodes[0];
+        const moved = focusPage(current, { ...opened, x: 20 })!.nodes[0];
+        assert.equal(moved.x, 20);
+        assert.equal(moved.source, first.source);
+    }
 });
 test('frame sizing, alignment and mobile overrides round trip into scoped CSS', async () => {
     const { styleFor } = await import('../src/frameworks/shared/export.ts');

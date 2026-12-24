@@ -12,6 +12,10 @@ export interface Field {
     options?: string[];
     initial?: PropValue;
     required: boolean;
+    // The project does not tell the type, so only the current value is known.
+    untyped?: boolean;
+    // This place does not set the prop, so the component uses its own default.
+    isDefault?: boolean;
 }
 
 export interface Preview {
@@ -47,7 +51,10 @@ export interface Picture {
 }
 
 export interface ChildView extends Box {
-    classLabel?: string;
+    // A name that says more than the tag in the code.
+    title?: string;
+    // Where the component comes from, if the canvas can only show it.
+    origin?: string;
     repeated?: boolean;
     slotLabel?: string;
     parentId?: string;
@@ -76,5 +83,7 @@ export interface ChildView extends Box {
     name: string;
     line: number;
     fields: Field[];
+    // Props that the code sets, with their current values. The canvas cannot change them here.
+    controlled: Field[];
     locked: string[];
 }

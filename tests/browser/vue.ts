@@ -4066,7 +4066,7 @@ async function atlasCanvas({ page }: Studio): Promise<FrameLocator> {
 }
 
 scenario(
-    'canvas polish adjusts Tailwind gap and padding directly, cancels and previews utilities',
+    'canvas polish drags a Tailwind gap, cancels it and changes padding only in the inspector',
     async (ctx) => {
         const { page, btn, shot, initial, board } = ctx;
         const live = await atlasCanvas(ctx);
@@ -4108,14 +4108,30 @@ scenario(
         await grip('gap-y', 0, 8);
         await page.mouse.up();
         await live.locator('section.gap-6').waitFor();
+        const review = page.getByRole('button', { name: /^Review/ });
+        await review.first().waitFor();
+        await page.locator('[data-vue-spacing="gap-y"][data-value="24"]').first().waitFor();
+        await grip('gap-y', 0, -8);
+        await page.mouse.up();
+        await live.locator('section.gap-4').waitFor();
+        await review.first().waitFor({ state: 'detached' });
+        await btn('Undo').click();
+        await live.locator('section.gap-6').waitFor();
         await btn('Undo').click();
         await live.locator('section.gap-4').waitFor();
         await row('main').click();
-        await grip('left', 16, 0);
-        await live.locator('main.p-12').waitFor();
-        await page.mouse.up();
         await componentAction(page, 'Edit Tailwind classes');
-        await page.getByLabel('Tailwind Padding', { exact: true }).click();
+        const padding = page.getByLabel('Tailwind Padding', { exact: true });
+        await padding.selectOption('p-12');
+        await live.locator('main.p-12').waitFor();
+        const bars = await page
+            .locator('[data-vue-spacing]')
+            .evaluateAll((list) => list.map((bar) => bar.getAttribute('data-vue-spacing')));
+        assert.deepEqual(
+            bars.filter((side) => ! side?.startsWith('gap')),
+            [],
+        );
+        await padding.click();
         await page.locator('select:open option[value="p-3"]').hover();
         await live.locator('main.p-3').waitFor();
         await shot('preview');
@@ -4388,6 +4404,75 @@ scenario(
         assert.match(fs.readFileSync(board, 'utf8'), /<StudioTitle :heading="heading"/);
     },
 );
+scenario('a font size that goes back over a class and a style leaves no change', async (ctx) => {
+    const { page } = ctx;
+    const live = await atlasCanvas(ctx);
+    const title = live.locator('h2').filter({ hasText: 'Inside the studio' });
+
+    // Vue leaves an empty attribute after the last style.
+    async function markup(): Promise<string> {
+        return (await title.evaluate((el) => el.outerHTML)).replace(' style=""', '');
+    }
+
+    const before = await markup();
+    await page.locator('.tree-line .item').filter({ hasText: 'Inside the studio' }).last().click();
+    const field = page.locator('aside.right').getByLabel('Font size', { exact: true });
+    const review = page.getByRole('button', { name: /^Review \d+$/ });
+    assert.equal(await field.inputValue(), '36');
+
+    async function size(value: string): Promise<void> {
+        await field.fill(value);
+        await field.press('Enter');
+    }
+
+    // A new class needs a build of the project.
+    async function expectSize(value: string): Promise<void> {
+        for (let i = 0; i < 200; i++) {
+            if ((await title.evaluate((el) => getComputedStyle(el).fontSize)) === value) {
+                return;
+            }
+
+            await page.waitForTimeout(50);
+        }
+
+        assert.fail('The title is not ' + value + ': ' + (await markup()));
+    }
+
+    // The page shows a new class after a short time. The field does not go back in that time.
+    await field.evaluate((input: HTMLInputElement) => {
+        const seen = new Set<string>();
+        Object.assign(window, { seen });
+        requestAnimationFrame(function look() {
+            seen.add(input.value);
+            requestAnimationFrame(look);
+        });
+    });
+    await size('48');
+    await page.evaluate(() => (window as unknown as { seen: Set<string> }).seen.clear());
+    await expectSize('48px');
+    await page.waitForTimeout(200);
+    assert.deepEqual(
+        await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]),
+        ['48'],
+    );
+    await size('36');
+    await expectSize('36px');
+    await review.first().waitFor({ state: 'detached' });
+
+    // Tailwind has a class for 48 pixels, and not for 37.
+    for (const steps of [['48'], ['37'], ['48', '37'], ['37', '48']]) {
+        for (const step of steps) {
+            await size(step);
+            await expectSize(step + 'px');
+            await review.first().waitFor();
+        }
+
+        await size('36');
+        await expectSize('36px');
+        await review.first().waitFor({ state: 'detached' });
+        assert.equal(await markup(), before, steps.join(' → '));
+    }
+});
 scenario('studio pass compares, saves, applies and promotes a component variant', async (ctx) => {
     const { page, btn, shot, root } = ctx;
     const live = await atlasCanvas(ctx);

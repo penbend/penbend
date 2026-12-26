@@ -17,7 +17,7 @@ const visible = shallowRef<FontOption[]>([]);
 
 function select(font: FontOption, preview = false): void {
     if (! font.embedded && isGoogleFont(font.name)) {
-        chosen?.add(font.name);
+        chosen?.set(font.name, chosen.get(font.name) ?? []);
     }
 
     if (preview) {

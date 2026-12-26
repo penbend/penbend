@@ -55,7 +55,11 @@ export function blank(): Opened {
     };
 }
 
-export async function request<T>(action: string, data: object = {}): Promise<T> {
+export async function request<T>(
+    action: string,
+    data: object = {},
+    signal?: AbortSignal,
+): Promise<T> {
     const response = await fetch('/local/' + action, {
         method: 'POST',
         headers: {
@@ -64,6 +68,7 @@ export async function request<T>(action: string, data: object = {}): Promise<T> 
                 document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')!.content,
         },
         body: JSON.stringify(data),
+        signal,
     });
     const result = await response.json();
 
@@ -98,9 +103,10 @@ export const images: ImageStore = {
     },
     url: (image) => '/images/' + image,
     async list(project) {
-        const { designs, files, address } = await request<{
+        const { designs, files, websites, address } = await request<{
             designs: string[];
             files: string[];
+            websites: { path: string; address: string; file: string }[];
             address: string;
         }>('images', { id: project });
 
@@ -110,11 +116,23 @@ export const images: ImageStore = {
                 project,
                 url: address + path.split('/').map(encodeURIComponent).join('/'),
             })),
+            ...websites.map((image) => ({
+                path: image.path,
+                address: image.address,
+                url: address.replace(/[^/]*\/$/, 'web/') + image.file,
+            })),
             ...designs.map((path) => ({ path, url: images.url(path) })),
         ];
     },
     async saveIn(project, folder) {
         await request('images', { id: project, folder });
+    },
+    async download(addresses) {
+        const answer = await request<{ images: Record<string, string | null> }>('web-images', {
+            addresses,
+        });
+
+        return answer.images;
     },
 };
 

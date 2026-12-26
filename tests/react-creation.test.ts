@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -7,7 +6,7 @@ import { test, type TestContext } from 'node:test';
 
 import { parse } from '@babel/parser';
 
-import { unusedNames } from '../src/core/creationDrafts.ts';
+import { unusedName } from '../src/core/creationDrafts.ts';
 import { add, empty } from '../src/core/model.ts';
 import { exportReact } from '../src/frameworks/react/export.ts';
 import { reactComponent } from '../src/frameworks/react/inspect.ts';
@@ -15,23 +14,15 @@ import { componentInputs, frameFiles } from '../src/frameworks/shared/creation.t
 import { exportPath } from '../src/frameworks/shared/export.ts';
 import { buildPreview, SourceConflict, viteProject } from '../src/frameworks/shared/vite.ts';
 import { read } from '../src/mcp/canvas.ts';
-import {
-    createFiles,
-    insertionTargets,
-    pendingCreation,
-    recoverCreation,
-    reviewFiles,
-} from '../src/server/newFiles.ts';
+import { createFiles, reviewFiles } from '../src/server/newFiles.ts';
 
 import type { Project } from '../src/frameworks/shared/project.ts';
 
 const note = {
-    heading: 'Gallery {open}',
     title: 'After hours',
     description: 'Our new collection.',
     accent: '#19534c',
 };
-const page = 'src/pages/Gallery.tsx';
 const component = 'src/components/Artwork.tsx';
 const include = 'src/components/Caption.tsx';
 const caption = `export function Caption({label, children, highlighted = false}: {
@@ -43,8 +34,7 @@ const caption = `export function Caption({label, children, highlighted = false}:
 async function fixture(context: TestContext): Promise<Project> {
     const root = await mkdtemp(join(tmpdir(), 'react-create-'));
     context.after(() => rm(root, { recursive: true, force: true }));
-    await mkdir(join(root, 'src/pages'), { recursive: true });
-    await mkdir(join(root, 'src/components'));
+    await mkdir(join(root, 'src/components'), { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     await writeFile(
         join(root, 'vite.config.ts'),
@@ -55,27 +45,25 @@ async function fixture(context: TestContext): Promise<Project> {
     return viteProject(root);
 }
 
-test('reviewing React components and pages builds the exact proposed TSX without writing', async (context) => {
+test('reviewing a React component builds the exact proposed TSX without writing', async (context) => {
     const project = await fixture(context);
     const props = await componentInputs(project, include);
     assert.deepEqual(props.required, ['label']);
     assert.deepEqual(props.slots, ['default']);
-    const spec = {
-        ...note,
-        component,
-        page,
-        include,
+    const frame = empty();
+    const item = add(frame, 'vue', 0, 0, add(frame, 'frame', 0, 0).id);
+    item.source = {
+        path: project.name + '/' + include,
+        vite: project.id,
         values: { label: 'East wing', highlighted: true },
         slots: { default: 'Works' },
     };
+    const spec = { ...note, component, frame };
     const plan = await reviewFiles(project, spec);
-    assert.deepEqual(await readdir(join(project.root, 'src/pages')), []);
-    const [card, gallery] = plan.files;
-    assert.equal(reactComponent(card.code)?.fields[0].initial, note.title);
-    assert.match(gallery.code, /import \{ Caption \} from "\.\.\/components\/Caption"/);
-    assert.match(gallery.code, /<Caption label=\{"East wing"\} highlighted=\{true\}>\{"Works"\}/);
-    assert.deepEqual(gallery.preview.dependencies.sort(), [component, include]);
-    assert.equal(gallery.preview.entry?.sites[0].componentPath, component);
+    assert.deepEqual(await readdir(join(project.root, 'src/components')), ['Caption.tsx']);
+    const [file] = plan.files;
+    assert.match(file.code, /import \{ Caption \} from "\.\/Caption"/);
+    assert.deepEqual(file.preview.dependencies, [include]);
     await assert.rejects(
         createFiles(project, spec, plan.fingerprint, () => false),
         SourceConflict,
@@ -87,20 +75,18 @@ test('reviewing React components and pages builds the exact proposed TSX without
     );
     await writeFile(join(project.root, include), caption);
     await createFiles(project, spec, plan.fingerprint, () => true);
-
-    for (const file of plan.files) {
-        assert.equal(await readFile(join(project.root, file.path), 'utf8'), file.code);
-        assert.equal((await buildPreview(project, file.path)).version, file.preview.version);
-    }
-
+    assert.equal(await readFile(join(project.root, component), 'utf8'), file.code);
+    assert.equal((await buildPreview(project, component)).version, file.preview.version);
     await assert.rejects(
         reviewFiles(project, { ...note, component: 'src/components/Artwork.jsx' }),
         SourceConflict,
     );
     assert.equal(
-        unusedNames({ ...note, component }, [component]).component,
+        unusedName({ ...note, component }, [component]).component,
         'src/components/Artwork2.tsx',
     );
+    const words = await reviewFiles(project, { ...note, component: 'src/components/Words.tsx' });
+    assert.equal(reactComponent(words.files[0].code)?.fields[0].initial, note.title);
 });
 
 test('drawn React files use scoped responsive CSS, real component children and safe defaults', async (context) => {
@@ -144,10 +130,12 @@ test('drawn React files use scoped responsive CSS, real component children and s
         ],
     };
     assert.equal(
-        (await frameFiles(project, structure, page)).get(join(project.root, component)),
+        (await frameFiles(project, structure, 'src/components/Hall.tsx')).get(
+            join(project.root, component),
+        ),
         output.code,
     );
-    await assert.rejects(frameFiles(project, structure, 'src/pages/One.vue'));
+    await assert.rejects(frameFiles(project, structure, 'src/components/One.vue'));
     label.fill = '#123456;}body{display:none}';
     await assert.rejects(reviewFiles(project, { ...note, component, frame }));
     label.fill = '#123456';
@@ -157,12 +145,8 @@ test('drawn React files use scoped responsive CSS, real component children and s
 
 test('JSX templates and MCP exports work without TS syntax and preserve draft filenames', async (context) => {
     const project = await fixture(context);
-    const spec = { ...note, component: 'src/components/Note.jsx', page: 'src/pages/Page.jsx' };
-    const plan = await reviewFiles(project, spec);
-
-    for (const file of plan.files) {
-        parse(file.code, { sourceType: 'module', plugins: ['jsx'] });
-    }
+    const plan = await reviewFiles(project, { ...note, component: 'src/components/Note.jsx' });
+    parse(plan.files[0].code, { sourceType: 'module', plugins: ['jsx'] });
 
     const canvas = empty();
     const root = add(canvas, 'frame', 0, 0);
@@ -192,65 +176,19 @@ test('JSX templates and MCP exports work without TS syntax and preserve draft fi
 
 test('React creation rejects unsupported paths, props and cross-framework imports', async (context) => {
     const project = await fixture(context);
-    await assert.rejects(reviewFiles(project, { ...note, page, include }), /required prop/);
-    await assert.rejects(
-        reviewFiles(project, { ...note, page, include, values: { label: 'X', onClick: 'x' } }),
-    );
-    await assert.rejects(
-        reviewFiles(project, { ...note, page, component: 'src/components/Note.vue' }),
-    );
-    await assert.rejects(
-        reviewFiles(project, { ...note, page, include: 'src/components/Other.vue' }),
-    );
-    await assert.rejects(reviewFiles(project, { ...note, page: '../pages/Other.tsx' }));
-    await assert.rejects(reviewFiles(project, { ...note, component, accent: 'red" + run()' }));
-});
+    const frame = empty();
+    const item = add(frame, 'vue', 0, 0, add(frame, 'frame', 0, 0).id);
 
-test('a created component can be reviewed and inserted into a saved React page', async (context) => {
-    const project = await fixture(context);
-    await writeFile(
-        join(project.root, page),
-        'export default function Gallery() {return <main><p>Gallery</p></main>}',
-    );
-    const { layers, version } = await insertionTargets(project, page);
-    const id = layers.find((layer) => layer.inside)!.id;
-    const spec = {
-        ...note,
-        component,
-        insert: { path: page, version, id, placement: 'inside' as const },
-    };
-    const plan = await reviewFiles(project, spec);
-    assert.ok(plan.baseline);
-    assert.match(plan.files[1].code, /<Artwork\s*\/>/);
-    await createFiles(project, spec, plan.fingerprint, () => true, undefined, project.root);
-    assert.equal(await readFile(join(project.root, page), 'utf8'), plan.files[1].code);
-});
-
-test('recovery can resolve an extensionless import after the component was already published', async (context) => {
-    const project = await fixture(context);
-    const spec = { ...note, component, page };
-    const plan = await reviewFiles(project, spec);
-    const script = `
-        import {createFiles} from './src/server/newFiles.ts';
-        const project = ${JSON.stringify(project)};
-        await createFiles(project, ${JSON.stringify(spec)}, "${plan.fingerprint}", () => true,
-            async () => process.exit(79), project.root);
-    `;
-    assert.throws(
-        () =>
-            execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-                stdio: 'pipe',
-            }),
-        (error: unknown) => error instanceof Error && 'status' in error && error.status === 79,
-    );
-    const pending = await pendingCreation(project, project.root);
-    assert.deepEqual(
-        pending?.files.map((file) => file.state),
-        ['created', 'ready'],
-    );
-    await recoverCreation(project, project.root, plan.fingerprint, 'finish', () => true);
-
-    for (const file of plan.files) {
-        assert.equal(await readFile(join(project.root, file.path), 'utf8'), file.code);
+    for (const [path, values] of [
+        [include, {}],
+        [include, { label: 'X', onClick: 'x' }],
+        ['src/components/Other.vue', {}],
+    ] as const) {
+        item.source = { path: project.name + '/' + path, vite: project.id, values };
+        await assert.rejects(reviewFiles(project, { ...note, component, frame }), path);
     }
+
+    await assert.rejects(reviewFiles(project, { ...note, component: '../components/Other.tsx' }));
+    await assert.rejects(reviewFiles(project, { ...note, component: 'src/pages/Other.tsx' }));
+    await assert.rejects(reviewFiles(project, { ...note, component, accent: 'red" + run()' }));
 });

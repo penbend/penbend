@@ -34,7 +34,7 @@ test('Weekend with a provider and plain CSS matches the app before and after gro
         return fs.writeFileSync(path.join(root, file), source);
     }
 
-    const file = 'pages/Itinerary.vue';
+    const file = 'components/Itinerary.vue';
     const component = 'components/TripPass.vue';
     write(
         'vite.config.ts',
@@ -207,16 +207,14 @@ test('Weekend with a provider and plain CSS matches the app before and after gro
     assert.match(read(component), /40px/);
     await compare(file, review.files[0].preview, 'changed');
     const spec = {
-        page: 'pages/Coast.vue',
         component: 'components/TravelNote.vue',
-        include: component,
-        heading: 'On the coast',
         title: 'Late departure',
         description: 'Last train at 19:45.',
         accent: '#33496e',
-        values: { destination: 'Faro', route: 'FAO', price: 76 },
     };
-    const pair = await reviewFiles(project, spec);
-    await createFiles(project, spec, pair.fingerprint, () => true);
-    await compare(spec.page, pair.files.find((f) => f.isPage)!.preview, 'new');
+    const created = await reviewFiles(project, spec);
+    await createFiles(project, spec, created.fingerprint, () => true);
+    const [{ code, preview }] = created.files;
+    assert.equal(read(spec.component), code);
+    assert.equal((await buildPreview(project, spec.component)).version, preview.version);
 });

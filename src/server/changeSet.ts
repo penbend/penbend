@@ -4,6 +4,7 @@ import { join, relative } from 'node:path';
 import { googleImport } from '../core/googleFonts.ts';
 import { normalizedToken } from '../core/theme.ts';
 import { family } from '../core/typography.ts';
+import { type AppInput, forApp } from '../frameworks/shared/apps.ts';
 import { frameFiles } from '../frameworks/shared/creation.ts';
 import { componentFile, linkedSource, sourceLocation } from '../frameworks/shared/project.ts';
 import { patchTheme } from '../frameworks/shared/theme.ts';
@@ -28,6 +29,8 @@ export interface Proposal {
     version: string;
     edits: NestedValues;
     structure?: Structure;
+    // The application that shows this file.
+    app?: AppInput;
 }
 
 function validPath(path: string, allowOther = false): void {
@@ -238,12 +241,19 @@ export async function reviewChanges(
     }
 
     const virtual = new Map<string, string>();
-    const proposed: { path: string; version?: string; before: string | null; code: string }[] = [];
+    const proposed: {
+        path: string;
+        version?: string;
+        before: string | null;
+        code: string;
+        app: Project;
+    }[] = [];
     const additions: typeof proposed = [];
     const singles: CompiledPreview[] = [];
     const texts: ReviewedFile[] = [];
 
-    for (const { path, version, edits, structure } of proposals) {
+    for (const { path, version, edits, structure, app: input } of proposals) {
+        const app = await forApp(project, input);
         const file = await componentFile(project, path);
         const before = await readFile(file, 'utf8');
 
@@ -258,12 +268,15 @@ export async function reviewChanges(
         }
 
         const single = await reviewPreview(
-            project,
+            app,
             path,
             version,
             edits,
             structure,
             components.size ? components : undefined,
+            // The build of all files together shows the result. Here only the source counts, but the
+            // imports of a new component are only known after a bundle.
+            ! components.size,
         );
 
         for (const [target, body] of components) {
@@ -289,13 +302,13 @@ export async function reviewChanges(
             }
 
             virtual.set(target, body);
-            additions.push({ path: name, code: body, before: null });
+            additions.push({ path: name, code: body, before: null, app });
         }
 
         const code = single.entry!.source;
         singles.push(single);
         virtual.set(file, code);
-        proposed.push({ path, version, before, code });
+        proposed.push({ path, version, before, code, app });
     }
 
     for (const [path, { before, code }] of await patchTexts(project, singles)) {
@@ -316,7 +329,7 @@ export async function reviewChanges(
     let stylesheet;
 
     if (theme) {
-        if (! project.css || theme.path !== project.css || ! theme.path.endsWith('.css')) {
+        if (! theme.path.endsWith('.css') || ! proposed.some(({ app }) => app.css === theme.path)) {
             throw new Error('Use the connected stylesheet.');
         }
 
@@ -367,12 +380,12 @@ export async function reviewChanges(
 
     const files = [];
 
-    for (const { path, before, code } of proposed) {
+    for (const { path, before, code, app } of proposed) {
+        const styled = stylesheet?.path === app.css ? stylesheet : undefined;
         const preview = await buildPreview(
-            project,
+            app,
             path,
-            stylesheet ? { stylesheet: stylesheet.preview.entry.source } : undefined,
-            undefined,
+            styled && { stylesheet: styled.preview.entry.source },
             virtual,
         );
 
@@ -385,6 +398,7 @@ export async function reviewChanges(
         );
         files.push({
             path,
+            css: app.css,
             preview,
             related,
             patch: patchFile(sourceLocation(project, path).path, before, code),
@@ -409,6 +423,7 @@ export async function reviewChanges(
     if (theme) {
         for (const [name, value] of Object.entries(theme.edits)) {
             const compiled = files
+                .filter((file) => file.css === theme.path)
                 .map(
                     (file) =>
                         file.preview.colors[name] ?? file.preview.theme?.design?.[name]?.value,
@@ -454,5 +469,12 @@ export async function reviewChanges(
 
     const images = reviewedImages(files.map((file) => file.preview));
 
-    return { files, patch, fingerprint, stylesheet, texts, images };
+    return {
+        files: files.map(({ css: _, ...file }) => file),
+        patch,
+        fingerprint,
+        stylesheet,
+        texts,
+        images,
+    };
 }

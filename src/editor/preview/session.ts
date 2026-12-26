@@ -21,7 +21,13 @@ import type { PropSchema } from '../../core/propShape.ts';
 
 export type { ChildView, Field, Preview } from '../../core/preview.ts';
 
+// One preview. A shared component looks different in each application of its project.
 export function keyFor(source: Instance): string {
+    return fileKey(source) + (source.vite && source.app ? '@' + source.app : '');
+}
+
+// One source file. A review changes it for all applications that show it.
+export function fileKey(source: Instance): string {
     if (source.vite) {
         return 'vite:' + source.vite + ':' + source.path;
     }
@@ -377,11 +383,17 @@ const pauseKey = browserKey('previews.paused');
 export const restorePaused = ref(false);
 export const restoring = shallowReactive(new Set<string>());
 export const restoreFailures = shallowReactive(new Map<string, string>());
+// The previews that a changed application replaces.
+export const refreshing = shallowReactive(new Set<string>());
 
 // What the application around each layer reported.
 export interface Application {
     // The reason that the application did not start.
     problem?: string;
+    // What the preview has no real value for, such as a plugin of the application.
+    imitated?: string[];
+    // The reasons that parts of the preview are empty.
+    failures?: string[];
     requests: { name: string; answered: boolean }[];
 }
 
@@ -422,8 +434,14 @@ function pauseRestore(paused: boolean): void {
 
 export function activate(preview: Preview): void {
     const key = keyFor(preview.source);
+    const previous = previews.get(key);
 
-    if (previews.get(key)?.document !== preview.document) {
+    // The complete preview has the same structure, so it keeps the drafts of the outline.
+    if (previous?.outline && previous.version === preview.version) {
+        variants.set(preview, variantsFor(previous));
+    }
+
+    if (previous?.document !== preview.document) {
         fields.delete(key);
     }
 
@@ -512,7 +530,6 @@ export function readFields(value: unknown): Field[] {
 
 export async function connect(
     source: Instance,
-    isPage: boolean,
     read: (path: string) => Promise<string>,
     active: () => boolean,
 ): Promise<void> {
@@ -526,7 +543,7 @@ export async function connect(
         const document = await browserDocument(bundle);
 
         if (active()) {
-            activate({ document, source, isPage, entry: bundle.entry, fontStyles: bundle.css });
+            activate({ document, source, entry: bundle.entry, fontStyles: bundle.css });
         }
     }
 }
@@ -552,6 +569,25 @@ export function previewFor(source: Instance): Preview | undefined {
     return base && source.structure
         ? variantsFor(base).get(JSON.stringify(source.structure))
         : base;
+}
+
+// Use the complete preview, if the file did not change in the meantime.
+export function completeOutline(outline: Preview, preview: Preview): void {
+    if (previews.get(keyFor(outline.source)) === outline && preview.version === outline.version) {
+        activate(preview);
+    }
+}
+
+// Only Tailwind makes the styles from the classes.
+export function needsStyles({ outline, diagnostics }: Preview): boolean {
+    return outline === 'layers' && !! diagnostics?.tailwind;
+}
+
+// The preview of a component, if it has a document to show.
+export function builtPreview(source: Instance): Preview | undefined {
+    const preview = previews.get(keyFor(source));
+
+    return preview?.outline ? undefined : preview;
 }
 
 export function rememberVariant(

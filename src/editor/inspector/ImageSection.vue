@@ -251,8 +251,8 @@ function describe(event: Event): void {
     display: grid;
     place-items: center;
     flex: none;
-    width: 42px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     overflow: hidden;
     border-radius: 4px;
     background: repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 0 / 8px 8px;
@@ -260,7 +260,7 @@ function describe(event: Event): void {
 .picture-thumb img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
 }
 .replace {
     background: var(--surface);

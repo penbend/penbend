@@ -16,7 +16,9 @@ for (const framework of ['vue', 'react']) {
         async (t) => {
             const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-styles-'));
             const root = join(dir, 'studio');
-            t.after(() => fs.rm(dir, { recursive: true, force: true }));
+            t.after(() =>
+                fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }),
+            );
             await fs.mkdir(join(root, 'src/components'), { recursive: true });
             await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
             await fs.writeFile(
@@ -323,7 +325,7 @@ for (const framework of ['vue', 'react']) {
             );
             await shot('theme');
             await button('Apply to source').click();
-            await page.locator('dialog.impact').waitFor({ state: 'detached' });
+            await page.locator('dialog.comparison').waitFor({ state: 'detached' });
             assert.equal(
                 await fs.readFile(css, 'utf8'),
                 sheet.replace('70% 0.1 220', '80% 0.14 350'),

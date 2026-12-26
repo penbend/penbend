@@ -82,7 +82,7 @@ const renderedTarget = computed(() => {
         return props.child;
     }
 
-    if (! props.owner || previewFor(props.source)?.isPage) {
+    if (! props.owner) {
         return undefined;
     }
 

@@ -2,9 +2,9 @@
 import { computed, inject, ref } from 'vue';
 
 import { legacyCardProps } from '../../core/legacyCard';
-import { children, frameTag, type Layer, type Page } from '../../core/model';
+import { children, frameTag, type Layer, type Page, themeKey } from '../../core/model';
 import { styleFor, variables } from '../../frameworks/shared/export';
-import { fileKey } from '../host';
+import { fileKey, imagesKey } from '../host';
 import LiveView from '../preview/LiveView.vue';
 import { inlineWidths, slotPositions } from '../preview/session';
 import LegacyCard from './LegacyCard.vue';
@@ -52,7 +52,7 @@ const projected = computed(() => {
         : { visibility: 'hidden' as const };
 });
 
-const images = inject(fileKey, null)?.images;
+const images = inject(imagesKey, null) ?? inject(fileKey, null)?.images;
 const picture = computed(() => {
     const { kind, image } = props.layer;
 
@@ -126,7 +126,7 @@ function textKey(event: KeyboardEvent): void {
       :hover-child="hoverSite?.layer === layer.id ? hoverSite.child : undefined"
       :definitions="page.definitions"
       :source="layer.source"
-      :colors="layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined"
+      :colors="layer.source.vite ? page.viteTokens?.[themeKey(layer.source)] : undefined"
     />
     <img
       v-if="picture && broken !== picture"

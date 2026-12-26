@@ -31,7 +31,7 @@ test('React preview reports live text, nested props, styles and projected childr
         join(dir, 'Badge.tsx'),
         `
         export default function Badge({ label = 'New', children }) {
-            return <aside data-penbend-impact=""><b>{label}</b><i>{children}</i></aside>
+            return <aside><b>{label}</b><i>{children}</i></aside>
         }
     `,
     );
@@ -138,7 +138,7 @@ test('React preview reports live text, nested props, styles and projected childr
     assert.equal(await frame.locator('section > aside > i').innerText(), 'Saved');
     assert.equal(await frame.locator('section > aside > b').innerText(), 'Old');
     await send({ compare: true, measureComponent: true });
-    assert.equal(await receive('impact'), 1);
+    assert.equal(await receive('compared'), true);
     assert.ok((await receive('componentHeight')) > 0);
     assert.equal(await fs.readFile(join(dir, 'Panel.tsx'), 'utf8'), source);
 });

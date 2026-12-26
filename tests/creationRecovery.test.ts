@@ -24,9 +24,7 @@ interface InterruptedCreation {
 }
 
 const draft = {
-    page: 'src/pages/Closing.vue',
     component: 'src/components/EventNote.vue',
-    heading: 'Guide',
     title: 'Late arrivals',
     description: 'The doors open at 18:30.',
     accent: '#19534c',
@@ -55,14 +53,20 @@ async function interrupted(context: TestContext): Promise<InterruptedCreation> {
     return { parent, root, project, review };
 }
 
-test('a process exit after the first file can be recovered with the reviewed bytes only', async (context) => {
-    const { parent, project, root, review } = await interrupted(context);
-    const pending = await pendingCreation(project, parent);
-    assert.equal(pending?.fingerprint, review.fingerprint);
-    assert.deepEqual(
-        pending?.files.map((file) => file.state),
-        ['created', 'ready'],
-    );
+async function states({ project, parent }: InterruptedCreation): Promise<string[] | undefined> {
+    return (await pendingCreation(project, parent))?.files.map(({ state }) => state);
+}
+
+test('a creation that stopped can finish with the reviewed bytes only', async (context) => {
+    const stopped = await interrupted(context);
+    const { parent, project, root, review } = stopped;
+    const [file] = review.files;
+    const target = join(root, file.path);
+    assert.equal((await pendingCreation(project, parent))?.fingerprint, review.fingerprint);
+    assert.deepEqual(await states(stopped), ['created']);
+    // The process can also stop before the file has its name.
+    await rm(target);
+    assert.deepEqual(await states(stopped), ['ready']);
     await assert.rejects(
         createFiles(project, draft, review.fingerprint, () => true, undefined, parent),
         SourceConflict,
@@ -77,47 +81,36 @@ test('a process exit after the first file can be recovered with the reviewed byt
     );
     await recoverCreation(project, parent, review.fingerprint, 'finish', () => true);
     assert.equal(await pendingCreation(project, parent), undefined);
-
-    for (const file of review.files) {
-        assert.equal(await readFile(join(root, file.path), 'utf8'), file.code);
-    }
-
+    assert.equal(await readFile(target, 'utf8'), file.code);
     assert.ok(
         ! (await readdir(join(root, 'src'), { recursive: true })).some((path) =>
             /\.penbend-/.test(path),
         ),
     );
 });
-test('recovery detects external edits and release preserves published and unrelated files', async (context) => {
-    const { parent, project, root, review } = await interrupted(context);
-    await writeFile(join(root, draft.component), 'Team edit');
-    await writeFile(join(root, draft.page), 'Another page');
-    const item = await pendingCreation(project, parent);
-    assert.deepEqual(
-        item?.files.map((file) => file.state),
-        ['conflict', 'conflict'],
-    );
+test('recovery detects an edit from outside, and release keeps it', async (context) => {
+    const stopped = await interrupted(context);
+    const { parent, project, root, review } = stopped;
+    const target = join(root, draft.component);
+    await writeFile(target, 'Team edit');
+    assert.deepEqual(await states(stopped), ['conflict']);
     await assert.rejects(
         recoverCreation(project, parent, review.fingerprint, 'finish', () => true),
         SourceConflict,
     );
     await recoverCreation(project, parent, review.fingerprint, 'release', () => true);
-    assert.equal(await readFile(join(root, draft.component), 'utf8'), 'Team edit');
-    assert.equal(await readFile(join(root, draft.page), 'utf8'), 'Another page');
+    assert.equal(await readFile(target, 'utf8'), 'Team edit');
     assert.equal(await pendingCreation(project, parent), undefined);
 });
 test('a removed destination folder does not lock the project out of recovery', async (context) => {
-    const { parent, root, project, review } = await interrupted(context);
-    await rm(join(root, 'src/pages'), { recursive: true });
-    assert.deepEqual(
-        (await pendingCreation(project, parent))?.files.map((file) => file.state),
-        ['created', 'missing'],
-    );
+    const stopped = await interrupted(context);
+    const { parent, root, project, review } = stopped;
+    await rm(join(root, 'src/components'), { recursive: true });
+    assert.deepEqual(await states(stopped), ['missing']);
     await assert.rejects(
         recoverCreation(project, parent, review.fingerprint, 'finish', () => true),
         SourceConflict,
     );
     await recoverCreation(project, parent, review.fingerprint, 'release', () => true);
-    assert.equal(await readFile(join(root, draft.component), 'utf8'), review.files[0].code);
     assert.equal(await pendingCreation(project, parent), undefined);
 });

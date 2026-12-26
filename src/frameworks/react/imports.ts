@@ -16,6 +16,7 @@ export const planReactImports: ImportPlanner = async (
     resolve,
     read,
     addresses = new Map(),
+    listed = new Map(),
 ) => {
     const paths = new Set(steps.flatMap((step) => ('path' in step ? [step.path] : [])));
 
@@ -116,7 +117,10 @@ export const planReactImports: ImportPlanner = async (
             throw new Error('Choose a default export or a single named component.');
         }
 
-        const reuse = existing.get(file)?.get(child.name);
+        const known = [...listed].find(([, origin]) => {
+            return origin.file === file && origin.name === child.name;
+        });
+        const reuse = existing.get(file)?.get(child.name) ?? known?.[0];
 
         if (reuse) {
             names.set(path, reuse);

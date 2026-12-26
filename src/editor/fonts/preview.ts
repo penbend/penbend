@@ -6,7 +6,8 @@ import { sendFont } from './google';
 
 import type { Ref } from 'vue';
 
-export const chosenFonts: InjectionKey<Set<string>> = Symbol('chosenFonts');
+// The fonts that a preview can ask for, with the addresses that a project uses for them.
+export const chosenFonts: InjectionKey<Map<string, string[]>> = Symbol('chosenFonts');
 
 export function usePreviewFonts(
     frame: Ref<HTMLIFrameElement | undefined>,
@@ -41,13 +42,21 @@ export function usePreviewFonts(
                 continue;
             }
 
-            const weight = Math.round(Number(item.weight) / 100) * 100;
-            const url = googleUrl(name, weight, item.italic === true);
+            const weight = Number(item.weight);
+            const italic = item.italic === true;
+            const wanted = { name, weight, italic, text: item.text.slice(0, 2048) };
+            // The project can use another version of a font than the one that the editor offers.
+            const own = allowed.get(name)!;
+            const urls = own.length
+                ? own
+                : [googleUrl(name, Math.round(weight / 100) * 100, italic)];
 
-            if (url) {
-                void sendFont(target, name, url, item.text.slice(0, 2048), sent).catch(() => {
-                    // Keep the CSS fallback when offline.
-                });
+            for (const url of urls) {
+                if (url) {
+                    void sendFont(target, url, wanted, sent).catch(() => {
+                        // Keep the CSS fallback when offline.
+                    });
+                }
             }
         }
     }

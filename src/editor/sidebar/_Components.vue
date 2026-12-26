@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Diamond, File, Plus, Search } from '@lucide/vue';
+import { Diamond, Plus, Search } from '@lucide/vue';
 
-import { ControlGroup, InputControl, ToolButton } from '../controls';
+import { ControlGroup, InputControl, Skeleton, ToolButton } from '../controls';
 import { previews } from '../preview/session';
 import { type Catalog, localCatalog } from '../preview/vite';
 import ProjectEntries from './ProjectEntries.vue';
@@ -13,13 +13,15 @@ import type { useTemplateEditing } from '../useTemplateEditing';
 const componentFilter = defineModel<string>({ required: true });
 defineProps<{
     browserCatalog?: Catalog;
+    // The list of the project files is on its way.
+    reading: boolean;
     draftsOnCanvas: ReturnType<typeof definitionsFor>;
     focused: boolean;
     busy: boolean;
     blocked: boolean;
     placement?: string;
     insertComponent: ReturnType<typeof useTemplateEditing>['insertComponent'];
-    insertVue: (source: Instance, isPage: boolean) => void;
+    insertVue: (source: Instance) => void;
 }>();
 const emit = defineEmits<{ library: [] }>();
 </script>
@@ -74,7 +76,24 @@ const emit = defineEmits<{ library: [] }>();
       }}<Plus class="ml-auto" />
     </ToolButton>
   </template>
-  <template v-if="!browserCatalog">
+  <div
+    v-if="!browserCatalog && reading"
+    class="grid gap-3 p-2"
+  >
+    <p
+      class="muted"
+      role="status"
+    >
+      {{ $t('readingYourProject') }}
+    </p>
+    <Skeleton
+      v-for="width in ['w-3/4', 'w-1/2', 'w-2/3', 'w-3/5', 'w-2/5']"
+      :key="width"
+      class="h-4"
+      :class="width"
+    />
+  </div>
+  <template v-if="!browserCatalog && !reading">
     <h4>{{ $t('components') }}</h4>
     <ToolButton
       variant="item"
@@ -105,12 +124,9 @@ const emit = defineEmits<{ library: [] }>();
       @dragstart="
         $event.dataTransfer?.setData('application/x-penbend-component', key)
       "
-      @click="insertVue(preview.source, preview.isPage)"
+      @click="insertVue(preview.source)"
     >
-      <component
-        :is="preview.isPage ? File : Diamond"
-        class="pink"
-      />
+      <Diamond class="pink" />
       <span class="truncate">{{
         preview.source.path.split('/').at(-1)
       }}</span><Plus class="ml-auto" />

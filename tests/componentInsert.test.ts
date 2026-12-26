@@ -21,7 +21,7 @@ interface Fixture {
     preview: (steps: Step[]) => Promise<EntrySource>;
 }
 
-const path = 'src/pages/Board.vue';
+const path = 'src/components/Board.vue';
 const card = 'src/components/SessionCard.vue';
 
 async function setup(context: import('node:test').TestContext, source?: string): Promise<Fixture> {
@@ -82,10 +82,7 @@ test('new imports avoid name collisions, are shared across drops and allow revie
         { kind: 'component', path: card, id: 'n0', placement: 'after' },
     ];
     const draft = await preview(steps);
-    assert.match(
-        draft.source,
-        /import SessionCard2 from ['"]\.\.\/components\/SessionCard.vue['"]/,
-    );
+    assert.match(draft.source, /import SessionCard2 from ['"]\.\/SessionCard.vue['"]/);
     assert.equal(draft.source.match(/import SessionCard2/g)?.length, 1);
     assert.match(draft.source, /<SessionCard2 \/><SessionCard2 \/>/);
     assert.equal(await readFile(file, 'utf8'), source);
@@ -153,7 +150,7 @@ test('inserting a component that imports the destination is blocked', async (con
     await writeFile(
         join(directory, 'src/components/Recursive.vue'),
         `<script setup>
-import Board from '../pages/Board.vue'
+import Board from '../components/Board.vue'
 </script>
 <template><aside><Board /></aside></template>`,
     );

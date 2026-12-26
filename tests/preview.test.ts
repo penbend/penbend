@@ -29,7 +29,7 @@ test('resolves dependencies only inside the chosen project', () => {
 });
 
 test('Vue page renders an imported TypeScript component with scoped CSS and editable props', async () => {
-    const bundle = await bundlePreview('weekend/pages/Itinerary.vue', (path) =>
+    const bundle = await bundlePreview('weekend/components/Itinerary.vue', (path) =>
         readFile('examples/vue/' + path, 'utf8'),
     );
     assert.equal(bundle.files.length, 3);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 
@@ -10,17 +10,18 @@ import { paintKeys, styleKeys } from '../src/core/elementStyle.ts';
 
 const sourceRoot = resolve(import.meta.dirname, '../src');
 
-function imports(file: string): string[] {
+function codeOf(file: string): string {
     const source = readFileSync(file, 'utf8');
     const scripts = file.endsWith('.vue')
         ? parse(source, { filename: file }).descriptor
         : undefined;
-    const code = scripts
-        ? [scripts.script?.content, scripts.scriptSetup?.content].join('\n')
-        : source;
 
+    return scripts ? [scripts.script?.content, scripts.scriptSetup?.content].join('\n') : source;
+}
+
+function imports(file: string): string[] {
     return ts
-        .preProcessFile(code)
+        .preProcessFile(codeOf(file))
         .importedFiles.map((entry) => entry.fileName)
         .filter((name) => name.startsWith('.'))
         .map((name) =>
@@ -108,4 +109,52 @@ test('every copyable paint property is measured by the preview', () => {
         [],
     );
     assert.equal(measured.size, styleKeys.length);
+});
+
+// A complete build leaves out code that nothing uses. The development server does not, so one import
+// of a Node module anywhere in the browser code gives an empty page.
+test('the code for the browser never loads a Node module', () => {
+    const { exports } = JSON.parse(readFileSync(join(sourceRoot, '../package.json'), 'utf8'));
+    const entries = Object.entries<string>(exports)
+        .filter(([name, path]) => /^\.\/(editor|ui|core)(\/|$)/.test(name) && path.endsWith('.ts'))
+        .map(([, path]) => resolve(sourceRoot, '..', path));
+    const loaded = new Map(entries.map((file) => [file, 'package.json']));
+    const violations: string[] = [];
+
+    for (const file of loaded.keys()) {
+        if (! /\.(ts|js|vue)$/.test(file)) {
+            continue;
+        }
+
+        const code = ts.transpileModule(codeOf(file), {
+            compilerOptions: {
+                target: ts.ScriptTarget.ESNext,
+                module: ts.ModuleKind.ESNext,
+                verbatimModuleSyntax: true,
+            },
+        }).outputText;
+
+        for (const { fileName } of ts.preProcessFile(code).importedFiles) {
+            if (fileName.startsWith('node:')) {
+                violations.push(relative(sourceRoot, file) + ' loads ' + fileName);
+            }
+
+            const target = resolve(dirname(file), fileName.split('?')[0]);
+            const found = ['', '.ts', '.vue', '/index.ts']
+                .map((end) => target + end)
+                .find((path) => /\.\w+$/.test(path) && existsSync(path));
+
+            if (
+                fileName.startsWith('.') &&
+                found &&
+                ! fileName.includes('?') &&
+                ! loaded.has(found)
+            ) {
+                loaded.set(found, file);
+            }
+        }
+    }
+
+    assert.ok(loaded.size > 100);
+    assert.deepEqual(violations, []);
 });

@@ -1,6 +1,8 @@
 import { googleUrl } from '../../core/googleFonts';
+import { family, weightRank } from '../../core/typography';
 
 interface Face {
+    name: string;
     url: string;
     descriptors: FontFaceDescriptors;
 }
@@ -30,6 +32,7 @@ async function stylesheet(url: string): Promise<Face[]> {
 
         if (file) {
             faces.push({
+                name: family(style.fontFamily),
                 url: file,
                 descriptors: {
                     weight: style.fontWeight,
@@ -101,6 +104,32 @@ function containsText(range: string, text: string): boolean {
     });
 }
 
+interface Wanted {
+    name: string;
+    weight: number;
+    italic: boolean;
+    text: string;
+}
+
+// Only the files that a browser needs for this text.
+function facesFor(faces: Face[], { name, weight, italic, text }: Wanted): Face[] {
+    const own = faces.filter((face) => face.name === name);
+    const styled = own.filter(
+        ({ descriptors }) => ((descriptors.style ?? 'normal') !== 'normal') === italic,
+    );
+    const list = styled.length ? styled : own;
+    const ranks = new Map(
+        list.map((face) => [face, weightRank(face.descriptors.weight ?? 'normal', weight)]),
+    );
+    const best = Math.min(...ranks.values());
+
+    return list.filter(
+        (face) =>
+            ranks.get(face) === best &&
+            containsText(face.descriptors.unicodeRange ?? 'U+0-10FFFF', text || ' '),
+    );
+}
+
 const files = new Map<string, Promise<ArrayBuffer>>();
 
 async function download(url: string): Promise<ArrayBuffer> {
@@ -117,20 +146,16 @@ async function download(url: string): Promise<ArrayBuffer> {
 // from the catalogue. Project text stays here and is never part of a URL.
 export async function sendFont(
     target: Window,
-    name: string,
     url: string,
-    text: string,
+    wanted: Wanted,
     sent: Set<string>,
 ): Promise<void> {
-    const faces = await googleFaces(url);
+    const { name } = wanted;
 
-    for (const face of faces) {
+    for (const face of facesFor(await googleFaces(url), wanted)) {
         const key = url + face.url;
 
-        if (
-            sent.has(key) ||
-            ! containsText(face.descriptors.unicodeRange ?? 'U+0-10FFFF', text || ' ')
-        ) {
+        if (sent.has(key)) {
             continue;
         }
 

@@ -1,7 +1,7 @@
 import { moveItemLabels } from '../../core/instanceChanges.ts';
 import { type EntrySource, type NestedValues, targets } from '../../frameworks/shared/nested.ts';
 import { keepsTexts } from '../../frameworks/shared/texts.ts';
-import { keyFor } from '../preview/session.ts';
+import { fileKey } from '../preview/session.ts';
 
 import type { Layer, Page } from '../../core/model.ts';
 import type { PendingOperations } from './operations.ts';
@@ -18,7 +18,7 @@ export function templateConflict(page: Page, layer: Layer, draft: EntrySource): 
     for (const currentLayer of page.nodes) {
         const source = currentLayer.source;
 
-        if (! source || currentLayer.id === layer.id || keyFor(source) !== keyFor(target)) {
+        if (! source || currentLayer.id === layer.id || fileKey(source) !== fileKey(target)) {
             continue;
         }
 
@@ -96,7 +96,7 @@ export function rebaseDrafts(
     for (const n of page.nodes) {
         const source = n.source;
 
-        if (! source || keyFor(source) !== keyFor(target)) {
+        if (! source || fileKey(source) !== fileKey(target)) {
             continue;
         }
 

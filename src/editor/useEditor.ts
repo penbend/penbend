@@ -19,6 +19,7 @@ import { useProjectFiles } from './sidebar/useProjectFiles';
 import { useCommands } from './useCommands';
 import { useComponentEditing } from './useComponentEditing';
 import { type Images, useImages } from './useImages';
+import { type PageImport, usePageImport } from './usePageImport';
 import { useTemplateEditing } from './useTemplateEditing';
 
 import type { SelectionTarget } from '../core/layerSelection';
@@ -42,6 +43,7 @@ export interface EditorSession {
     frameDrop: ComputedRef<ReturnType<typeof frameDropAt>>;
     openTab(name: string): void;
     toggleAppearance(): void;
+    pageImport: PageImport;
 }
 
 export function useEditor(
@@ -68,9 +70,24 @@ export function useEditor(
     const treeHover = ref<SelectionTarget>();
     const tokenFilter = ref('');
 
-    if (browseProject) {
-        void nextTick(() => openTab('Components'));
+    // The first canvas of a design that nobody used yet.
+    function isUnused(): boolean {
+        return canvas.canvases.value.items.length === 1 && ! canvas.page.value.nodes.length;
     }
+
+    // Somebody just connected this project, and the design is still empty.
+    function isNew(): boolean {
+        return browseProject && isUnused();
+    }
+
+    const pageImport = usePageImport(isNew, () =>
+        isUnused() ? 0 : canvas.canvases.value.items.length,
+    );
+    void nextTick(() => {
+        if (isNew()) {
+            openTab('Components');
+        }
+    });
 
     const projectFiles = useProjectFiles(
         canvas,
@@ -278,5 +295,6 @@ export function useEditor(
         frameDrop,
         openTab,
         toggleAppearance,
+        pageImport,
     };
 }

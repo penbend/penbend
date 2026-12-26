@@ -7,8 +7,10 @@ import test from 'node:test';
 import { add, empty } from '../../src/core/model.ts';
 import { viteProject } from '../../src/frameworks/shared/vite.ts';
 import { render } from '../../src/mcp/render.ts';
+import { connections } from '../../src/server/connections.ts';
 import { launch } from '../../src/server/server.ts';
 import { boxOf, openBrowser } from '../support/browser.ts';
+import { fakeFolderWindow } from '../support/folderWindow.ts';
 
 import type { DesignDoc } from '../../src/core/document.ts';
 import type { Locator } from 'playwright-core';
@@ -111,7 +113,7 @@ test('local MCP renders only the selected canvas and reads its geometry', async 
 
 test('inspector drags preview size limits, grid gaps and numeric component props', async (t) => {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-fields-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const config = join(dir, '.project.json');
     const { root, id, name, css } = await viteProject('examples/vue/atlas');
     await fs.writeFile(config, JSON.stringify({ root, css, write: false }));
@@ -173,7 +175,7 @@ test('inspector drags preview size limits, grid gaps and numeric component props
     assert.deepEqual(await gaps(), [column, row]);
 
     await page.locator('aside.left').getByText('Components', { exact: true }).click();
-    await field('Find a component or page').fill('SessionCard');
+    await page.getByRole('searchbox', { name: 'Find a component' }).fill('SessionCard');
     await button('Add SessionCard to canvas').click();
     const card = page.frameLocator('.world iframe[title$="SessionCard.vue"]');
     await card.getByText('45 min').waitFor();
@@ -186,7 +188,7 @@ test('inspector drags preview size limits, grid gaps and numeric component props
 
 test('the rail shows how to connect an agent to the open design', async (t) => {
     const dir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'penbend-agent-')));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const server = await launch({ dir, dist: 'dist', port: 0, projects: [] });
     t.after(() => server.close());
     const browser = await openBrowser(t);
@@ -228,4 +230,56 @@ test('the rail shows how to connect an agent to the open design', async (t) => {
     await panel.waitFor();
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'hidden' });
+});
+
+test('Connect folder opens the folder window of the system', async (t) => {
+    const dir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'penbend-pick-')));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
+    const shop = join(dir, 'shop');
+    await fs.mkdir(join(dir, 'designs'));
+    await fs.cp('examples/vue/atlas', shop, { recursive: true });
+    const systemPath = process.env.PATH;
+    t.after(() => {
+        process.env.PATH = systemPath;
+    });
+    const folders = await connections(join(dir, 'designs'), [], dir, dir);
+    t.after(() => folders.cleanup());
+    const server = await launch({
+        dir: join(dir, 'designs'),
+        dist: 'dist',
+        port: 0,
+        projects: folders.projects,
+        folders,
+    });
+    t.after(() => server.close());
+    const browser = await openBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(5000);
+    await page.goto(server.url);
+    await page.getByRole('button', { name: 'Connect folder', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const field = dialog.getByRole('textbox', { name: 'Vue or React project' });
+    const browse = dialog.getByRole('button', { name: 'Browse' });
+    await field.fill(join(dir, 'missing'));
+    await dialog.getByRole('button', { name: 'Trust and connect' }).click();
+    await dialog.getByText('This folder does not exist.').waitFor();
+
+    // A closed window keeps what a person typed.
+    process.env.PATH = await fakeFolderWindow(dir);
+    await browse.click();
+    await dialog.locator('[aria-busy]').waitFor({ state: 'detached' });
+    assert.equal(await field.inputValue(), join(dir, 'missing'));
+
+    process.env.PATH = await fakeFolderWindow(dir, shop);
+    await browse.click();
+    await page.waitForFunction(
+        (path) => [...document.querySelectorAll('input')].some((input) => input.value === path),
+        shop,
+    );
+    assert.equal(await dialog.getByText('This folder does not exist.').count(), 0);
+    process.env.PATH = systemPath;
+    await dialog.getByRole('button', { name: 'Trust and connect' }).click();
+
+    // The first design opens at once with the pages of the app.
+    await page.getByRole('button', { name: 'Add Board to canvas', exact: true }).waitFor();
 });

@@ -16,7 +16,7 @@ test('reviewed writes rebuild an isolated project and keep other props and varia
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
-    const path = 'src/pages/Board.vue';
+    const path = 'src/components/Board.vue';
     const file = join(root, path);
     const original = await readFile('tests/fixtures/Board.vue', 'utf8');
     await writeFile(file, original);

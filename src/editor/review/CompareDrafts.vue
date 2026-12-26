@@ -2,10 +2,11 @@
 import { ArrowRight, Columns2, Monitor, Plus, Smartphone, Tablet, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
+import { themeKey } from '../../core/model';
 import { errorMessage } from '../../core/utilities';
 import { DialogSurface, InputControl, SelectControl, ToolButton } from '../controls';
 import { alternatives, resolveDraft } from './explore';
-import ImpactFrame from './ImpactFrame.vue';
+import PreviewFrame from './PreviewFrame.vue';
 
 import type { Layer, Page } from '../../core/model';
 
@@ -29,7 +30,7 @@ const sizes = [
 ];
 const width = ref(props.layer.w);
 const colors = computed(() =>
-    props.layer.source?.vite ? props.page.viteTokens?.[props.layer.source.vite] : undefined,
+    props.layer.source?.vite ? props.page.viteTokens?.[themeKey(props.layer.source)] : undefined,
 );
 const panels = computed(() =>
     selected.value.map((id) => {
@@ -54,7 +55,7 @@ function create(): void {
 <template>
   <DialogSurface
     modal
-    class="impact"
+    class="comparison"
     :aria-label="$t('compareDrafts')"
     @cancel.prevent="$emit('close')"
   >
@@ -129,14 +130,13 @@ function create(): void {
             >
               {{ side.error }}
             </p>
-            <ImpactFrame
+            <PreviewFrame
               v-if="! (side.error) && (side.display)"
               :key="side.id + '-' + width"
               :label="side.layer?.name ?? 'Loaded source'"
               :width="width"
               :colors="side.id ? colors : undefined"
               v-bind="side.display"
-              standalone
             />
           </div>
         </div>

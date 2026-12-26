@@ -27,6 +27,9 @@ export type CanvasAction =
     | { type: 'open'; id: string }
     | { type: 'rename'; id: string; name: string };
 
+// A design with more canvases cannot be saved.
+export const mostCanvases = 200;
+
 export const indexKey = browserKey('canvases.v1');
 const originalKey = browserKey('playground.v1');
 
@@ -117,6 +120,45 @@ export function saveCanvas(
     store.setItem(key, raw);
 
     return raw;
+}
+
+// Give each page its own canvas and open the first one. A design starts with one canvas, which has
+// to stay. When nobody used it, the first page goes there.
+export function addCanvases(store: Store, pages: { name: string; page: Page }[]): void {
+    const { items, active } = readIndex(store);
+    const { history: first, raw } = readCanvas(store, active);
+    const isUnused = items.length === 1 && ! first.current.nodes.length;
+    const taken = new Set(isUnused ? [] : items.map(({ name }) => name.toLowerCase()));
+    let opened: string | undefined;
+
+    for (const [index, { name, page }] of pages.entries()) {
+        const label = freeName(name, taken);
+        taken.add(label.toLowerCase());
+        const isFirst = isUnused && index === 0;
+        const { active: id } = changeIndex(
+            store,
+            isFirst ? { type: 'rename', id: active, name: label } : { type: 'new', name: label },
+        );
+        saveCanvas(store, id, { ...history(), current: page }, isFirst ? raw : null);
+        opened ??= id;
+    }
+
+    if (opened) {
+        changeIndex(store, { type: 'open', id: opened });
+    }
+}
+
+// The end of a long name tells the most.
+function freeName(name: string, taken: Set<string>): string {
+    for (let count = 1; ; count++) {
+        const end = count > 1 ? ' ' + count : '';
+        const space = 60 - end.length;
+        const label = (name.length > space ? '…' + name.slice(1 - space) : name) + end;
+
+        if (! taken.has(label.toLowerCase())) {
+            return label;
+        }
+    }
 }
 
 // The original canvas keeps its existing key. Opening another canvas changes

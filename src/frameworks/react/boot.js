@@ -4,7 +4,73 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
     window.startCanvas(({ canvasRef, fail, committed, projected, projectedLayers }) => {
         const { createElement: h, cloneElement } = React
         const container = document.getElementById('preview')
-        const root = createRoot(container, { onUncaughtError: fail })
+        const missing = window.$canvasMissing
+        let attempts = 0
+        // After an error, the project's own code does nothing with a value that is missing.
+        // A component that still fails only shows its contents.
+        const types = new Map()
+        const failed = new Set()
+        const Contents = ({ children }) => (typeof children === 'function' ? null : children)
+        window.$canvasType = (type, name) => {
+            if (failed.has(type)) return Contents
+            const { displayName, name: own } = type?.render ?? type?.type ?? type ?? {}
+            for (const key of [type?.displayName, displayName, own]) if (key) types.set(key, { type, name })
+            return type
+        }
+        // React only gives the names of the components around an error. The first one that the
+        // project's own code uses is the one to leave out.
+        function leaveOut(stack) {
+            for (const [, key] of stack.matchAll(/^\s*(?:at )?([\w$.]+)/gm)) {
+                const { type, name } = types.get(key) ?? {}
+                if (type === Component) return false
+                if (!type) continue
+                failed.add(type)
+                missing.names.add(name || key)
+                return true
+            }
+            return false
+        }
+        let isPlanned = false
+        function recover(error, stack = '') {
+            const isNamed = missing.declare(error)
+            if (isPlanned) return true
+            if (window.$canvasUnanswered?.(error) || attempts > 40) return false
+            if (missing.isAllowed() && !isNamed && !leaveOut(stack)) return false
+            missing.allow(error)
+            isPlanned = true
+            attempts++
+            setTimeout(() => {
+                isPlanned = false
+                root.render(h(Preview, { key: attempts, draft: current }))
+            })
+            return true
+        }
+        const root = createRoot(container, { onUncaughtError: (error) => recover(error) || fail(error) })
+        // React 18 gives an error to the window.
+        window.$canvasRecover = recover
+        // Only a class can catch an error, and get the names of the components around it.
+        class Boundary extends React.Component {
+            state = { isBroken: false }
+            static getDerivedStateFromError() {
+                return { isBroken: true }
+            }
+            componentDidCatch(error, { componentStack }) {
+                if (!recover(error, componentStack ?? '')) fail(error)
+            }
+            render() {
+                return this.state.isBroken ? null : this.props.children
+            }
+        }
+        const empty = { array: [], string: '', number: 0, boolean: false }
+        // A property that the component cannot do without gets a value of its own type.
+        function complete(props) {
+            for (const [key, kind] of missing.isAllowed() ? (window.$canvasNeeded ?? []) : []) {
+                if (props[key] !== undefined) continue
+                missing.names.add(key)
+                props[key] = empty[kind] ?? {}
+            }
+            return props
+        }
         const context = { path }
         const Site = React.createContext(null)
         const Draft = React.createContext(null)
@@ -148,7 +214,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
             })
         }
         function render(draft) {
-            const props = { ...draft.values }
+            const props = complete({ ...draft.values })
             const text = draft.slots?.default
             const layers = (draft.slotLayers ?? []).filter((item) => item.name === 'default')
             if (layers.length) {
@@ -167,7 +233,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
                 (child, [{ Provider }, value]) => h(Provider, { value }, child),
                 context.wrap ? context.wrap(view) : view(),
             )
-            return h(Draft.Provider, { value: draft }, content)
+            return h(Boundary, null, h(Draft.Provider, { value: draft }, content))
         }
         // React has no public way to read the contexts of a running application. Without this
         // private one, a component only misses the values around it. Without the component on
@@ -262,7 +328,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
             },
             update(data) {
                 current = data
-                const mount = () => root.render(h(Preview, { draft: current }))
+                const mount = () => root.render(h(Preview, { key: attempts, draft: current }))
                 if (!setup && !start) return mount()
                 configured ??= Promise.resolve().then(() =>
                     setup ? setup(React, context) : runApplication(mount),

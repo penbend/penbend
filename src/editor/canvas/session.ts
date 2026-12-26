@@ -13,7 +13,6 @@ export type CanvasModal =
     | 'review'
     | 'colors'
     | 'remote'
-    | 'impact'
     | 'compare'
     | 'create'
     | 'changes'

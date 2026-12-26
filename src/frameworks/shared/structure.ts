@@ -102,17 +102,6 @@ export function duplicateEdits(
     return result;
 }
 
-export function expandedHeight(
-    height: number,
-    rows: { y: number; h: number }[],
-): number | undefined {
-    const bottom = rows.reduce((max, row) => Math.max(max, row.y + row.h), 0);
-
-    if (bottom > height + 1 && bottom <= 9999) {
-        return Math.ceil(bottom);
-    }
-}
-
 // Two identical template nodes can still have different overrides on the canvas.
 // When dropping a no-op source change, translate those overrides back by position.
 export function resolveDraft(

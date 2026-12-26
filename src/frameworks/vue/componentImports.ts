@@ -7,6 +7,7 @@ import { vuePictures } from '../shared/pictures.ts';
 import { instrumentEntry } from './instrument.ts';
 import { declaredProps } from './props.ts';
 
+import type { Origin } from '../shared/componentGraph.ts';
 import type { ComponentImports } from '../shared/componentImports.ts';
 import type { Step } from '../shared/structure.ts';
 
@@ -21,6 +22,7 @@ export async function planImports(
     resolve: (specifier: string) => Promise<string | undefined>,
     readComponent?: (file: string) => Promise<string> | string,
     addresses: ReadonlyMap<string, string> = new Map(),
+    listed: ReadonlyMap<string, Origin> = new Map(),
 ): Promise<ComponentImports | undefined> {
     const paths = new Set(
         steps.flatMap((step) =>
@@ -55,7 +57,7 @@ export async function planImports(
         declarations.set(name, { props, required });
     }
 
-    const existing = new Map<string, string>();
+    const existing = new Map(Array.from(listed, ([name, { file }]) => [file, name]));
 
     for (const [name, specifier] of instrumentEntry(source).imports) {
         if (! /^[A-Z][A-Za-z0-9_]*$/.test(name)) {

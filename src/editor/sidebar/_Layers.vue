@@ -11,6 +11,7 @@ import {
     Group,
     Image,
     Layers,
+    LoaderCircle,
     LockKeyhole,
     LockKeyholeOpen,
     type LucideIcon,
@@ -47,6 +48,8 @@ const props = defineProps<{
     selected: string;
     childId: string;
     pointed?: SelectionTarget;
+    // The selected component opens.
+    opening?: boolean;
 }>();
 const emit = defineEmits<{
     pick: [id: string, child: string];
@@ -810,8 +813,8 @@ defineExpose({
           @dblclick="doubleClick(r)"
         >
           <component
-            :is="r.icon"
-            :class="{ pink: r.opensDefinition }"
+            :is="opening && active === r.key ? LoaderCircle : r.icon"
+            :class="{ pink: r.opensDefinition, 'animate-spin': opening && active === r.key }"
           />
           <span class="truncate">{{ r.name }}</span>
           <span

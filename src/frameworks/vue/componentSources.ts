@@ -15,7 +15,7 @@ import type { TemplateChildNode } from '@vue/compiler-dom';
 
 type Resolver = (specifier: string, importer: string) => Promise<string | undefined>;
 
-function exportedBinding(body: Statement[], name: string): Binding | undefined {
+export function exportedBinding(body: Statement[], name: string): Binding | undefined {
     const imports = bindings(body);
 
     for (const statement of body) {

@@ -41,7 +41,7 @@ async function workspace(
         filter: (path) => ! ['node_modules', 'dist'].includes(basename(path)),
     });
     await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
-    const sourcePath = 'src/pages/Message.' + ext;
+    const sourcePath = 'src/components/Message.' + ext;
     const source = join(root, sourcePath);
     const imports = 'import type { Settings as Props } from \'../props\';';
     const text = react
@@ -151,10 +151,8 @@ async function workspace(
         const markup =
             '<main><h1>Heading</h1><Info><i>First</i></Info><Info><b>Second</b></Info></main>';
         base = react
-            ? 'import Info from \'../components/Info\';export default function Message(){return ' +
-              markup +
-              '}'
-            : '<script setup>import Info from \'../components/Info.vue\';</script><template>' +
+            ? 'import Info from \'./Info\';export default function Message(){return ' + markup + '}'
+            : '<script setup>import Info from \'./Info.vue\';</script><template>' +
               markup +
               '</template>';
     }
@@ -172,10 +170,8 @@ async function workspace(
         );
         const markup = '<main><i>short</i><Info /><Info /></main>';
         base = react
-            ? 'import Info from \'../components/Info\';export default function Message(){return ' +
-              markup +
-              '}'
-            : '<script setup>import Info from \'../components/Info.vue\';</script><template>' +
+            ? 'import Info from \'./Info\';export default function Message(){return ' + markup + '}'
+            : '<script setup>import Info from \'./Info.vue\';</script><template>' +
               markup +
               '</template>';
     }
@@ -226,10 +222,8 @@ async function workspace(
 
         const page = '<main><Info /><Info /></main>';
         base = react
-            ? 'import Info from \'../components/Info\';export default function Message(){return ' +
-              page +
-              '}'
-            : '<script setup>import Info from \'../components/Info.vue\';</script><template>' +
+            ? 'import Info from \'./Info\';export default function Message(){return ' + page + '}'
+            : '<script setup>import Info from \'./Info.vue\';</script><template>' +
               page +
               '</template>';
     }
@@ -244,10 +238,10 @@ async function workspace(
                 : '<script setup>defineProps({title:String})</script><template><article><b>{{ title }}</b><i>Open</i></article></template>',
         );
         base = react
-            ? 'import Info from \'../components/Info\';' +
+            ? 'import Info from \'./Info\';' +
               cards +
               'export default function Message(){return <main><h1>short</h1>{cards.filter(Boolean).map(({ id, ...card }, index) => <Info key={id} {...card} />)}</main>}'
-            : '<script setup>import Info from \'../components/Info.vue\';' +
+            : '<script setup>import Info from \'./Info.vue\';' +
               cards +
               '</script><template><main><h1>short</h1><Info v-for="({ id, ...card }, index) in cards.filter(Boolean)" :key="id" v-bind="card" /></main></template>';
     }
@@ -289,7 +283,7 @@ async function workspace(
             </template>`,
         );
         base = `<script setup lang="ts">
-            import Info from '../components/Info.vue';
+            import Info from './Info.vue';
             const props = withDefaults(
                 defineProps<{ label?: string; modelValue?: string; size?: string }>(),
                 { label: 'short', modelValue: 'Penbend' },
@@ -313,11 +307,11 @@ async function workspace(
         );
         await fs.writeFile(
             join(root, 'src/components/Bare.vue'),
-            '<script setup>import { Wrap } from \'../controls\';</script><template><Wrap>Only a text</Wrap></template>',
+            '<script setup>const tag = \'p\';</script><template><component :is="tag">Only a text</component></template>',
         );
         base = `<script setup>
-            import Bare from '../components/Bare.vue';
-            import Info from '../components/Info.vue';
+            import Bare from './Bare.vue';
+            import Info from './Info.vue';
             const wide = true;
         </script>
         <template><main><h1>short</h1><Info /><Bare /><component :is="wide ? 'span' : 'a'">Wide</component></main></template>`;
@@ -325,8 +319,8 @@ async function workspace(
 
     if (review === 'usage') {
         base = react
-            ? 'import Info from \'../components/Info\';export default function Message(){return <Info options={{ title: \'First\' }} links={[{label:\'Studio\'}]} />}'
-            : '<script setup>import Info from \'../components/Info.vue\';</script><template><Info :options="{ title: \'First\' }" :links="[{label:\'Studio\'}]" /></template>';
+            ? 'import Info from \'./Info\';export default function Message(){return <Info options={{ title: \'First\' }} links={[{label:\'Studio\'}]} />}'
+            : '<script setup>import Info from \'./Info.vue\';</script><template><Info :options="{ title: \'First\' }" :links="[{label:\'Studio\'}]" /></template>';
     }
 
     if (review === 'border') {
@@ -376,7 +370,7 @@ async function workspace(
         `,
         );
         base = `<script setup>
-            import Info from '../components/Info.vue'
+            import Info from './Info.vue'
             import { Glyph, Query } from '../controls'
         </script>
         <template><main><Glyph /><Query /><Info /></main></template>`;
@@ -384,13 +378,13 @@ async function workspace(
 
     if (review === 'bound') {
         base = react
-            ? `import Info from '../components/Info';
+            ? `import Info from './Info';
                export default function Message() {
                    const options = { title: 'Dashboard' };
                    return <Info options={options} links={[{label:'Studio'}]} />;
                }`
             : `<script setup>
-                   import Info from '../components/Info.vue';
+                   import Info from './Info.vue';
                    const options = { title: 'Dashboard' };
                </script>
                <template><Info :options="options" :links="[{label:'Studio'}]" /></template>`;
@@ -414,11 +408,11 @@ async function workspace(
             'export { default as Badge } from \'./Badge.vue\'; export { default as Info } from \'./Info.vue\';',
         );
         await fs.writeFile(
-            join(root, 'src/pages/Other.vue'),
+            join(root, 'src/components/Other.vue'),
             '<script setup>import { Badge } from \'../components\';</script><template><Badge name="short" /></template>',
         );
         const other = add(canvas, 'vue', 0, 400);
-        other.source = { vite: id, path: 'Demo/src/pages/Other.vue', values: {} };
+        other.source = { vite: id, path: 'Demo/src/components/Other.vue', values: {} };
         const child = (await command({ action: 'preview', id, path: childPath }, config)) as Pick<
             CompiledPreview,
             'entry' | 'version'
@@ -493,7 +487,7 @@ async function workspace(
 
         await browser.close();
         await host.close();
-        await fs.rm(dir, { recursive: true, force: true });
+        await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
     });
     await page.goto(host.url + '#file=Demo.penbend');
     await frame(0).getByText(/short/).first().waitFor();
@@ -698,9 +692,11 @@ test('a double-click on the canvas opens each component down to its layers', asy
 
     await page.locator('.layer-tree .tree-line').filter({ hasText: 'Info' }).dblclick();
     await path.getByText('Info').waitFor();
+    await page.locator('.world .site[data-site-name="Frame"]').waitFor();
     await open();
     await path.getByText('Frame').waitFor();
     await page.locator('.layer-tree .tree-line').filter({ hasText: 'label' }).waitFor();
+    await page.locator('.world .site[data-site-name="label"]').waitFor();
     assert.equal(await page.getByText('This text comes from').count(), 0);
 
     // There is nothing left to open, so now the editor says where to change the text.
@@ -1626,8 +1622,12 @@ for (const framework of ['Vue', 'React']) {
         // The page arrives before its component, the slowest order.
         const builds: string[] = [];
         await page.route('**/vite-preview', async (route) => {
-            const { path, shared } = route.request().postDataJSON();
-            builds.push(shared ? 'edited' : 'saved');
+            const { path, shared, outline } = route.request().postDataJSON();
+
+            // The layers of the component need no build.
+            if (! outline) {
+                builds.push(shared ? 'edited' : 'saved');
+            }
 
             if (! shared && path.includes('Info')) {
                 await new Promise((done) => setTimeout(done, 600));
@@ -1646,7 +1646,7 @@ for (const framework of ['Vue', 'React']) {
         await page.reload();
         await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
         assert.ok(await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).isVisible());
-        assert.deepEqual(builds, ['saved', 'saved', 'edited']);
+        assert.deepEqual(builds, ['saved', 'edited']);
         assert.equal(await page.evaluate(() => window.pages.size), 1);
     });
 

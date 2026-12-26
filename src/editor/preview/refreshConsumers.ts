@@ -13,8 +13,12 @@ export async function refreshConsumers(
             continue;
         }
 
+        // Another application can show the same file with its own styles.
+        const same = item.source.path === updated.source.path;
+
         if (
             ! all &&
+            ! same &&
             ! item.dependencies?.includes(path) &&
             ! item.entry?.sites.some((site) => site.componentPath === path)
         ) {
@@ -22,13 +26,13 @@ export async function refreshConsumers(
         }
 
         try {
-            const next = await renderVite(item.source, item.isPage);
+            const next = await renderVite(item.source);
 
             if (previews.get(key) !== item) {
                 continue;
             }
 
-            if (next.version !== item.version) {
+            if (! same && next.version !== item.version) {
                 throw new Error();
             }
 

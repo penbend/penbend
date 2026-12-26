@@ -20,9 +20,9 @@ import {
 import { alignments, decorations, validFont } from '../../core/typography.ts';
 import { isReact } from '../adapter.ts';
 import { exportReact } from '../react/export.ts';
-import { reactInputs, reactNote, reactPage } from '../react/generate.ts';
+import { reactInputs, reactNote } from '../react/generate.ts';
 import { exportVue } from '../vue/export.ts';
-import { vueInputs, vueNote, vuePage } from '../vue/generateVue.ts';
+import { vueInputs, vueNote } from '../vue/generateVue.ts';
 import { loadConfig } from './config.ts';
 import { destination } from './destination.ts';
 import { reactPictures, vuePictures } from './pictures.ts';
@@ -63,7 +63,7 @@ export async function componentInputs(
 function checkInputs(
     inputs: ComponentInputs,
     values: Record<string, PropValue> = {},
-    slots: Creation['slots'] = {},
+    slots: Record<string, string> = {},
 ): void {
     for (const name of inputs.required) {
         if (! Object.hasOwn(values, name)) {
@@ -402,7 +402,7 @@ export async function frameFiles(
     const paths = new Set<string>();
 
     for (const { path, frame } of drawnComponents(structure)) {
-        const file = await destination(project, path, false);
+        const file = await destination(project, path);
         const code = await frameCode(project, path, frame);
 
         if (files.get(file) === code) {
@@ -419,7 +419,7 @@ export async function frameFiles(
 
     for (const step of structure?.steps ?? []) {
         if (step.kind === 'extract') {
-            const file = await destination(project, step.path, false);
+            const file = await destination(project, step.path);
 
             if (paths.has(creationKey(step.path))) {
                 throw new Error('Choose a unique component name.');
@@ -436,73 +436,25 @@ export async function frameFiles(
 
 export async function generate(
     project: Project,
-    spec: Creation,
-): Promise<{ path: string; code: string; isPage: boolean }[]> {
-    if (! spec.component && ! spec.page) {
-        throw new Error('Choose a page or component.');
+    { component, title, description, accent, frame }: Creation,
+): Promise<{ path: string; code: string }> {
+    if (! component) {
+        throw new Error('Choose a component.');
     }
 
-    for (const value of [spec.heading, spec.title, spec.accent]) {
-        valid(value);
-    }
+    valid(title);
+    valid(accent);
+    valid(description, 2000);
 
-    valid(spec.description, 2000);
-
-    if (! hex.test(spec.accent)) {
+    if (! hex.test(accent)) {
         throw new Error('Invalid accent.');
     }
 
-    const react = isReact(spec.page ?? spec.component!);
-
-    if (
-        [spec.component, spec.include, spec.insert?.path].some(
-            (path) => path && isReact(path) !== react,
-        )
-    ) {
-        throw new Error('Choose files from the same framework.');
+    if (frame) {
+        return { path: component, code: await frameCode(project, component, frame) };
     }
 
-    let exportName: string | undefined;
+    const note = { component, title, description, accent };
 
-    if (spec.include) {
-        if (! spec.page) {
-            throw new Error('Choose a page to use an existing component.');
-        }
-
-        const inputs = await componentInputs(project, spec.include);
-        checkInputs(inputs, spec.values, spec.slots);
-        exportName = inputs.exportName;
-    } else if (spec.values || spec.slots) {
-        throw new Error('Select an existing component first.');
-    }
-
-    if (spec.frame && ! spec.component) {
-        throw new Error('Choose a component for the frame.');
-    }
-
-    const files: { path: string; code: string; isPage: boolean }[] = [];
-
-    if (spec.component) {
-        let code;
-
-        if (spec.frame) {
-            code = await frameCode(project, spec.component, spec.frame);
-        } else if (react) {
-            code = reactNote(spec);
-        } else {
-            code = vueNote(spec);
-        }
-
-        files.push({ path: spec.component, code, isPage: false });
-    }
-
-    if (spec.page) {
-        files.push({
-            path: spec.page,
-            code: react ? reactPage(spec, exportName) : vuePage(spec),
-            isPage: true,
-        });
-    }
-
-    return files;
+    return { path: component, code: isReact(component) ? reactNote(note) : vueNote(note) };
 }

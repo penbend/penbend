@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { Diamond, Layers, Link2, MoveVertical, Unlink } from '@lucide/vue';
+import { Diamond, Layers, Link2, Unlink } from '@lucide/vue';
 import { computed, ref, useTemplateRef } from 'vue';
 
 import { bindMetric, type MetricKey } from '../../core/metrics';
-import { type Layer, node } from '../../core/model';
+import { type Layer, node, themeKey } from '../../core/model';
 import { createdComponents } from '../../frameworks/shared/structure';
 import { setGeometry } from '../canvas/useSelection';
 import { editable } from '../componentFocus';
@@ -32,7 +32,6 @@ const { editor } = defineProps<{ editor: EditorSession }>();
 const {
     canvas,
     templateEditing,
-    projectFiles,
     images,
     viewport,
     projectReview,
@@ -69,17 +68,7 @@ const {
     addCentered,
 } = canvas;
 const { site, options: destinations, busy, failure, run } = templateEditing;
-const {
-    child,
-    contentHeight,
-    peers,
-    manualScope,
-    activeScope,
-    fitHeight,
-    fork,
-    switchView,
-    structureChanged,
-} = viewport;
+const { child, peers, manualScope, activeScope, fork, switchView, structureChanged } = viewport;
 const {
     changeDrafts,
     remoteDrafts,
@@ -157,7 +146,7 @@ const childEditor = useTemplateRef('childEditor');
 const properties = useTemplateRef('properties');
 const rootSwap = ref<InstanceType<typeof SwapPicker>>();
 const nestedSwap = ref<InstanceType<typeof SwapPicker>>();
-const componentActions = useComponentActions(canvas, componentEditing, projectFiles, {
+const componentActions = useComponentActions(canvas, componentEditing, {
     child,
     busy,
     swap: () => (child.value ? nestedSwap.value : rootSwap.value),
@@ -204,7 +193,7 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
       v-if="
         !multiple && layer?.source && !layer.parent && !child &&
           !focus &&
-          previewFor(layer.source)?.isPage === false &&
+          previewFor(layer.source) &&
           !layer.source.structure &&
           !Object.keys(layer.source.nested ?? {}).length
       "
@@ -252,30 +241,12 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
       </p>
     </section>
     <section
-      v-if="!multiple && contentHeight"
-      class="overflow-notice"
-    >
-      <div class="row justify-between">
-        <span>{{ $t('contentBelowFrame') }}</span>
-        <ToolButton
-          :disabled="busy"
-          :tooltip="$t('expandThePreviewToFitItsContent')"
-          @click="fitHeight"
-        >
-          <MoveVertical /> {{ $t('fitHeight') }}
-        </ToolButton>
-      </div>
-      <p class="muted">
-        {{ $t('previewHeight') }} {{ layer?.h }} {{ $t('arrowRight') }} {{ contentHeight }} {{ $t('px') }}
-      </p>
-    </section>
-    <section
       v-if="
         !multiple &&
           layer?.kind === 'frame' &&
           !layer.group &&
           !layer.parent &&
-          layers.some((item) => !item.parent && item.source?.vite && previewFor(item.source)?.isPage)
+          layers.some((item) => !item.parent && item.source?.vite && previewFor(item.source))
       "
     >
       <span
@@ -308,7 +279,7 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
         :layer="layer"
         :source="layer.source"
         :colors="
-          layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined
+          layer.source.vite ? page.viteTokens?.[themeKey(layer.source)] : undefined
         "
         @swap="structureChanged"
       />
@@ -342,7 +313,7 @@ const componentActions = useComponentActions(canvas, componentEditing, projectFi
         :child="child"
         :shared="!!focus?.saved"
         :replaceable="images.available && !!site?.element?.image && !busy"
-        :overrides="layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined"
+        :overrides="layer.source.vite ? page.viteTokens?.[themeKey(layer.source)] : undefined"
         @scope="manualScope = $event"
         @preview="previewStyle($event ? { source: $event } : undefined)"
         @update="patch({ source: $event })"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ellipsis, Layers, Plus, Trash2, X } from '@lucide/vue';
+import { Ellipsis, Files, Layers, Plus, Trash2, X } from '@lucide/vue';
 import { nextTick, onMounted, ref } from 'vue';
 
 import { DialogSurface, InputControl, ToolButton } from '../controls';
@@ -10,9 +10,11 @@ const props = defineProps<{
     index: CanvasIndex;
     current?: CanvasIndex['items'][number];
     canClear?: boolean;
+    hasPages?: boolean;
     disabled: boolean;
     manage: (action: CanvasAction | { type: 'clear' }) => void;
 }>();
+const emit = defineEmits<{ import: [] }>();
 const list = ref<HTMLElement>();
 onMounted(() => {
     const current = list.value?.querySelector<HTMLElement>('[aria-current=page]');
@@ -87,6 +89,16 @@ function submit(): void {
     <h4 class="grow">
       {{ $t('canvases') }}
     </h4>
+    <ToolButton
+      v-if="hasPages"
+      variant="icon"
+      :aria-label="$t('importPages')"
+      :tooltip="$t('importPages')"
+      :disabled="disabled"
+      @click="emit('import')"
+    >
+      <Files />
+    </ToolButton>
     <ToolButton
       variant="icon"
       :aria-label="$t('newCanvas')"

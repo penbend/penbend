@@ -16,7 +16,7 @@ test('older Atlas designs keep previews, definitions and token edits when the ex
         .digest('hex')
         .slice(0, 24);
     const layer = add(page, 'vue', 0, 0);
-    layer.source = { vite: old, path: 'atlas/src/pages/Board.vue', values: {} };
+    layer.source = { vite: old, path: 'atlas/src/components/Board.vue', values: {} };
     const path = 'src/components/SessionCard.vue';
     const saved = { vite: 'atlas', path: 'atlas/' + path, values: {} };
     const focus = {

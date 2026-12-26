@@ -6,6 +6,7 @@ import { type Layer, node } from '../core/model';
 import { errorMessage } from '../core/utilities';
 import { type Asset, fileKey } from './host';
 import { localCatalog } from './preview/vite';
+import { useWebImages } from './preview/webImages';
 
 import type { Site } from '../frameworks/shared/nested';
 import type { Step } from '../frameworks/shared/structure';
@@ -69,6 +70,7 @@ function hasPlace({ open, replaced, frame, target }: TemplateDrag): boolean {
 export function useImages(canvas: Canvas, editing: ReturnType<typeof useTemplateEditing>): Images {
     const { t } = useI18n();
     const store = inject(fileKey, null)?.images;
+    useWebImages(store?.download);
     const { layer, selected, toast } = canvas;
     const { busy, drag, insertion, site } = editing;
 
@@ -122,10 +124,10 @@ export function useImages(canvas: Canvas, editing: ReturnType<typeof useTemplate
         }
 
         try {
-            const { path, url } = item;
+            const { path, url, address } = item;
 
             // A page uses the file of its own project.
-            if (! item.project || item.project === project) {
+            if (! address && (! item.project || item.project === project)) {
                 return { image: path, name: imageTitle(path), ...(await sizeOf(url)) };
             }
 

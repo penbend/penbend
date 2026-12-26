@@ -12,6 +12,7 @@ import {
     type Page,
     photoUrl,
     type Point,
+    themeKey,
 } from '../../core/model.ts';
 import { family, textStyle } from '../../core/typography.ts';
 
@@ -232,7 +233,7 @@ export function styleFor(
         style.overflow = 'hidden';
 
         if (layer.source?.vite) {
-            Object.assign(style, page.viteTokens?.[layer.source.vite]);
+            Object.assign(style, page.viteTokens?.[themeKey(layer.source)]);
         }
     } else if (layer.kind === 'image' && layer.image) {
         style['object-fit'] = 'cover';

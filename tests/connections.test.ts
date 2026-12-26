@@ -14,7 +14,7 @@ import { command } from '../src/server/projectCommand.ts';
 
 test('launch from a checkout, restart read-only and reattach a moved project without breaking design IDs', async (context) => {
     const home = await mkdtemp(join(tmpdir(), 'penbend-home-'));
-    context.after(() => rm(home, { force: true, recursive: true }));
+    context.after(() => rm(home, { force: true, recursive: true, maxRetries: 20, retryDelay: 50 }));
     const directory = join(home, 'shop');
     await mkdir(join(directory, 'src/pages'), { recursive: true });
     await writeFile(

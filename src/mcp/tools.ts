@@ -124,6 +124,10 @@ const path = {
     ...stringRule(512),
     description: 'Exact path from list_project_entries, including the project name.',
 };
+const app = {
+    ...stringRule(100),
+    description: 'Name of an app from list_project_entries, if the project has more of them.',
+};
 const props = {
     values: { ...map, description: 'Map of plain prop names to string, boolean or number values.' },
 };
@@ -369,8 +373,8 @@ update(
 tool(
     'project',
     'list_project_entries',
-    'List indexed Vue and React pages, components and stylesheets from the connected local project.',
-    { kind: choice('page', 'component', 'css'), query: stringRule(100) },
+    'List indexed Vue and React components and stylesheets from the connected local project, and its apps if it has more than one.',
+    { kind: choice('component', 'css'), query: stringRule(100) },
 );
 tool(
     'project',
@@ -395,14 +399,14 @@ tool(
     'projectEdit',
     'set_project_token',
     'Override a unique project stylesheet variable on this canvas only. Use its full --name and a hex color or compatible literal. Omit value to reset.',
-    { canvas, token: stringRule(150), value: stringRule(240) },
+    { canvas, token: stringRule(150), value: stringRule(240), app },
     ['canvas', 'token'],
 );
 tool(
     'projectEdit',
     'insert_component',
-    'Insert a connected Vue or React component or page by indexed path.',
-    { canvas, path, ...position, ...props },
+    'Insert a connected Vue or React component or page by indexed path. A page uses its own app. Name the app for a shared component.',
+    { canvas, path, app, ...position, ...props },
     ['canvas', 'path'],
 );
 edit(

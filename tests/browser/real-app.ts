@@ -79,7 +79,7 @@ async function project(
     files: Record<string, string>,
 ): Promise<string> {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-app-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     await fs.mkdir(join(dir, 'node_modules'));
 
     for (const name of await fs.readdir('node_modules')) {
@@ -126,6 +126,7 @@ async function render(
     dir: string,
     file: string,
     address?: string,
+    host = '127.0.0.1',
 ): Promise<RenderedApp> {
     const { js, css, start } = await buildPreview(await viteProject(dir), file);
     const server = createServer((request, response) => {
@@ -134,11 +135,11 @@ async function render(
         response.end(own ? shell.body : '<body></body>');
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    const browser = await openBrowser(t);
+    const browser = await openBrowser(t, [`--host-resolver-rules=MAP ${host} 127.0.0.1`]);
     t.after(() => server.close());
     const page = await browser.newPage();
     page.setDefaultTimeout(6000);
-    const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    const origin = `http://${host}:` + (server.address() as AddressInfo).port;
     await page.goto(origin);
     await page.evaluate(
         ({ doc, url }) => {
@@ -150,9 +151,8 @@ async function render(
                     frame.contentWindow!.postMessage(doc, '*');
                 }
 
-                if (data.error) {
-                    window.failures.push(data.error);
-                }
+                // A failed part can leave the rest of the preview.
+                window.failures.push(...[data.error, data.failures].flat().filter(Boolean));
 
                 if (data.requests) {
                     window.requests = data.requests;
@@ -260,17 +260,37 @@ test('a Vue component gets the plugins, global components, styles and providers 
     assert.deepEqual((await state()).failures, []);
 });
 
-test('a Vue preview at an address shows the page of that address', async (t) => {
+test('an app works when the editor has no secure address, and the first error is the reason', async (t) => {
+    const dir = await project(t, 'vue', {
+        ...vueApp,
+        'src/Card.vue': `<script setup>const id = 'card-' + window.crypto.randomUUID()</script>
+            <template><p :id="id">Card with an ID</p></template>`,
+        'src/Broken.vue': `<script setup>
+            const words = window.missing.words
+            const say = (key) => words[key]
+        </script><template><p>{{ say('hello') }}</p></template>`,
+    });
+    // A browser gives some functions only to a page on https or on this computer.
+    const card = await render(t, dir, 'src/Card.vue', undefined, 'editor.test');
+    assert.equal(await card.page.evaluate(() => window.isSecureContext), false);
+    const id = await card.preview.getByText('Card with an ID').getAttribute('id');
+    assert.match(id!, /^card-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+
+    // Without its setup, the template fails too. That second error tells nothing.
+    const broken = await render(t, dir, 'src/Broken.vue');
+    await broken.page.waitForTimeout(200);
+    const { failures } = await broken.state();
+    assert.match(failures.at(-1)!, /reading 'words'/);
+    assert.equal(new Set(failures).size, 1);
+});
+
+test('a Vue component that needs its parent finds it in the app, or works without it', async (t) => {
     const dir = await project(t, 'vue', vueApp);
-    const app = await render(t, dir, 'src/App.vue', '/users/7');
-    await app.preview.getByText('Header /users/7').waitFor();
-    await app.preview.getByRole('heading', { name: 'User page' }).waitFor();
-    await app.preview.getByText('| message ok | /users/7').waitFor();
-    // A part finds its parent where the application uses it.
     const tab = await render(t, dir, 'src/Tab.vue', '/users/7');
     await tab.preview.getByRole('button', { name: 'Tab inside Tabs' }).waitFor();
     const alone = await render(t, dir, 'src/Tab.vue', '/');
-    assert.match((await alone.state()).failures[0], /Use Tab inside Tabs/);
+    await alone.preview.getByRole('button', { name: 'Tab' }).waitFor();
+    assert.deepEqual((await alone.state()).failures, []);
 });
 
 const reactApp = {
@@ -515,7 +535,7 @@ test('a preview leaves out the pages that the app does not open', async (t) => {
     assert.ok(next.watched?.some(([path]) => path === 'src/User.vue'));
 });
 
-test('the canvas opens a page of the app, saves its sample data and applies an edit', async (t) => {
+test('the canvas saves sample data for a component of the app, and applies an edit', async (t) => {
     const root = await project(t, 'vue', {
         ...vueApp,
         'src/User.vue': `<script setup>
@@ -523,20 +543,24 @@ test('the canvas opens a page of the app, saves its sample data and applies an e
             const user = ref()
             fetch('/api/user').then((response) => response.json()).then((data) => { user.value = data })
         </script><template><h1>User page</h1><p>City {{ user?.city ?? 'unknown' }}</p></template>`,
-        // This component works alone, and breaks when somebody changes its text.
+        // This component works alone, and shows nothing when somebody changes its text.
         'src/Strict.vue': `<script setup>
             import { onMounted, ref } from 'vue'
             const title = ref()
-            onMounted(() => { if (title.value.textContent !== 'Strict title') throw new Error('Wrong title') })
+            onMounted(() => {
+                if (title.value.textContent === 'Strict title') return
+                title.value.remove()
+                throw new Error('Wrong title')
+            })
         </script><template><h2 ref="title">Strict title</h2></template>`,
     });
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-canvas-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const folders = await connections(dir, [{ dir: root, writable: true }], dir, dir);
     const [{ id, name }] = folders.projects;
     const doc = createDocument();
 
-    for (const [index, file] of ['App', 'Strict'].entries()) {
+    for (const [index, file] of ['User', 'Strict'].entries()) {
         const layer = add(doc.canvases[0].page, 'vue', 0, index * 900);
         layer.name = file;
         layer.source = { vite: id, path: name + '/src/' + file + '.vue', values: {} };
@@ -553,14 +577,9 @@ test('the canvas opens a page of the app, saves its sample data and applies an e
     page.setDefaultTimeout(9000);
     await page.goto(host.url + '#file=App.penbend');
     const app = page.frameLocator('.world [data-layer] iframe').first();
-    await app.getByText('Home page').waitFor();
-    await page.locator('.layer-tree').getByText('App', { exact: true }).first().click();
-    const inspector = page.locator('aside.right');
-    await inspector.getByLabel('Page').fill('http://localhost:5173/users/7');
-    await inspector.getByLabel('Page').press('Enter');
-    await app.getByText('Header /users/7').waitFor();
     await app.getByText('City unknown').waitFor();
-    assert.equal(await inspector.getByLabel('Page').inputValue(), '/users/7');
+    await page.locator('.layer-tree').getByText('User', { exact: true }).first().click();
+    const inspector = page.locator('aside.right');
 
     // A frame loads again when its layer moves to another place in the page.
     await page

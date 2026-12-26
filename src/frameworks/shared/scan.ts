@@ -1,6 +1,10 @@
 import { parse, type TemplateChildNode } from '@vue/compiler-dom';
 import postcss from 'postcss';
 
+import { inProject } from './projectPaths.ts';
+
+export { inProject };
+
 export interface Token {
     name: string;
     value: string;
@@ -11,22 +15,11 @@ export interface Token {
 export interface Entry {
     name: string;
     path: string;
-    type: 'page' | 'component' | 'css';
+    type: 'component' | 'page' | 'css';
     exportName?: string;
     uses: string[];
     tokens: Token[];
 }
-
-const ignored = new Set([
-    'node_modules',
-    'vendor',
-    'dist',
-    'storage',
-    'build',
-    'coverage',
-    'target',
-    'out',
-]);
 
 export function canIndex(path: string): boolean {
     return /\.(vue|css)$/i.test(path) && canPreview(path);
@@ -56,13 +49,6 @@ export async function inspectFile(path: string, text: string): Promise<Entry | u
     return item;
 }
 
-export function inProject(path: string): boolean {
-    return path
-        .toLowerCase()
-        .split(/[\\/]/)
-        .every((part) => part && ! part.startsWith('.') && ! ignored.has(part));
-}
-
 export function canPreview(path: string): boolean {
     return /\.(vue|css|js|ts|jsx|tsx)$/i.test(path) && inProject(path);
 }
@@ -72,10 +58,12 @@ export function holdsText(path: string): boolean {
     return /\.([jt]sx?|json)$/i.test(path) && inProject(path);
 }
 
-function pagePath(path: string): boolean {
+// A page is a component too, but it is not a part to use in another place.
+export function isPage(path: string): boolean {
     const sections = path.toLowerCase().split('/');
 
     if (
+        ! /\.(vue|tsx|jsx)$/.test(sections.at(-1)!) ||
         sections.some((section) =>
             ['components', 'partials', 'stories', 'layouts'].includes(section),
         )
@@ -95,15 +83,8 @@ export function catalogFile(path: string, source: string): Entry {
     const tokens: Token[] = [];
     const name = path.split('/').at(-1)!;
     const uses = new Set<string>();
-    let type: Entry['type'];
-
-    if (/\.css$/i.test(name)) {
-        type = 'css';
-    } else if (pagePath(path)) {
-        type = 'page';
-    } else {
-        type = 'component';
-    }
+    const content = isPage(path) ? 'page' : 'component';
+    const type = /\.css$/i.test(name) ? 'css' : content;
 
     function css(text: string, offset: number): void {
         postcss.parse(text).walkDecls(/^--/, (declaration) => {

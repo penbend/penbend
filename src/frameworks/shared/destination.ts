@@ -8,7 +8,6 @@ import { type Project, SourceConflict } from './vite.ts';
 export async function destination(
     project: Project,
     path: string,
-    page: boolean,
     existing = false,
 ): Promise<string> {
     if (
@@ -24,13 +23,8 @@ export async function destination(
 
     const parts = dirname(path).toLowerCase().split('/');
 
-    if (
-        page
-            ? ! parts.some((part) => ['pages', 'views'].includes(part)) ||
-              parts.some((part) => ['components', 'partials', 'stories', 'layouts'].includes(part))
-            : ! parts.includes('components')
-    ) {
-        throw new Error(page ? 'Select a Pages or Views folder.' : 'Select a Components folder.');
+    if (! parts.includes('components')) {
+        throw new Error('Select a Components folder.');
     }
 
     const file = join(project.root, path);

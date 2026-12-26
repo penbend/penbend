@@ -45,6 +45,15 @@ export interface Site {
         childCount?: number;
         duplicateBlocked?: boolean;
     };
+    // The positions for a new layer: next to this one, or at the end of its contents. The parent
+    // and the index give the neighbors on the page.
+    place?: {
+        parent: number;
+        index: number;
+        before?: boolean;
+        after?: boolean;
+        close?: number;
+    };
     element?: {
         forwarded?: 'leaf' | 'container';
         // Where a component without a file in the project comes from.

@@ -1,8 +1,9 @@
 import { textName } from '../../core/directText';
+import { themeKey } from '../../core/model';
 import { projectTheme, type Theme } from '../../core/theme';
 import { type NestedValues, patchEntry, targets } from '../../frameworks/shared/nested';
 import { newFonts } from '../fonts/project';
-import { keyFor, previewFor, previews } from '../preview/session';
+import { fileKey, keyFor, previewFor, previews } from '../preview/session';
 
 import type { Layer } from '../../core/model';
 import type { Step } from '../../frameworks/shared/structure';
@@ -89,7 +90,7 @@ export function choices(layer: Layer, excluded: string[] = []): ReviewChoices {
 }
 
 export function themeFor(project?: string): Theme | undefined {
-    const active = [...previews.values()].filter((preview) => preview.source.vite === project);
+    const active = [...previews.values()].filter((preview) => themeKey(preview.source) === project);
 
     return projectTheme(active).theme;
 }
@@ -106,7 +107,7 @@ export function reviewCount(
     let count = 0;
 
     for (const layer of drafts) {
-        const path = keyFor(layer.source!);
+        const path = fileKey(layer.source!);
 
         if (! files.has(path) || layer.id === selected || (linked && layer.linked === linked)) {
             files.set(path, layer);

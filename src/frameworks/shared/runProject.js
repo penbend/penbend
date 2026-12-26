@@ -14,10 +14,22 @@ window.runProject = async function runProject({ load, page, problem }, mounted) 
         element.style.setProperty('display', 'none', 'important')
         element.setAttribute('data-canvas-hidden', '')
     }
+    const scripts = Array.from(documentElement.querySelectorAll('script'))
+    const isScript = ({ type }) => !type || /^(text|application)\/(java|ecma)script$/i.test(type)
     const elements = Array.from(body.children).filter((element) => element.tagName !== 'SCRIPT')
     // A dialog can need an empty element of the page. The others show a loading screen or the app.
     elements.filter((element) => element.hasChildNodes()).forEach(hide)
     document.body.append(...elements)
+    // A server can put data in a script that is not code. The application looks for it.
+    const data = scripts.filter((script) => !isScript(script) && script.type !== 'module')
+    document.head.append(...data.filter(({ ownerDocument }) => ownerDocument !== document))
+    // A page also has scripts of other services. Their mistakes do not stop the application.
+    window.$canvasStartFailed = () => {}
+    for (const { textContent } of scripts.filter((script) => isScript(script) && !script.src)) {
+        const script = document.createElement('script')
+        script.textContent = textContent
+        document.head.append(script)
+    }
 
     const delay = (time) => new Promise((resolve) => setTimeout(resolve, time))
     const failed = new Promise((resolve) => {

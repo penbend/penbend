@@ -5,6 +5,7 @@ import { encode } from '../../core/encode.ts';
 import { pictureFile } from '../../core/images.ts';
 import { type LiteralRange, literalValue } from '../shared/literal.ts';
 import { type EntrySource, type Site, targets } from '../shared/nested.ts';
+import { holdsMore } from '../shared/places.ts';
 import { readsOnly } from '../shared/repetition.ts';
 import { signature } from '../shared/signature.ts';
 import {
@@ -16,7 +17,7 @@ import {
     type TextExpression,
     textParts,
 } from '../shared/textPlaces.ts';
-import { addText, textPlace } from '../shared/texts.ts';
+import { addText, reserveTexts, textPlace } from '../shared/texts.ts';
 import { slotOutlets } from './slotOutlets.ts';
 
 import type { ClassList, ElementClasses } from '../../core/utilities.ts';
@@ -113,6 +114,41 @@ function directive(node: ElementNode, name: string): DirectiveNode | undefined {
 }
 
 // Vue keeps `ref` and `key` out of `$attrs`, so this object cannot replace a marker.
+function isSlot(node: ElementNode): boolean {
+    return node.tag === 'template' && !! directive(node, 'slot');
+}
+
+// The contents of this slot are in this file, and get no values from the component.
+function isFixedSlot(node: ElementNode): boolean {
+    const slot = directive(node, 'slot');
+
+    return (
+        isSlot(node) &&
+        ! slot!.exp &&
+        (! slot!.arg || (slot!.arg.type === 4 && slot!.arg.isStatic)) &&
+        node.props.every(
+            ({ type, name }) => type === 7 && ['slot', 'if', 'else-if', 'else'].includes(name),
+        )
+    );
+}
+
+function isAlternative(node: ElementNode): boolean {
+    return !! directive(node, 'else') || !! directive(node, 'else-if');
+}
+
+// An animation and a cache work with one child.
+function takesMore({ tag }: ElementNode): boolean {
+    return /^(?:component|teleport)$/i.test(tag);
+}
+
+// These components of Vue only move, keep or animate what is in them. A tag that the code chooses
+// while it runs can be anything, so only its contents are sure.
+function isPassive(node: ElementNode): boolean {
+    return /^(?:component|transition(?:-group)?|base-transition|keep-alive|teleport|suspense)$/.test(
+        node.tag.replace(/\B([A-Z])/g, '-$1').toLowerCase(),
+    );
+}
+
 function passesAttributes(prop: DirectiveNode): boolean {
     return (
         prop.name === 'bind' &&
@@ -320,7 +356,15 @@ export function instrumentEntry(
         rc: 0,
         imported: 0,
         added: 0,
+        inside: 0,
+        conditional: 0,
     };
+
+    // Layers that Penbend did not show before, with everything in them. Each kind has its own
+    // counter, because a design keeps its changes by these ids.
+    type Added = 'inside' | 'conditional';
+
+    const inside = new Map<number, Added>();
     const existingRefs = new Set<number>();
 
     function nextId(key: keyof typeof counts): string {
@@ -342,15 +386,56 @@ export function instrumentEntry(
         )?.exp;
         const expression = key?.type === 4 ? parseExpression(key) : undefined;
 
-        if (key?.type === 4 && expression && readsOnly(expression)) {
-            return key.content.trim();
+        if (key?.type !== 4 || ! expression || ! readsOnly(expression)) {
+            return;
         }
+
+        const position = rowPosition(node);
+
+        // Vue accepts an empty key. The rows still need an address of their own.
+        return position ? `(${key.content.trim()}) ?? 'row ' + ${position}` : key.content.trim();
+    }
+
+    // The name of the position in the list. Add a name if the code has none.
+    const positions: { start: number; end: number; text: string }[] = [];
+
+    function rowPosition(node: ElementNode): string | undefined {
+        const { value, key } = directive(node, 'for')?.forParseResult ?? {};
+
+        if (key) {
+            return key.type === 4 && /^[\w$]+$/.test(key.content) ? key.content : undefined;
+        }
+
+        if (value?.type !== 4) {
+            return;
+        }
+
+        const [start, end] = [value.loc.start.offset, value.loc.end.offset];
+
+        if (source.slice(start, end) !== value.content) {
+            return;
+        }
+
+        const open = source.slice(0, start).trimEnd().endsWith('(');
+        const name = '$canvasRow';
+        positions.push(
+            { start, end: start, text: open ? '' : '(' },
+            { start: end, end, text: ', ' + name + (open ? '' : ')') },
+        );
+
+        return name;
     }
 
     // Assign existing site IDs before walking newly supported native switch children.
     const switchChildren: (() => void)[] = [];
 
-    function visit(nodes: TemplateChildNode[], depth = 0, slot?: string, inherited?: string): void {
+    function visit(
+        nodes: TemplateChildNode[],
+        depth = 0,
+        slot?: string,
+        inherited?: string,
+        inner?: Added,
+    ): void {
         for (const node of nodes) {
             if (node.type !== 1) {
                 continue;
@@ -403,14 +488,26 @@ export function instrumentEntry(
                 continue;
             }
 
+            const native = nativeSwitch(node);
+            // Only the contents of a component of Vue itself are layers.
+            const passive = node.tagType === 1 && ! native && isPassive(node);
+            // The file of this component is not in the project.
+            const foreign =
+                node.tagType === 1 && ! wrapper && ! native && ! passive && ! imports.has(name);
+            const known = foreign && importedTags.has(name) && ! node.children.length;
+
+            if (inner || passive || (foreign && ! known)) {
+                inside.set(node.loc.start.offset, inner ?? 'inside');
+            }
+
             // Imported controls can render a single native element without exposing
             // an editable SFC. Keep model bindings out of the prop editor.
             const leaf =
-                node.tagType === 1 &&
-                ! wrapper &&
-                ! node.children.length &&
-                importedTags.has(name) &&
-                (! imports.has(name) ||
+                foreign ||
+                (node.tagType === 1 &&
+                    ! wrapper &&
+                    ! node.children.length &&
+                    importedTags.has(name) &&
                     node.props.some((prop) => prop.type === 7 && prop.name === 'model'));
 
             if (! wrapper && ! leaf && node.tagType === 1 && imports.has(name)) {
@@ -525,7 +622,9 @@ export function instrumentEntry(
                 }
 
                 if (! skip) {
-                    if (loop) {
+                    if (inner) {
+                        site.id = nextId(inner);
+                    } else if (loop) {
                         site.id = nextId('row');
                     } else if (site.spread) {
                         site.id = nextId('spread');
@@ -587,32 +686,10 @@ export function instrumentEntry(
                     entry.sites.push(site);
                 }
 
-                for (const child of node.children) {
-                    if (child.type !== 1) {
-                        continue;
-                    }
-
-                    const directive = child.props.find(
-                        (attribute) => attribute.type === 7 && attribute.name === 'slot',
-                    );
-
-                    if (! directive) {
-                        visit([child], depth + 1, 'default', loop);
-                    } else if (
-                        child.tag === 'template' &&
-                        child.props.length === 1 &&
-                        directive.type === 7 &&
-                        ! directive.exp &&
-                        (! directive.arg || (directive.arg.type === 4 && directive.arg.isStatic))
-                    ) {
-                        visit(child.children, depth + 1, directive.arg?.content || 'default', loop);
-                    }
-                }
+                visitSlots(node, depth + 1, 'default', loop, inner);
 
                 continue;
             }
-
-            const native = nativeSwitch(node);
 
             if (
                 wrapper ||
@@ -723,7 +800,11 @@ export function instrumentEntry(
 
                     let id: string;
 
-                    if (added) {
+                    const kind = inside.get(start);
+
+                    if (kind) {
+                        id = nextId(kind);
+                    } else if (added) {
                         id = nextId('added');
                     } else if (leaf) {
                         // New imports must not renumber stored native or repeated edits.
@@ -762,11 +843,41 @@ export function instrumentEntry(
             }
 
             if (native) {
-                switchChildren.push(() => visit(node.children, depth + 1, slot, loop));
+                switchChildren.push(() => visit(node.children, depth + 1, slot, loop, inner));
             } else if (wrapper) {
-                visit(node.children, depth + 1, slotName(node), loop);
+                visit(node.children, depth + 1, slotName(node), loop, inner);
+            } else if (passive) {
+                visitSlots(node, depth, slot, loop, inner ?? 'inside');
+            } else if (foreign) {
+                visitSlots(node, depth + 1, 'default', loop, inner ?? 'inside');
             } else if (node.tagType !== 1) {
-                visit(node.children, depth + 1, slot, loop);
+                visit(node.children, depth + 1, slot, loop, inner);
+            }
+        }
+    }
+
+    // The contents of a component are in this file. Leave out a slot that gets values from the
+    // component, because the component can repeat it.
+    function visitSlots(
+        node: ElementNode,
+        depth: number,
+        slot: string | undefined,
+        loop: string | undefined,
+        inner: Added | undefined,
+    ): void {
+        for (const child of node.children) {
+            if (child.type !== 1) {
+                continue;
+            }
+
+            const name = directive(child, 'slot');
+
+            if (! name) {
+                visit([child], depth, slot, loop, inner);
+            } else if (isFixedSlot(child)) {
+                const key = slotName(child);
+                const kind = child.props.length > 1 ? 'conditional' : inner;
+                visit(child.children, depth, slot && key, loop, kind);
             }
         }
     }
@@ -849,6 +960,73 @@ export function instrumentEntry(
         }
     }
 
+    // The end of the contents of a layer, if it can hold more.
+    function closeOf(node: ElementNode): number | undefined {
+        const children = node.children.filter((child) => child.type === 1);
+        const contents = children.find(
+            (child) => child.tag === 'template' && slotName(child) === 'default' && isSlot(child),
+        );
+
+        if (node.isSelfClosing || directive(node, 'html') || directive(node, 'text')) {
+            return;
+        }
+
+        if (node.tagType !== 1 || nativeSwitch(node)) {
+            return holdsMore(node.tag, children.length > 0)
+                ? source.lastIndexOf('</', node.loc.end.offset - 1)
+                : undefined;
+        }
+
+        // Without contents, the slots of the component say what it takes.
+        if (! contents && ! children.some((child) => ! isSlot(child))) {
+            return;
+        }
+
+        if (directive(node, 'slot') || (contents && ! isFixedSlot(contents))) {
+            return;
+        }
+
+        return source.lastIndexOf('</', (contents ?? node).loc.end.offset - 1);
+    }
+
+    function markPlaces(nodes: TemplateChildNode[], parent: number, open: boolean): void {
+        const elements = nodes.filter((node) => node.type === 1);
+
+        for (const [index, node] of elements.entries()) {
+            const { start } = node.loc;
+            const site = byStart.get(start.offset);
+            const next = elements[index + 1];
+            // Two parts of a condition stay together, and a list has no place between its rows.
+            const beside = open && ! directive(node, 'for');
+            const close = site && closeOf(node);
+
+            if (site) {
+                site.place = {
+                    parent,
+                    index,
+                    ...(beside && ! isAlternative(node) ? { before: true } : {}),
+                    ...(beside && ! (next && isAlternative(next)) ? { after: true } : {}),
+                    ...(close === undefined ? {} : { close }),
+                };
+            }
+
+            // A template draws nothing, so its contents are in the layer around it.
+            if (node.tagType === 3) {
+                markPlaces(node.children, start.offset, open || isSlot(node));
+            } else if (node.tagType === 1 && isPassive(node) && ! nativeSwitch(node)) {
+                markPlaces(node.children, start.offset, takesMore(node));
+            } else {
+                const holds =
+                    node.tagType === 1 ||
+                    holdsMore(
+                        node.tag,
+                        node.children.some((child) => child.type === 1),
+                    );
+                markPlaces(node.children, start.offset, holds);
+            }
+        }
+    }
+
     function mark(nodes: TemplateChildNode[], parent = -1): number {
         let index = -1;
 
@@ -903,7 +1081,8 @@ export function instrumentEntry(
     }
 
     mark(template.ast.children);
-    const edits: { start: number; end: number; text: string }[] = [];
+    markPlaces(template.ast.children, -1, false);
+    const edits: { start: number; end: number; text: string }[] = [...positions];
     const scope = definition ? signature(source) : '';
 
     // A row reports its own key, so the same template can show a different text in each row.
@@ -1048,10 +1227,29 @@ export function instrumentEntry(
         }
     }
 
-    // A text belongs to the nearest layer around it. Library components and SVG
-    // are not layers, but their texts are still visible.
-    function readTexts(nodes: TemplateChildNode[], owner?: Site, prefix = '$text'): void {
+    interface TextOwner {
+        site?: Site;
+        prefix: string;
+    }
+
+    // A text belongs to the nearest layer around it. SVG has no layers, but its texts are still
+    // visible. The new layers take texts of another layer. Keep the place of such a text there, so
+    // that a change of a design never goes to the next text.
+    function readTexts(
+        nodes: TemplateChildNode[],
+        { site: owner, prefix }: TextOwner = { prefix: '$text' },
+        previous: TextOwner = { site: owner, prefix },
+    ): void {
+        function reserve(count: number): void {
+            if (previous.site && previous.site !== owner) {
+                const added = (owner?.texts?.length ?? 0) - count;
+                reserveTexts(previous.site, previous.prefix, added);
+            }
+        }
+
         for (const node of nodes) {
+            const count = owner?.texts?.length ?? 0;
+
             if (node.type === 2 && owner && node.content.trim()) {
                 const { start, end } = node.loc;
                 const call = addFixed(owner, prefix, start.offset, end.offset, node.content);
@@ -1060,10 +1258,12 @@ export function instrumentEntry(
                     end: end.offset,
                     text: '{{ ' + call + ' }}',
                 });
+                reserve(count);
             }
 
             if (node.type === 5 && owner && node.content.type === 4) {
                 addExpression(owner, prefix, node.content);
+                reserve(count);
             }
 
             if (node.type !== 1 || ['script', 'style'].includes(node.tag) || isFrozen(node)) {
@@ -1079,13 +1279,24 @@ export function instrumentEntry(
                 readAttributes(node, site);
             }
 
-            let key = site ? '$text' : prefix;
+            const name = slot?.arg?.type === 4 && slot.arg.isStatic ? slot.arg.content : undefined;
 
-            if (! site && slot?.arg?.type === 4 && slot.arg.isStatic) {
-                key = slot.arg.content === 'default' ? '$text' : '$slot-' + slot.arg.content;
+            function ownerOf(parent: TextOwner, layer?: Site): TextOwner {
+                if (layer) {
+                    return { site: layer, prefix: '$text' };
+                }
+
+                const key = name === 'default' ? '$text' : name && '$slot-' + name;
+
+                return { ...parent, ...(key ? { prefix: key } : {}) };
             }
 
-            readTexts(node.children, site ?? owner, key);
+            const isNew = inside.has(node.loc.start.offset);
+            readTexts(
+                node.children,
+                ownerOf({ site: owner, prefix }, site),
+                ownerOf(previous, isNew ? undefined : site),
+            );
         }
     }
 

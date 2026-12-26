@@ -9,6 +9,7 @@ export const vuePreview: PreviewAdapter = {
             'import * as Vue from "vue"',
             style ? 'import ' + JSON.stringify(style) : '',
             'import Component from ' + JSON.stringify(component),
+            'window.$canvasEnv=import.meta.env;',
             boot,
             setup ? 'import configurePreview from ' + JSON.stringify(setup) : '',
             'mountPreview(()=>Component,"",' +

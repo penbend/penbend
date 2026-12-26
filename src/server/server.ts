@@ -7,11 +7,13 @@ import { imageFolder, validImage } from '../core/images.ts';
 import { type SourceLink, viteProject } from '../frameworks/shared/project.ts';
 import { projectImage } from '../frameworks/shared/projectImages.ts';
 import { agentServer } from './agentServer.ts';
+import { chooseFolder } from './folders.ts';
 import { frame } from './frame.ts';
 import { listImages, readImage, saveImage } from './images.ts';
 import { createLibrary, limit, RevisionConflict } from './library.ts';
 import { command, createBuilder } from './projectCommand.ts';
 import { sourceStatus } from './sourceStatus.ts';
+import { namedWebImages, webImageFile, webImageFolder, webImages } from './webImages.ts';
 
 import type { Connected, connections } from './connections.ts';
 
@@ -25,6 +27,7 @@ interface LocalRequest {
     stamp?: string;
     paths?: string[];
     id?: string;
+    addresses?: string[];
 }
 
 interface Options {
@@ -34,9 +37,13 @@ interface Options {
     projects: Connected[];
     folders?: Awaited<ReturnType<typeof connections>>;
     cloud?: string;
+    // The home folder of the person, with the private files of Penbend.
+    home?: string;
 }
 
 const allowed = new Set([
+    'outlines',
+    'parts',
     'preview',
     'status',
     'review',
@@ -50,9 +57,6 @@ const allowed = new Set([
     'changes',
     'create',
     'plan',
-    'impact',
-    'inputs',
-    'targets',
     'answer',
 ]);
 const writes = new Set([
@@ -98,10 +102,12 @@ export async function launch({
     folders,
     port,
     cloud,
+    home,
 }: Options): Promise<{ url: string; close: () => void }> {
     const root = await realpath(currentDirectory);
     const library = createLibrary(root);
     const images = join(root, imageFolder);
+    const webFolder = webImageFolder(home);
     const builder = createBuilder();
     const mcp = await agentServer();
     const token = randomBytes(32).toString('hex');
@@ -191,7 +197,10 @@ export async function launch({
                     .split('/')
                     .map(decodeURIComponent);
                 const folder = projects.find((connected) => connected.id === id)?.root;
-                const image = folder && (await projectImage(folder, path.join('/')));
+                const image =
+                    id === 'web'
+                        ? await webImageFile(webFolder, path.join('/'))
+                        : folder && (await projectImage(folder, path.join('/')));
 
                 return image ? await showImage(image) : reply(404);
             }
@@ -243,6 +252,13 @@ export async function launch({
                 });
             }
 
+            if (! get && pathname === '/local/folder' && folders) {
+                const controller = new AbortController();
+                response.on('close', () => controller.abort());
+
+                return reply(200, { path: await chooseFolder({ signal: controller.signal }) });
+            }
+
             if (pathname === '/local/list') {
                 return reply(200, await library.list(data.folder));
             }
@@ -275,6 +291,10 @@ export async function launch({
                 return reply(200, { image: await saveImage(images, data.name!, data.data!) });
             }
 
+            if (! get && pathname === '/local/web-images') {
+                return reply(200, { images: await webImages(webFolder, data.addresses ?? []) });
+            }
+
             if (! get && pathname === '/local/images') {
                 if (data.id && data.folder !== undefined) {
                     await folders?.imageFolder(data.id, data.folder);
@@ -284,6 +304,7 @@ export async function launch({
 
                 return reply(200, {
                     ...(await listImages(images, project?.root)),
+                    websites: project?.root ? await namedWebImages(webFolder, project.root) : [],
                     address: files + data.id + '/',
                 });
             }
@@ -342,12 +363,12 @@ export async function launch({
                 return reply(200, { revisions });
             }
 
-            const input = { ...data, action };
+            // Only a host names its folders, never the browser.
+            const input = { ...data, action, host: undefined };
             // Reviews and writes always run in a new process.
-            const result =
-                action === 'index' || action === 'preview'
-                    ? await builder.build(input, project.config, project.root ?? root)
-                    : await command(input, project.config);
+            const result = ['index', 'preview', 'outlines', 'parts'].includes(action)
+                ? await builder.build(input, project.config, project.root ?? root)
+                : await command(input, project.config);
 
             if (result.conflict) {
                 return reply(409, result);

@@ -71,7 +71,7 @@ test('applies selected Tailwind tokens once, rebuilding both page and component 
         '--color-lagoon: #174e4d',
     );
     await writeFile(file, original);
-    const paths = ['src/pages/Board.vue', 'src/components/SessionCard.vue'];
+    const paths = ['src/components/Board.vue', 'src/components/SessionCard.vue'];
     const first = await buildPreview(project, paths[0]);
     const second = await buildPreview(project, paths[1]);
     const entries = [first, second].map((currentPath, index) => ({

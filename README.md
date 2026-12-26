@@ -1,8 +1,8 @@
 # Penbend
 
-Design with real Vue and React components on an infinite canvas. Change text, spacing, layout and styles on a page from your own project. Then review the difference and write it back to the source file.
+Design with real Vue and React components on an infinite canvas. Change the text, spacing, layout and styles of the components from your own project. Then review the difference and write it back to the source file.
 
-![The Penbend editor with a page from the Atlas example](docs/editor.webp)
+![The Penbend editor with a component from the Atlas example](docs/editor.webp)
 
 ## Quick start
 
@@ -16,7 +16,7 @@ npm run build
 npm start
 ```
 
-Open [the editor](http://127.0.0.1:4321) and choose **Explore Atlas** to try a working Vue page. You need no account and no database. Penbend is not on npm yet, so it starts from this folder.
+Open [the editor](http://127.0.0.1:4321) and choose **Explore Atlas** to try working Vue components. You need no account and no database. Penbend is not on npm yet, so it starts from this folder.
 
 ## Edit your own project
 
@@ -29,7 +29,7 @@ npm start -- --project ~/Code/my-app --write
 ```
 
 1. Choose **Browse components** beside your project.
-2. Click a page or a component to add it to the canvas.
+2. Click a component to add it to the canvas.
 3. Double-click a text until you can type. Each double-click goes one layer deeper. Press Enter when you are done.
 4. Select a layer to change its spacing, layout, colors and other styles in the right sidebar.
 5. Choose **Review** to see the changed files. **Show patch** shows the exact difference.
@@ -47,9 +47,10 @@ Without `--write`, you can design and download a patch, but Penbend cannot chang
 | Tailwind | Class editing needs Tailwind CSS 4 with `@tailwindcss/vite`. In other projects, Penbend writes inline styles. |
 | System | macOS and Linux. Nobody tested Windows yet. |
 
+- A page of your project becomes a canvas without its server, so lists are empty and some texts show a readable name.
 - Penbend edits what it can find in the source as fixed text, classes, styles and props. Values from expressions, spreads and repeated callbacks can limit an edit.
 - Text without a fixed place in the code shows **Not saved to code**.
-- Previews run your own app, with its router, stores and providers. They have no network, so a page that loads data needs [sample data](docs/previews.md#sample-data).
+- Previews run your own app, with its router, stores and providers. They have no network, so a component that loads data needs [sample data](docs/previews.md#sample-data). Penbend downloads only the [images](docs/previews.md#images-from-other-websites) that your project names.
 
 ## Your data
 
@@ -60,8 +61,8 @@ The local server accepts connections only from your own computer. Do not put it 
 ## Documentation
 
 - [Using Penbend](docs/guide.md): files, projects, layers, React, fonts and the MCP server for agents
-- [Editing in detail](docs/editing.md): every way to select, draw, change a page, review and recover
-- [Previews](docs/previews.md): your app around a component, page addresses, sample data and conflicts
+- [Editing in detail](docs/editing.md): every way to select, draw, change a component, review and recover
+- [Previews](docs/previews.md): your app around a component, sample data and conflicts
 - [Architecture](docs/architecture.md): source layout and embedding the editor
 - [Contributing](CONTRIBUTING.md): development, tests and coding standards
 

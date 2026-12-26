@@ -3,13 +3,12 @@ import { computed, defineAsyncComponent } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { editInstance } from '../../core/instanceChanges';
-import { forExport, node } from '../../core/model';
+import { node, themeKey } from '../../core/model';
 import { localCatalog } from '../preview/vite';
 import CompareDrafts from './CompareDrafts.vue';
 import ComponentLab from './ComponentLab.vue';
 import { createExploration } from './explore';
 import ExportDialog from './ExportDialog.vue';
-import ImpactDialog from './ImpactDialog.vue';
 import ReviewChanges from './ReviewChanges.vue';
 import ReviewColors from './ReviewColors.vue';
 
@@ -48,7 +47,7 @@ const {
     toast,
 } = canvas;
 const { drag, busy, insertComponent } = templateEditing;
-const { insertAt, newFiles, recovered, updatesRecovered, created, insertVue } = projectFiles;
+const { newFiles, recovered, updatesRecovered, created, insertVue } = projectFiles;
 const { child } = viewport;
 const {
     completePage,
@@ -128,7 +127,7 @@ function useVariant(variant: Variant): void {
     :source="layer.source"
     :child="child"
     :fields="variantFields"
-    :colors="layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined"
+    :colors="layer.source.vite ? page.viteTokens?.[themeKey(layer.source)] : undefined"
     :definitions="history.current.definitions"
     :folder="extractInfo?.folder ?? ''"
     :suggestion="extractInfo?.name ?? ''"
@@ -147,13 +146,6 @@ function useVariant(variant: Variant): void {
     :layer="layer"
     @select="goToDraft"
     @create="startExploration"
-    @close="modal = false"
-  />
-  <ImpactDialog
-    v-if="modal === 'impact' && layer?.source?.vite"
-    :contexts="forExport(page).nodes"
-    :source="layer.source"
-    :colors="page.viteTokens?.[layer.source.vite]"
     @close="modal = false"
   />
   <SavedConflicts
@@ -193,7 +185,6 @@ function useVariant(variant: Variant): void {
     :catalog="localCatalog"
     :page="basePage"
     :selected="baseLayer"
-    :anchor="insertAt"
     :canvas-id="activeCanvas.id"
     @created="created"
     @recovered="recovered"

@@ -27,7 +27,11 @@ import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
 function setup(): { page: Page; layer: Layer } {
     const page = empty();
     const layer = add(page, 'vue', 30, 20);
-    layer.source = { path: 'atlas/src/pages/Board.vue', vite: 'atlas', values: { heading: 'A' } };
+    layer.source = {
+        path: 'atlas/src/components/Board.vue',
+        vite: 'atlas',
+        values: { heading: 'A' },
+    };
 
     return { page, layer };
 }

@@ -140,7 +140,7 @@ test('Vite applies reviewed text and nested props only in the page, folder previ
     await cp(resolve('examples/vue/atlas'), directory, { recursive: true });
     await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir');
     const project = await viteProject(directory);
-    const path = 'src/pages/Board.vue';
+    const path = 'src/components/Board.vue';
     const file = join(directory, path);
     const card = join(directory, 'src/components/SessionCard.vue');
     const child = await readFile(card, 'utf8');
@@ -162,7 +162,7 @@ test('Vite applies reviewed text and nested props only in the page, folder previ
     assert.equal(await readFile(file, 'utf8'), after.entry!.source);
     assert.equal(await readFile(card, 'utf8'), child);
     const folder = await bundlePreview(
-        'weekend/pages/Itinerary.vue',
+        'weekend/components/Itinerary.vue',
         (path) => readFile('examples/vue/' + path, 'utf8'),
         true,
     );

@@ -3,10 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { parse } from '@vue/compiler-dom';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 
-import { add, type Page } from '../core/model.ts';
+import { type App, appOf, appsOf, largestApp } from '../core/apps.ts';
+import { add, type Page, themeKey } from '../core/model.ts';
 import { tokenLiteral } from '../core/theme.ts';
 import { isReact } from '../frameworks/adapter.ts';
 import { reactComponent } from '../frameworks/react/inspect.ts';
+import { viteApps } from '../frameworks/shared/apps.ts';
 import { indexProject, previewFile, viteProject } from '../frameworks/shared/vite.ts';
 import { declaredProps } from '../frameworks/vue/props.ts';
 import { slotOutlets } from '../frameworks/vue/slotOutlets.ts';
@@ -18,6 +20,7 @@ type ProjectResult =
     | {
           project: string;
           stack: string[];
+          apps?: Pick<App, 'name' | 'folder'>[];
           entries: Pick<Entry, 'path' | 'type' | 'uses'>[];
           skipped: number;
       }
@@ -40,12 +43,23 @@ export interface Connection {
 
 export async function catalog(source: Connection): Promise<{
     project: Awaited<ReturnType<typeof viteProject>>;
-    index: Awaited<ReturnType<typeof indexProject>>;
+    index: Awaited<ReturnType<typeof indexProject>> & { apps: App[] };
 }> {
     const project = await viteProject(source.root, source.css);
-    const index = await indexProject(project);
+    const [index, apps] = await Promise.all([indexProject(project), viteApps(project)]);
 
-    return { project, index };
+    return { project, index: { ...index, apps } };
+}
+
+// Find the application that an agent names. Its own words can differ in case.
+function namedApp(apps: App[], name?: string): App | undefined {
+    const app = apps.find((item) => item.name.toLowerCase() === name?.toLowerCase());
+    check(
+        app || name === undefined,
+        'Use one of the apps: ' + apps.map((item) => item.name).join(', ') + '.',
+    );
+
+    return app;
 }
 
 export async function projectTool(
@@ -57,6 +71,7 @@ export async function projectTool(
         token: string;
         value?: string;
         path: string;
+        app?: string;
         values?: Input;
         x?: number;
         y?: number;
@@ -67,11 +82,14 @@ export async function projectTool(
     page?: Page,
 ): Promise<ProjectResult> {
     const { project, index } = await catalog(connection);
+    const apps = appsOf(index);
+    const named = namedApp(apps, input.app);
 
     if (tool === 'list_project_entries') {
         return {
             project: index.name,
             stack: index.stack,
+            apps: apps.length ? apps.map(({ name, folder }) => ({ name, folder })) : undefined,
             entries: index.entries
                 .filter(
                     (entry) =>
@@ -89,20 +107,23 @@ export async function projectTool(
     }
 
     if (tool === 'set_project_token') {
+        namedApp(apps, input.app ?? (apps.length ? '' : undefined));
+        const css = named?.css ?? project.css;
         check(
-            page && project.css && /^--[\w-]+$/.test(input.token),
+            page && css && /^--[\w-]+$/.test(input.token),
             'Use a token from the project stylesheet.',
         );
+        const key = themeKey({ vite: project.id, app: named?.start });
         const matches = index.entries
             .flatMap((entry) => entry.tokens)
             .filter(
                 (currentToken) =>
-                    currentToken.path === project.name + '/' + project.css &&
+                    currentToken.path === project.name + '/' + css &&
                     currentToken.name === input.token,
             );
         page.viteTokens ??= {};
-        page.viteTokens[project.id] ??= {};
-        const overrides = page.viteTokens[project.id];
+        page.viteTokens[key] ??= {};
+        const overrides = page.viteTokens[key];
 
         if (input.value === undefined) {
             delete overrides[input.token];
@@ -132,7 +153,7 @@ export async function projectTool(
         return { path: file.path, source };
     }
 
-    check(file.type !== 'css', 'Choose a component or page.');
+    check(file.type !== 'css', 'Choose a component.');
     const required: string[] = [];
     let props: Record<string, string> = {};
     let warning: string | undefined;
@@ -176,15 +197,17 @@ export async function projectTool(
 
     const layer = add(page, 'vue', input.x ?? 0, input.y ?? 0, parentId(page, input.parent));
     layer.name = file.name.replace(/\.(vue|tsx|jsx)$/i, '');
+    const app = appOf(index, file.path) ?? named ?? largestApp(index);
     layer.source = {
         path: file.path,
         exportName: file.exportName,
         vite: project.id,
-        stylesheet: project.css,
+        stylesheet: app ? app.css : project.css,
+        ...(app && { app: app.start }),
         values,
     };
-    layer.w = input.w ?? (file.type === 'page' ? 1440 : 360);
-    layer.h = input.h ?? (file.type === 'page' ? 960 : 240);
+    layer.w = input.w ?? 360;
+    layer.h = input.h ?? 240;
 
     return { id: layer.id, path: file.path, required, warning };
 }

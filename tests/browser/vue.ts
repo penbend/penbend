@@ -1,7 +1,7 @@
 // Run the compiled editor with the real engine on a copy of Atlas. Requests stay
 // in this process, so no test binds a socket or opens a connected project.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -49,6 +49,8 @@ interface Answer {
     files: { path: string; code: string }[];
     layers: { id: string; name: string }[];
     pending?: unknown;
+    error?: string;
+    conflict?: boolean;
     interrupted?: unknown;
 }
 
@@ -100,12 +102,14 @@ function scenario(
 ): void {
     test(name, async (t) => {
         const temp = fs.mkdtempSync(path.join(tmpdir(), 'vue-browser-'));
-        t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+        t.after(() =>
+            fs.rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }),
+        );
         const root = path.join(temp, 'atlas');
         fs.cpSync('examples/vue/atlas', root, { recursive: true });
         fs.symlinkSync(path.resolve('node_modules'), root + '/node_modules', 'dir');
         const css = root + '/src/style.css';
-        const board = root + '/src/pages/Board.vue';
+        const board = root + '/src/components/Board.vue';
         const initial = fs.readFileSync(board, 'utf8');
         fs.writeFileSync(
             css,
@@ -126,6 +130,19 @@ function scenario(
             ).toString();
 
             return JSON.parse(output.split('CANVAS_RESULT ').at(-1)!);
+        }
+
+        // The browser can send more requests at once. A build must not stop the other ones.
+        function answer(input: object): Promise<Answer> {
+            return new Promise((done) => {
+                const child = execFile(
+                    process.execPath,
+                    ['src/server/vite-command.ts', root + '/connection.json'],
+                    { maxBuffer: 20e6 },
+                    (_, output) => done(JSON.parse(output.split('CANVAS_RESULT ').at(-1)!)),
+                );
+                child.stdin!.end(JSON.stringify(input));
+            });
         }
 
         // Match Chrome's host scale to the 2x viewport. With only emulation,
@@ -168,12 +185,14 @@ function scenario(
             }
 
             if (p === '/vite-project') {
-                return r.fulfill({ json: request({ action: 'index' }) });
+                return r.fulfill({ json: await answer({ action: 'index' }) });
             }
 
             if (
                 [
                     '/vite-preview',
+                    '/vite-parts',
+                    '/vite-outlines',
                     '/vite-status',
                     '/vite-review',
                     '/vite-apply',
@@ -183,26 +202,17 @@ function scenario(
                     '/vite-recover',
                     '/vite-batch',
                     '/vite-restore',
-                    '/vite-targets',
-                    '/vite-inputs',
                     '/vite-create',
-                    '/vite-impact',
                     '/vite-answer',
                 ].includes(p)
             ) {
-                try {
-                    return r.fulfill({
-                        json: request({
-                            ...r.request().postDataJSON(),
-                            action: p.split('-').at(-1),
-                        }),
-                    });
-                } catch (e) {
-                    const { stdout } = e as Failure;
-                    const response = JSON.parse(stdout.toString().split('CANVAS_RESULT ').at(-1)!);
+                const result = await answer({
+                    ...r.request().postDataJSON(),
+                    action: p.split('-').at(-1),
+                });
+                const status = result.conflict ? 409 : 422;
 
-                    return r.fulfill({ status: response.conflict ? 409 : 422, json: response });
-                }
+                return r.fulfill({ status: result.error ? status : 200, json: result });
             }
 
             errors.push('Unexpected route ' + p);
@@ -296,6 +306,36 @@ async function projectAction(
     }
 }
 
+// Add the first component. It holds the other ones, so it gets the width of a desktop screen.
+async function addBoard(page: Page): Promise<void> {
+    await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+    await page.locator('.world iframe').first().waitFor();
+    const saved = await page.waitForFunction(() =>
+        Object.keys(localStorage).find(
+            (name) =>
+                name.startsWith('penbend.playground.v1') &&
+                localStorage.getItem(name)!.includes('/Board.vue'),
+        ),
+    );
+    await page.evaluate(
+        (key) => {
+            const design = JSON.parse(localStorage.getItem(key)!);
+
+            for (const layer of design.current.nodes) {
+                if (layer.source?.path.endsWith('/Board.vue')) {
+                    Object.assign(layer, { w: 1440, h: 960 });
+                }
+            }
+
+            localStorage.setItem(key, JSON.stringify(design));
+        },
+        (await saved.jsonValue())!,
+    );
+    await page.reload();
+    await page.locator('.layer-tree').getByText('Board', { exact: true }).first().click();
+    await page.locator('.world .site').first().waitFor();
+}
+
 scenario(
     'project menu and inspector controls stay with their respective panels',
     async ({ page, btn }) => {
@@ -338,42 +378,35 @@ scenario(
     },
 );
 
-interface PairReview {
-    reviewPage: FrameLocator;
-    dest: string;
+interface NoteReview {
+    preview: FrameLocator;
     child: string;
 }
 
-async function reviewPair({ page, btn, snap, dialog, label, root }: Studio): Promise<PairReview> {
-    await projectAction(page, 'New Vue files');
-    await label('Page name').fill('Board');
+async function reviewNote({ page, btn, snap, dialog, label, root }: Studio): Promise<NoteReview> {
+    await projectAction(page, 'New Vue component');
+    await label('Component name').fill('SessionCard');
     await dialog.getByText('already exists', { exact: false }).waitFor();
     assert.equal(await btn('Build & review').isDisabled(), true);
-    await label('Page name').fill('EveningGuide');
     await label('Component name').fill('StudioNote');
-    await label('Page heading').fill('After hours');
     await label('Title').fill('Open studio');
     await label('Description').fill(
         'Prints, small editions and work in progress. Drop in from 18:30.',
     );
     await label('Fill').fill('#854633');
-    await label('Existing component').selectOption('src/components/SessionCard.vue');
     await snap('setup');
     await btn('Close new files').click();
     await page.reload();
-    await projectAction(page, 'New Vue files');
+    await projectAction(page, 'New Vue component');
     assert.equal(await label('Title').inputValue(), 'Open studio');
-    assert.equal(await label('Page name').inputValue(), 'EveningGuide');
+    assert.equal(await label('Component name').inputValue(), 'StudioNote');
     await btn('Build & review').click();
-    const reviewPage = dialog.frameLocator('iframe[title="Page preview"]');
-    await reviewPage.getByText('After hours', { exact: true }).waitFor();
-    await reviewPage.getByText('Open studio', { exact: true }).waitFor();
-    await reviewPage.getByText('Type in motion', { exact: true }).waitFor();
-    const dest = root + '/src/pages/EveningGuide.vue';
+    const preview = dialog.frameLocator('iframe[title="Component preview"]');
+    await preview.getByText('Open studio', { exact: true }).waitFor();
     const child = root + '/src/components/StudioNote.vue';
-    assert.ok(! fs.existsSync(dest) && ! fs.existsSync(child));
+    assert.ok(! fs.existsSync(child));
 
-    return { reviewPage, dest, child };
+    return { preview, child };
 }
 
 interface SharedDraft {
@@ -385,7 +418,7 @@ interface SharedDraft {
 }
 
 async function sharedDraft({ page, btn }: Studio): Promise<SharedDraft> {
-    await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+    await addBoard(page);
     await page.locator('.text-hit').first().waitFor();
     const frame = page.frameLocator('iframe').first();
     const panels = page.locator('aside.left .item').filter({ hasText: 'SessionCard' });
@@ -422,7 +455,7 @@ async function sharedDraft({ page, btn }: Studio): Promise<SharedDraft> {
 
     await projectAction(page, 'Project changes');
     const dialog = page.locator('dialog.project-changes');
-    const pg = dialog.frameLocator('iframe[title="src/pages/Board.vue"]');
+    const pg = dialog.frameLocator('iframe[title="src/components/Board.vue"]');
     await pg.getByText('Shape lab', { exact: true }).waitFor();
 
     async function rad(): Promise<string> {
@@ -439,35 +472,20 @@ async function sharedDraft({ page, btn }: Studio): Promise<SharedDraft> {
     return { dialog, frame, pg, rad, away };
 }
 
-scenario('create a pair, edit a prop in its usage and apply', async (context) => {
+scenario('create a component, and change a prop of its instance on the canvas', async (context) => {
     const { page, btn, shot, snap, dialog, initial, board } = context;
-    const { reviewPage, dest, child } = await reviewPair(context);
-    await page.waitForFunction(
-        () => ! document.querySelector<HTMLButtonElement>('.new-files footer .primary')?.disabled,
-        undefined,
-        { timeout: 2500 },
-    );
-    await snap('page');
+    const { preview, child } = await reviewNote(context);
     await btn('390').click();
-    await reviewPage.getByText('Open studio', { exact: true }).waitFor();
+    await preview.getByText('Open studio', { exact: true }).waitFor();
     await snap('phone');
-    await btn('StudioNote.vue').click();
-    await snap('note');
-    await btn('Create 2 files').click();
+    await btn('Create component').click();
     await dialog.waitFor({ state: 'hidden' });
+    const code = fs.readFileSync(child, 'utf8');
     assert.equal(fs.readFileSync(board, 'utf8'), initial);
-    assert.match(fs.readFileSync(dest, 'utf8'), /StudioNote.vue/);
-    assert.match(fs.readFileSync(child, 'utf8'), /Open studio/);
-    const pg = page.frameLocator('.world iframe').first();
-    await pg.getByText('After hours', { exact: true }).waitFor();
-    await pg.getByText('Open studio', { exact: true }).waitFor();
-    await page
-        .frameLocator('.world iframe')
-        .last()
-        .getByText('Open studio', { exact: true })
-        .waitFor();
+    assert.match(code, /Open studio/);
+    const live = page.frameLocator('.world iframe').first();
+    await live.getByText('Open studio', { exact: true }).waitFor();
     await shot('canvas');
-    await page.locator('.left .item').filter({ hasText: 'StudioNote' }).first().click();
     const field = page
         .locator('.right label.prop')
         .filter({ hasText: 'title' })
@@ -475,43 +493,32 @@ scenario('create a pair, edit a prop in its usage and apply', async (context) =>
         .first();
     await field.fill('Studio sale');
     await field.blur();
-    await pg.getByText('Studio sale', { exact: true }).waitFor();
-    await page
-        .locator('aside.right header')
-        .getByRole('button', { name: /^Review(?: \d+)?$/ })
-        .click();
-    await page
-        .locator('dialog.project-changes')
-        .frameLocator('iframe')
-        .getByText('Studio sale', { exact: true })
-        .waitFor();
-    await btn('Apply 1 change to EveningGuide.vue').click();
-    await btn('Confirm update').click();
-    await page.locator('dialog.project-changes').waitFor({ state: 'hidden' });
-    assert.match(fs.readFileSync(dest, 'utf8'), /Studio sale/);
+    await live.getByText('Studio sale', { exact: true }).waitFor();
+    // The instance has this value. The file keeps its own.
+    assert.equal(fs.readFileSync(child, 'utf8'), code);
     await projectAction(page, 'Project library');
     await page
         .locator('.library-rows')
-        .getByText('atlas/src/pages/EveningGuide.vue', { exact: true })
+        .getByText('atlas/src/components/StudioNote.vue', { exact: true })
         .waitFor();
 });
 scenario(
     'download exactly the reviewed code in read-only mode',
     async (context) => {
         const { page, btn, dialog } = context;
-        const { dest, child } = await reviewPair(context);
+        const { child } = await reviewNote(context);
 
         await dialog.getByText('Read-only project.', { exact: false }).waitFor();
-        assert.equal(await btn('Create 2 files').count(), 0);
+        assert.equal(await btn('Create component').count(), 0);
         const dl = page.waitForEvent('download');
         await btn('Download file').click();
         const file = await dl;
-        assert.equal(file.suggestedFilename(), 'EveningGuide.vue');
+        assert.equal(file.suggestedFilename(), 'StudioNote.vue');
         assert.equal(
             fs.readFileSync(await file.path(), 'utf8'),
             await dialog.locator('pre').textContent(),
         );
-        assert.ok(! fs.existsSync(dest) && ! fs.existsSync(child));
+        assert.ok(! fs.existsSync(child));
     },
     { write: false },
 );
@@ -578,14 +585,14 @@ scenario('extract a frame, keep the drawing and override a named prop', async (c
     await left.locator('.item').filter({ hasText: 'Entry badge' }).first().click();
     await page.mouse.move(120, 58);
     await shot('frame');
-    await projectAction(page, 'New Vue files');
+    await projectAction(page, 'New Vue component');
     assert.equal(await label('Component name').inputValue(), 'EntryBadge');
     await snap('frame-setup');
     await btn('Build & review').click();
     const view = dialog.frameLocator('iframe[title="Component preview"]');
     await view.getByText('Artist pass').waitFor();
     await snap('frame-review');
-    await btn('Create 1 file').click();
+    await btn('Create component').click();
     await dialog.waitFor({ state: 'hidden' });
     const created = fs.readFileSync(root + '/src/components/EntryBadge.vue', 'utf8');
     assert.match(created, /passName\?: string/);
@@ -607,12 +614,7 @@ scenario('extract a frame, keep the drawing and override a named prop', async (c
 });
 scenario('compare versions after reload and reuse a rejected option', async (context) => {
     const { page, btn, snap, dialog, label, root } = context;
-    const { reviewPage, child } = await reviewPair(context);
-    await page.waitForFunction(
-        () => ! document.querySelector<HTMLButtonElement>('.new-files footer .primary')?.disabled,
-        undefined,
-        { timeout: 2500 },
-    );
+    const { preview, child } = await reviewNote(context);
 
     async function save(name: string): Promise<void> {
         await label('Version name').fill(name);
@@ -622,20 +624,19 @@ scenario('compare versions after reload and reuse a rejected option', async (con
 
     await save('Terracotta');
     await btn('Edit details').click();
-    await label('Page heading').fill('Night programme');
     await label('Title').fill('Gallery walk');
     await label('Description').fill(
         'Follow the lanterns to the print room. Tours leave every half hour.',
     );
     await label('Fill').fill('#3a3975');
     await btn('Build & review').click();
-    await reviewPage.getByText('Gallery walk', { exact: true }).waitFor();
+    await preview.getByText('Gallery walk', { exact: true }).waitFor();
     await save('Indigo');
     await btn('Close new files').click();
     await page.reload();
-    await projectAction(page, 'New Vue files');
+    await projectAction(page, 'New Vue component');
     await btn('Build & review').click();
-    await reviewPage.getByText('Gallery walk', { exact: true }).waitFor();
+    await preview.getByText('Gallery walk', { exact: true }).waitFor();
     await label('Compare with').selectOption({ label: 'Terracotta' });
     await btn('Compare').click();
     const pane = dialog.locator('.pair');
@@ -645,76 +646,26 @@ scenario('compare versions after reload and reuse a rejected option', async (con
     await pane.frameLocator('iframe').last().getByText('Open studio', { exact: true }).waitFor();
     await snap('compare');
     await btn('Review Terracotta').click();
-    await reviewPage.getByText('Open studio', { exact: true }).waitFor();
-    await btn('Create 2 files').click();
+    await preview.getByText('Open studio', { exact: true }).waitFor();
+    await btn('Create component').click();
     await dialog.waitFor({ state: 'hidden' });
     assert.match(fs.readFileSync(child, 'utf8'), /Open studio/);
     assert.doesNotMatch(fs.readFileSync(child, 'utf8'), /Gallery walk/);
-    await projectAction(page, 'New Vue files');
+    await projectAction(page, 'New Vue component');
     await label('Saved versions').selectOption({ label: 'Indigo' });
     await btn('Load copy').click();
     assert.equal(await label('Title').inputValue(), 'Gallery walk');
-    assert.equal(await label('Page name').inputValue(), 'EveningGuide2');
     assert.equal(await label('Component name').inputValue(), 'StudioNote2');
     await btn('Build & review').click();
-    await reviewPage.getByText('Gallery walk', { exact: true }).waitFor();
-    assert.match((await dialog.locator('pre').textContent()) ?? '', /StudioNote2.vue/);
-    assert.ok(! fs.existsSync(root + '/src/pages/EveningGuide2.vue'));
-});
-scenario('supply a required prop and named slot, then type-check the page', async (context) => {
-    const { page, btn, snap, dialog, label, root } = context;
-    await projectAction(page, 'New Vue files');
-
-    await btn('Page').click();
-    await label('Page name').fill('SummerWalk');
-    await label('Page heading').fill('Summer sessions');
-    await label('Existing component').selectOption('src/components/Track.vue');
-    await label('Set showSession').waitFor();
-    assert.equal(await btn('Build & review').isDisabled(), true);
-    await label('Set showSession').check();
-    await label('Prop showSession').selectOption({ label: 'True' });
-    await label('Slot heading').fill('June 14  /  The design stage');
-    await snap('props');
-    await btn('Close new files').click();
-    await page.reload();
-    await projectAction(page, 'New Vue files');
-    await btn('Build & review').click();
-    const view = dialog.frameLocator('iframe[title="Page preview"]');
-    await view.getByText('Making waves', { exact: true }).waitFor();
-    await view.getByText(/The design stage/).waitFor();
-    await btn('390').click();
-    await view.getByText('Making waves', { exact: true }).waitFor();
-    await snap('inputs');
-    await btn('Create 1 file').click();
-    await dialog.waitFor({ state: 'hidden' });
-    const code = fs.readFileSync(root + '/src/pages/SummerWalk.vue', 'utf8');
-    assert.match(code, /:showSession="true"/);
-    assert.match(code, /<template #heading>/);
-    fs.writeFileSync(
-        root + '/tsconfig.json',
-        JSON.stringify({
-            compilerOptions: {
-                target: 'ES2023',
-                module: 'ESNext',
-                moduleResolution: 'Bundler',
-                strict: true,
-                baseUrl: '.',
-                paths: { '@/*': ['src/*'] },
-                skipLibCheck: true,
-            },
-            include: ['src/pages/SummerWalk.vue'],
-        }),
-    );
-    execFileSync(path.resolve('node_modules/.bin/vue-tsc'), ['--noEmit'], {
-        cwd: root,
-        stdio: 'pipe',
-    });
+    await preview.getByText('Gallery walk', { exact: true }).waitFor();
+    assert.match((await dialog.locator('.source-pane').textContent()) ?? '', /StudioNote2.vue/);
+    assert.ok(! fs.existsSync(root + '/src/components/StudioNote2.vue'));
 });
 scenario('project review refreshes automatically and drops stale previews', async (context) => {
     const { page, btn, board, initial } = context;
     const { dialog, pg, rad } = await sharedDraft(context);
     assert.equal(await btn('Preview together').count(), 0);
-    const source = dialog.getByLabel('atlas/src/pages/Board.vue');
+    const source = dialog.getByLabel('atlas/src/components/Board.vue');
     const answer = createGate();
     await page.route(
         '**/vite-changes',
@@ -809,9 +760,7 @@ scenario('recover an interrupted creation', async (context) => {
     const { page, btn, snap, dialog, root, request } = context;
 
     const design = {
-        page: 'src/pages/Closing.vue',
         component: 'src/components/EventNote.vue',
-        heading: 'Closing guide',
         title: 'Closing night',
         description: 'Welcome',
         accent: '#194e4e',
@@ -823,8 +772,8 @@ scenario('recover an interrupted creation', async (context) => {
         () => execFileSync(process.execPath, ['--input-type=module', '-e', job], { stdio: 'pipe' }),
         stopped,
     );
-    await projectAction(page, 'New Vue files');
-    await dialog.getByText('Ready to create').waitFor();
+    await projectAction(page, 'New Vue component');
+    await dialog.getByText('Created', { exact: true }).waitFor();
     await snap('recover');
     await btn('Finish creation').click();
     await dialog.waitFor({ state: 'hidden' });
@@ -839,7 +788,7 @@ scenario('download the original and restore an interrupted update', async (conte
     const { page, btn, shot, initial, board, root, request } = context;
 
     const { id } = request({ action: 'index' });
-    const first = 'src/pages/Board.vue';
+    const first = 'src/components/Board.vue';
     const second = 'src/components/SessionCard.vue';
     const files = [first, second].map((path) => {
         const preview = request({ action: 'preview', id, path });
@@ -875,7 +824,7 @@ scenario(
     'save a conflict across reload and remove its browser copy',
     async (context) => {
         const { page, btn, shot, initial, board } = context;
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         await page.locator('.text-hit').first().waitFor();
         const title = 'Type in motion';
         const panels = page.locator('aside.left .item').filter({ hasText: 'SessionCard' });
@@ -1021,7 +970,7 @@ scenario(
         await archive.waitFor({ state: 'hidden' });
         await page.reload();
         const menu = await openProjectMenu(page);
-        await menu.getByRole('menuitem', { name: 'New Vue files' }).waitFor();
+        await menu.getByRole('menuitem', { name: 'New Vue component' }).waitFor();
         assert.equal(await menu.getByRole('menuitem', { name: /Saved conflicts/ }).count(), 0);
         assert.equal(fs.readFileSync(board, 'utf8'), teamEdit);
     },
@@ -1029,230 +978,11 @@ scenario(
 );
 
 scenario(
-    'create a new component and insert it once into the open Board page',
-    async ({ page, btn, dialog, label, snap, shot, board, root, initial }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
-        await page.locator('.text-hit').first().waitFor();
-        const baseline = await page
-            .frameLocator('.world iframe')
-            .first()
-            .locator('article')
-            .count();
-        assert.ok(baseline >= 2);
-        const dest = root + '/src/components/PrintLab.vue';
-        await projectAction(page, 'New Vue files');
-        await btn('Component').click();
-        await label('Component name').fill('PrintLab');
-        await label('Title').fill('Print lab');
-        await label('Fill').fill('#69416b');
-        await label('Description').fill('Drop in from 12:30 to make your own letterpress poster.');
-        await label('Add to page').selectOption('src/pages/Board.vue');
-        const firstSession = initial.slice(0, initial.indexOf('<SessionCard')).split('\n').length;
-        await label('Page layer').selectOption({ label: 'SessionCard · Line ' + firstSession });
-        await label('Position').selectOption('before');
-        await snap('insert-setup');
-        await btn('Close new files').click();
-        await projectAction(page, 'New Vue files');
-        await label('Page layer').waitFor();
-        assert.equal(await label('Position').inputValue(), 'before');
-        await btn('Build & review').click();
-        const preview = dialog.frameLocator('iframe[title="Page preview"]');
-        await preview.getByText('Print lab', { exact: true }).waitFor();
-        const diff = (await dialog.locator('pre').textContent()) ?? '';
-        assert.match(diff, /\+import PrintLab/);
-        assert.match(diff, /\+ +<PrintLab/);
-        assert.equal(await preview.locator('article').count(), baseline + 1);
-        await btn('Full source').click();
-        const code = (await dialog.locator('pre').textContent()) ?? '';
-        assert.ok(code.indexOf('<PrintLab') < code.indexOf('<SessionCard'));
-        await btn('Show changes').click();
-        await snap('insert-review');
-        const dl = page.waitForEvent('download');
-        await btn('Download patch').click();
-        const patch = fs.readFileSync(await (await dl).path(), 'utf8');
-        assert.match(patch, /new file mode 100644/);
-        assert.match(patch, /b\/src\/pages\/Board.vue/);
-        execFileSync('git', ['apply', '--check', '-'], { cwd: root, input: patch });
-        const box = await boxOf(dialog);
-        await shot('insert-diff', { x: box.x + 2, y: box.y + 162, width: 511, height: 539 });
-        await shot('insert-design', { x: box.x + 539, y: box.y + 254, width: 640, height: 361 });
-        await btn('390').click();
-        await preview.getByText('Print lab', { exact: true }).waitFor();
-        await shot('insert-phone', { x: box.x + 664, y: box.y + 254, width: 390, height: 457 });
-        await btn('Compare saved page').click();
-        const saved = dialog.frameLocator('iframe[title="Saved page"]');
-        const proposed = dialog.frameLocator('iframe[title="With PrintLab"]');
-
-        for (const width of [390, 1440, 768]) {
-            if (width !== 390) {
-                await btn(String(width)).click();
-            }
-
-            await saved.getByText('Type in motion', { exact: true }).waitFor();
-            await proposed.getByText('Print lab', { exact: true }).waitFor();
-            assert.equal(await saved.locator('article').count(), baseline);
-            assert.equal(await proposed.locator('article').count(), baseline + 1);
-            assert.equal(
-                await dialog
-                    .locator('.pair iframe')
-                    .first()
-                    .evaluate((f) => f.clientWidth),
-                width,
-            );
-            assert.equal(await btn('Create and insert').count(), 0);
-            await dialog.locator('.size-label').nth(1).waitFor();
-
-            if (width !== 1440) {
-                await snap('insert-compare-' + width);
-            }
-        }
-
-        await btn('Back to source').click();
-        assert.equal(fs.readFileSync(board, 'utf8'), initial);
-        assert.ok(! fs.existsSync(dest));
-        await btn('768').click();
-        await preview.getByText('Print lab', { exact: true }).waitFor();
-        await btn('Create and insert').click();
-        await btn('Cancel').click();
-        assert.equal(fs.readFileSync(board, 'utf8'), initial);
-        assert.ok(! fs.existsSync(dest));
-        await btn('Create and insert').click();
-        await snap('insert-confirm');
-        await btn('Confirm insertion').click();
-        await dialog.waitFor({ state: 'hidden' });
-        assert.equal(fs.readFileSync(board, 'utf8'), code);
-        assert.match(fs.readFileSync(dest, 'utf8'), /Print lab/);
-        const frames = page.locator('.world iframe:not(.incoming)');
-        assert.equal(await frames.count(), 2);
-        const pg = page.frameLocator('.world iframe').first();
-        await pg.getByText('Print lab', { exact: true }).waitFor();
-        assert.equal(await pg.locator('article').count(), baseline + 1);
-        await page.mouse.move(280, 40);
-        const height = page.getByLabel('H', { exact: true });
-        await height.fill('420');
-        await height.blur();
-        await btn('Fit height').click();
-        await page.mouse.move(280, 40);
-        await shot('insert-canvas');
-        await page.locator('.left .item').filter({ hasText: 'PrintLab' }).first().click();
-        const title = page
-            .locator('.right label.prop')
-            .filter({ hasText: 'title' })
-            .locator('input')
-            .first();
-        await title.fill('Poster lab');
-        await title.blur();
-        await pg.getByText('Poster lab', { exact: true }).waitFor();
-        await projectAction(page, 'New Vue files');
-        await btn('Component').click();
-        await label('Add to page').selectOption('src/pages/Board.vue');
-        await dialog.getByText('This page has source edits', { exact: false }).waitFor();
-        assert.ok(await btn('Build & review').isDisabled());
-        assert.equal(fs.readFileSync(board, 'utf8'), code);
-    },
-);
-
-scenario(
-    'start at a selected page layer and keep the general creation draft independent',
-    async ({ page, btn, dialog, label, shot, board, root, initial }) => {
-        await projectAction(page, 'New Vue files');
-        await label('Component name').fill('MyOtherVersion');
-        await btn('Close new files').click();
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
-        await page.locator('.text-hit').first().waitFor();
-        const section = page.locator('aside.left .item').filter({ hasText: 'section' }).first();
-        await section.click();
-        await btn('Component actions').waitFor();
-        await page.mouse.move(301, 50);
-        await shot('insert-shortcut');
-        await shot('insert-toolbar', { x: 1300, y: 38, width: 279, height: 285 });
-        await componentAction(page, 'New component here');
-        await label('Page layer').waitFor();
-        assert.match(await label('Page layer').locator('option:checked').innerText(), /section/);
-        assert.equal(await label('Position').inputValue(), 'inside');
-        assert.equal(await label('Add to page').inputValue(), 'src/pages/Board.vue');
-        assert.notEqual(await label('Component name').inputValue(), 'MyOtherVersion');
-        await label('Component name').fill('Keynote');
-        await label('Title').fill('Opening keynote');
-        await btn('Close new files').click();
-        await projectAction(page, 'New Vue files');
-        assert.equal(await label('Component name').inputValue(), 'MyOtherVersion');
-        await btn('Close new files').click();
-        await componentAction(page, 'New component here');
-        await label('Page layer').waitFor();
-        assert.equal(await label('Component name').inputValue(), 'Keynote');
-        await btn('Build & review').click();
-        await dialog
-            .frameLocator('iframe[title="Page preview"]')
-            .getByText('Opening keynote', { exact: true })
-            .waitFor();
-        await btn('Full source').click();
-        assert.match(
-            (await dialog.locator('pre').textContent()) ?? '',
-            /<Keynote \/>\s*<\/section>/,
-        );
-        assert.equal(fs.readFileSync(board, 'utf8'), initial);
-        assert.ok(! fs.existsSync(root + '/src/components/Keynote.vue'));
-    },
-);
-scenario(
-    'recover an interrupted insertion with a new component and an unchanged page',
-    async ({ page, btn, shot, initial, board, root, request }) => {
-        const { id } = request({ action: 'index' });
-        const path = 'src/pages/Board.vue';
-        const targets = request({ id, action: 'targets', path });
-        const design = {
-            insert: {
-                path,
-                version: targets.version,
-                id: targets.layers.find((l) => l.name === 'section')!.id,
-                placement: 'inside',
-            },
-            component: 'src/components/PrintLab.vue',
-            heading: '',
-            title: 'Print lab',
-            description: 'Welcome',
-            accent: '#69416b',
-        };
-        const review = request({ action: 'plan', id, design });
-        const job = `import {createFiles} from 'penbend/server/newFiles.ts';import {viteProject} from 'penbend/frameworks/shared/vite.ts';const project=await viteProject(${JSON.stringify(root)});process.chdir(project.root);await createFiles(project,${JSON.stringify(design)},'${review.fingerprint}',()=>true,async()=>process.exit(79),project.root)`;
-        assert.throws(
-            () =>
-                execFileSync(process.execPath, ['--input-type=module', '-e', job], {
-                    stdio: 'pipe',
-                }),
-            stopped,
-        );
-        const dest = root + '/' + design.component;
-        assert.ok(fs.existsSync(dest));
-        assert.equal(fs.readFileSync(board, 'utf8'), initial);
-        await projectAction(page, 'Project library');
-        await btn('Local Vite').click();
-        await page
-            .getByRole('button', { name: 'Recover file updates', exact: true })
-            .last()
-            .click();
-        const dialog = page.locator('dialog.update-recovery');
-        await dialog.getByText('New component', { exact: true }).waitFor();
-        assert.equal(
-            await dialog.getByRole('button', { name: 'Original', exact: true }).count(),
-            1,
-        );
-        await shot('insert-recover', await boxOf(dialog));
-        await btn('Restore originals').click();
-        await dialog.waitFor({ state: 'hidden' });
-        assert.equal(request({ action: 'index' }).interrupted, undefined);
-        assert.equal(fs.readFileSync(board, 'utf8'), initial);
-        assert.ok(! fs.existsSync(dest));
-    },
-);
-
-scenario(
     'switch the responsive toolbar between one viewport and all sizes without losing edits',
     async ({ page, btn, shot, board, initial }) => {
         const bar = page.getByRole('group', { name: 'Responsive preview' });
         assert.equal(await bar.count(), 0);
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         await page.locator('.text-hit').first().waitFor();
         const views = page.locator('.world iframe');
         const rows = page.locator('aside.left .item').filter({ hasText: 'SessionCard' });
@@ -1383,7 +1113,7 @@ scenario(
             return page.locator('.canvases [aria-current=page]').innerText();
         }
 
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         await page.locator('.text-hit').first().waitFor();
         await btn('Mobile').click();
         const rows = page.locator('aside.left .item').filter({ hasText: 'SessionCard' });
@@ -1400,7 +1130,7 @@ scenario(
             .first()
             .getByText('Studio open house', { exact: true });
         await preview.waitFor();
-        await projectAction(page, 'New Vue files');
+        await projectAction(page, 'New Vue component');
         await label('Component name').fill('SpecialEdition');
         await btn('Close new files').click();
         const before = await original();
@@ -1421,7 +1151,7 @@ scenario(
         assert.ok(await btn('Undo').isDisabled());
         await shot('canvas-blank');
         await shot('canvas-sidebar', { x: 0, y: 0, width: 265, height: 274 });
-        await projectAction(page, 'New Vue files');
+        await projectAction(page, 'New Vue component');
         assert.notEqual(await label('Component name').inputValue(), 'SpecialEdition');
         await btn('Close new files').click();
         await page.getByRole('button', { name: /Start with a frame/ }).click();
@@ -1449,7 +1179,7 @@ scenario(
             390,
         );
         assert.equal(await original(), before);
-        await projectAction(page, 'New Vue files');
+        await projectAction(page, 'New Vue component');
         assert.equal(await label('Component name').inputValue(), 'SpecialEdition');
         await btn('Close new files').click();
         await btn('New season').click();
@@ -1513,7 +1243,7 @@ scenario(
         await set('Custom fill', '#fff6db');
         await draw('o', 673, 424, 50, 50);
         await set('Custom fill', '#f9ca8d');
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         await page.locator('.text-hit').first().waitFor();
         const frame = page.locator('.world .board-name').filter({ hasText: 'Poster club' });
         const original = await boxOf(frame);
@@ -1626,7 +1356,7 @@ scenario(
         await live.getByText('Print night').waitFor();
         assert.equal(await frame.count(), 0);
         const review = page.locator('dialog.project-changes');
-        const proposed = review.frameLocator('iframe[title="src/pages/Board.vue"]');
+        const proposed = review.frameLocator('iframe[title="src/components/Board.vue"]');
         await page
             .locator('aside.right header')
             .getByRole('button', { name: /^Review(?: \d+)?$/ })
@@ -1672,7 +1402,7 @@ scenario(
 scenario(
     'edit a component in place and review live shared changes with tokens',
     async ({ page, btn, shot, board, initial, root }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         const live = page.frameLocator('.world iframe').first();
         await live.getByText('Type in motion').waitFor();
         const hit = page.locator('.world .site[data-site-name="SessionCard"]').first();
@@ -1726,6 +1456,20 @@ scenario(
         }
 
         await checkRadius();
+        // The classes of a component come after its layers. The review can open before them.
+        const styles = createGate();
+        let update = Promise.resolve();
+        await page.route('**/vite-preview', async (route) => {
+            const { outline, shared } = route.request().postDataJSON();
+
+            if (outline === 'styles') {
+                await styles.opened;
+            } else if (! shared) {
+                await update;
+            }
+
+            await route.fallback();
+        });
         await page.reload();
         await checkRadius();
         assert.equal(await card.evaluate((el) => getComputedStyle(el).paddingTop), '32px');
@@ -1741,6 +1485,8 @@ scenario(
             .getByRole('button', { name: /^Review(?: \d+)?$/ })
             .click();
         const review = page.locator('dialog.project-changes');
+        await review.getByText('Reading the classes of SessionCard…').waitFor();
+        styles.open();
         await review.getByRole('button', { name: 'SessionCard.vue', exact: true }).waitFor();
         await review.getByRole('checkbox', { name: '--color-shell' }).uncheck();
         await review.getByRole('button', { name: 'style.css', exact: true }).click();
@@ -1755,6 +1501,9 @@ scenario(
             .locator('dialog.project-changes')
             .getByRole('button', { name: /^Apply \d+ changes? to 2 files$/ })
             .click();
+        // The page loads again after the update. The next review can open before that.
+        const loaded = createGate();
+        update = loaded.opened;
         await btn('Confirm update').click();
         await review.waitFor({ state: 'hidden' });
         assert.match(fs.readFileSync(file, 'utf8'), /border-radius: 43px 43px 20px 43px/);
@@ -1766,15 +1515,18 @@ scenario(
             .locator('aside.right header')
             .getByRole('button', { name: /^Review(?: \d+)?$/ })
             .click();
+        const colors = page.locator('dialog.review');
+        await colors.getByText('Refresh previews before reviewing colors.').waitFor();
+        loaded.open();
         await btn('Apply 1 change to style.css').click();
-        await page.locator('dialog.review').waitFor({ state: 'hidden' });
+        await colors.waitFor({ state: 'hidden' });
         assert.match(fs.readFileSync(root + '/src/style.css', 'utf8'), /#fff6de/);
         assert.equal(fs.readFileSync(board, 'utf8'), initial);
     },
 );
 
 scenario(
-    'reuse a drawing on two pages, edit its definition, and publish one responsive component',
+    'reuse a drawing in two components, edit its definition, and publish one responsive component',
     async ({ page, btn, shot, root }) => {
         async function draw(
             key: string,
@@ -1804,7 +1556,7 @@ scenario(
         await input.fill('Open club');
         await input.blur();
         await set('Custom fill', '#fff6db');
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         const live = page.frameLocator('.world iframe').first();
         const target = live.locator('article').filter({ hasText: 'Type in motion' }).first();
         await target.waitFor();
@@ -1892,7 +1644,7 @@ scenario(
             .locator('dialog.project-changes')
             .getByRole('button', { name: /^Apply \d+ changes? to 3 files$/ })
             .waitFor();
-        const proposed = review.frameLocator('iframe[title="src/pages/Board.vue"]');
+        const proposed = review.frameLocator('iframe[title="src/components/Board.vue"]');
         const item = proposed.getByText('Friday club', { exact: true });
         await item.waitFor();
 
@@ -1927,7 +1679,7 @@ scenario(
             assert.equal(
                 (
                     fs
-                        .readFileSync(root + '/src/pages/' + name + '.vue', 'utf8')
+                        .readFileSync(root + '/src/components/' + name + '.vue', 'utf8')
                         .match(/<ClubBanner\b/g) ?? []
                 ).length,
                 1,
@@ -1969,9 +1721,9 @@ scenario(
 );
 
 scenario(
-    'shallow select moves Board through a card, drills one level and deep selects with Command',
+    'shallow select moves Board through a card, a double-click opens the card and Command selects it',
     async ({ page, shot, board, initial }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         const world = page.locator('.world');
         const hit = world.locator('.site[data-site-name="SessionCard"]').first();
         await hit.waitFor();
@@ -2012,14 +1764,12 @@ scenario(
         assert.match(await row.innerText({ timeout: 1000 }), /main/);
         await page.keyboard.press('Escape');
 
-        for (const target of ['main', 'section', 'SessionCard']) {
-            await page.mouse.dblclick(x, y);
-            assert.ok(
-                (await row.innerText({ timeout: 1500 })).includes(target),
-                'expected ' + target,
-            );
-        }
-
+        // A double-click opens the component under the pointer, whatever is selected before it.
+        await page.mouse.dblclick(x, y);
+        await page.locator('.component-path b').getByText('SessionCard').waitFor();
+        await page.keyboard.press('Escape');
+        await page.locator('.component-path').waitFor({ state: 'hidden' });
+        assert.match(await row.innerText({ timeout: 1500 }), /SessionCard/);
         await shot('drill');
         await page.keyboard.press('Escape');
         assert.match(await row.innerText(), /section/);
@@ -2145,7 +1895,7 @@ async function checkLiveOutline(page: Page, layer: Locator): Promise<Box> {
 scenario(
     'live outline follows Board during a drag and resize at 49% zoom',
     async ({ page, shot }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         const board = page.locator('.world iframe').first();
         await page.locator('.world .site[data-site-name="SessionCard"]').first().waitFor();
         const stage = page.locator('main.free-canvas');
@@ -2196,9 +1946,9 @@ scenario(
 );
 
 scenario(
-    'restore previews for pages, components and linked views once without inserting copies',
+    'restore previews for components and linked views once without inserting copies',
     async ({ page, btn, shot, board, initial, request }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         const live = page.locator('.world iframe');
         await page.frameLocator('.world iframe').first().getByText('Type in motion').waitFor();
         const heading = page
@@ -2210,12 +1960,8 @@ scenario(
         await heading.blur();
         await btn('All sizes').click();
 
-        for (const [category, name] of [
-            ['Pages', 'Lineup.vue'],
-            ['Components', 'SessionCard.vue'],
-        ]) {
+        for (const name of ['Lineup.vue', 'SessionCard.vue']) {
             await projectAction(page, 'Project library');
-            await page.locator('.library .tabs button').filter({ hasText: category }).click();
             await page
                 .locator('details')
                 .filter({ hasText: name })
@@ -2257,9 +2003,9 @@ scenario(
             .getByText('Type in motion')
             .waitFor();
         assert.deepEqual(calls.sort(), [
+            'src/components/Board.vue',
+            'src/components/Lineup.vue',
             'src/components/SessionCard.vue',
-            'src/pages/Board.vue',
-            'src/pages/Lineup.vue',
         ]);
         assert.equal(await live.count(), 5);
         assert.equal(await raw(), saved);
@@ -2278,11 +2024,14 @@ scenario(
         await page.reload();
         await page.getByText('File missing from the project library.', { exact: false }).waitFor();
         await live.nth(3).waitFor();
-        assert.deepEqual(calls.sort(), ['src/components/SessionCard.vue', 'src/pages/Board.vue']);
+        assert.deepEqual(calls.sort(), [
+            'src/components/Board.vue',
+            'src/components/SessionCard.vue',
+        ]);
         calls.length = 0;
         await projectAction(page, 'Retry previews');
         await live.nth(4).waitFor();
-        assert.deepEqual(calls, ['src/pages/Lineup.vue']);
+        assert.deepEqual(calls, ['src/components/Lineup.vue']);
         assert.equal(await raw(), saved);
         assert.equal(fs.readFileSync(board, 'utf8'), initial);
     },
@@ -2295,7 +2044,7 @@ scenario(
         await page.locator('dialog.canvas-dialog').getByLabel('Canvas name').fill('Studio');
         await btn('Create canvas').click();
         await page.locator('dialog.canvas-dialog').waitFor({ state: 'hidden' });
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
 
         function ready(): Promise<void> {
             return page.frameLocator('.world iframe').first().getByText('Type in motion').waitFor();
@@ -2357,10 +2106,12 @@ scenario(
         assert.equal(await page.locator('.world .view-status').count(), 0);
         assert.equal(await page.getByText('Restoring preview…', { exact: true }).count(), 0);
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        assert.equal(
-            await skeleton.evaluate((el) => getComputedStyle(el).animationIterationCount),
-            '1',
+        const isMoving = await skeleton.evaluate((element) =>
+            element
+                .getAnimations({ subtree: true })
+                .some((animation) => animation.effect?.getTiming().iterations === Infinity),
         );
+        assert.equal(isMoving, false);
         await projectAction(page, 'Project library');
         await btn('Clear').click();
         await page.locator('[data-tooltip="Close library"]').click();
@@ -2397,7 +2148,7 @@ scenario(
     'studio shell reveals a nested selection, keeps context across tabs and remembers appearance',
     async ({ page, btn, shot }) => {
         await btn('Use light appearance').waitFor({ timeout: 2000 });
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         const hit = page.locator('.world .site[data-site-name="SessionCard"]').first();
         await hit.waitFor();
         const row = page.locator('aside.left .item').filter({ hasText: 'SessionCard' }).first();
@@ -2451,14 +2202,14 @@ scenario(
         await hit.waitFor();
         await shot('studio-light');
         await btn('Components').click();
-        await page.getByLabel('Find a component or page').fill('Lineup');
+        await page.getByRole('searchbox', { name: 'Find a component' }).fill('Lineup');
         await btn('Add Lineup to canvas').click();
         await page
             .frameLocator('.world iframe[title$="/Lineup.vue"]')
             .getByText('Closing session')
             .waitFor();
         await btn('Components').click();
-        await page.getByLabel('Find a component or page').fill('SessionCard');
+        await page.getByRole('searchbox', { name: 'Find a component' }).fill('SessionCard');
         await btn('Add SessionCard to canvas').click();
         await page
             .frameLocator('.world iframe[title$="/SessionCard.vue"]')
@@ -2665,7 +2416,7 @@ scenario(
 scenario(
     'canvas gestures show the CSS gap between live Vue cards at different zoom levels',
     async ({ page, btn, shot, board, initial }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         const cards = page.locator('.world .site[data-site-name="SessionCard"]');
         await cards.last().waitFor();
         const first = await boxOf(cards.first());
@@ -2697,7 +2448,7 @@ scenario(
 scenario(
     'canvas gestures move all three linked previews together without editing their source',
     async ({ page, btn, shot, board, initial }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         await page.locator('.world .site[data-site-name="SessionCard"]').first().waitFor();
         await btn('All sizes').click();
         const views = page.locator('.world iframe');
@@ -2985,11 +2736,11 @@ scenario(
         await page.mouse.up();
         await pullHandle(page, 'radius', 14, 14);
         await page.mouse.up();
-        await projectAction(page, 'New Vue files');
+        await projectAction(page, 'New Vue component');
         await label('Component name').fill('DirectLayoutSample');
         const file = root + '/src/components/DirectLayoutSample.vue';
         await btn('Build & review').click();
-        const create = btn('Create 1 file');
+        const create = btn('Create component');
         await create.waitFor();
         assert.equal(fs.existsSync(file), false);
         await create.click();
@@ -3150,7 +2901,7 @@ scenario(
 scenario(
     'appearance tools style a live Board heading, link project tokens and only apply on review',
     async ({ page, btn, shot, board, initial }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         await page
             .locator('.world .site[data-site-name="h1"] .text-hit')
             .first()
@@ -3462,7 +3213,7 @@ scenario(
 scenario(
     'layers panel keeps linked Vue views together and source untouched',
     async ({ page, btn, shot, board, initial }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         await page.locator('.text-hit').first().waitFor();
         await btn('All sizes').click();
         const views = page.locator('.world iframe');
@@ -3528,7 +3279,7 @@ scenario(
 scenario(
     'inspector groups Tailwind properties and insets dropdown arrows in both themes',
     async ({ page, btn, shot }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         const hit = page.locator('.world .site[data-site-name="SessionCard"]').first();
         await hit.click({ position: { x: 10, y: 10 }, modifiers: ['Meta'] });
         await hit.dblclick({ position: { x: 10, y: 10 } });
@@ -3750,16 +3501,16 @@ scenario(
         await btn('Use light appearance').click();
         await open(weight, 'light-menu');
         await page.keyboard.press('Escape');
-        await projectAction(page, 'New Vue files');
+        await projectAction(page, 'New Vue component');
         const files = page.locator('dialog.new-files');
-        const existing = files.getByLabel('Existing component', { exact: true });
-        await existing.click();
+        const start = files.getByLabel('Start from', { exact: true });
+        await start.click();
         await files.locator('select:open').waitFor();
         await page.keyboard.press('Escape');
         assert.ok(await files.isVisible());
-        await existing.click();
-        await existing.locator('option[value="src/components/SessionCard.vue"]').click();
-        assert.equal(await existing.inputValue(), 'src/components/SessionCard.vue');
+        await start.click();
+        await start.locator('option', { hasText: 'Title and description' }).click();
+        assert.equal(await start.inputValue(), '');
     },
 );
 
@@ -3895,7 +3646,7 @@ scenario(
 scenario(
     'editing pass searches commands, project files and tokens and identifies shared scope',
     async ({ page, btn, shot, board, initial }) => {
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
         const card = page.locator('.world .site[data-site-name="SessionCard"]').first();
         await card.waitFor();
         page.setDefaultTimeout(4300);
@@ -4058,7 +3809,7 @@ scenario(
 );
 
 async function atlasCanvas({ page }: Studio): Promise<FrameLocator> {
-    await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+    await addBoard(page);
     await page.locator('.world .site[data-site-name="SessionCard"]').first().waitFor();
     page.setDefaultTimeout(4900);
 
@@ -5348,96 +5099,6 @@ scenario(
     },
 );
 
-scenario(
-    'impact camera zooms about the pointer, pans both previews and resets on a width change',
-    async (ctx) => {
-        const { page } = ctx;
-        await atlasCanvas(ctx);
-        await page.locator('aside.left .item').filter({ hasText: 'SessionCard' }).first().click();
-        await componentAction(page, 'Open SessionCard.vue');
-        await page.locator('.left .item').filter({ hasText: 'article' }).first().click();
-        await componentAction(page, 'Edit inline CSS');
-        const radius = page.getByLabel('Radius', { exact: true });
-        await radius.fill('58');
-        await radius.press('Enter');
-        await componentAction(page, 'Check impact');
-        const dialog = page.locator('dialog.impact');
-
-        function tool(name: string): Locator {
-            return dialog.getByRole('button', { name, exact: true });
-        }
-
-        const frames = dialog.locator('iframe');
-        const panes = dialog.locator('.paper');
-        await frames.nth(1).waitFor({ timeout: 20000 });
-        await tool('1440').click();
-        await dialog.locator('.confirmed').nth(1).waitFor({ timeout: 15000 });
-
-        async function transform(): Promise<{ scale: number; x: number; y: number }> {
-            const values = await frames.evaluateAll((els) =>
-                els.map((el) => {
-                    const m = new DOMMatrix(getComputedStyle(el).transform);
-
-                    return { scale: m.a, x: m.e, y: m.f };
-                }),
-            );
-            assert.equal(values.length, 2);
-            assert.deepEqual(values[0], values[1]);
-
-            return values[0];
-        }
-
-        const fit = await transform();
-        const left = await boxOf(panes.first());
-        assert.ok(Math.abs(fit.scale - left.width / 1440) < 0.001);
-        await page.mouse.move(left.x + left.width / 2 - 40, left.y + left.height / 2);
-        await page.mouse.wheel(0, -1450);
-        await page.waitForFunction(
-            (initial) =>
-                new DOMMatrix(
-                    getComputedStyle(document.querySelector('dialog.impact iframe')!).transform,
-                ).a >
-                initial + 0.01,
-            fit.scale,
-        );
-        const zoom = await transform();
-        assert.ok(Math.abs((-40 - fit.x) / fit.scale - (-40 - zoom.x) / zoom.scale) < 3);
-        const right = await boxOf(panes.last());
-        const x = right.x + right.width / 2;
-        const y = right.y + right.height / 2;
-        await page.mouse.move(x, y);
-        await page.mouse.down();
-        await page.mouse.move(x + 65, y - 45, { steps: 4 });
-        await page.mouse.up();
-        const moved = await transform();
-        assert.equal(moved.scale, zoom.scale);
-        assert.ok(Math.abs(moved.x - zoom.x - 65) < 1);
-        assert.ok(Math.abs(moved.y - zoom.y + 45) < 1);
-        await panes.first().press('ArrowRight');
-        assert.ok(Math.abs((await transform()).x - moved.x + 40) < 1);
-        await panes.first().press('0');
-        assert.deepEqual(await transform(), fit);
-        await panes.last().press('=');
-        assert.ok((await transform()).scale > fit.scale);
-        await tool('Fit').click();
-        assert.deepEqual(await transform(), fit);
-        await tool('Interact with preview').click();
-        assert.equal(await frames.first().evaluate((el: HTMLElement) => el.inert), false);
-        await tool('Pan previews together').click();
-        assert.equal(await frames.first().evaluate((el: HTMLElement) => el.inert), true);
-        await dialog.locator('[data-tooltip="Actual size (100%)"]').click();
-        assert.equal((await transform()).scale, 1);
-        await tool('Zoom in').click();
-        assert.ok((await transform()).scale > 1);
-        await tool('390').click();
-        await dialog.locator('.confirmed').nth(1).waitFor();
-        const mobile = await transform();
-        assert.ok(mobile.scale <= 1 && mobile.scale > 0);
-        assert.equal(await tool('Zoom out').isDisabled(), true);
-        await tool('Close impact').click();
-    },
-);
-
 scenario('bundled travel artwork loads locally without remote requests', async ({ page }) => {
     const scenes = fs
         .readdirSync('public/photos')
@@ -5487,7 +5148,7 @@ scenario(
         const original = '<template><header><span>Demo title</span></header></template>';
         fs.writeFileSync(widgets + '/PanelTitle.vue', original);
 
-        await projectAction(page, 'Project library', 'Local Vite', 'Run & insert');
+        await addBoard(page);
 
         function row(name: string): Locator {
             return page.locator('.layer-tree').getByText(name, { exact: true }).first();

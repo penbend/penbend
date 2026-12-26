@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import postcss from 'postcss';
 
+import { packages } from './filters.ts';
 import { previewTheme } from './previewTheme.ts';
 import { fileAt, linkedSource, type Project, sourcePath } from './project.ts';
 import { canPreview } from './scan.ts';
@@ -17,6 +18,8 @@ interface StyleInputs {
     styleText?: string;
     virtual?: ReadonlyMap<string, string>;
     sourceOf: (file: string) => string | Promise<string>;
+    // An earlier build compiled this file, and it has no styles of its own.
+    stored: (id: string) => boolean;
 }
 
 interface PreviewStyles {
@@ -24,6 +27,8 @@ interface PreviewStyles {
     references: Map<string, string>;
     sources: StyleSource[];
     analyze: (sheet: string) => ReturnType<typeof previewTheme>;
+    // Mark the stylesheet of the project before another thread compiles it.
+    markSheet: (code: string) => { code: string; sources: StyleSource[] };
 }
 
 export function previewStyles(inputs: StyleInputs): PreviewStyles {
@@ -38,48 +43,65 @@ export function previewStyles(inputs: StyleInputs): PreviewStyles {
     const plugin: Plugin = {
         name: 'penbend-style-sources',
         enforce: 'pre',
-        async transform(code, id): Promise<string | undefined> {
-            if (! isAbsolute(id) || ! /\.(css|vue)$/.test(id)) {
-                return;
-            }
-
-            const local = sourcePath(project, id);
-
-            if (! canPreview(local) || linkedSource(project, local)) {
-                return;
-            }
-
-            try {
-                const file = virtual?.has(id) ? id : await fileAt(project.root, local);
-                const raw = file === style ? styleText! : await sourceOf(file);
-
-                if (local.endsWith('.css')) {
-                    references.set(local, raw);
+        transform: {
+            filter: { id: { include: /\.(css|vue)$/, exclude: packages } },
+            async handler(code, id): Promise<string | undefined> {
+                if (! isAbsolute(id) || ! /\.(css|vue)$/.test(id) || inputs.stored(id)) {
+                    return;
                 }
 
-                return markStyles(local, raw, code, styleSources);
-            } catch {
-                // An untraceable stylesheet must still render normally.
-                return;
-            }
+                const local = sourcePath(project, id);
+
+                if (! canPreview(local) || linkedSource(project, local)) {
+                    return;
+                }
+
+                try {
+                    const file = virtual?.has(id) ? id : await fileAt(project.root, local);
+                    const raw = file === style ? styleText! : await sourceOf(file);
+
+                    if (local.endsWith('.css')) {
+                        references.set(local, raw);
+                    }
+
+                    return markStyles(local, raw, code, styleSources);
+                } catch {
+                    // An untraceable stylesheet must still render normally.
+                    return;
+                }
+            },
         },
     };
 
+    function markSheet(code: string): { code: string; sources: StyleSource[] } {
+        const sources: StyleSource[] = [];
+
+        try {
+            return { code: markStyles(project.css!, styleText!, code, sources) ?? code, sources };
+        } catch {
+            // An untraceable stylesheet must still render normally.
+            return { code, sources: [] };
+        }
+    }
+
     function analyze(sheet: string): ReturnType<typeof previewTheme> {
         const compiled = postcss.parse(sheet);
-
+        // The files arrive in another order in each build.
+        const files = new Map(
+            Array.from(references).sort(([first], [second]) => first.localeCompare(second)),
+        );
         const tokens = styleSources.filter((source) => source.property.startsWith('--'));
 
         if (tokens.length) {
-            const uses = tokenUsage(compiled, references);
+            const uses = tokenUsage(compiled, files);
 
             for (const token of tokens) {
                 token.uses = uses[token.property] ?? [];
             }
         }
 
-        return previewTheme(compiled, references, project.css, styleText);
+        return previewTheme(compiled, files, project.css, styleText);
     }
 
-    return { plugin, references, sources: styleSources, analyze };
+    return { plugin, references, sources: styleSources, analyze, markSheet };
 }

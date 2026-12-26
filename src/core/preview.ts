@@ -35,8 +35,11 @@ export interface Preview {
     // The project paths of the images that are only in the design.
     images?: string[];
     document: string;
+    // Only the layers are known, or also the effect of their classes. The document is empty.
+    outline?: 'layers' | 'styles';
+    // The components in the document that a changed version can replace.
+    parts?: string[];
     source: Instance;
-    isPage: boolean;
     colors?: Record<string, string>;
 }
 

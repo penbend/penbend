@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 import { imageFolder } from '../core/images.ts';
+import { storageOf } from '../server/connections.ts';
 import { createLibrary } from '../server/library.ts';
 import { check, edit, finalize, getCanvas, type Input, read } from './canvas.ts';
 import { type Connection, projectTool } from './project.ts';
@@ -109,7 +110,8 @@ async function start(): Promise<void> {
     const [file, ...flags] = process.argv.slice(2);
     check(file?.endsWith('.penbend'), 'Provide the path to one .penbend file.');
     const project = flags.indexOf('--project');
-    const connection = project < 0 ? undefined : { root: resolve(flags[project + 1]) };
+    const connection =
+        project < 0 ? undefined : { root: resolve(flags[project + 1]), pages: storageOf };
     const host = session(file, flags.includes('--edit'), connection);
     const lines = createInterface({ input: process.stdin });
 

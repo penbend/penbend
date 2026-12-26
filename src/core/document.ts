@@ -1,4 +1,4 @@
-import { empty, type Page } from './model.ts';
+import { empty, type Page, themeKey } from './model.ts';
 
 export interface DesignDoc {
     active: string;
@@ -17,10 +17,13 @@ export function reconnectProject(document: DesignDoc, aliases: string[], id: str
     function visit(page: Page): void {
         const tokens = page.viteTokens;
 
-        for (const old of aliases) {
-            if (tokens?.[old]) {
-                tokens[id] = { ...tokens[old], ...tokens[id] };
-                delete tokens[old];
+        for (const key of Object.keys(tokens ?? {})) {
+            const [old, app] = key.split('@');
+
+            if (aliases.includes(old)) {
+                const next = themeKey({ vite: id, app });
+                tokens![next] = { ...tokens![key], ...tokens![next] };
+                delete tokens![key];
             }
         }
 

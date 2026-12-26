@@ -87,8 +87,7 @@ async function readJournal(project: Project, storage: string): Promise<Journal |
             (change) =>
                 ! /^\.penbend-[a-f0-9-]{36}\.tmp$/.test(change.stage) ||
                 (! indexable(change.path) && ! (holdsText(change.path) && change.before !== null)) ||
-                (change.path.endsWith('.css') &&
-                    ! (change.path === project.css && change.before !== null)) ||
+                (change.path.endsWith('.css') && change.before === null) ||
                 (change.before === null
                     ? change.original !== null
                     : hash(change.before) !== change.original) ||
@@ -114,7 +113,7 @@ async function contents(file: string): Promise<string> {
 
 async function targetPath(project: Project, item: Change): Promise<string> {
     return item.before === null
-        ? destination(project, item.path, false, true)
+        ? destination(project, item.path, true)
         : existingFile(project, item.path);
 }
 
@@ -131,7 +130,7 @@ async function inspect(
 
         if (item.before === null) {
             try {
-                await destination(project, item.path, false);
+                await destination(project, item.path);
 
                 return 'original';
             } catch (error) {

@@ -19,7 +19,6 @@ export type Capabilities = Readonly<{
     framework: Framework;
     sourceEdits: boolean;
     slots: boolean;
-    impact: boolean;
 }>;
 
 export interface PreviewAdapter {
@@ -36,8 +35,8 @@ export interface PreviewAdapter {
     }): string;
 }
 
-export const vue = { framework: 'vue', sourceEdits: true, slots: true, impact: true } as const;
-export const react = { framework: 'react', sourceEdits: true, slots: true, impact: true } as const;
+export const vue = { framework: 'vue', sourceEdits: true, slots: true } as const;
+export const react = { framework: 'react', sourceEdits: true, slots: true } as const;
 
 export function capabilities(path: string): Capabilities | undefined {
     if (/\.[jt]sx$/.test(path)) {

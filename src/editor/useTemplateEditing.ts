@@ -1,6 +1,7 @@
 import { computed, type ComputedRef, type Ref, ref, type ShallowRef, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { templateId } from '../core/instanceChanges';
 import {
     absolute,
     blockedLayer,
@@ -21,8 +22,16 @@ import {
     type Step,
 } from '../frameworks/shared/structure';
 import { type DropItem, dropTarget, type DropTarget } from './canvas/templateDrag';
+import { mounted } from './componentFocus';
 import { measureComponent } from './preview/measureComponent';
-import { activate, childViews, keyFor, previewFor, previews } from './preview/session';
+import {
+    activate,
+    builtPreview,
+    childViews,
+    keyFor,
+    previewFor,
+    previews,
+} from './preview/session';
 import { buildVariant, renderVite } from './preview/vite';
 
 import type { Canvas } from './canvas/useCanvas';
@@ -90,20 +99,29 @@ export function useTemplateEditing(
             return;
         }
 
-        if (site.value?.tree?.close !== undefined) {
-            return { site: site.value, placement: 'inside' as const };
-        }
+        const all = new Map(targets(entry.value).map((item) => [item.id, item]));
 
-        if (site.value && options.value?.parent) {
-            return { site: site.value, placement: 'after' as const };
+        // A selected layer that takes nothing leaves it to the layer around it.
+        for (
+            let item = childId.value ? all.get(templateId(childId.value)) : undefined;
+            item;
+            item = item.selectionParent ? all.get(item.selectionParent) : undefined
+        ) {
+            if (item.place?.close !== undefined) {
+                return { site: item, placement: 'inside' as const };
+            }
+
+            if (item.place?.after) {
+                return { site: item, placement: 'after' as const };
+            }
         }
 
         if (childId.value) {
             return;
         }
 
-        const roots = entry.value.elements.filter(
-            (site) => site.tree?.parent === -1 && site.tree.close !== undefined,
+        const roots = [...all.values()].filter(
+            ({ place, selectionParent }) => place?.close !== undefined && ! selectionParent,
         );
 
         if (roots.length === 1) {
@@ -166,12 +184,17 @@ export function useTemplateEditing(
                 throw new Error('Review up to 60 template operations at once.');
             }
 
-            const draft = await buildVariant(base, structure);
+            // A component that is open on its page shows in the document of that page.
+            const draft = await buildVariant(
+                base,
+                structure,
+                mounted(canvas.focus.value) ? 'layers' : undefined,
+            );
 
             if (
                 ! draft.entry ||
                 source.value !== current ||
-                base !== previews.get(keyFor(current))
+                base.version !== previews.get(keyFor(current))?.version
             ) {
                 return;
             }
@@ -287,7 +310,6 @@ export function useTemplateEditing(
         async function placeInFrame(destination: ComponentFrame): Promise<void> {
             const original = canvas.basePage.value;
             const stage = canvas.stage.value;
-            const key = keyFor(component);
             const source = { ...component, values: {} };
 
             function current(): boolean | undefined {
@@ -303,7 +325,7 @@ export function useTemplateEditing(
             failure.value = '';
 
             try {
-                const preview = previews.get(key) ?? (await renderVite(source, false));
+                const preview = builtPreview(source) ?? (await renderVite(source));
 
                 if (! current()) {
                     return;
@@ -315,7 +337,7 @@ export function useTemplateEditing(
                     return;
                 }
 
-                if (! previews.has(key)) {
+                if (! builtPreview(source)) {
                     activate(preview);
                 }
 

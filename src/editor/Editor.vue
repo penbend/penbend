@@ -7,6 +7,7 @@ import { CommandMenu, Hints, Splash } from './controls';
 import HostSlot from './HostSlot.vue';
 import Inspector from './inspector/Inspector.vue';
 import Review from './review/Review.vue';
+import ImportPages from './sidebar/ImportPages.vue';
 import Sidebar from './sidebar/Sidebar.vue';
 import DrawingTools from './toolbar/DrawingTools.vue';
 import { useEditor } from './useEditor';
@@ -36,6 +37,7 @@ const {
     frameDrop,
     openTab,
     toggleAppearance,
+    pageImport,
 } = editor;
 const { drawing, hand, point, pan, left, tool, wheel } = canvas;
 const { drag, pointerDown } = templateEditing;
@@ -99,6 +101,12 @@ function drop(event: DragEvent): void {
     <Inspector :editor="editor" />
     <Review :editor="editor" />
     <ImagePicker :images="images" />
+    <ImportPages
+      v-if="pageImport.isOpen.value"
+      :room="pageImport.room.value"
+      @add="canvas.addPages"
+      @close="pageImport.isOpen.value = false"
+    />
     <Transition
       leave-active-class="pointer-events-none transition-opacity duration-300"
       leave-to-class="opacity-0"

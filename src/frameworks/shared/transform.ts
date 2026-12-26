@@ -139,13 +139,11 @@ function transform(
         return { code: source.slice(0, place.start) + picture + source.slice(place.end), ids };
     }
 
-    if (! selected?.tree) {
+    if (! selected) {
         throw new Error('This template layer is missing or controlled by code.');
     }
 
-    const { start, tree } = selected;
-    const { end } = tree;
-    const { up, down, parent, containers } = destinations(entry, selected)!;
+    const { start, end } = selected;
     const index = sites.indexOf(selected);
     const count = sites.filter((site) => site.start >= start && site.start < end).length;
     const raw = source.slice(start, end);
@@ -161,8 +159,11 @@ function transform(
 
     const unit = source.includes('\n\t') ? '\t' : '    ';
 
-    function append(target: Site, text: string): { insertion: number; content: string } {
-        const at = target.tree!.close!;
+    function append(
+        target: Site,
+        text: string,
+        at = target.tree!.close!,
+    ): { insertion: number; content: string } {
         const base = indent(target.start);
         const inside = source.slice(target.start, at).includes('\n');
         const before = source.slice(lineStart(at), at);
@@ -170,22 +171,6 @@ function transform(
         const content = insertion !== at ? base + unit + text + newline : text;
 
         return { insertion, content };
-    }
-
-    if (step.kind === 'extract') {
-        const name = imports?.names.get(step.path);
-
-        if (! parent || ! name || ! generate || ! selected.element) {
-            throw new Error('Choose an element inside the page.');
-        }
-
-        const { code, tag } = react
-            ? extractReact(entry, selected, step.edits, name, step.path)
-            : extractComponent(entry, selected, step.edits, name);
-        generate(step.path, code);
-        ids.splice(index, count, { name, id: addedId });
-
-        return { code: source.slice(0, start) + tag + source.slice(end), ids };
     }
 
     if (step.kind === 'component' || step.kind === 'image') {
@@ -281,21 +266,24 @@ function transform(
                 return { code: source.slice(0, at) + tag + source.slice(at), ids };
             }
 
-            if (tree.close === undefined) {
+            if (selected.place?.close === undefined) {
                 throw new Error('Choose a container for the component.');
             }
 
-            const { insertion, content } = append(selected, tag);
+            const { insertion, content } = append(selected, tag, selected.place.close);
             ids.splice(index + count, 0, { name, id: addedId });
 
             return { code: source.slice(0, insertion) + content + source.slice(insertion), ids };
         }
 
-        if (! parent || ! ['before', 'after'].includes(step.placement)) {
+        const after = step.placement === 'after';
+
+        if (
+            ! (after ? selected.place?.after : step.placement === 'before' && selected.place?.before)
+        ) {
             throw new Error('Choose a position within the template.');
         }
 
-        const after = step.placement === 'after';
         const at = after ? end : start;
         const gap = source.slice(lineStart(start), start).trim() ? '' : newline + indent(start);
         ids.splice(after ? index + count : index, 0, { name, id: addedId });
@@ -304,6 +292,31 @@ function transform(
             code: source.slice(0, at) + (after ? gap + tag : tag + gap) + source.slice(at),
             ids,
         };
+    }
+
+    // Each other step moves or changes a layer, so it needs to know its neighbors.
+    const { tree } = selected;
+
+    if (! tree) {
+        throw new Error('This template layer is missing or controlled by code.');
+    }
+
+    const { up, down, parent, containers } = destinations(entry, selected)!;
+
+    if (step.kind === 'extract') {
+        const name = imports?.names.get(step.path);
+
+        if (! parent || ! name || ! generate || ! selected.element) {
+            throw new Error('Choose an element inside the page.');
+        }
+
+        const { code, tag } = react
+            ? extractReact(entry, selected, step.edits, name, step.path)
+            : extractComponent(entry, selected, step.edits, name);
+        generate(step.path, code);
+        ids.splice(index, count, { name, id: addedId });
+
+        return { code: source.slice(0, start) + tag + source.slice(end), ids };
     }
 
     if (step.kind === 'insert') {

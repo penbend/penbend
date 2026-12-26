@@ -2,7 +2,6 @@ import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 interface Manifest {
-    pages: string[];
     excluded: string[];
     dependencies: Record<string, unknown>;
 }
@@ -14,7 +13,7 @@ function paths(value: unknown): string[] {
 // The parts of package.json that Penbend uses. A project can also inherit its dependencies.
 export async function readManifest(root: string): Promise<Manifest> {
     let data: {
-        penbend?: { pages?: unknown; exclude?: unknown };
+        penbend?: { exclude?: unknown };
         dependencies?: object;
         devDependencies?: object;
     } = {};
@@ -31,7 +30,6 @@ export async function readManifest(root: string): Promise<Manifest> {
     }
 
     return {
-        pages: paths(data.penbend?.pages),
         excluded: paths(data.penbend?.exclude),
         dependencies: { ...data.dependencies, ...data.devDependencies },
     };

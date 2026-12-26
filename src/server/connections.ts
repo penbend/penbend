@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { imageFolder } from '../core/images.ts';
 import { usableFolder } from '../frameworks/shared/projectImages.ts';
 import { viteProject } from '../frameworks/shared/vite.ts';
+import { findFolder } from './folders.ts';
 
 export interface Input {
     dir: string;
@@ -69,6 +70,11 @@ export function exampleAliases(root: string): string[] {
     }
 
     return paths.map((path) => createHash('sha256').update(path).digest('hex').slice(0, 24));
+}
+
+// Each project has a private folder outside its own files.
+export function storageOf(id: string, home = homedir()): string {
+    return join(home, '.penbend', 'connections', id);
 }
 
 async function identity(root: string): Promise<string> {
@@ -174,7 +180,7 @@ export async function connections(
             );
         }
 
-        const storage = join(base, 'connections', id);
+        const storage = storageOf(id, home);
         await mkdir(storage, { recursive: true, mode: 0o700 });
         const config = join(storage, 'vite-local-' + randomUUID() + '.json');
         const imageFolder = previous?.imageFolder;
@@ -320,19 +326,8 @@ export async function connections(
                 throw new Error('Unknown folder.');
             }
 
-            if (! data.path || typeof data.path !== 'string') {
-                throw new Error('Enter a folder path.');
-            }
-
-            const currentDirectory = data.path.startsWith('~/')
-                ? join(home, data.path.slice(2))
-                : data.path;
-
-            if (! isAbsolute(currentDirectory)) {
-                throw new Error('Use an absolute path or a path starting with ~/.');
-            }
-
-            await connect({ dir: currentDirectory, writable: false }, data.replace);
+            const dir = await findFolder(data.path, home);
+            await connect({ dir, writable: false }, data.replace);
         });
     }
 

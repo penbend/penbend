@@ -12,22 +12,26 @@ test('indexes Vue and CSS metadata without loading Vite config or crossing links
     try {
         await writeFile(join(root, 'vite.config.ts'), 'throw Error("must not execute")');
         await mkdir(join(root, 'pages'));
-        await writeFile(join(root, 'pages/Home.vue'), '<template><HeroCard /></template>');
+        await mkdir(join(root, 'parts'));
+        await writeFile(join(root, 'pages/Home.vue'), '<template><Hero /></template>');
+        await writeFile(join(root, 'parts/Hero.vue'), '<template><HeroCard /></template>');
         await writeFile(join(root, 'theme.css'), ':root {--pine:#165537}');
         await writeFile(join(root, '.private.vue'), '<template>hidden</template>');
-        await symlink(join(root, 'pages'), join(root, 'external'));
-        await symlink(join(root, 'pages/Home.vue'), join(root, 'linked.vue'));
+        await symlink(join(root, 'parts'), join(root, 'external'));
+        await symlink(join(root, 'parts/Hero.vue'), join(root, 'linked.vue'));
         const project = await viteProject(root, 'theme.css');
         const catalog = await indexProject(project);
-        assert.equal(catalog.entries.length, 2);
-        assert.equal(catalog.entries[0].type, 'page');
-        assert.deepEqual(catalog.entries[0].uses, ['HeroCard']);
-        assert.equal(catalog.entries[1].tokens[0].name, '--pine');
+        const [home, hero, theme] = catalog.entries;
+        assert.equal(catalog.entries.length, 3);
+        assert.deepEqual([home.name, home.type], ['Home.vue', 'page']);
+        assert.equal(hero.name, 'Hero.vue');
+        assert.deepEqual(hero.uses, ['HeroCard']);
+        assert.equal(theme.tokens[0].name, '--pine');
 
         for (const path of [
             '../other.vue',
             'linked.vue',
-            'external/Home.vue',
+            'external/Hero.vue',
             '.private.vue',
             'theme.css',
             '/file.vue',
@@ -45,9 +49,9 @@ test('real Vite build resolves aliases, shared components, packages, assets and 
     const project = await viteProject(root);
     const catalog = await indexProject(project);
     assert.equal(catalog.css, 'src/style.css');
-    const file = join(root, 'src/pages/Board.vue');
+    const file = join(root, 'src/components/Board.vue');
     const before = await readFile(file, 'utf8');
-    const result = await buildPreview(project, 'src/pages/Board.vue');
+    const result = await buildPreview(project, 'src/components/Board.vue');
     assert.match(result.css, /\.bg-lagoon/);
     assert.match(result.css, /--color-lagoon/);
     assert.equal(result.entry?.source, before);
@@ -121,7 +125,7 @@ test('Vite projects with custom build inputs build the selected component indepe
     }
 });
 
-test('custom page paths respect project boundaries and exclude only exact files or subtrees', async (context) => {
+test('the catalog names pages, and leaves out exactly the files and folders that a project excludes', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'editor-catalog-'));
     context.after(() => rm(root, { recursive: true, force: true }));
     await writeFile(join(root, 'vite.config.ts'), 'throw Error("indexing must not run Vite")');
@@ -129,27 +133,20 @@ test('custom page paths respect project boundaries and exclude only exact files 
         join(root, 'package.json'),
         JSON.stringify({
             penbend: {
-                pages: [
-                    'Auth.vue',
-                    'theme.css',
-                    'samples/views/Test.vue',
-                    'alias.vue',
-                    '../Outside.vue',
-                ],
                 exclude: ['samples', 'Hide.vue'],
             },
         }),
     );
 
-    for (const directory of ['samples/views', 'samples-new/views', 'pages']) {
+    for (const directory of ['samples/components', 'samples-new/components', 'pages']) {
         await mkdir(join(root, directory), { recursive: true });
     }
 
     for (const path of [
         'Auth.vue',
         'Hide.vue',
-        'samples/views/Test.vue',
-        'samples-new/views/Keep.vue',
+        'samples/components/Test.vue',
+        'samples-new/components/Keep.vue',
         'pages/Home.vue',
     ]) {
         await writeFile(join(root, path), '<template><main /></template>');
@@ -159,12 +156,12 @@ test('custom page paths respect project boundaries and exclude only exact files 
     await symlink(join(root, 'Auth.vue'), join(root, 'alias.vue'));
     const catalog = await indexProject(await viteProject(root));
     assert.deepEqual(Object.fromEntries(catalog.entries.map((entry) => [entry.name, entry.type])), {
-        'Auth.vue': 'page',
-        'Keep.vue': 'page',
+        'Auth.vue': 'component',
         'Home.vue': 'page',
+        'Keep.vue': 'component',
         'theme.css': 'css',
     });
-    assert.ok(! catalog.folders.includes('samples/views'));
+    assert.deepEqual(catalog.folders, ['samples-new/components']);
 });
 
 test('Penbend discovers the JavaScript setup and prefers TypeScript when both are present', async (context) => {
@@ -172,12 +169,11 @@ test('Penbend discovers the JavaScript setup and prefers TypeScript when both ar
     context.after(() => rm(root, { recursive: true, force: true }));
     await writeFile(join(root, 'vite.config.ts'), '');
     await writeFile(join(root, 'Start.vue'), '<template><main /></template>');
-    const penbend = { pages: ['Start.vue'] };
-    await writeFile(join(root, 'package.json'), JSON.stringify({ penbend }));
+    await writeFile(join(root, 'package.json'), '{}');
     await writeFile(join(root, 'penbend.preview.js'), '');
     const existing = await indexProject(await viteProject(root));
     assert.equal(existing.setup, 'penbend.preview.js');
-    assert.equal(existing.entries[0].type, 'page');
+    assert.equal(existing.entries.length, 1);
     await writeFile(
         join(root, 'package.json'),
         JSON.stringify({ penbend: { exclude: ['Start.vue'] } }),

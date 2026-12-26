@@ -64,7 +64,7 @@ export function useProjectFonts(
     selected: ComputedRef<Layer | undefined>,
     page: ComputedRef<Page>,
 ): void {
-    const chosen = new Set<string>();
+    const chosen = new Map<string, string[]>();
     provide(chosenFonts, chosen);
 
     const styles = computed((previous?: ProjectStyles[]) => {
@@ -97,8 +97,8 @@ export function useProjectFonts(
 
     watchEffect((cleanup) => {
         for (const style of styles.value) {
-            for (const name of style.google) {
-                chosen.add(name);
+            for (const [name, urls] of style.imported) {
+                chosen.set(name, [...new Set([...(chosen.get(name) ?? []), ...urls])]);
             }
         }
 
@@ -134,7 +134,8 @@ export function useProjectFonts(
                 const value = edits['font-family'];
 
                 if (typeof value === 'string' && isGoogleFont(family(value))) {
-                    chosen.add(family(value));
+                    const name = family(value);
+                    chosen.set(name, chosen.get(name) ?? []);
                 }
             }
         }
@@ -215,6 +216,8 @@ export function useProjectFonts(
 
 interface ProjectStyles {
     google: Set<string>;
+    // The fonts that the project gets from Google, with the addresses in its styles.
+    imported: Map<string, string[]>;
     names: Set<string>;
     tokens: Map<string, string>;
     faces: FontFace[];
@@ -244,9 +247,9 @@ function fontsFor(source: Instance): ProjectStyles | undefined {
 // Inspect detached CSS. Only embedded font data may cross into the host.
 function readFonts(css: string): ProjectStyles {
     const sheet = new CSSStyleSheet();
-    const imported = new Set<string>();
+    const imported = new Map<string, string[]>();
     sheet.replaceSync(sandboxStyles(css, imported));
-    const google = new Set([...imported].filter(isGoogleFont));
+    const google = new Set([...imported.keys()].filter(isGoogleFont));
     const names = new Set<string>();
     const tokens = new Map<string, string>();
     const faces: FontFace[] = [];
@@ -288,5 +291,5 @@ function readFonts(css: string): ProjectStyles {
 
     visit(sheet.cssRules);
 
-    return { names, tokens, faces, google };
+    return { names, tokens, faces, google, imported };
 }

@@ -72,9 +72,20 @@ export function textPlace(
 }
 
 // Number the parts of one text: $text, $text.1, $text.2.
+// The places of texts that belong to another layer now.
+const reserved = new WeakMap<Site, Map<string, number>>();
+
+export function reserveTexts(site: Site, prefix: string, count: number): void {
+    const counts = reserved.get(site) ?? new Map<string, number>();
+    counts.set(prefix, (counts.get(prefix) ?? 0) + count);
+    reserved.set(site, counts);
+}
+
 export function addText(site: Site, prefix: string, text: Omit<SiteText, 'key'>): SiteText {
     site.texts ??= [];
-    const count = site.texts.filter(({ key }) => key.split('.')[0] === prefix).length;
+    const count =
+        site.texts.filter(({ key }) => key.split('.')[0] === prefix).length +
+        (reserved.get(site)?.get(prefix) ?? 0);
     const added = { ...text, key: prefix + (count ? '.' + count : '') };
     site.texts.push(added);
 

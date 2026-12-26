@@ -2,7 +2,7 @@ import { Archive, FilePlus2, Files, Redo2 } from '@lucide/vue';
 import { computed, type ComputedRef, type Ref, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { forExport, type Layer, node, type Page } from '../../core/model';
+import { forExport, type Layer, node, type Page, themeKey } from '../../core/model';
 import { reviewColors } from '../../core/theme';
 import { isReact } from '../../frameworks/adapter.ts';
 import { type NestedValues, patchEntry } from '../../frameworks/shared/nested';
@@ -274,7 +274,8 @@ export function useProjectReview(
 
     const recoveryEdits = ref<NestedValues>();
     const count = computed(() => {
-        const project = changeDrafts.value[0]?.source?.vite ?? pendingTheme.value;
+        const draft = changeDrafts.value[0]?.source;
+        const project = draft ? themeKey(draft) : pendingTheme.value;
         const theme = project ? themeFor(project) : undefined;
         const overrides = project ? history.value.current.viteTokens?.[project] : undefined;
         const tokens = theme && overrides ? reviewColors(theme, overrides) : [];
@@ -325,7 +326,7 @@ export function useProjectReview(
             return t('readingProject');
         }
 
-        return reactActive.value ? 'New React files' : t('newVueFiles');
+        return reactActive.value ? 'New React component' : t('newVueFiles');
     }
 
     const projectActions = computed(() => {

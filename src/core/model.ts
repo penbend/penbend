@@ -24,9 +24,15 @@ export interface Instance {
     sample?: boolean;
     vite?: string;
     stylesheet?: string;
+    // The start file of the application that shows this instance, in a project with more of them.
+    app?: string;
     values: Record<string, PropValue>;
-    // The page that the application shows around this instance. The first page is '/'.
-    address?: string;
+}
+
+// The project colors of an instance. Two applications of one project can give a token of the same
+// name another value.
+export function themeKey({ vite, app }: Pick<Instance, 'vite' | 'app'>): string {
+    return vite + (app ? '@' + app : '');
 }
 
 export interface Point {

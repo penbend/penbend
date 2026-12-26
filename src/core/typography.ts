@@ -71,3 +71,32 @@ export function typePatch(key: TypeKey, value: string): Partial<Layer> {
             return { decoration: decorations.find((decoration) => decoration === value) ?? 'none' };
     }
 }
+
+// The place of a font file in the order in which a browser takes one for a text. The weight of the
+// file is one number or a range.
+export function weightRank(file: string, weight: number): number {
+    const [low, high = low] = file
+        .replace('normal', '400')
+        .replace('bold', '700')
+        .split(' ')
+        .map(Number);
+
+    if (low <= weight && weight <= high) {
+        return 0;
+    }
+
+    const isHeavier = low > weight;
+    const distance = isHeavier ? low - weight : weight - high;
+
+    // A normal text first takes a medium file, then a lighter one, and then a heavier one.
+    if (weight >= 400 && weight <= 500) {
+        if (isHeavier) {
+            return low <= 500 ? distance : 2000 + distance;
+        }
+
+        return 1000 + distance;
+    }
+
+    // A light text prefers lighter files, and a heavy text prefers heavier ones.
+    return isHeavier === weight > 500 ? distance : 1000 + distance;
+}

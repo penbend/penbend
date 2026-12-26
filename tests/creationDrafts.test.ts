@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readOptions, saveOption, unusedNames, writeOptions } from '../src/core/creationDrafts.ts';
+import { readOptions, saveOption, unusedName, writeOptions } from '../src/core/creationDrafts.ts';
 
 const design = {
-    page: 'src/pages/Show.vue',
     component: 'src/components/Ticket.vue',
-    heading: 'A',
     title: 'Visit us',
     description: 'Evening',
     accent: '#551122',
-    include: 'src/components/Map.vue',
 };
 test('alternatives capture independent inputs, survive reload and reject duplicate names', () => {
     const original = structuredClone(design);
@@ -25,18 +22,11 @@ test('alternatives capture independent inputs, survive reload and reject duplica
     assert.deepEqual(readOptions('not JSON'), []);
     assert.deepEqual(readOptions('[null,{"name":"broken","design":{}}]'), []);
 });
-test('restoring an already used proposal keeps its dependency, renames only conflicting destinations', () => {
-    const next = unusedNames(design, [
-        'src/pages/show.vue',
-        'src/pages/Show2.vue',
-        'src/components/Map.vue',
-    ]);
-    assert.deepEqual(next, { ...design, page: 'src/pages/Show3.vue' });
-    assert.equal(design.page, 'src/pages/Show.vue');
-    assert.deepEqual(
-        unusedNames({ ...design, page: undefined }, [design.component]).component,
-        'src/components/Ticket2.vue',
-    );
+test('a saved proposal gets a new name when a file has its name already', () => {
+    assert.deepEqual(unusedName(design, ['src/components/Map.vue']), design);
+    const next = unusedName(design, ['src/components/ticket.vue', 'src/components/Ticket2.vue']);
+    assert.deepEqual(next, { ...design, component: 'src/components/Ticket3.vue' });
+    assert.equal(design.component, 'src/components/Ticket.vue');
 });
 
 test('a stale window cannot save over or remove a newer version', () => {

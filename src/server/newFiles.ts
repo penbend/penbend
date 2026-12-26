@@ -2,22 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { link, lstat, open, readFile, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import { capabilities, isReact } from '../frameworks/adapter.ts';
-import { instrumentReact } from '../frameworks/react/instrument.ts';
 import { generate } from '../frameworks/shared/creation.ts';
 import { destination } from '../frameworks/shared/destination.ts';
-import { targets } from '../frameworks/shared/nested.ts';
 import { catalogFile, type Entry } from '../frameworks/shared/scan.ts';
 import {
     buildPreview,
     checkInputs,
-    fileAt,
     hash,
     type Project,
     SourceConflict,
 } from '../frameworks/shared/vite.ts';
-import { instrumentEntry } from '../frameworks/vue/instrument.ts';
-import { publishReviewed } from './changeRecovery.ts';
 import { patchFile } from './changeSet.ts';
 import { addImages, reviewedImages } from './images.ts';
 
@@ -25,215 +19,40 @@ import type { Creation } from '../core/creation.ts';
 import type { CompiledPreview } from '../frameworks/shared/vite.ts';
 import type { Stats } from 'node:fs';
 
-async function existingPage(
-    project: Project,
-    path: string,
-): Promise<{ file: string; source: string }> {
-    if (typeof path !== 'string' || ! capabilities(path)) {
-        throw new Error('Choose a project page.');
-    }
-
-    const file = await fileAt(project.root, path);
-
-    if ((await lstat(file)).size > 2000000) {
-        throw new Error('Page too large for insertion.');
-    }
-
-    const source = await readFile(file, 'utf8');
-
-    if (catalogFile('project/' + path, source).type !== 'page') {
-        throw new Error('Choose a page in Pages or Views.');
-    }
-
-    return { file, source };
-}
-
-// Reading the insertion choices parses the saved template without running Vite.
-export interface InsertionTargets {
-    version: string;
-    layers: { id: string; name: string; line: number; inside: boolean; sibling: boolean }[];
-}
-
-export async function insertionTargets(project: Project, path: string): Promise<InsertionTargets> {
-    const { source } = await existingPage(project, path);
-    const { entry } = isReact(path) ? instrumentReact(source) : instrumentEntry(source);
-    const all = targets(entry);
-    const containers = new Set(
-        all.filter((site) => site.tree?.close !== undefined).map((site) => site.start),
-    );
-    const layers = all
-        .filter(
-            (site) => site.tree && (containers.has(site.start) || containers.has(site.tree.parent)),
-        )
-        .map((site) => ({
-            id: site.id,
-            name: site.name,
-            line: site.line,
-            inside: containers.has(site.start),
-            sibling: containers.has(site.tree!.parent),
-        }));
-
-    return { version: hash(source), layers };
-}
-
 export interface ReviewedFiles {
-    files: {
-        patch: string | undefined;
-        originalVersion: string | undefined;
-        preview: CompiledPreview;
-        entry: Entry;
-        path: string;
-        code: string;
-        isPage: boolean;
-    }[];
+    files: { preview: CompiledPreview; entry: Entry; path: string; code: string }[];
     fingerprint: string;
-    baseline: { js: string; css: string } | undefined;
     patch: string;
     images: string[];
 }
 
-export async function reviewFiles(
-    project: Project,
-    spec: Creation,
-    includeBaseline = true,
-): Promise<ReviewedFiles> {
-    if (spec.page !== undefined) {
-        await destination(project, spec.page, true);
+export async function reviewFiles(project: Project, spec: Creation): Promise<ReviewedFiles> {
+    await destination(project, spec.component);
+    const { path, code } = await generate(project, spec);
+    const virtual = new Map([[join(project.root, path), code]]);
+    const preview = await buildPreview(project, path, undefined, virtual);
+
+    if (preview.entry?.source !== code) {
+        throw new Error('Vite transformed the generated file. Check the project plugins.');
     }
 
-    if (spec.component !== undefined) {
-        await destination(project, spec.component, false);
+    for (const { source } of spec.frame?.nodes ?? []) {
+        const dependency = source?.path.slice(project.name.length + 1);
+
+        if (dependency && ! preview.dependencies.includes(dependency)) {
+            throw new Error('Unexpected import resolution for ' + dependency);
+        }
     }
 
-    const sources = await generate(project, spec);
-    const virtual = new Map(sources.map((file) => [join(project.root, file.path), file.code]));
-    const insertion = spec.insert;
-    let patch: string | undefined;
-    let baseline: Awaited<ReturnType<typeof buildPreview>> | undefined;
-
-    if (insertion !== undefined) {
-        if (
-            ! insertion ||
-            spec.page !== undefined ||
-            ! spec.component ||
-            ! ['inside', 'before', 'after'].includes(insertion.placement)
-        ) {
-            throw new Error('Choose a new component and one existing page.');
-        }
-
-        const { path, version, id, placement } = insertion;
-
-        if (
-            typeof path !== 'string' ||
-            isReact(path) !== isReact(spec.component) ||
-            typeof id !== 'string' ||
-            ! id ||
-            id.length > 80
-        ) {
-            throw new Error('Invalid page insertion.');
-        }
-
-        const { file: target, source: before } = await existingPage(project, path);
-
-        if (hash(before) !== version) {
-            throw new SourceConflict('The page changed. Choose a layer again.');
-        }
-
-        // Keep generated components and their Tailwind candidates out of the saved view.
-        if (includeBaseline) {
-            baseline = await buildPreview(
-                project,
-                path,
-                undefined,
-                undefined,
-                new Map([[target, before]]),
-            );
-
-            if (baseline.version !== version) {
-                throw new SourceConflict('Unable to verify the saved page.');
-            }
-        }
-
-        // Resolve imports against the virtual component, then compile both files
-        // from their final sources so preview IDs match the published page.
-        virtual.set(target, before);
-        const candidate = await buildPreview(
-            project,
-            path,
-            {
-                before,
-                edits: {},
-                structure: {
-                    version,
-                    steps: [{ kind: 'component', id, placement, path: spec.component }],
-                },
-            },
-            undefined,
-            virtual,
-        );
-        const code = candidate.entry?.source;
-
-        if (
-            ! code ||
-            code === before ||
-            ! candidate.entry?.sites.some((site) => site.componentPath === spec.component)
-        ) {
-            throw new Error('The component could not be inserted at this layer.');
-        }
-
-        patch = patchFile(path, before, code);
-        virtual.set(target, code);
-        sources.push({ path, code, isPage: true });
-    }
-
-    const files = [];
-
-    for (const file of sources) {
-        const preview = await buildPreview(project, file.path, undefined, undefined, virtual);
-
-        if (preview.entry?.source !== file.code) {
-            throw new Error('Vite transformed the generated file. Check the project plugins.');
-        }
-
-        const imports = file.isPage
-            ? [spec.component, spec.include]
-            : (spec.frame?.nodes.map((layer) =>
-                  layer.source?.path.slice(project.name.length + 1),
-              ) ?? []);
-
-        for (const path of imports) {
-            if (path && ! preview.dependencies.includes(path)) {
-                throw new Error('Unexpected import resolution for ' + path);
-            }
-        }
-
-        const updating = file.path === insertion?.path;
-        files.push({
-            ...file,
-            patch: updating ? patch : undefined,
-            originalVersion: updating ? insertion.version : undefined,
-            preview,
-            entry: catalogFile(project.name + '/' + file.path, file.code),
-        });
-    }
-
-    if (
-        insertion &&
-        hash(await readFile(await fileAt(project.root, insertion.path), 'utf8')) !==
-            insertion.version
-    ) {
-        throw new SourceConflict('Page changed while building. Choose the layer again.');
-    }
-
-    await checkInputs(project, baseline ? [...files, { preview: baseline }] : files);
-    const fingerprint = reviewHash(project, files);
+    const entry = catalogFile(project.name + '/' + path, code);
+    const files = [{ path, code, preview, entry }];
+    await checkInputs(project, files);
 
     return {
         files,
-        fingerprint,
-        baseline: baseline && { js: baseline.js, css: baseline.css },
-        patch: files.map((file) => file.patch ?? patchFile(file.path, null, file.code)).join(''),
-        images: reviewedImages(files.map((file) => file.preview)),
+        fingerprint: reviewHash(project, files),
+        patch: patchFile(path, null, code),
+        images: reviewedImages([preview]),
     };
 }
 
@@ -242,7 +61,6 @@ function reviewHash(
     files: {
         path: string;
         code: string;
-        originalVersion?: string;
         preview: { js: string; css: string; inputs: [string, string][] };
     }[],
 ): string {
@@ -252,7 +70,6 @@ function reviewHash(
             files.map((file) => [
                 file.path,
                 file.code,
-                ...(file.originalVersion ? [file.originalVersion] : []),
                 file.preview.inputs,
                 hash(file.preview.js),
                 hash(file.preview.css),
@@ -263,7 +80,7 @@ function reviewHash(
 
 interface Receipt {
     fingerprint: string;
-    files: { path: string; isPage: boolean; digest: string; stage: string }[];
+    files: { path: string; digest: string; stage: string }[];
 }
 
 function receiptPath(project: Project, storage: string): string {
@@ -293,8 +110,7 @@ async function receipt(project: Project, storage: string): Promise<Receipt | und
         info.files.some(
             (file) =>
                 ! /^\.penbend-[a-f0-9-]{36}\.tmp$/.test(file.stage) ||
-                ! /^[a-f0-9]{64}$/.test(file.digest) ||
-                typeof file.isPage !== 'boolean',
+                ! /^[a-f0-9]{64}$/.test(file.digest),
         )
     ) {
         throw new Error('Invalid local recovery record.');
@@ -353,7 +169,6 @@ interface InspectedFile {
     code: string | undefined;
     cleanable: boolean | undefined;
     path: string;
-    isPage: boolean;
     digest: string;
     stage: string;
 }
@@ -367,7 +182,7 @@ async function inspectReceipt(project: Project, record: Receipt): Promise<Inspec
         let target: string;
 
         try {
-            target = await destination(project, file.path, file.isPage, true);
+            target = await destination(project, file.path, true);
         } catch {
             files.push({
                 ...file,
@@ -473,13 +288,7 @@ export async function recoverCreation(
                 verified.push({
                     path: currentFile.path,
                     code: currentFile.code!,
-                    preview: await buildPreview(
-                        project,
-                        currentFile.path,
-                        undefined,
-                        undefined,
-                        virtual,
-                    ),
+                    preview: await buildPreview(project, currentFile.path, undefined, virtual),
                 });
             }
 
@@ -500,7 +309,7 @@ export async function recoverCreation(
                     continue;
                 }
 
-                await destination(project, file.path, file.isPage);
+                await destination(project, file.path);
 
                 if (! (await inspectFile(file.temp, file.digest))?.match) {
                     throw new SourceConflict('The staged file changed.');
@@ -585,7 +394,7 @@ export async function createFiles(
         throw new SourceConflict('Open New files to check an interrupted creation.');
     }
 
-    const result = await reviewFiles(project, spec, false);
+    const result = await reviewFiles(project, spec);
 
     if (result.fingerprint !== expected) {
         throw new SourceConflict(
@@ -593,22 +402,11 @@ export async function createFiles(
         );
     }
 
-    if (spec.insert) {
-        if (! storage) {
-            throw new Error('Recovery storage is required when updating an existing page.');
-        }
-
-        await publishReviewed(project, result.files, allowed, storage, afterPublish);
-
-        return result;
-    }
-
     const staged: Staged[] = [];
     const record: Receipt = {
         fingerprint: expected,
         files: result.files.map((file) => ({
             path: file.path,
-            isPage: file.isPage,
             digest: hash(file.code),
             stage: '.penbend-' + randomUUID() + '.tmp',
         })),
@@ -629,7 +427,7 @@ export async function createFiles(
 
         for (const [index, file] of result.files.entries()) {
             check();
-            const target = await destination(project, file.path, file.isPage);
+            const target = await destination(project, file.path);
             const temp = join(dirname(target), record.files[index].stage);
             const handle = await open(temp, 'wx', 0o644);
             staged.push({ target, temp, code: file.code, published: false });
@@ -644,7 +442,7 @@ export async function createFiles(
 
         for (const [currentIndex, file] of result.files.entries()) {
             const item = staged[currentIndex];
-            await destination(project, file.path, file.isPage);
+            await destination(project, file.path);
 
             if ((await readFile(item.temp, 'utf8')) !== file.code) {
                 throw new SourceConflict('Staged content changed. Review again.');

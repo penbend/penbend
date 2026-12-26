@@ -1,20 +1,33 @@
 import { shallowRef } from 'vue';
 
-import { type PreviewEdits, previewEdits } from '../../core/utilities';
-import { type NestedValues, patchEntry } from '../../frameworks/shared/nested';
+import { type App, appsOf } from '../../core/apps';
+import { errorMessage } from '../../core/utilities.ts';
+import { type NestedValues } from '../../frameworks/shared/nested';
 import { createdComponents, type Structure } from '../../frameworks/shared/structure';
-import { sandboxDocument, sandboxStyles } from './document';
+import { definitionsIn } from '../componentFocus.ts';
+import {
+    appInput,
+    forgetStops,
+    openedPages,
+    projectSource,
+    rememberCatalog,
+    rememberPages,
+} from './apps.ts';
+import { documentWith, sandboxDocument, sandboxStyles } from './document';
 import {
     activate,
+    completeOutline,
     keyFor,
     type Preview,
     previewFor,
     previews,
+    refreshing,
     rememberVariant,
+    restoreFailures,
     restorePaused,
 } from './session';
 
-import type { ComponentInputs, Creation } from '../../core/creation.ts';
+import type { Creation } from '../../core/creation.ts';
 import type { Instance, Layer } from '../../core/model';
 import type { StyleSource } from '../../core/styleSource';
 import type { Entry } from '../../frameworks/shared/scan';
@@ -41,6 +54,7 @@ export interface Catalog {
     config?: string;
     setup?: string;
     css?: string;
+    apps?: App[];
     entries: Entry[];
     skipped: number;
 }
@@ -109,7 +123,13 @@ export function loadCatalog(id = selectedRoot.value): Promise<Catalog> {
         const url = '/vite-project' + (key ? '?id=' + encodeURIComponent(key) : '');
         loading.set(
             key,
-            request<Catalog>(url).finally(() => loading.delete(key)),
+            request<Catalog>(url)
+                .then((catalog) => {
+                    rememberCatalog(catalog);
+
+                    return catalog;
+                })
+                .finally(() => loading.delete(key)),
         );
     }
 
@@ -129,6 +149,7 @@ type ViteResult = Pick<
     | 'start'
     | 'answers'
     | 'images'
+    | 'parts'
 > & { js: string; css: string; exportName?: string };
 
 function projectPath(source: Instance): string {
@@ -169,6 +190,7 @@ export async function inspectDeclaration(
         id: source.vite,
         path: rule.path,
         entry: projectPath(source),
+        app: appInput(source),
         version: rule.version,
         property: rule.property,
         origin: rule.origin,
@@ -192,6 +214,7 @@ export async function writeDeclaration(
         id: source.vite,
         path: rule.path,
         entry: projectPath(source),
+        app: appInput(source),
         version: rule.version,
         property: rule.property,
         origin: rule.origin,
@@ -201,16 +224,11 @@ export async function writeDeclaration(
     const base = previewFor(source);
 
     if (base && ! source.structure) {
-        activate(makePreview(base.source, base.isPage, result, result.writable));
+        activate(makePreview(base.source, result, result.writable));
     }
 }
 
-function makePreview(
-    source: Instance,
-    isPage: boolean,
-    result: ViteResult,
-    writable: boolean,
-): Preview {
+function makePreview(source: Instance, result: ViteResult, writable: boolean): Preview {
     const { colors, entry, version, theme } = result;
 
     return {
@@ -223,12 +241,12 @@ function makePreview(
         source: result.exportName ? { ...source, exportName: result.exportName } : source,
         document: previewDocument(result),
         fontStyles: result.css,
-        isPage,
         colors,
         entry,
         version,
         theme,
         images: result.images,
+        parts: result.parts,
         writable,
     };
 }
@@ -241,6 +259,7 @@ export interface OpeningLibrary {
 // The server verified this catalog and these base builds in one filesystem pass.
 // Activate them before the first canvas render. LiveView applies each instance's edits.
 export function openLibrary({ catalog, previews }: OpeningLibrary): void {
+    rememberCatalog(catalog);
     localCatalog.value = catalog;
 
     if (restorePaused.value) {
@@ -254,82 +273,9 @@ export function openLibrary({ catalog, previews }: OpeningLibrary): void {
             continue;
         }
 
-        const source = { path, vite: catalog.id, stylesheet: catalog.css, values: {} };
-        activate(makePreview(source, file.type === 'page', result, result.writable));
+        const source = projectSource(catalog, path);
+        activate(makePreview(source, result, result.writable));
     }
-}
-
-export interface PageComparison {
-    lines: number[] | undefined;
-    overrides: PreviewEdits | undefined;
-    relation: 'direct' | 'indirect' | 'dynamic' | 'none';
-    measurable: boolean | undefined;
-    before: string | undefined;
-    after: string | undefined;
-}
-
-export async function comparePage(
-    source: Instance,
-    version: string,
-    reviewed: string | undefined,
-    page: Entry,
-    context?: Instance,
-): Promise<PageComparison> {
-    const active = context && previewFor(context);
-
-    if (context && ! active?.version) {
-        throw new Error('Reconnect the page draft before comparing.');
-    }
-
-    const result = await request<{
-        relation: 'direct' | 'indirect' | 'dynamic' | 'none';
-        measurable?: boolean;
-        before?: ViteResult;
-        after?: ViteResult;
-    }>('/vite-impact', {
-        consumerStructure: context?.structure && {
-            ...context.structure,
-            reviewed: active?.version,
-        },
-        id: source.vite,
-        path: projectPath(source),
-        consumer: page.path.split('/').slice(1).join('/'),
-        version,
-        edits: source.nested ?? {},
-        structure: source.structure && { ...source.structure, reviewed },
-    });
-
-    if (
-        active &&
-        result.before &&
-        [result.before, result.after].some((output) => output && output.version !== active.version)
-    ) {
-        throw new Error('The saved page changed. Refresh previews and review the page draft.');
-    }
-
-    if (context?.nested && active?.entry) {
-        patchEntry(active.entry, context.nested);
-    }
-
-    const overrides = active
-        ? previewEdits(active.entry, JSON.parse(JSON.stringify(context?.nested ?? {})))
-        : undefined;
-    const lines = result.before?.entry?.sites
-        .filter((site) => site.componentPath === projectPath(source))
-        .map((site) => site.line);
-
-    function currentDocument(data?: ViteResult): string | undefined {
-        return data && makePreview(source, true, data, false).document;
-    }
-
-    return {
-        lines,
-        overrides,
-        relation: result.relation,
-        measurable: result.measurable,
-        before: currentDocument(result.before),
-        after: currentDocument(result.after),
-    };
 }
 
 export interface Proposal {
@@ -353,25 +299,17 @@ export async function sourceRevisions(
     return revisions;
 }
 
-// A build leaves out the pages that an application loads later. Remember the pages that the
-// previews of each project opened, so the next builds have them.
-const projectPages = new Map<string, Set<string>>();
-
-function openedPages(source: Instance): string[] {
-    return Array.from(projectPages.get(source.vite!) ?? []);
-}
-
 // Views of one component open the same pages together.
 const openings = new Map<string, Promise<Preview>>();
 
 // Build a preview again with the pages that its application opened, and show it.
 export function openPages(preview: Preview, paths: string[]): Promise<Preview> {
-    const { source, isPage, version } = preview;
-    projectPages.set(source.vite!, new Set([...openedPages(source), ...paths]));
+    const { source, version } = preview;
+    rememberPages(source, paths);
     const key = JSON.stringify([source.path, version, openedPages(source)]);
 
     async function open(): Promise<Preview> {
-        const next = await renderVite(source, isPage);
+        const next = await renderVite(source);
 
         if (next.version !== version) {
             throw new Error('The saved file changed. Refresh previews.');
@@ -392,14 +330,157 @@ export function openPages(preview: Preview, paths: string[]): Promise<Preview> {
     return openings.get(key)!;
 }
 
-export async function renderVite(source: Instance, isPage: boolean): Promise<Preview> {
+export async function renderVite(source: Instance): Promise<Preview> {
     const result = await request<ViteResult & { writable: boolean }>('/vite-preview', {
         id: source.vite,
         path: projectPath(source),
+        app: appInput(source),
         pages: openedPages(source),
     });
 
-    return makePreview(source, isPage, result, result.writable);
+    return makePreview(source, result, result.writable);
+}
+
+// Read the structure of a component without a bundle. A component that opens on its page needs
+// no document of its own, and a bundle of a large application takes many seconds. The page has
+// the same styles.
+export async function outlineVite(
+    source: Instance,
+    page: Preview | undefined,
+    outline: 'layers' | 'styles' = 'layers',
+): Promise<Preview> {
+    const result = await request<ViteResult & { writable: boolean }>('/vite-preview', {
+        id: source.vite,
+        path: projectPath(source),
+        app: appInput(source),
+        outline,
+    });
+
+    return withStyles(
+        { ...makePreview(source, result, result.writable), document: '', outline },
+        page,
+    );
+}
+
+// The outlines that the editor reads before a person opens a component.
+const prepared = new Map<string, Promise<Preview | undefined>>();
+
+// Read the components of a page in one request, after the page shows. Then read the components that
+// those use, and so on, so that each deeper level opens at once too.
+export function prepareOutlines(page: Preview, sources: Instance[]): void {
+    const missing = sources.filter((source) => {
+        const key = keyFor(source);
+
+        return ! previews.has(key) && ! prepared.has(key);
+    });
+
+    if (! missing.length) {
+        return;
+    }
+
+    const paths = [...new Set(missing.map(projectPath))].slice(0, 40);
+    const answer = request<{
+        outlines: Record<string, ViteResult>;
+        writable: boolean;
+    }>('/vite-outlines', { id: page.source.vite, app: appInput(page.source), paths }).catch(
+        () => undefined,
+    );
+
+    const outlines = missing.map((source) => {
+        const key = keyFor(source);
+        const outline = answer.then((result) => {
+            const data = result?.outlines[projectPath(source)];
+
+            if (! data) {
+                prepared.delete(key);
+
+                return;
+            }
+
+            return withStyles(
+                {
+                    ...makePreview(source, data, result.writable),
+                    document: '',
+                    outline: 'layers',
+                },
+                page,
+            );
+        });
+        prepared.set(key, outline);
+
+        return outline;
+    });
+    void Promise.all(outlines).then((found) =>
+        prepareOutlines(
+            page,
+            found.flatMap((outline) =>
+                outline?.entry ? definitionsIn(outline.source, outline.entry.sites) : [],
+            ),
+        ),
+    );
+}
+
+// Use the outline that is there, or the one that comes first. The file can change after it.
+export async function openOutline(
+    source: Instance,
+    page: Preview | undefined,
+    version?: string,
+): Promise<Preview> {
+    const key = keyFor(source);
+    const early = prepared.get(key);
+
+    if (early) {
+        const own = early.then((outline) => {
+            if (! outline || (version && outline.version !== version)) {
+                prepared.delete(key);
+                throw new Error('The component changed.');
+            }
+
+            return outline;
+        });
+
+        const quick = await Promise.race([
+            own.catch(() => undefined),
+            new Promise<undefined>((resolve) => setTimeout(resolve, 30)),
+        ]);
+
+        return quick ?? Promise.any([own, outlineVite(source, page)]);
+    }
+
+    return outlineVite(source, page);
+}
+
+export function withStyles(preview: Preview, page: Preview | undefined): Preview {
+    const { colors, theme, diagnostics, fontStyles } = page ?? {};
+
+    return { ...preview, colors, theme, diagnostics, fontStyles };
+}
+
+// Build the previews of one application again, after its styles or its page changed.
+export async function refreshApp(catalog: Catalog, app?: App): Promise<void> {
+    const own = appsOf(catalog).length ? app?.start : undefined;
+    const old = Array.from(previews.values()).filter(
+        ({ source }) => source.vite === catalog.id && source.app === own,
+    );
+    let failure: unknown;
+    old.forEach(({ source }) => refreshing.add(keyFor(source)));
+
+    for (const { source } of old) {
+        const key = keyFor(source);
+
+        try {
+            activate(await renderVite(source));
+        } catch (error) {
+            failure ??= error;
+            restoreFailures.set(key, errorMessage(error).slice(0, 240));
+        } finally {
+            refreshing.delete(key);
+        }
+    }
+
+    if (failure) {
+        throw failure;
+    }
 }
 
 // Save the answer that the previews give for a request, and show it in each preview.
@@ -409,10 +490,11 @@ export async function saveAnswer(
     value: unknown,
 ): Promise<void> {
     await request('/vite-answer', { id, name, value });
+    const couldNotStart = forgetStops(id!);
 
     for (const preview of previews.values()) {
-        if (preview.source.vite === id && preview.start) {
-            const next = await renderVite(preview.source, preview.isPage);
+        if (preview.source.vite === id && (preview.start || couldNotStart)) {
+            const next = await renderVite(preview.source);
 
             if (next.version === preview.version) {
                 activate(next);
@@ -431,6 +513,7 @@ export async function applyColors(
         {
             id: source.vite,
             path: theme!.path,
+            app: { ...appInput(source), stylesheet: theme!.path },
             version: theme!.version,
             edits,
             entries: active.map((preview) => ({
@@ -440,16 +523,18 @@ export async function applyColors(
         },
     );
 
-    return previews.map((result, index) =>
-        makePreview(active[index].source, active[index].isPage, result, writable),
-    );
+    return previews.map((result, index) => makePreview(active[index].source, result, writable));
 }
 
 // Linked views can reconnect simultaneously after reload. Share the in-flight compile.
 const builds = new WeakMap<Preview, Map<string, Promise<Preview>>>();
 
-export function buildVariant(base: Preview, structure: Structure): Promise<Preview> {
-    const key = JSON.stringify(structure);
+export function buildVariant(
+    base: Preview,
+    structure: Structure,
+    outline?: 'layers' | 'styles',
+): Promise<Preview> {
+    const key = JSON.stringify([structure, outline]);
     let pending = builds.get(base);
 
     if (! pending) {
@@ -462,13 +547,17 @@ export function buildVariant(base: Preview, structure: Structure): Promise<Previ
         return existing;
     }
 
-    const job = compileVariant(base, structure).finally(() => pending.delete(key));
+    const job = compileVariant(base, structure, outline).finally(() => pending.delete(key));
     pending.set(key, job);
 
     return job;
 }
 
-async function compileVariant(base: Preview, structure: Structure): Promise<Preview> {
+async function compileVariant(
+    base: Preview,
+    structure: Structure,
+    outline?: 'layers' | 'styles',
+): Promise<Preview> {
     if (base.version !== structure.version) {
         throw new Error(
             'The original file changed. Reset this template draft or reconnect its original source.',
@@ -478,10 +567,12 @@ async function compileVariant(base: Preview, structure: Structure): Promise<Prev
     const result = await request<ViteResult & { writable: boolean }>('/vite-preview', {
         id: base.source.vite,
         path: projectPath(base.source),
+        app: appInput(base.source),
         structure,
-        pages: openedPages(base.source),
+        ...(outline ? { outline } : { pages: openedPages(base.source) }),
     });
-    const preview = makePreview(base.source, base.isPage, result, result.writable);
+    const complete = makePreview(base.source, result, result.writable);
+    const preview = outline ? withStyles({ ...complete, document: '', outline }, base) : complete;
     rememberVariant(base, structure, preview);
 
     return preview;
@@ -496,7 +587,7 @@ export async function rebuildTemplates(project: string, drafts: Layer[]): Promis
         drafts.map(({ source }) => {
             const base = source && next.get(keyFor(source));
 
-            return base && source.structure && buildVariant(base, source.structure);
+            return base && source.structure && buildVariant(base, source.structure, base.outline);
         }),
     );
 
@@ -508,64 +599,71 @@ export async function rebuildTemplates(project: string, drafts: Layer[]): Promis
     }
 }
 
-export interface CreationPlan {
-    baseline: string | undefined;
-    fingerprint: string;
-    patch: string;
-    writable: boolean;
-    images: string[];
-    files: {
-        entry: Entry;
-        path: string;
-        code: string;
-        patch: string | undefined;
-        preview: Preview;
-    }[];
+// Learn what the classes of an open component do. Only Tailwind needs the styles for that.
+export async function styleOutline(outline: Preview, drafts: Layer[]): Promise<void> {
+    const { source } = outline;
+    const base = previews.get(keyFor(source));
+
+    if (base === outline) {
+        completeOutline(outline, await outlineVite(source, outline, 'styles'));
+
+        return;
+    }
+
+    const draft = drafts.find((layer) => layer.source && previewFor(layer.source) === outline);
+
+    if (base && draft?.source?.structure) {
+        await buildVariant(base, draft.source.structure, 'styles');
+    }
 }
 
+// Replace an outline by a preview with a document, for a component that shows on its own.
+export async function completeVite(outline: Preview, structure?: Structure): Promise<void> {
+    const base = previews.get(keyFor(outline.source));
+
+    if (base === outline) {
+        completeOutline(outline, await renderVite(outline.source));
+    } else if (base && structure) {
+        await buildVariant(base, structure);
+    }
+}
+
+export interface CreationPlan {
+    fingerprint: string;
+    writable: boolean;
+    images: string[];
+    entry: Entry;
+    path: string;
+    code: string;
+    preview: Preview;
+}
+
+// Review a new component file, or write it with the fingerprint of that review.
 export async function planCreation(
     catalog: Catalog,
     design: Creation,
     fingerprint?: string,
 ): Promise<CreationPlan> {
+    const source = projectSource(catalog, catalog.name + '/' + design.component);
     const result = await request<{
-        baseline?: Pick<ViteResult, 'js' | 'css'>;
-        files: {
-            entry: Entry;
-            path: string;
-            code: string;
-            patch?: string;
-            isPage: boolean;
-            preview: ViteResult;
-        }[];
+        files: { entry: Entry; path: string; code: string; preview: ViteResult }[];
         fingerprint: string;
         writable: boolean;
-        patch: string;
         images: string[];
-    }>(fingerprint ? '/vite-create' : '/vite-plan', { id: catalog.id, design, fingerprint });
+    }>(fingerprint ? '/vite-create' : '/vite-plan', {
+        id: catalog.id,
+        design,
+        fingerprint,
+        app: appInput(source),
+    });
+    const [{ preview, ...file }] = result.files;
 
     return {
-        baseline: result.baseline && previewDocument(result.baseline),
+        ...file,
         fingerprint: result.fingerprint,
-        patch: result.patch,
         writable: result.writable,
         images: result.images,
-        files: result.files.map((file) => {
-            const source = {
-                path: catalog.name + '/' + file.path,
-                vite: catalog.id,
-                stylesheet: catalog.css,
-                values: {},
-            };
-
-            return {
-                entry: file.entry,
-                path: file.path,
-                code: file.code,
-                patch: file.patch,
-                preview: makePreview(source, file.isPage, file.preview, result.writable),
-            };
-        }),
+        preview: makePreview(source, preview, result.writable),
     };
 }
 
@@ -604,6 +702,67 @@ export interface CombinedDrafts {
     }[];
 }
 
+// Show the changed components at once, in a page that is on the canvas. The complete build of the
+// review follows, and only that result can go to the code.
+export async function sketchDrafts(
+    drafts: ChangeInput[],
+    signal: AbortSignal,
+): Promise<CombinedDrafts | undefined> {
+    const paths = drafts.map(({ base }) => projectPath(base.source));
+    const [{ source }] = drafts.map(({ base }) => base);
+    const page = Array.from(previews.values()).find(
+        (preview) =>
+            preview.source.vite === source.vite &&
+            preview.source.app === source.app &&
+            preview.document &&
+            paths.every((path) => preview.parts?.includes(path)),
+    );
+
+    if (! page) {
+        return;
+    }
+
+    // Each file shows the changes of the other files too.
+    const layers = drafts.length > 1 ? drafts : [];
+    const inputs = [...drafts, ...layers].map(({ base, proposal }, index) => ({
+        path: projectPath(base.source),
+        ...proposal,
+        main: index < drafts.length,
+    }));
+    const parts = inputs.length > 6 ? undefined : await compileParts(page, inputs, signal);
+
+    if (! parts) {
+        return;
+    }
+
+    return {
+        patch: '',
+        writable: false,
+        fingerprint: '',
+        images: [],
+        others: [],
+        files: drafts.map(({ base, expected }, index) => {
+            const { path, code, patch, entry } = parts[index];
+
+            if (entry?.source !== expected) {
+                throw new Error('The preview differs from the draft. Refresh and retry.');
+            }
+
+            const others = parts.slice(drafts.length).filter((part) => part.path !== path);
+            const doc = documentWith(page.document, [{ path, code }, ...others], path);
+
+            return {
+                preview: { ...base, document: doc },
+                path,
+                patch,
+                created: false,
+                related: [],
+                doc,
+            };
+        }),
+    };
+}
+
 export async function combineDrafts(
     drafts: ChangeInput[],
     fingerprint?: string,
@@ -618,6 +777,7 @@ export async function combineDrafts(
 
     const files = drafts.map(({ base, proposal }) => ({
         path: projectPath(base.source),
+        app: appInput(base.source),
         ...proposal,
     }));
     const result = await request<{
@@ -672,7 +832,7 @@ export async function combineDrafts(
                     );
                 }
 
-                preview = makePreview(base.source, base.isPage, file.preview, result.writable);
+                preview = makePreview(base.source, file.preview, result.writable);
             } else {
                 const owner = additions.get(file.path);
 
@@ -685,10 +845,10 @@ export async function combineDrafts(
                     {
                         vite: id,
                         stylesheet: owner.stylesheet,
+                        ...(owner.app && { app: owner.app }),
                         path: owner.path.split('/')[0] + '/' + file.path,
                         values: {},
                     },
-                    false,
                     file.preview,
                     result.writable,
                 );
@@ -706,13 +866,6 @@ export async function combineDrafts(
     };
 }
 
-export function loadInputs(catalog: Catalog, path: string): Promise<ComponentInputs> {
-    return request<ComponentInputs>('/vite-inputs', {
-        id: catalog.id,
-        path,
-    });
-}
-
 export function restoreChanges(
     catalog: Catalog,
     operation: 'restore' | 'release',
@@ -724,23 +877,56 @@ export function restoreChanges(
     });
 }
 
-export interface InsertionTargets {
-    version: string;
-    layers: { id: string; name: string; line: number; inside: boolean; sibling: boolean }[];
-}
-
-export function loadTargets(catalog: Catalog, path: string): Promise<InsertionTargets> {
-    return request<{
-        version: string;
-        layers: { id: string; name: string; line: number; inside: boolean; sibling: boolean }[];
-    }>('/vite-targets', { id: catalog.id, path });
-}
-
 // The last build with edits in shared components, for each preview. Views of one page
 // at several widths need the same build, and so does a canvas that opens again.
 const sharedBuilds = new WeakMap<Preview, { key: string; document: Promise<string> }>();
 
-async function buildShared(base: Preview, input: object): Promise<string> {
+interface PartInput {
+    path: string;
+    version?: string;
+    edits: NestedValues;
+    structure?: Structure;
+    main?: boolean;
+}
+
+interface CompiledPart {
+    path: string;
+    code: string;
+    entry: Preview['entry'];
+    version: string;
+    patch: string;
+}
+
+// Compile only the changed components. The page that is on the canvas has all other code.
+async function compileParts(
+    base: Preview,
+    parts: PartInput[],
+    signal?: AbortSignal,
+): Promise<CompiledPart[] | undefined> {
+    if (! parts.every(({ path }) => base.parts?.includes(path))) {
+        return;
+    }
+
+    const result = await request<{ parts?: CompiledPart[] }>(
+        '/vite-parts',
+        { id: base.source.vite, app: appInput(base.source), parts },
+        signal,
+    );
+
+    return result.parts;
+}
+
+async function buildShared(
+    base: Preview,
+    input: { structure?: Structure; shared: PartInput[] },
+): Promise<string> {
+    // The changes of the page itself need a complete build.
+    const parts = input.structure ? undefined : await compileParts(base, input.shared);
+
+    if (parts) {
+        return documentWith(base.document, parts);
+    }
+
     const result = await request<ViteResult>('/vite-preview', input);
 
     if (result.version !== base.version) {
@@ -758,6 +944,7 @@ export function sharedDocument(
     const input = {
         id: source.vite,
         path: projectPath(source),
+        app: appInput(source),
         structure: source.structure,
         shared: definitions.map((layer) => ({
             path: projectPath(layer.source!),

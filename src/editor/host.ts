@@ -8,6 +8,8 @@ export interface Asset {
     path: string;
     url: string;
     project?: string;
+    // The address of an image from another website. The path is only a name.
+    address?: string;
 }
 
 // Each host decides where the images of a person go. The name of an image comes from its contents.
@@ -17,6 +19,8 @@ export interface ImageStore {
     list: (project?: string) => Promise<Asset[]>;
     // Choose the folder of a project for new images.
     saveIn: (project: string, folder: string) => Promise<void>;
+    // Get the data of images from other websites, because a preview has no network.
+    download: (addresses: string[]) => Promise<Record<string, string | null>>;
 }
 
 // Where the files of a layer come from. A design keeps this with the layer.
@@ -80,3 +84,6 @@ export interface EditorHost {
 }
 
 export const fileKey: InjectionKey<EditorHost> = Symbol('editorHost');
+
+// A page that only shows a design has no editor, but its layers need the images.
+export const imagesKey: InjectionKey<ImageStore> = Symbol('images');

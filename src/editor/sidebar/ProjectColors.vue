@@ -2,6 +2,7 @@
 import { RotateCcw } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
+import { themeKey } from '../../core/model';
 import {
     type DesignToken,
     expandHex,
@@ -10,6 +11,7 @@ import {
     tokenLiteral,
 } from '../../core/theme';
 import { InputControl, ToolButton } from '../controls';
+import { appName } from '../preview/apps';
 import { keyFor, previewFor, previews } from '../preview/session';
 import ThemeSources from './_ThemeSources.vue';
 import { type ThemeRow } from './themeTokens';
@@ -80,18 +82,21 @@ const themes = computed(() => {
             continue;
         }
 
-        const { vite, path } = layer.source;
+        const { path } = layer.source;
+        const project = themeKey(layer.source);
         const defaults = previews.get(keyFor(layer.source))?.colors;
-        const overrides = props.page.viteTokens?.[vite];
+        const overrides = props.page.viteTokens?.[project];
 
         if (! defaults && ! overrides) {
             continue;
         }
 
-        if (! groups.has(vite)) {
-            const active = [...previews.values()].filter((preview) => preview.source.vite === vite);
-            groups.set(vite, {
-                name: path.split('/')[0],
+        if (! groups.has(project)) {
+            const active = [...previews.values()].filter(
+                (preview) => themeKey(preview.source) === project,
+            );
+            groups.set(project, {
+                name: appName(layer.source) ?? path.split('/')[0],
                 values: {},
                 design: {},
                 editable: new Set(),
@@ -101,7 +106,7 @@ const themes = computed(() => {
             });
         }
 
-        const group = groups.get(vite)!;
+        const group = groups.get(project)!;
         const theme = previewFor(layer.source)?.theme;
         Object.assign(group.design, theme?.design);
 
@@ -156,7 +161,7 @@ const themes = computed(() => {
         for (const [id, group] of groups) {
             const matchesScope = [...previews.values()].some(
                 (preview) =>
-                    preview.source.vite === id &&
+                    themeKey(preview.source) === id &&
                     preview.styleSources?.some(
                         (item) =>
                             item.property.startsWith('--') &&

@@ -14,7 +14,7 @@ test('combine a shared component and its page, reject stale or ambiguous sources
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
-    const path = 'src/pages/Board.vue';
+    const path = 'src/components/Board.vue';
     const shared = 'src/components/SessionCard.vue';
     const page = await buildPreview(project, path);
     const card = await buildPreview(project, shared);
@@ -47,7 +47,7 @@ test('combine a shared component and its page, reject stale or ambiguous sources
     assert.equal(await readFile(join(root, shared), 'utf8'), card.entry!.source);
     const solo = await reviewChanges(project, [first]);
     assert.doesNotMatch(solo.files[0].preview.js + solo.files[0].preview.css, /43px/);
-    assert.doesNotMatch(solo.patch, /diff --git a\/src\/components/);
+    assert.doesNotMatch(solo.patch, /diff --git a\/src\/components\/SessionCard/);
     execFileSync('git', ['apply', '--check', '-'], { cwd: root, input: result.patch });
     execFileSync('git', ['apply', '-'], { cwd: root, input: result.patch });
 
@@ -71,7 +71,7 @@ test('drawn components stay virtual until a reviewed page and its dependencies a
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
-    const path = 'src/pages/Board.vue';
+    const path = 'src/components/Board.vue';
     const page = await buildPreview(project, path);
     const frame = empty();
     const card = add(frame, 'frame', 0, 0);
@@ -185,7 +185,7 @@ test('one review publishes scoped Vue and CSS changes together and rolls both ba
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
-    const path = 'src/pages/Board.vue';
+    const path = 'src/components/Board.vue';
     const before = await buildPreview(project, path);
     const token = '--color-lagoon';
     const theme = {

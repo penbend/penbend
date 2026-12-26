@@ -21,7 +21,7 @@ interface OpenEditor {
 
 test('common actions preserve the selection and match the rendered result', async (t) => {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-interactions-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const root = join(dir, 'atlas');
     await fs.cp('examples/vue/atlas', root, { recursive: true });
     await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');

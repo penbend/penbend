@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -61,7 +62,7 @@ async function start(
     project?: string,
 ): Promise<Editor> {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-images-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const desktop = join(dir, 'desktop');
     await fs.mkdir(desktop);
     const files = {
@@ -91,6 +92,7 @@ async function start(
         dir,
         dist: 'dist',
         port: 0,
+        home: dir,
         projects: folders?.projects ?? [],
         folders,
     });
@@ -368,168 +370,175 @@ const pages = {
 };
 
 for (const [framework, code] of Object.entries(pages)) {
-    test('drop pictures in a page of a ' + framework + ' project and apply them', async (t) => {
-        const root = await fs.mkdtemp(join(tmpdir(), 'penbend-app-'));
-        t.after(() => fs.rm(root, { recursive: true, force: true }));
-        const file = framework === 'vue' ? 'src/pages/Home.vue' : 'src/pages/Home.jsx';
-        const all = {
-            'package.json': JSON.stringify({ dependencies: { [framework]: '*' } }),
-            'vite.config.ts': `import plugin from '@vitejs/plugin-${framework}'; export default { plugins: [plugin()] };`,
-            [file]: code,
-            [file.replace('pages/Home', 'components/Tag')]: code,
-        };
+    test(
+        'drop pictures in a component of a ' + framework + ' project and apply them',
+        async (t) => {
+            const root = await fs.mkdtemp(join(tmpdir(), 'penbend-app-'));
+            t.after(() =>
+                fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }),
+            );
+            const file =
+                framework === 'vue' ? 'src/components/Home.vue' : 'src/components/Home.jsx';
+            const all = {
+                'package.json': JSON.stringify({ dependencies: { [framework]: '*' } }),
+                'vite.config.ts': `import plugin from '@vitejs/plugin-${framework}'; export default { plugins: [plugin()] };`,
+                [file]: code,
+                [file.replace('pages/Home', 'components/Tag')]: code,
+            };
 
-        for (const [path, contents] of Object.entries(all)) {
-            await fs.mkdir(dirname(join(root, path)), { recursive: true });
-            await fs.writeFile(join(root, path), contents);
-        }
-
-        await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
-        const editor = await start(
-            t,
-            (page, { id, name }) => {
-                const layer = add(page, 'vue', 0, 0);
-                Object.assign(layer, { name: 'Home', w: 700, h: 500 });
-                layer.source = { vite: id, path: name + '/' + file, values: {} };
-                Object.assign(add(page, 'frame', 0, 560), {
-                    name: 'Banner',
-                    w: 300,
-                    h: 120,
-                    layout: 'free',
-                });
-            },
-            root,
-        );
-        const { page } = editor;
-        const view = page.frameLocator('.world [data-layer] iframe').first();
-        const hint = page.locator('.template-hint');
-        await view.getByText('Title').waitFor();
-        await page.waitForTimeout(400);
-
-        // The preview can load again, with a new element in the place of the old one.
-        async function shows(image: Locator, width: number): Promise<void> {
-            const end = Date.now() + 9000;
-
-            while (
-                (await image
-                    .evaluate((element: HTMLImageElement) => element.naturalWidth)
-                    .catch(() => 0)) !== width
-            ) {
-                if (Date.now() > end) {
-                    assert.fail('No image with a width of ' + width);
-                }
-
-                await page.waitForTimeout(50);
+            for (const [path, contents] of Object.entries(all)) {
+                await fs.mkdir(dirname(join(root, path)), { recursive: true });
+                await fs.writeFile(join(root, path), contents);
             }
-        }
 
-        async function middle(locator: Locator): Promise<Point> {
-            const { x, y, width, height } = await boxOf(locator);
+            await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+            const editor = await start(
+                t,
+                (page, { id, name }) => {
+                    const layer = add(page, 'vue', 0, 0);
+                    Object.assign(layer, { name: 'Home', w: 700, h: 500 });
+                    layer.source = { vite: id, path: name + '/' + file, values: {} };
+                    Object.assign(add(page, 'frame', 0, 560), {
+                        name: 'Banner',
+                        w: 300,
+                        h: 120,
+                        layout: 'free',
+                    });
+                },
+                root,
+            );
+            const { page } = editor;
+            const view = page.frameLocator('.world [data-layer] iframe').first();
+            const hint = page.locator('.template-hint');
+            await view.getByText('Title').waitFor();
+            await page.waitForTimeout(400);
 
-            return [x + width / 2, y + height - 2];
-        }
+            // The preview can load again, with a new element in the place of the old one.
+            async function shows(image: Locator, width: number): Promise<void> {
+                const end = Date.now() + 9000;
 
-        // Two pictures after the title, in the order of the files.
-        const title = await middle(view.locator('h1'));
-        await editor.over(['Wide photo.png'], title);
-        await hint.getByText('after h1').waitFor();
-        await editor.drop(['Wide photo.png', 'logo.svg'], title);
-        const images = view.locator('main > img');
-        await images.nth(1).waitFor();
-        const order = await view
-            .locator('main > *')
-            .evaluateAll((list) => list.map((item) => item.tagName));
-        assert.deepEqual(order, ['H1', 'IMG', 'IMG', 'P']);
-        await shows(images.first(), 800);
+                while (
+                    (await image
+                        .evaluate((element: HTMLImageElement) => element.naturalWidth)
+                        .catch(() => 0)) !== width
+                ) {
+                    if (Date.now() > end) {
+                        assert.fail('No image with a width of ' + width);
+                    }
 
-        // Another picture on the second one.
-        const [x, y] = await middle(images.nth(1));
-        await editor.over(['small.png'], [x, y - 8]);
-        await hint.getByText('Replace img').waitFor();
-        await editor.drop(['small.png'], [x, y - 8]);
-        await shows(images.nth(1), 60);
-        assert.equal(await images.count(), 2);
+                    await page.waitForTimeout(50);
+                }
+            }
 
-        // The selected image of the page takes a file from the inspector too.
-        await page
-            .locator('aside.right')
-            .getByRole('button', { name: 'Replace', exact: true })
-            .click();
-        await editor.fromComputer('logo.svg', false);
-        await shows(images.nth(1), 90);
-        await page.keyboard.press('ControlOrMeta+z');
-        await shows(images.nth(1), 60);
+            async function middle(locator: Locator): Promise<Point> {
+                const { x, y, width, height } = await boxOf(locator);
 
-        // Nothing is in the project before the review.
-        assert.equal(await fs.readFile(join(root, file), 'utf8'), code);
-        await assert.rejects(fs.readdir(join(root, 'public')));
-        await page
-            .locator('aside.right header')
-            .getByRole('button', { name: /^Review/ })
-            .click();
-        const review = page.locator('dialog.project-changes');
-        await review.getByText('New images for your project').waitFor();
-        await review.getByRole('link', { name: /^Download wide-photo-/ }).waitFor();
-        await review.getByRole('link', { name: /^Download small-/ }).waitFor();
-        await review.getByText(/^Insert wide-photo-/).waitFor();
-        await review.getByText(/^Replace with small-/).waitFor();
+                return [x + width / 2, y + height - 2];
+            }
 
-        if (process.env.SHOTS) {
-            await page.screenshot({
-                path: join(process.env.SHOTS, 'images-review-' + framework + '.png'),
-            });
-        }
+            // Two pictures after the title, in the order of the files.
+            const title = await middle(view.locator('h1'));
+            await editor.over(['Wide photo.png'], title);
+            await hint.getByText('after h1').waitFor();
+            await editor.drop(['Wide photo.png', 'logo.svg'], title);
+            const images = view.locator('main > img');
+            await images.nth(1).waitFor();
+            const order = await view
+                .locator('main > *')
+                .evaluateAll((list) => list.map((item) => item.tagName));
+            assert.deepEqual(order, ['H1', 'IMG', 'IMG', 'P']);
+            await shows(images.first(), 800);
 
-        await review.getByRole('button', { name: /^Apply/ }).click();
-        await review.getByRole('button', { name: 'Confirm update' }).click();
-        await review.waitFor({ state: 'detached' });
-        const written = await fs.readFile(join(root, file), 'utf8');
-        const names = [...written.matchAll(/<img src="\/([^"]+)"/g)].map((match) => match[1]);
-        assert.equal(names.length, 2);
+            // Another picture on the second one.
+            const [x, y] = await middle(images.nth(1));
+            await editor.over(['small.png'], [x, y - 8]);
+            await hint.getByText('Replace img').waitFor();
+            await editor.drop(['small.png'], [x, y - 8]);
+            await shows(images.nth(1), 60);
+            assert.equal(await images.count(), 2);
 
-        for (const [index, source] of ['Wide photo.png', 'small.png'].entries()) {
-            const copy = await fs.readFile(join(root, 'public', names[index]));
-            assert.deepEqual(copy, await fs.readFile(join(editor.dir, 'desktop', source)));
-        }
+            // The selected image of the page takes a file from the inspector too.
+            await page
+                .locator('aside.right')
+                .getByRole('button', { name: 'Replace', exact: true })
+                .click();
+            await editor.fromComputer('logo.svg', false);
+            await shows(images.nth(1), 90);
+            await page.keyboard.press('ControlOrMeta+z');
+            await shows(images.nth(1), 60);
 
-        await view.locator('main > img').nth(1).waitFor();
+            // Nothing is in the project before the review.
+            assert.equal(await fs.readFile(join(root, file), 'utf8'), code);
+            await assert.rejects(fs.readdir(join(root, 'public')));
+            await page
+                .locator('aside.right header')
+                .getByRole('button', { name: /^Review/ })
+                .click();
+            const review = page.locator('dialog.project-changes');
+            await review.getByText('New images for your project').waitFor();
+            await review.getByRole('link', { name: /^Download wide-photo-/ }).waitFor();
+            await review.getByRole('link', { name: /^Download small-/ }).waitFor();
+            await review.getByText(/^Insert wide-photo-/).waitFor();
+            await review.getByText(/^Replace with small-/).waitFor();
 
-        // A new component brings the image of its frame.
-        const banner = page.locator('.world [data-layer="layer2"]:not(.board-name)').first();
-        const { x: left, y: top, width, height } = await boxOf(banner);
-        await editor.drop(['Wide photo.png', 'logo.svg'], [left + width / 2, top + height / 2]);
-        await editor.until((list) => list.length === 4);
-        await page.getByRole('button', { name: 'Project menu' }).click();
-        await page.getByRole('menuitem', { name: /^New (Vue|React) files$/ }).click();
-        const creation = page.locator('dialog.new-files');
-        await creation.getByRole('button', { name: 'Component', exact: true }).click();
-        await creation.getByLabel('Component name').fill('Banner');
-        await creation.getByLabel('Start from').selectOption({ label: 'Banner · 300 × 120' });
-        await creation.getByRole('button', { name: 'Build & review' }).click();
-        await creation.getByRole('link', { name: /^Download logo-/ }).waitFor();
-        // The other image is in the project already.
-        assert.equal(await creation.getByRole('link').count(), 1);
-        await creation.getByLabel('Save in').selectOption('src/assets');
-        await creation.getByText(/^src\/assets\/logo-/).waitFor();
+            if (process.env.SHOTS) {
+                await page.screenshot({
+                    path: join(process.env.SHOTS, 'images-review-' + framework + '.png'),
+                });
+            }
 
-        if (process.env.SHOTS) {
-            await page.screenshot({
-                path: join(process.env.SHOTS, 'images-new-' + framework + '.png'),
-            });
-        }
+            await review.getByRole('button', { name: /^Apply/ }).click();
+            await review.getByRole('button', { name: 'Confirm update' }).click();
+            await review.waitFor({ state: 'detached' });
+            const written = await fs.readFile(join(root, file), 'utf8');
+            const names = [...written.matchAll(/<img src="\/([^"]+)"/g)].map((match) => match[1]);
+            assert.equal(names.length, 2);
 
-        await creation.getByRole('button', { name: 'Create 1 file' }).click();
-        await creation.waitFor({ state: 'detached' });
-        assert.equal((await fs.readdir(join(root, 'public'))).length, 2);
-        assert.equal((await fs.readdir(join(root, 'src/assets'))).length, 1);
-    });
+            for (const [index, source] of ['Wide photo.png', 'small.png'].entries()) {
+                const copy = await fs.readFile(join(root, 'public', names[index]));
+                assert.deepEqual(copy, await fs.readFile(join(editor.dir, 'desktop', source)));
+            }
+
+            await view.locator('main > img').nth(1).waitFor();
+
+            // A new component brings the image of its frame.
+            const banner = page.locator('.world [data-layer="layer2"]:not(.board-name)').first();
+            const { x: left, y: top, width, height } = await boxOf(banner);
+            await editor.drop(['Wide photo.png', 'logo.svg'], [left + width / 2, top + height / 2]);
+            await editor.until((list) => list.length === 4);
+            await page.getByRole('button', { name: 'Project menu' }).click();
+            await page.getByRole('menuitem', { name: /^New (Vue|React) component$/ }).click();
+            const creation = page.locator('dialog.new-files');
+            await creation.getByLabel('Component name').fill('Banner');
+            await creation.getByLabel('Start from').selectOption({ label: 'Banner · 300 × 120' });
+            await creation.getByRole('button', { name: 'Build & review' }).click();
+            await creation.getByRole('link', { name: /^Download logo-/ }).waitFor();
+            // The other image is in the project already.
+            assert.equal(await creation.getByRole('link').count(), 1);
+            await creation.getByLabel('Save in').selectOption('src/assets');
+            await creation.getByText(/^src\/assets\/logo-/).waitFor();
+
+            if (process.env.SHOTS) {
+                await page.screenshot({
+                    path: join(process.env.SHOTS, 'images-new-' + framework + '.png'),
+                });
+            }
+
+            await creation.getByRole('button', { name: 'Create component' }).click();
+            await creation.waitFor({ state: 'detached' });
+            assert.equal((await fs.readdir(join(root, 'public'))).length, 2);
+            assert.equal((await fs.readdir(join(root, 'src/assets'))).length, 1);
+        },
+    );
 }
 
 for (const [framework, code] of Object.entries(pages)) {
     test('use the images of a ' + framework + ' project from the Assets tab', async (t) => {
         const root = await fs.mkdtemp(join(tmpdir(), 'penbend-assets-'));
-        t.after(() => fs.rm(root, { recursive: true, force: true }));
-        const file = framework === 'vue' ? 'src/pages/Home.vue' : 'src/pages/Home.jsx';
+        t.after(() =>
+            fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }),
+        );
+        const file = framework === 'vue' ? 'src/components/Home.vue' : 'src/components/Home.jsx';
 
         function svg(width: number, height: number): string {
             return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="teal"/></svg>`;
@@ -825,6 +834,96 @@ async function eventually(check: () => Promise<void>): Promise<void> {
     }
 }
 
+test('use an image of another website from the Assets tab', async (t) => {
+    const root = await fs.mkdtemp(join(tmpdir(), 'penbend-website-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
+    const logo = 'https://pictures.test/brand/logo.png?v=2';
+    const files = {
+        'package.json': '{ "dependencies": { "vue": "*" } }',
+        'vite.config.ts':
+            'import vue from \'@vitejs/plugin-vue\'; export default { plugins: [vue()] };',
+        'src/components/Home.vue': `<template><main><h1>Title</h1><img src="${logo}" alt="Logo"></main></template>`,
+    };
+
+    for (const [path, contents] of Object.entries(files)) {
+        await fs.mkdir(dirname(join(root, path)), { recursive: true });
+        await fs.writeFile(join(root, path), contents);
+    }
+
+    await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+    const editor = await start(
+        t,
+        (page, { id, name }) => {
+            const layer = add(page, 'vue', 0, 0);
+            Object.assign(layer, { name: 'Home', w: 700, h: 300 });
+            layer.source = { vite: id, path: name + '/src/components/Home.vue', values: {} };
+        },
+        root,
+    );
+    // The images that came from the internet before. The project does not name the second one.
+    const store = join(editor.dir, '.penbend/web-images');
+    await fs.mkdir(store, { recursive: true });
+
+    for (const [address, contents] of [
+        [logo, png(80, 24, [20, 120, 200])],
+        ['https://pictures.test/person.png', png(50, 50, [200, 120, 20])],
+    ] as const) {
+        const file = join(store, createHash('sha256').update(address).digest('hex'));
+        await fs.writeFile(file + '.png', contents);
+        await fs.writeFile(file + '.txt', address);
+    }
+
+    const { page } = editor;
+    await page.reload();
+    const view = page.frameLocator('.world [data-layer] iframe').first();
+    await view.getByText('Title').waitFor();
+
+    for (let step = 0; ; step++) {
+        const width = await view
+            .locator('img')
+            .evaluate((image: HTMLImageElement) => image.naturalWidth);
+
+        if (width === 80) {
+            break;
+        }
+
+        assert.ok(step < 100, 'The page shows the image.');
+        await page.waitForTimeout(50);
+    }
+
+    const sidebar = page.locator('aside.left');
+    await sidebar.getByRole('button', { name: 'Assets', exact: true }).click();
+    await sidebar.getByRole('heading', { name: 'From other websites' }).waitFor();
+    const asset = sidebar.locator('.asset');
+    assert.deepEqual(await asset.evaluateAll((list) => list.map((item) => item.dataset.tooltip)), [
+        logo,
+    ]);
+    assert.equal(await asset.innerText(), 'logo');
+
+    if (process.env.SHOTS) {
+        await page.screenshot({ path: join(process.env.SHOTS, 'website-assets.png') });
+    }
+
+    // The design keeps its own copy, so it does not need the website any more.
+    const { x, y } = await boxOf(asset);
+    await page.mouse.move(x + 20, y + 20);
+    await page.mouse.down();
+    await page.mouse.move(700, 760, { steps: 5 });
+    await page.mouse.up();
+    const [, image] = await editor.until((nodes) => nodes.length === 2);
+    assert.match(image.image ?? '', /^logo-[a-f0-9]{8}\.png$/);
+    assert.deepEqual([image.w, image.h], [80, 24]);
+    await fs.stat(join(editor.dir, 'penbend-images', image.image!));
+
+    // A project can have hundreds of images. The own ones and the ones of websites come first.
+    await fs.mkdir(join(root, 'public'));
+    await fs.writeFile(join(root, 'public/icon.png'), png(20, 20, [0, 0, 0]));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await asset.nth(2).waitFor();
+    const titles = await sidebar.locator('h4').allInnerTexts();
+    assert.deepEqual(titles.slice(0, 3), ['Design images', 'From other websites', 'public']);
+});
+
 test('an image on the canvas gets a place, a ratio, a text and a look', async (t) => {
     const editor = await start(t, (page) => {
         Object.assign(add(page, 'image', 0, 0), { w: 300, h: 300 });
@@ -881,8 +980,10 @@ const withImage = {
 for (const [framework, code] of Object.entries(withImage)) {
     test('an image in a page of a ' + framework + ' project gets the same options', async (t) => {
         const root = await fs.mkdtemp(join(tmpdir(), 'penbend-options-'));
-        t.after(() => fs.rm(root, { recursive: true, force: true }));
-        const file = framework === 'vue' ? 'src/pages/Home.vue' : 'src/pages/Home.jsx';
+        t.after(() =>
+            fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }),
+        );
+        const file = framework === 'vue' ? 'src/components/Home.vue' : 'src/components/Home.jsx';
         const all = {
             'package.json': JSON.stringify({ dependencies: { [framework]: '*' } }),
             'vite.config.ts': `import plugin from '@vitejs/plugin-${framework}'; export default { plugins: [plugin()] };`,

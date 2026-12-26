@@ -25,15 +25,31 @@ const filter = ref('');
 const offset = ref(0);
 const limit = 40;
 
-function folderOf({ path, project }: Asset): string {
+function rank({ project, address }: Asset): number {
+    if (address) {
+        return 1;
+    }
+
+    return project ? 2 : 0;
+}
+
+function folderOf({ path, project, address }: Asset): string {
+    if (address) {
+        return t('webImages');
+    }
+
     return project ? path.split('/').slice(0, -1).join('/') || './' : t('designImages');
 }
 
+// A project can have hundreds of images, so the images that a person added come first.
+const sorted = computed(() =>
+    [...(library.value ?? [])].sort((first, second) => rank(first) - rank(second)),
+);
 const matches = computed(() => {
     const term = filter.value.toLowerCase().trim();
 
-    return (library.value ?? []).filter((asset) =>
-        (folderOf(asset) + ' ' + asset.path).toLowerCase().includes(term),
+    return sorted.value.filter((asset) =>
+        [folderOf(asset), asset.path, asset.address].join(' ').toLowerCase().includes(term),
     );
 });
 const groups = computed(() => {
@@ -102,7 +118,7 @@ watch(localCatalog, refresh, { immediate: true });
         :key="asset.url"
         class="asset"
         :class="{ 'component-grip': drag }"
-        :tooltip="asset.path"
+        :tooltip="asset.address ?? asset.path"
         :disabled="disabled"
         @pointerdown.prevent="drag && emit('pick', asset, $event)"
         @click="(!drag || !$event.detail) && emit('pick', asset)"

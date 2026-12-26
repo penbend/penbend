@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import WelcomeCard from "../components/WelcomeCard.vue"
+import WelcomeCard from "./WelcomeCard.vue"
 import { CalendarDays } from 'lucide-vue-next'
 import SessionCard from '@/components/SessionCard.vue'
 import mark from '@/mark.svg'
@@ -10,7 +10,7 @@ withDefaults(defineProps<{ heading?: string; date?: string; showAfternoon?: bool
 })
 </script>
 <template>
-    <main class="min-h-screen bg-shell p-8">
+    <main class="bg-shell p-8">
         <header class="flex items-center justify-between border-b border-ink/15 pb-5">
             <strong class="flex items-center gap-2 text-xl font-semibold tracking-tight"
                 ><img :src="mark" alt="" class="size-7" />Atlas</strong

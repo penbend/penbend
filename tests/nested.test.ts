@@ -54,7 +54,7 @@ test('a change to the second TripPass renders independently on the Weekend page'
         return readFile('examples/vue/' + path, 'utf8');
     }
 
-    const path = 'weekend/pages/Itinerary.vue';
+    const path = 'weekend/components/Itinerary.vue';
     const bundle = await bundlePreview(path, load, true);
     const [first, second] = bundle.entry!.sites;
     const app = createSSRApp(Function('Vue', 'return ' + bundle.factory)(Vue));
@@ -79,7 +79,7 @@ test('two variations export separate local files, leaving the original import in
     const { add, empty, cloneTree } = await import('../src/core/model.ts');
     const page = empty();
     const first = add(page, 'vue', 0, 0);
-    first.source = { path: 'atlas/src/pages/Board.vue', values: {} };
+    first.source = { path: 'atlas/src/components/Board.vue', values: {} };
     const second = cloneTree(page, first.id);
     const third = cloneTree(page, first.id);
     second.source!.nested = { one: { title: 'A' } };
@@ -91,7 +91,7 @@ test('two variations export separate local files, leaving the original import in
     }
 
     assert.notEqual(exportPath(second), exportPath(third));
-    assert.match(code, /\.\/src\/pages\/Board.vue/);
+    assert.match(code, /\.\/src\/components\/Board.vue/);
     assert.match(code, /BoardDraft2.vue/);
     assert.match(code, /BoardDraft3.vue/);
 });

@@ -2,7 +2,7 @@ import type { Project } from './project.ts';
 import type { ConfigEnv } from 'vite';
 
 export async function loadConfig(
-    { config, root }: Project,
+    { config, root }: Pick<Project, 'config' | 'root'>,
     mode: string,
 ): Promise<NonNullable<Awaited<ReturnType<typeof import('vite').loadConfigFromFile>>>> {
     const { loadConfigFromFile } = await import('vite');

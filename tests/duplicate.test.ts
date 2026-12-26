@@ -101,26 +101,13 @@ test('duplicate protects roots, controlled branches, explicit identity attribute
     const id = instrumentEntry(html).entry.elements[1].id;
     assert.throws(() => restructure(html, [{ kind: 'duplicate', id }]), /controlled/);
 });
-test('fit height includes content pushed below the viewport without shrinking the preview', () => {
-    assert.equal(
-        structure.expandedHeight(480, [
-            { y: 15, h: 40 },
-            { y: 0, h: 650.3 },
-            { y: 400, h: 200 },
-        ]),
-        651,
-    );
-    assert.equal(structure.expandedHeight(480, [{ y: 0, h: 480.4 }]), undefined);
-    assert.equal(structure.expandedHeight(480, [{ y: 0, h: 89 }]), undefined);
-});
-
 test('Atlas duplicates the reviewed SessionCard usage without touching the imported file', async (context) => {
     const directory = await mkdtemp(join(tmpdir(), 'vue-duplicate-'));
     context.after(() => rm(directory, { recursive: true, force: true }));
     await cp(resolve('examples/vue/atlas'), directory, { recursive: true });
     await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir');
     const project = await viteProject(directory);
-    const path = 'src/pages/Board.vue';
+    const path = 'src/components/Board.vue';
     const page = join(directory, path);
     const component = join(directory, 'src/components/SessionCard.vue');
     const before = await readFile(page, 'utf8');

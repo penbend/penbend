@@ -1,6 +1,7 @@
 import { computed, type ComputedRef, type Ref, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { templateId } from '../../core/instanceChanges';
 import {
     type Box,
     type Breakpoint,
@@ -14,7 +15,6 @@ import {
     type Viewport,
 } from '../../core/model';
 import { activeBreakpoint } from '../../core/utilities';
-import { expandedHeight } from '../../frameworks/shared/structure';
 import { type ChildView, childViews, previewFor } from '../preview/session';
 
 import type { Canvas } from './useCanvas';
@@ -30,13 +30,11 @@ interface LinkedOutline extends Box {
 
 interface ViewportEditing {
     child: ComputedRef<ChildView | undefined>;
-    contentHeight: ComputedRef<number | undefined>;
     peers: ComputedRef<Layer[]>;
     echoes: ComputedRef<LinkedOutline[]>;
     manualScope: Ref<string | undefined>;
     activeScope: ComputedRef<string>;
     fluidFrame: ComputedRef<Layer | undefined>;
-    fitHeight(): void;
     responsive(size: Viewport, explicit?: boolean): void;
     fork(): void;
     switchView(id: string): void;
@@ -53,39 +51,13 @@ function frameBreakpoint(width: number): Breakpoint | 'base' {
 
 export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): ViewportEditing {
     const { t } = useI18n();
-    const {
-        layer,
-        selected,
-        page,
-        patch,
-        childId,
-        change,
-        breakpoint,
-        fitViewport,
-        toast,
-        pick,
-        box,
-        right,
-    } = canvas;
+    const { layer, selected, page, childId, change, breakpoint, fitViewport, toast, pick, box } =
+        canvas;
     const focusAfterBuild = ref<PendingSelection>();
 
     const child = computed(() =>
         childViews.get(selected.value)?.find((view) => view.id === childId.value),
     );
-
-    const contentHeight = computed(() =>
-        layer.value?.source && previewFor(layer.value.source)?.isPage
-            ? expandedHeight(layer.value.h, childViews.get(selected.value) ?? [])
-            : undefined,
-    );
-
-    function fitHeight(): void {
-        if (! contentHeight.value) {
-            return;
-        }
-
-        patch({ h: contentHeight.value });
-    }
 
     const peers = computed(() =>
         layer.value?.linked
@@ -282,9 +254,20 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
                 return;
             }
 
-            const placed = child.value;
             const focus = focusAfterBuild.value;
             focusAfterBuild.value = undefined;
+
+            // A list shows the new layer in each row. Select the first one.
+            if (focus?.layer === selected.value && focus.id === childId.value && ! child.value) {
+                const row = rows.find(({ id }) => templateId(id) === focus.id);
+
+                if (row) {
+                    childId.value = row.id;
+                    focus.id = row.id;
+                }
+            }
+
+            const placed = child.value;
 
             if (! placed) {
                 childId.value = '';
@@ -293,11 +276,7 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
             }
 
             if (focus?.layer === selected.value && focus.id === placed.id) {
-                if (
-                    box.value &&
-                    placed.y + placed.h > box.value.h + 1 &&
-                    (! contentHeight.value || ! right.value)
-                ) {
+                if (box.value && placed.y + placed.h > box.value.h + 1) {
                     toast(t('previewOverflow'));
                 }
             }
@@ -306,13 +285,11 @@ export function useViewportEditing(canvas: Canvas, busy: Ref<boolean>): Viewport
 
     return {
         child,
-        contentHeight,
         peers,
         echoes,
         manualScope,
         activeScope,
         fluidFrame,
-        fitHeight,
         responsive,
         fork,
         switchView,

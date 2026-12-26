@@ -11,6 +11,7 @@ interface Demo {
     write: (path: string, text: string) => Promise<void>;
     index: () => Promise<Record<string, unknown>>;
     preview: (path?: string) => Promise<Record<string, unknown>>;
+    early: (input: object) => Promise<Record<string, unknown>>;
     processes: () => Promise<string[]>;
 }
 
@@ -23,7 +24,8 @@ async function demo(context: TestContext): Promise<Demo> {
     const builder = createBuilder();
     context.after(async () => {
         builder.close();
-        await rm(directory, { recursive: true, force: true });
+        // An engine can still save its last result.
+        await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
     });
 
     function write(path: string, text: string): Promise<void> {
@@ -33,7 +35,7 @@ async function demo(context: TestContext): Promise<Demo> {
     await mkdir(join(root, 'src'), { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     await write('package.json', '{ "dependencies": { "vue": "*" } }');
-    await write('src/Page.vue', '<template><p>First</p></template>');
+    await write('src/Card.vue', '<template><p>First</p></template>');
     await write(
         'vite.config.ts',
         `import { appendFileSync } from 'node:fs';
@@ -53,8 +55,9 @@ async function demo(context: TestContext): Promise<Demo> {
         builder,
         write,
         index,
-        preview: (path = 'src/Page.vue') =>
+        preview: (path = 'src/Card.vue') =>
             builder.build({ action: 'preview', id, path }, config, root),
+        early: (input) => builder.build({ id, ...input }, config, root),
         processes: async () => (await readFile(log, 'utf8')).trim().split('\n'),
     };
 }
@@ -62,7 +65,7 @@ async function demo(context: TestContext): Promise<Demo> {
 test('one process builds changed sources again', async (context) => {
     const { write, index, preview, processes } = await demo(context);
     assert.match(String((await preview()).js), /First/);
-    await write('src/Page.vue', '<template><p>Second</p></template>');
+    await write('src/Card.vue', '<template><p>Second</p></template>');
     await write('src/Added.vue', '<template><p>Third</p></template>');
 
     const changed = String((await preview()).js);
@@ -72,7 +75,8 @@ test('one process builds changed sources again', async (context) => {
     assert.equal(((await index()).entries as unknown[]).length, 2);
 
     const used = await processes();
-    assert.equal(used.length, 3);
+    // Each preview and each list of the files runs the configuration.
+    assert.equal(used.length, 5);
     assert.equal(new Set(used).size, 1);
 });
 
@@ -81,12 +85,13 @@ test('a package change, a failed build and a closed host end the process', async
     await preview();
     await write('package-lock.json', '{}');
     await preview();
-    await write('src/Page.vue', '<template><p>First</template>');
+    await write('src/Card.vue', '<template><p>First</template>');
     assert.ok((await preview()).error);
-    await write('src/Page.vue', '<template><p>Repaired</p></template>');
+    await write('src/Card.vue', '<template><p>Repaired</p></template>');
     assert.match(String((await preview()).js), /Repaired/);
 
-    const [first, second, failed, last] = await processes();
+    const [listed, first, second, failed, last] = await processes();
+    assert.equal(listed, first);
     assert.notEqual(first, second);
     assert.equal(second, failed);
     assert.notEqual(failed, last);
@@ -132,3 +137,17 @@ function isRunning(id: number): boolean {
         return false;
     }
 }
+
+// The editor reads components before a person opens one. That must not delay what they do.
+test('a request of a person never waits for the work before it is needed', async (context) => {
+    const { preview, early, processes } = await demo(context);
+    const [listed] = await processes();
+    const layers = early({ action: 'outlines', paths: ['src/Card.vue'] });
+    const styles = early({ action: 'preview', path: 'src/Card.vue', outline: 'styles' });
+    assert.match(String((await preview()).js), /First/);
+    assert.ok((await layers).outlines);
+    assert.ok((await styles).entry);
+    const used = (await processes()).slice(1);
+    assert.equal(used.length, 3);
+    assert.equal(used.filter((process) => process === listed).length, 1);
+});

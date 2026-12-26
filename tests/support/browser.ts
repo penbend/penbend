@@ -33,7 +33,7 @@ export interface FrameMessage {
     measured?: boolean;
     h?: number;
     componentHeight?: number;
-    impact?: number;
+    compared?: boolean;
 }
 
 export interface FrameRequest {

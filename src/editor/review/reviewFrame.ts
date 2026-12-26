@@ -5,7 +5,6 @@ import type { Layer, PropValue } from '../../core/model';
 export interface ReviewFrameData {
     values: Record<string, PropValue>;
     slots: Record<string, string> | undefined;
-    address: string | undefined;
     width: number;
     height: number;
     fillWidth: boolean;
@@ -55,7 +54,6 @@ export function reviewFrame(
     return {
         values: source.values,
         slots: source.slots,
-        address: source.address ?? user?.layer.source?.address,
         width: element?.clientWidth || Math.ceil(layer.w),
         height: element?.clientHeight || Math.ceil(layer.h),
         fillWidth: layer.widthMode === 'fill',

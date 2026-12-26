@@ -37,7 +37,7 @@ function ask(config: string, requests: object[]): Answer[] {
 
 test('the configuration for an agent starts a server for the open design', async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'penbend-agent-'));
-    t.after(() => rm(directory, { recursive: true, force: true }));
+    t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     await writeFile(join(directory, 'index.html'), 'token=__TOKEN__');
     await createLibrary(directory).save('My draft.penbend', design, null);
     const host = await launch({ dir: directory, dist: directory, projects: [], port: 0 });
@@ -75,7 +75,7 @@ test('the configuration for an agent starts a server for the open design', async
 
 test('an agent starts Node from an address that stays the same after an update of Node', async (t) => {
     const directory = await mkdtemp(join(tmpdir(), 'penbend-node-'));
-    t.after(() => rm(directory, { recursive: true, force: true }));
+    t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const program = await realpath(process.execPath);
     const link = join(directory, 'node');
     await symlink(program, link);

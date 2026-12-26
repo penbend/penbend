@@ -5,10 +5,13 @@ import { fileURLToPath } from 'node:url';
 
 import { validImage } from '../core/images.ts';
 import { blockedLayer, bounds, type Page } from '../core/model.ts';
+import { type AppInput, forApp } from '../frameworks/shared/apps.ts';
 import { renderShared } from '../frameworks/shared/vite.ts';
 import { frame } from '../server/frame.ts';
 import { readImage } from '../server/images.ts';
+import { webImageFolder, webImages } from '../server/webImages.ts';
 import { check, getLayer } from './canvas.ts';
+import { finishPreviews, watchPreviews } from './previews.ts';
 import { catalog, type Connection } from './project.ts';
 
 interface RenderedLayer {
@@ -65,6 +68,7 @@ export async function render(
     }
 
     const warnings = new Set<string>();
+    const downloads: Promise<unknown>[] = [];
     const browser = await chromium.launch({
         executablePath: process.env.CHROMIUM_PATH || undefined,
         headless: true,
@@ -84,6 +88,7 @@ export async function render(
             serviceWorkers: 'block',
         });
         tab.setDefaultTimeout(8000);
+        await watchPreviews(tab);
         // The offline viewer gets only this canvas. No user cookies, HTTP server or real network requests.
         await tab.route(
             '**/*',
@@ -96,6 +101,8 @@ export async function render(
                         structure: Parameters<typeof renderShared>[2];
                         shared: Parameters<typeof renderShared>[3];
                         pages: Parameters<typeof renderShared>[4];
+                        app: AppInput | undefined;
+                        addresses: string[];
                     };
                 };
                 abort(): Promise<void>;
@@ -135,6 +142,15 @@ export async function render(
                         return route.fulfill(await readImage(join(images, image)));
                     }
 
+                    // The images that a page names come from this process, not from the browser.
+                    if (path === '/local/web-images') {
+                        const { addresses } = currentRequest.postDataJSON();
+                        const download = webImages(webImageFolder(), addresses);
+                        downloads.push(download);
+
+                        return route.fulfill({ json: { images: await download } });
+                    }
+
                     if (path === '/local/info') {
                         return route.fulfill({ json: { root: 'Preview', projects: [] } });
                     }
@@ -159,7 +175,7 @@ export async function render(
                             'Missing component.',
                         );
                         const preview = await renderShared(
-                            local.project,
+                            await forApp(local.project, input.app),
                             input.path,
                             input.structure,
                             input.shared,
@@ -224,7 +240,14 @@ export async function render(
                 );
             }
 
-            await tab.waitForTimeout(300);
+            for (const warning of await finishPreviews(tab)) {
+                warnings.add(warning);
+            }
+
+            if (downloads.length) {
+                await Promise.allSettled(downloads);
+                await tab.waitForTimeout(200);
+            }
         }
 
         function layer(id: string): ReturnType<typeof view.locator> {

@@ -1,4 +1,4 @@
-import { creationName, projectFolders } from '../../core/creation';
+import { componentFolders, creationName } from '../../core/creation';
 import { copy, node, type Page, type Point } from '../../core/model';
 import { isolate } from '../../frameworks/shared/export';
 import { createdComponents, type Step } from '../../frameworks/shared/structure';
@@ -27,9 +27,9 @@ export function frameStep(
         beforeLabel?: boolean;
         placement: 'before' | 'after' | 'inside';
     },
-    pagePath?: string,
+    path?: string,
 ): Step {
-    const folder = projectFolders(project.folders, 'component')[0];
+    const folder = componentFolders(project.folders)[0];
 
     if (! folder) {
         throw new Error('This project needs a Components folder for new components.');
@@ -46,6 +46,7 @@ export function frameStep(
     for (const layer of frame.nodes) {
         if (layer.source) {
             delete layer.source.stylesheet;
+            delete layer.source.app;
         }
     }
 
@@ -59,7 +60,7 @@ export function frameStep(
         }
     }
 
-    const extension = pagePath?.slice(-4) ?? '.vue';
+    const extension = path?.slice(-4) ?? '.vue';
     const name = creationName(frame.nodes[0].name, folder, paths, extension);
 
     return {
@@ -99,10 +100,6 @@ export function frameDropAt(
 
     const preview = previewFor(hit.source);
 
-    if (! preview?.isPage) {
-        return;
-    }
-
     const { x, y, w: width, h: height } = hit;
     const local = { x: point.x - x, y: point.y - y };
 
@@ -112,7 +109,7 @@ export function frameDropAt(
 
     const views = childViews.get(hit.id);
     const target =
-        preview.entry && preview.version && views
+        preview?.entry && preview.version && views
             ? dropTarget(preview.entry, views, { frame: true }, local)
             : undefined;
 

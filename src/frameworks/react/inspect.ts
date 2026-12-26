@@ -2,6 +2,7 @@ import { parse } from '@babel/parser';
 
 import { editableProp } from './patch.ts';
 
+import type { PropSchema } from '../../core/propShape.ts';
 import type { Site } from '../shared/nested.ts';
 import type { Declaration, Node, Statement, TSType, TSTypeElement } from '@babel/types';
 
@@ -41,6 +42,8 @@ export interface ReactInspection {
     render: Node | undefined;
     owner: string | undefined;
     bindings: Map<string, string>;
+    // The properties that the code gives a value of its own.
+    defaults: Set<string>;
     prop: (node: Node) => string | undefined;
 }
 
@@ -215,6 +218,7 @@ export function inspectReact(source: string, exportName?: string): ReactInspecti
     }
 
     const bindings = new Map<string, string>();
+    const defaults = new Set<string>();
     let owner: string | undefined;
     let render: Node | undefined;
 
@@ -327,6 +331,8 @@ export function inspectReact(source: string, exportName?: string): ReactInspecti
                         continue;
                     }
 
+                    defaults.add(key);
+
                     const initial = primitive(currentProperty.value.right);
 
                     if (initial === undefined) {
@@ -396,6 +402,7 @@ export function inspectReact(source: string, exportName?: string): ReactInspecti
         render,
         owner,
         bindings,
+        defaults,
         prop,
     };
 }
@@ -413,6 +420,31 @@ export function reactComponent(
     const { name, fields, children } = result;
 
     return { name, fields, children };
+}
+
+// The properties that a component cannot do without, with their kinds. Plain JSX has no types, so
+// there each property without a default can be one.
+export function neededProps(source: string, schema: PropSchema = {}): [string, string][] {
+    const { bindings, defaults } = inspectReact(source) ?? {};
+    const needed = new Map<string, string>();
+
+    for (const [key, { kind, required }] of Object.entries(schema)) {
+        if (required) {
+            needed.set(key, kind);
+        }
+    }
+
+    if (! Object.keys(schema).length) {
+        for (const key of bindings?.values() ?? []) {
+            if (! defaults?.has(key)) {
+                needed.set(key, 'unknown');
+            }
+        }
+    }
+
+    needed.delete('children');
+
+    return [...needed];
 }
 
 // Plain JSX has no type metadata. Infer only primitive literals which the

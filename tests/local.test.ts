@@ -302,7 +302,9 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
     const { launch } = await import('../src/server/server.ts');
     const { viteProject } = await import('../src/frameworks/shared/vite.ts');
     const directory = await mkdtemp(join(tmpdir(), 'penbend-projects-'));
-    context.after(() => rm(directory, { recursive: true, force: true }));
+    context.after(() =>
+        rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }),
+    );
     await writeFile(join(directory, 'index.html'), '__TOKEN__');
     const projects = [];
 
@@ -310,7 +312,7 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
         const path = join(directory, name);
         await cp('examples/vue/atlas', path, { recursive: true });
         await symlink(resolve('node_modules'), join(path, 'node_modules'), 'dir');
-        await cp('tests/fixtures/Board.vue', join(path, 'src/pages/Board.vue'));
+        await cp('tests/fixtures/Board.vue', join(path, 'src/components/Board.vue'));
         const { id, root, css } = await viteProject(path);
         const config = join(directory, name + '.json');
         const writable = name === 'studio';
@@ -357,13 +359,13 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
     const studio = projects[0];
     const config = await readFile(studio.config, 'utf8');
     const links = [{ name: 'widgets', root: projects[1].root, folder: 'src' }];
-    const status = { id: studio.id, paths: ['linked/widgets/src/pages/Board.vue'] };
+    const status = { id: studio.id, paths: ['linked/widgets/src/components/Board.vue'] };
 
     await writeFile(studio.config, JSON.stringify({ ...JSON.parse(config), links }));
     const linked = await request('status', status);
     const reference = await request('status', {
         id: projects[1].id,
-        paths: ['src/pages/Board.vue'],
+        paths: ['src/components/Board.vue'],
     });
     assert.ok(reference.data.revisions[0]);
     assert.deepEqual(linked.data.revisions, reference.data.revisions);
@@ -371,7 +373,7 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
     await writeFile(studio.config, config);
     assert.deepEqual((await request('status', status)).data.revisions, [null]);
 
-    const target = { path: 'src/pages/Board.vue', id: projects[0].id };
+    const target = { path: 'src/components/Board.vue', id: projects[0].id };
 
     function read(root: string): Promise<string> {
         return readFile(join(directory, root, target.path), 'utf8');

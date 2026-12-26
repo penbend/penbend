@@ -57,7 +57,7 @@ for (const react of [false, true]) {
             });
             await symlink(resolve('node_modules'), join(root, 'node_modules'));
             const path = 'src/components/Info.' + extension;
-            const page = 'src/pages/Message.' + extension;
+            const page = 'src/components/Message.' + extension;
             const types =
                 'export interface Options {mode?: \'short\'|\'long\'; options: {title:string; size:number}; links: {label:string}[]}';
             const imports = 'import type { Options as Props } from \'../types\';';
@@ -67,7 +67,7 @@ for (const react of [false, true]) {
                 : '<script setup lang="ts">' +
                   imports +
                   'const { mode=\'short\',options }=defineProps<Props>()</script><template><div>{{mode}} {{options.title}}</div></template>';
-            const load = 'import Info from \'../components/Info.' + extension + '\';';
+            const load = 'import Info from \'./Info.' + extension + '\';';
             const caller = react
                 ? load +
                   'export default function Message(){return <Info mode="short" options={{ title: \'First\', size: 2 }} links={[{label:\'One\'}]} />}'

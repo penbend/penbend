@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import TripPass from '../components/TripPass.vue'
+import TripPass from './TripPass.vue'
 withDefaults(defineProps<{ heading?: string; showSecond?: boolean }>(), {
     heading: 'A weekend away',
     showSecond: true,

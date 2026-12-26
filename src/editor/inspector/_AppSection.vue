@@ -2,29 +2,19 @@
 import { ChevronRight } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
-import { InputControl, TextareaControl, ToolButton } from '../controls';
+import { TextareaControl, ToolButton } from '../controls';
 import { applications, previewFor } from '../preview/session';
 import { saveAnswer } from '../preview/vite';
 
 import type { Instance } from '../../core/model';
 
 const props = defineProps<{ layerId: string; source: Instance }>();
-const emit = defineEmits<{ update: [source: Instance] }>();
 const preview = computed(() => previewFor(props.source));
 const application = computed(() => applications.get(props.layerId));
 const opened = ref('');
 const draft = ref('');
 const failure = ref('');
 const busy = ref(false);
-
-function move(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    // Accept an address from the browser, and keep only the part that a page can have.
-    const { pathname, search, hash } = URL.parse(input.value.trim(), location.origin) ?? {};
-    const address = pathname ? pathname + search + hash : '/';
-    input.value = address;
-    emit('update', { ...props.source, address: address === '/' ? undefined : address });
-}
 
 function toggle(name: string): void {
     const answer = preview.value?.answers?.[name];
@@ -49,31 +39,45 @@ async function save(name: string, text?: string): Promise<void> {
 </script>
 <template>
   <section
-    v-if="preview?.start"
+    v-if="
+      application?.problem ||
+        application?.imitated?.length ||
+        application?.failures?.length ||
+        application?.requests.length
+    "
     class="instance"
   >
     <h4>{{ $t('application') }}</h4>
-    <div class="row">
-      <label class="prop grow min-w-0">
-        <span>{{ $t('pageAddress') }}</span>
-        <InputControl
-          type="text"
-          maxlength="500"
-          spellcheck="false"
-          :aria-description="$t('pageAddressHelp')"
-          :data-tooltip="$t('pageAddressHelp')"
-          :value="source.address ?? '/'"
-          @change="move"
-        />
-      </label>
-    </div>
     <p
-      v-if="application?.problem"
+      v-if="application?.imitated?.length"
+      class="muted break-words"
+      role="status"
+    >
+      {{ $t('imitated', { names: application.imitated.join(', ') }) }}
+    </p>
+    <p
+      v-if="application?.problem && !application.imitated?.length"
       class="notice"
       role="status"
     >
       {{ $t('applicationProblem', { problem: application.problem }) }}
     </p>
+    <div
+      v-if="application?.failures?.length"
+      class="notice"
+      role="status"
+    >
+      <p>{{ $t('emptyParts') }}</p>
+      <ul class="mt-1 list-disc pl-4">
+        <li
+          v-for="reason in application.failures"
+          :key="reason"
+          class="break-words"
+        >
+          {{ reason }}
+        </li>
+      </ul>
+    </div>
     <template v-if="application?.requests.length">
       <h4 class="mt-2">
         {{ $t('sampleData') }}
@@ -108,7 +112,7 @@ async function save(name: string, text?: string): Promise<void> {
             v-model="draft"
             spellcheck="false"
             class="font-mono"
-            :readonly="!preview.writable"
+            :readonly="!preview?.writable"
             :aria-label="$t('answerFor', { name })"
             @keydown.stop
           />
@@ -120,13 +124,13 @@ async function save(name: string, text?: string): Promise<void> {
             {{ failure }}
           </p>
           <p
-            v-if="!preview.writable"
+            v-if="!preview?.writable"
             class="muted"
           >
             {{ $t('sampleReadOnly') }}
           </p>
           <div
-            v-if="preview.writable"
+            v-if="preview?.writable"
             class="row justify-end"
           >
             <ToolButton

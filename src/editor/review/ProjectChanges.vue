@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Diamond, Download, File, Files, X } from '@lucide/vue';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { Diamond, Download, Files, X } from '@lucide/vue';
+import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 
-import { copy, type Layer, type Page } from '../../core/model';
+import { copy, type Layer, type Page, themeKey } from '../../core/model';
 import { reviewColors } from '../../core/theme';
 import { errorMessage } from '../../core/utilities';
 import { isReact } from '../../frameworks/adapter';
@@ -17,13 +17,26 @@ import {
     ToolButton,
 } from '../controls';
 import { newFonts } from '../fonts/project';
-import { keyFor, previewFor, previews, sourceChanges } from '../preview/session';
-import { type ChangeInput, combineDrafts, ReviewConflict } from '../preview/vite';
+import {
+    fileKey,
+    keyFor,
+    needsStyles,
+    previewFor,
+    previews,
+    sourceChanges,
+} from '../preview/session';
+import {
+    type ChangeInput,
+    type CombinedDrafts,
+    combineDrafts,
+    ReviewConflict,
+    sketchDrafts,
+} from '../preview/vite';
 import ImageFiles from './_ImageFiles.vue';
 import { choices, type ReviewChoices, themeFor } from './choices';
-import ImpactFrame from './ImpactFrame.vue';
 import { rebaseOperations } from './operations';
 import { type PartialReview, reviewOperations } from './partialReview';
+import PreviewFrame from './PreviewFrame.vue';
 import { rebaseDrafts, templateConflict } from './rebase';
 import { useReviewFrames } from './useReviewFrames';
 
@@ -49,6 +62,8 @@ const excluded = ref<Record<string, string[]>>({});
 interface Option {
     input?: ChangeInput;
     reason?: string;
+    // The classes of the component are not there yet.
+    waiting?: boolean;
     changes?: ReviewChoices;
 }
 
@@ -92,7 +107,8 @@ function prepare(layer: Layer): Option {
             },
         };
     } catch (error) {
-        return { reason: errorMessage(error) };
+        // The project can read the classes of this component after its layers.
+        return needsStyles(draft) ? { waiting: true } : { reason: errorMessage(error) };
     }
 }
 
@@ -100,7 +116,7 @@ const groups = computed(() => {
     const map = new Map<string, Layer[]>();
 
     for (const currentLayer of props.drafts) {
-        const key = keyFor(currentLayer.source!);
+        const key = fileKey(currentLayer.source!);
 
         if (! map.has(key)) {
             map.set(key, []);
@@ -127,6 +143,18 @@ const selection = ref(
         );
     }),
 );
+// A change that was not ready at the start is part of the review as soon as it is.
+const undecided = new Set([...groups.value.keys()].filter((index) => ! selection.value[index]));
+watch(groups, (files) => {
+    for (const index of undecided) {
+        const option = files[index]?.options.find(({ input }) => input);
+
+        if (option && index < 6) {
+            selection.value[index] = option.layer.id;
+            undecided.delete(index);
+        }
+    }
+});
 const selected = computed(() =>
     groups.value.flatMap((file, index) =>
         file.options.filter(
@@ -134,9 +162,11 @@ const selected = computed(() =>
         ),
     ),
 );
-const project = computed(
-    () => selected.value[0]?.layer.source?.vite ?? props.drafts[0]?.source?.vite,
-);
+const project = computed(() => {
+    const source = selected.value[0]?.layer.source ?? props.drafts[0]?.source;
+
+    return source && themeKey(source);
+});
 const theme = computed(() => themeFor(project.value));
 const overrides = computed(() => props.page.viteTokens?.[project.value ?? ''] ?? {});
 const colors = computed(() => (theme.value ? reviewColors(theme.value, overrides.value) : []));
@@ -303,6 +333,27 @@ watch(width, () => {
     resetFrames();
     confirming.value = false;
 });
+// The complete build did not check the changes on screen yet.
+const checking = ref(false);
+const ready = computed(() => allReady.value && ! checking.value);
+
+// Keep the file that is open, or start with the one that the person came from.
+function choose(plan: CombinedDrafts): void {
+    if (! plan.files.some((file) => file.path === activePath.value)) {
+        const initial = selected.value.findIndex(({ layer }) => layer.id === props.initial);
+        activePath.value = plan.files[Math.max(0, initial)].path;
+    }
+
+    if (
+        ! checking.value &&
+        otherPath.value &&
+        ! plan.others.some((file) => file.path === otherPath.value)
+    ) {
+        diff.value = false;
+        otherPath.value = undefined;
+    }
+}
+
 // Invalidate the previous patch immediately, but coalesce rapid checkbox changes.
 watch(
     [selected, themeProposal, retry, stale],
@@ -313,6 +364,7 @@ watch(
 
         confirming.value = false;
         result.value = undefined;
+        checking.value = false;
         error.value = '';
         resetFrames();
 
@@ -355,36 +407,44 @@ watch(
                         subsets.push(subset);
                     }
 
+                    const sketch = theme
+                        ? undefined
+                        : await sketchDrafts(items, signal).catch(() => undefined);
+
+                    if (signal.aborted) {
+                        return;
+                    }
+
+                    if (sketch) {
+                        checking.value = true;
+                        choose(sketch);
+                        result.value = { ...sketch, inputs: items, subsets };
+                    }
+
                     const plan = await combineDrafts(items, undefined, theme, signal);
 
                     if (signal.aborted) {
                         return;
                     }
 
-                    if (! plan.files.some((file) => file.path === activePath.value)) {
-                        const initial = drafts.findIndex(({ layer }) => layer.id === props.initial);
-                        const first =
-                            initial >= 0
-                                ? initial
-                                : Math.max(
-                                      0,
-                                      items.findIndex((change) => change.base.isPage),
-                                  );
-                        activePath.value = plan.files[first].path;
-                    }
+                    checking.value = false;
+                    choose(plan);
 
-                    if (
-                        otherPath.value &&
-                        ! plan.others.some((file) => file.path === otherPath.value)
-                    ) {
-                        diff.value = false;
-                        otherPath.value = undefined;
+                    // The same code gives the same picture, so a page that works does not load again.
+                    if (sketch && ! failed.value) {
+                        plan.files.forEach((file, index) => (file.doc = sketch.files[index].doc));
+                    } else if (sketch) {
+                        result.value = undefined;
+                        resetFrames();
+                        await nextTick();
                     }
 
                     result.value = { ...plan, inputs: items, subsets };
                     images.value = plan.images;
                 } catch (currentError) {
                     if (! signal.aborted) {
+                        checking.value = false;
+                        result.value = undefined;
                         error.value = errorMessage(currentError);
                     }
                 }
@@ -405,7 +465,7 @@ async function apply(): Promise<void> {
     if (
         ! plan?.writable ||
         ! plan.fingerprint ||
-        ! allReady.value ||
+        ! ready.value ||
         applying.value ||
         ! confirming.value ||
         blocked.value
@@ -508,7 +568,7 @@ function close(): void {
 }
 
 function download(): void {
-    if (! result.value || ! allReady.value) {
+    if (! result.value || ! ready.value) {
         return;
     }
 
@@ -624,6 +684,13 @@ function download(): void {
             </option>
           </SelectControl>
           <p
+            v-for="o in g.options.filter((o) => o.waiting)"
+            :key="o.layer.id"
+            role="status"
+          >
+            {{ $t('readingClasses', { name: o.layer.name }) }}
+          </p>
+          <p
             v-for="o in g.options.filter((o) => o.reason)"
             :key="o.layer.id"
           >
@@ -706,7 +773,7 @@ function download(): void {
               :aria-pressed="!other && index === i"
               @click="showFile(file.path)"
             >
-              <component :is="file.preview.isPage ? File : Diamond" />{{
+              <Diamond />{{
                 file.path.split('/').at(-1)
               }}
             </ToolButton>
@@ -752,16 +819,16 @@ function download(): void {
             <div
               v-for="(file, i) in result.files"
               :key="file.path + width"
-              :class="{ parked: i !== index, standalone: !file.preview.isPage }"
+              class="standalone"
+              :class="{ parked: i !== index }"
               :inert="i !== index"
             >
-              <ImpactFrame
+              <PreviewFrame
                 :label="file.path"
                 :doc="file.doc"
                 :width="width ?? originalWidth(i)"
                 :instance="instances[i]"
-                :component-preview="!file.preview.isPage"
-                standalone
+                component-preview
                 @ready="(done, problem) => report(i, done, problem)"
               />
             </div>
@@ -840,7 +907,7 @@ function download(): void {
       </ToolButton>
       <ToolButton
         variant="primary"
-        :disabled="!allReady || !!blocked"
+        :disabled="!ready || !!blocked"
         @click="apply"
       >
         {{ $t('confirmUpdate') }}
@@ -852,21 +919,25 @@ function download(): void {
     <footer v-if="! (confirming) && ! (applying)">
       <span v-if="result && !allReady">{{ $t('waitingFor') }} {{ waiting }}</span>
       <span
-        v-if="allReady && blocked"
+        v-if="allReady && checking"
+        role="status"
+      >{{ $t('checkingBuild') }}</span>
+      <span
+        v-if="ready && blocked"
         class="error"
       >{{ blocked }}</span>
       <span
-        v-if="allReady && !blocked && failed"
+        v-if="ready && !blocked && failed"
         class="error"
         role="status"
       >{{ $t('previewsFailed', { files: failed }) }}</span>
-      <span v-if="allReady && !blocked && !failed">
+      <span v-if="ready && !blocked && !failed">
         {{ result?.writable && result.files.some((f) => f.created)
           ? $t('applyingCreatesTheNewComponentsAndUpdatesThe')
           : canApply ? $t('onlyCheckedFilesWillChange') : $t('downloadAPatchWithoutWritingToTheProject') }}
       </span>
       <ToolButton
-        :disabled="!allReady"
+        :disabled="!ready"
         @click="download"
       >
         <Download />{{ $t('downloadPatch') }}
@@ -874,7 +945,7 @@ function download(): void {
       <ToolButton
         v-if="canApply"
         variant="primary"
-        :disabled="!allReady || !!blocked"
+        :disabled="!ready || !!blocked"
         @click="confirming = true"
       >
         {{ $t('applySelection', { count: changeCount, destination }, changeCount) }}

@@ -13,7 +13,6 @@ test('component capabilities reflect the available preview and editing adapters'
         assert.equal(capabilities(path), reactPreview.capabilities);
         assert.equal(capabilities(path)?.sourceEdits, true);
         assert.equal(capabilities(path)?.slots, true);
-        assert.equal(capabilities(path)?.impact, true);
     }
 
     assert.equal(capabilities('data.ts'), undefined);

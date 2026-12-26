@@ -54,14 +54,14 @@ test('the embedded editor renders packaged examples without a project server', a
     }
 
     await t.test('Vue page with nested components', async () => {
-        const frame = await openFolder('vue/weekend', 'weekend/pages/Itinerary.vue');
+        const frame = await openFolder('vue/weekend', 'weekend/components/Itinerary.vue');
 
         await frame.getByText('A weekend away').waitFor();
         await frame.getByText('Lisbon').waitFor();
     });
 
     await t.test('browser-only React folder with TSX children', async () => {
-        const frame = await openFolder('react/studio', 'studio/src/pages/Overview.jsx');
+        const frame = await openFolder('react/studio', 'studio/src/components/Overview.jsx');
 
         await frame.getByText('Type in motion').waitFor();
         await frame.getByText('Reserve a seat ↗').waitFor();

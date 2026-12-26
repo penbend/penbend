@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 
 import { compatible, keys, type MetricKey, metrics } from '../../core/metrics';
+import { themeKey } from '../../core/model';
 import { SelectControl } from '../controls';
 import { previewFor } from '../preview/session';
 
@@ -21,7 +22,7 @@ const available = computed(() => {
         }
 
         for (const [name, token] of Object.entries(previewFor(instance)?.theme?.design ?? {})) {
-            const value = p.page.viteTokens?.[instance.vite]?.[name] ?? token.value;
+            const value = p.page.viteTokens?.[themeKey(instance)]?.[name] ?? token.value;
             const match = /^(\d+(?:\.\d+)?)(px|rem)$/.exec(value);
 
             if (! match) {

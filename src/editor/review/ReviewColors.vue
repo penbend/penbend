@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ArrowRight } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
+import { themeKey } from '../../core/model';
 import { projectTheme, reviewColors } from '../../core/theme';
 import { ColorSwatch, InputControl, ToolButton } from '../controls';
 import { type Preview, previews } from '../preview/session';
@@ -14,20 +15,33 @@ const emit = defineEmits<{
     export: [];
     applied: [updates: Preview[], names: string[]];
 }>();
-const active = [...previews.values()].filter((preview) => preview.source.vite === props.project);
-const { theme: connected, reason } = projectTheme(active);
-const theme = connected ?? { tokens: {}, path: 'Draft colors', version: '' };
-const projectName = active[0]?.source.path.split('/')[0];
-const fields = reviewColors(theme, props.overrides);
-const selected = ref(fields.filter((field) => ! field.reason).map((field) => field.name));
+const active = computed(() =>
+    [...previews.values()].filter((preview) => themeKey(preview.source) === props.project),
+);
+const connection = computed(() => projectTheme(active.value));
+const reason = computed(() => connection.value.reason);
+const theme = computed(
+    () => connection.value.theme ?? { tokens: {}, path: 'Draft colors', version: '' },
+);
+const projectName = computed(() => active.value[0]?.source.path.split('/')[0]);
+const fields = computed(() => reviewColors(theme.value, props.overrides));
+const available = computed(() =>
+    fields.value.filter((field) => ! field.reason).map((field) => field.name),
+);
+const selected = ref(available.value);
+// The previews can still load after another update. Their colors join the review then.
+watch(available, (names, previous) => {
+    const added = names.filter((name) => ! previous.includes(name));
+    selected.value = [...selected.value.filter((name) => names.includes(name)), ...added];
+});
 
 async function apply(): Promise<void> {
-    if (reason || ! connected) {
+    if (reason.value || ! connection.value.theme) {
         return;
     }
 
     const edits = Object.fromEntries(selected.value.map((name) => [name, props.overrides[name]]));
-    const updates = await applyColors(active, edits);
+    const updates = await applyColors(active.value, edits);
     emit('applied', updates, selected.value);
 }
 </script>

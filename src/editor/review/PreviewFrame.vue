@@ -8,38 +8,37 @@ import { type Field, readFields } from '../preview/session';
 import type { PropValue } from '../../core/model';
 import type { previewEdits } from '../../core/utilities';
 import type { ReviewFrame } from './reviewFrame';
-import type { ImpactCamera } from './useImpactCamera';
 
 const props = defineProps<{
-    camera?: ImpactCamera;
     actualSize?: boolean;
+    // Only the picture, without its name and its size.
+    bare?: boolean;
     label: string;
     doc: string;
-    standalone?: boolean;
     instance?: ReviewFrame;
     componentPreview?: boolean;
     width: number;
-    measurable?: boolean;
     overrides?: ReturnType<typeof previewEdits>;
     colors?: Record<string, string>;
     slots?: Record<string, string>;
     values?: Record<string, PropValue>;
-    address?: string;
 }>();
 const emit = defineEmits<{
     fields: [Field[]];
     ready: [done: boolean, error: string];
-    resize: [width: number, height: number, pageWidth: number, pageHeight: number];
+    height: [number];
+    stopped: [];
 }>();
 const frame = ref<HTMLIFrameElement>();
 const fonts = inject(chosenFonts);
 const updateFonts = usePreviewFonts(frame);
 const pane = ref<HTMLElement>();
-const paper = ref<HTMLElement>();
 const available = ref(0);
-const count = ref<number>();
+const loaded = ref(false);
 const overflow = ref(false);
 const error = ref('');
+// A part that failed leaves the rest of the preview. A review must not hide that.
+const failure = ref('');
 const scale = computed(() => (props.actualSize ? 1 : Math.min(1, available.value / props.width)));
 const measured = ref<number>();
 const height = computed(() => {
@@ -62,13 +61,13 @@ let timer: number;
 let observer: ResizeObserver;
 
 function send(): void {
-    count.value = undefined;
+    loaded.value = false;
     window.clearTimeout(timer);
     timer = window.setTimeout(() => (error.value = 'Preview did not respond.'), 12000);
     frame.value?.contentWindow?.postMessage(
         {
             action: 'props',
-            fonts: Array.from(fonts ?? []),
+            fonts: Array.from(fonts?.keys() ?? []),
             compare: true,
             ...props.overrides,
             values: JSON.parse(JSON.stringify(props.instance?.values ?? props.values ?? {})),
@@ -94,9 +93,19 @@ function receive(event: MessageEvent): void {
 
     updateFonts(event.data);
 
+    if (event.data.problem) {
+        emit('stopped');
+    }
+
     if (event.data.error) {
         window.clearTimeout(timer);
         error.value = String(event.data.error).slice(0, 200);
+
+        return;
+    }
+
+    if (Array.isArray(event.data.failures)) {
+        failure.value = String(event.data.failures[0] ?? '').slice(0, 200);
 
         return;
     }
@@ -109,7 +118,7 @@ function receive(event: MessageEvent): void {
         send();
     }
 
-    if (Number.isSafeInteger(event.data.impact)) {
+    if (event.data.compared) {
         window.clearTimeout(timer);
         const height = event.data.componentHeight;
 
@@ -117,25 +126,22 @@ function receive(event: MessageEvent): void {
             measured.value = height;
         }
 
-        count.value = event.data.impact;
+        emit('height', Number(event.data.height));
+        loaded.value = true;
         overflow.value = !! event.data.overflow;
     }
 }
 
-watch([count, error], () => emit('ready', count.value !== undefined || !! error.value, error.value));
+watch([loaded, error, failure], () =>
+    emit('ready', loaded.value || !! error.value, error.value || failure.value),
+);
 watch(() => props.values, send, { deep: true });
 onMounted(() => {
     window.addEventListener('message', receive);
     observer = new ResizeObserver(([entry]) => {
-        const rect = entry.contentRect;
-
-        if (props.camera) {
-            emit('resize', rect.width, rect.height, props.width, height.value);
-        } else {
-            available.value = rect.width;
-        }
+        available.value = entry.contentRect.width;
     });
-    observer.observe(props.camera ? paper.value! : pane.value!);
+    observer.observe(pane.value!);
     timer = window.setTimeout(() => (error.value = 'Preview did not load.'), 12000);
 });
 onUnmounted(() => {
@@ -148,53 +154,47 @@ onUnmounted(() => {
   <div
     ref="pane"
     class="pane"
-    :class="{ framed: camera, component: componentPreview }"
+    :class="{ component: componentPreview, bare }"
   >
-    <div class="caption">
+    <div
+      v-if="!bare"
+      class="caption"
+    >
       <strong>{{ label }}</strong>
       <span v-if="overflow">{{ $t('horizontalOverflow') }}</span>
       <span v-if="error">{{ $t('failed') }}</span>
-      <span v-if="! (error) && (count === undefined)">{{ $t('loading') }}</span>
       <span
-        v-if="! (error) && ! (count === undefined) && (standalone)"
+        v-if="!error && failure"
+        :data-tooltip="failure"
+      >{{ $t('partEmpty') }}</span>
+      <span v-if="!error && !loaded">{{ $t('loading') }}</span>
+      <span
+        v-if="!error && loaded"
         class="size-label"
       >{{ componentPreview ? width + ' × ' + height : width }} {{ $t('px') }}</span>
-      <span v-if="! (error) && ! (count === undefined) && ! (standalone) && (!measurable)">{{ $t('unverifiedRoot') }}</span>
-      <span v-if="! (error) && ! (count === undefined) && ! (standalone) && ! (!measurable) && (!count)">{{ $t('noVisibleInstances') }}</span>
-      <span
-        v-if="! (error) && ! (count === undefined) && ! (standalone) && ! (!measurable) && ! (!count)"
-        class="confirmed"
-      >{{ count }} {{ $t('visible') }}</span>
     </div>
     <p v-if="error">
       {{ error }}
     </p>
     <div
       v-if="! (error)"
-      ref="paper"
       class="paper"
-      :class="{ grab: camera?.hand }"
-      :tabindex="camera?.hand ? 0 : undefined"
-      :aria-label="camera?.hand ? label : undefined"
-      :role="camera?.hand ? 'group' : undefined"
-      :style="camera ? undefined : {
+      :style="{
         width: width * scale + 'px',
         height: height * scale + 'px',
         backgroundColor: componentPreview ? instance?.background : undefined,
       }"
-      v-on="camera?.hand ? camera.events : {}"
     >
       <iframe
         ref="frame"
-        v-document="{ html: doc, address: instance?.address ?? address }"
-        :inert="camera?.hand"
+        v-document="doc"
         referrerpolicy="no-referrer"
         sandbox="allow-scripts"
         :title="label"
         :style="{
           width: width + 'px',
           height: height + 'px',
-          transform: camera?.transform ?? 'scale(' + scale + ')',
+          transform: 'scale(' + scale + ')',
         }"
       />
     </div>
@@ -228,10 +228,6 @@ onUnmounted(() => {
     color: var(--preview-muted, var(--subtle-ui));
     white-space: nowrap;
 }
-.caption .confirmed {
-    color: var(--success-ui);
-    background: var(--added-bg);
-}
 .paper {
     background: var(--paper);
     border-radius: 4px;
@@ -260,36 +256,6 @@ onUnmounted(() => {
     margin-inline: -24px;
     max-width: none;
 }
-.framed {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-}
-.framed .paper {
-    position: relative;
-    flex: 1;
-    margin: 0;
-    background: transparent;
-    box-shadow: none;
-}
-.framed iframe {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    background: var(--paper);
-    box-shadow: 0 0 0 1px var(--shadow-soft);
-}
-.grab {
-    cursor: grab;
-    touch-action: none;
-    user-select: none;
-}
-.grab:active {
-    cursor: grabbing;
-}
-.grab iframe {
-    pointer-events: none;
-}
 iframe {
     /* With the scheme of the dialog, the browser puts white behind a transparent page. */
     color-scheme: normal;
@@ -301,5 +267,10 @@ iframe {
 p {
     color: var(--warning);
     overflow-wrap: anywhere;
+}
+.bare p {
+    /* This text is on the white of a page. */
+    margin: 14px;
+    color: #525252;
 }
 </style>

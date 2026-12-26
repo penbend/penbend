@@ -1,4 +1,5 @@
 import { hasArea } from '../../core/geometry.ts';
+import { templateId } from '../../core/instanceChanges.ts';
 import { type EntrySource, type Site, targets } from '../../frameworks/shared/nested.ts';
 import { destinations, type Step } from '../../frameworks/shared/structure.ts';
 import { markupText } from '../../frameworks/shared/texts.ts';
@@ -6,7 +7,17 @@ import { outletAt } from '../../frameworks/vue/slotOutlets.ts';
 
 import type { Box, Point } from '../../core/model';
 
-type Hit = Box & { id: string; title?: string; texts?: (Box & { key: string })[] };
+type Hit = Box & {
+    id: string;
+    title?: string;
+    parentId?: string;
+    texts?: (Box & { key: string })[];
+};
+
+// The order of the layers in the code: for a move, or for something new.
+type Locate = (site: Site) => { parent: number; index: number } | undefined;
+
+type FindView = (site: Site) => Hit | undefined;
 
 // A layer of the page, a component of the project, a drawn frame or an image.
 export type DropItem = string | { path: string } | { frame: true } | { replace: boolean };
@@ -19,6 +30,8 @@ export interface DropTarget {
     replace?: boolean;
     slotKey?: string;
     beforeLabel?: boolean;
+    // Each row of a list gets it.
+    repeated?: boolean;
     marker: Box;
     steps: Step[];
 }
@@ -34,22 +47,22 @@ function contains(box: Box, point: Point): boolean {
 function gapAt(
     container: Site,
     sites: Site[],
-    views: Hit[],
+    viewOf: FindView,
     point: Point,
+    locate: Locate,
 ): { site: Site; marker: { x: number; y: number; w: number; h: number } } | undefined {
-    const children = sites.filter((site) => site.tree?.parent === container.start);
-    const boxes = new Map(views.map((view) => [view.id, view]));
+    const children = sites.filter((site) => locate(site)?.parent === container.start);
 
     for (let currentIndex = 1; currentIndex < children.length; currentIndex++) {
         const currentSite = children[currentIndex - 1];
         const next = children[currentIndex];
 
-        if (next.tree!.index !== currentSite.tree!.index + 1) {
+        if (locate(next)!.index !== locate(currentSite)!.index + 1) {
             continue;
         }
 
-        const hit = boxes.get(currentSite.id);
-        const currentHit = boxes.get(next.id);
+        const hit = viewOf(currentSite);
+        const currentHit = viewOf(next);
 
         if (! hit || ! currentHit) {
             continue;
@@ -85,20 +98,21 @@ function flow(
     site: Site,
     box: Box,
     siblings: Site[],
-    views: Hit[],
+    viewOf: FindView,
+    locate: Locate,
 ): { horizontal: boolean; reversed: boolean } {
     let stacked: { horizontal: boolean; reversed: boolean } | undefined;
 
     for (const direction of [1, -1]) {
         const neighbor = siblings.find(
-            (currentSite) => currentSite.tree!.index === site.tree!.index + direction,
+            (currentSite) => locate(currentSite)!.index === locate(site)!.index + direction,
         );
 
         if (! neighbor) {
             continue;
         }
 
-        const hit = views.find((view) => view.id === neighbor.id);
+        const hit = viewOf(neighbor);
 
         if (! hit) {
             continue;
@@ -119,6 +133,173 @@ function flow(
     return stacked ?? { horizontal: false, reversed: false };
 }
 
+function nextTo({ x, y, w, h }: Box, horizontal: boolean, far: boolean): Box {
+    return horizontal ? { x: far ? x + w : x, y, w: 0, h } : { x, y: far ? y + h : y, w, h: 0 };
+}
+
+// The place for something new. A layer that takes nothing leaves it to the layer around it.
+function placeTarget(
+    entry: EntrySource,
+    views: Hit[],
+    item: Exclude<DropItem, string>,
+    point: Point,
+    nameOf: (site: Site) => string,
+): DropTarget | undefined {
+    const sites = targets(entry);
+    const byId = new Map(sites.map((site) => [site.id, site]));
+
+    function locate(site: Site): Site['place'] {
+        return site.place;
+    }
+
+    // Hit boxes follow template order, with children above their parents.
+    const box = views.findLast((view) => contains(view, point));
+    const hit = box && byId.get(templateId(box.id));
+
+    if (! box || ! hit) {
+        return;
+    }
+
+    function targetOf(
+        site: Site,
+        place: Pick<DropTarget, 'placement' | 'marker'> & Partial<DropTarget>,
+    ): DropTarget {
+        const { placement, slotKey, beforeLabel } = place;
+        const slot = slotKey ? { slotKey, beforeLabel } : {};
+
+        return {
+            id: site.id,
+            name: nameOf(site),
+            ...(site.repeated ? { repeated: true } : {}),
+            ...place,
+            steps:
+                'path' in item
+                    ? [{ kind: 'component', id: site.id, placement, ...slot, path: item.path }]
+                    : [],
+        };
+    }
+
+    if ('replace' in item && item.replace && hit.element?.image) {
+        const { x, y, w, h } = box;
+
+        return {
+            ...targetOf(hit, { placement: 'inside', marker: { x, y, w, h } }),
+            replace: true,
+        };
+    }
+
+    const slot = hit.element ? undefined : slotAt(hit, box, point);
+
+    if (slot) {
+        const { x, y, w, h } = box;
+        const name = nameOf(hit) + slot.name;
+
+        return targetOf(hit, { ...slot, name, placement: 'inside', marker: { x, y, w, h } });
+    }
+
+    function placeAt(site: Site, view: Hit): DropTarget | undefined {
+        const { place } = site;
+
+        if (! place) {
+            return;
+        }
+
+        // A layer in a list has a box in each row. Stay in the row under the pointer.
+        const row = view.id.slice(templateId(view.id).length);
+
+        function viewOf(other: Site): Hit | undefined {
+            return (
+                views.find(({ id }) => id === other.id + row) ??
+                views.find(({ id }) => id === other.id)
+            );
+        }
+
+        const { x, y, w, h } = view;
+        const gap =
+            place.close === undefined ? undefined : gapAt(site, sites, viewOf, point, locate);
+
+        if (gap?.site.place?.after) {
+            return targetOf(gap.site, { placement: 'after', marker: gap.marker });
+        }
+
+        const siblings = sites.filter((other) => other.place?.parent === place.parent);
+        const { horizontal, reversed } = flow(site, view, siblings, viewOf, locate);
+        const fraction = horizontal ? (point.x - x) / w : (point.y - y) / h;
+        const isEdge = fraction <= 0.23 || fraction >= 0.77;
+
+        if (place.close !== undefined && ! (isEdge && (place.before || place.after))) {
+            return targetOf(site, { placement: 'inside', marker: { x, y, w, h } });
+        }
+
+        if (! place.before && ! place.after) {
+            return;
+        }
+
+        // Only one side is free next to a part of a condition.
+        const after = place.before && place.after ? fraction >= 0.5 !== reversed : !! place.after;
+
+        return targetOf(site, {
+            placement: after ? 'after' : 'before',
+            marker: nextTo(view, horizontal, after !== reversed),
+        });
+    }
+
+    function around(view: Hit): Hit | undefined {
+        const id = view.parentId ?? byId.get(templateId(view.id))?.selectionParent;
+
+        return views.find((other) => other.id === id);
+    }
+
+    for (let view: Hit | undefined = box; view; view = around(view)) {
+        const target = placeAt(byId.get(templateId(view.id))!, view);
+
+        if (target) {
+            return target;
+        }
+    }
+}
+
+// A component shows the text of its slot. A drop there goes before or after that text.
+function slotAt(
+    hit: Site,
+    box: Hit,
+    point: Point,
+): Pick<DropTarget, 'slotKey' | 'beforeLabel' | 'name'> | undefined {
+    const label = box.texts?.find(
+        (textHit) => markupText(hit, textHit.key) && contains(textHit, point),
+    );
+    const deltaX = (point.x - box.x) / box.w;
+    const deltaY = (point.y - box.y) / box.h;
+    const empty =
+        hit.emptySlots && deltaX > 0.08 && deltaX < 0.92 && deltaY > 0.16 && deltaY < 0.84
+            ? outletAt(hit.emptySlots, deltaX)
+            : undefined;
+    const slotKey =
+        label?.key ??
+        (empty ? '$empty-' + empty : undefined) ??
+        (markupText(hit) && point.x > box.x + box.w * 0.18 && point.x < box.x + box.w * 0.82
+            ? '$text'
+            : undefined);
+
+    if (! slotKey) {
+        return;
+    }
+
+    const [part] = slotKey.split('.');
+    const name = part === '$text' ? 'default' : part.replace(/^\$(?:empty|slot)-/, '');
+    const beforeLabel = point.x < (label ?? box).x + (label ?? box).w / 2;
+
+    return {
+        slotKey,
+        beforeLabel,
+        name:
+            ' · ' +
+            name +
+            ' slot' +
+            (empty ? '' : ' · ' + (beforeLabel ? 'before' : 'after') + ' label'),
+    };
+}
+
 export function dropTarget(
     entry: EntrySource,
     layers: Hit[],
@@ -126,42 +307,23 @@ export function dropTarget(
     point: Point,
 ): DropTarget | undefined {
     const views = layers.filter(hasArea);
+
+    function nameOf(site: Site): string {
+        return layers.find((view) => templateId(view.id) === site.id)?.title ?? site.name;
+    }
+
+    if (typeof item !== 'string') {
+        return placeTarget(entry, views, item, point, nameOf);
+    }
+
     const sites = targets(entry);
     const source = sites.find((site) => site.id === item);
     const options = source && destinations(entry, source);
-
-    if (typeof item === 'string' && ! options?.parent) {
-        return;
-    }
-
-    function nameOf(site: Site): string {
-        return layers.find((view) => view.id === site.id)?.title ?? site.name;
-    }
-
-    // Hit boxes follow template order, with children above their parents.
     const box = views.findLast((view) => contains(view, point));
     const hit = box && sites.find((site) => site.id === box.id);
 
     if (
-        typeof item !== 'string' &&
-        'replace' in item &&
-        item.replace &&
-        box &&
-        hit?.element?.image
-    ) {
-        const { x, y, w: width, h: height } = box;
-
-        return {
-            id: hit.id,
-            name: nameOf(hit),
-            placement: 'inside',
-            replace: true,
-            marker: { x, y, w: width, h: height },
-            steps: [],
-        };
-    }
-
-    if (
+        ! options?.parent ||
         ! box ||
         ! hit?.tree ||
         (source?.tree && hit.start >= source.start && hit.start < source.tree.end)
@@ -169,45 +331,15 @@ export function dropTarget(
         return;
     }
 
-    if (typeof item !== 'string' && ! hit.element) {
-        const label = box.texts?.find(
-            (textHit) => markupText(hit, textHit.key) && contains(textHit, point),
-        );
-        const deltaX = (point.x - box.x) / box.w;
-        const deltaY = (point.y - box.y) / box.h;
-        const empty =
-            hit.emptySlots && deltaX > 0.08 && deltaX < 0.92 && deltaY > 0.16 && deltaY < 0.84
-                ? outletAt(hit.emptySlots, deltaX)
-                : undefined;
-        const slotKey =
-            label?.key ??
-            (empty ? '$empty-' + empty : undefined) ??
-            (markupText(hit) && point.x > box.x + box.w * 0.18 && point.x < box.x + box.w * 0.82
-                ? '$text'
-                : undefined);
-
-        if (slotKey) {
-            const [part] = slotKey.split('.');
-            const name = part === '$text' ? 'default' : part.replace(/^\$(?:empty|slot)-/, '');
-
-            const beforeLabel = point.x < (label ?? box).x + (label ?? box).w / 2;
-            const target = { id: hit.id, placement: 'inside' as const, slotKey, beforeLabel };
-
-            return {
-                ...target,
-                name:
-                    nameOf(hit) +
-                    ' · ' +
-                    name +
-                    ' slot' +
-                    (empty ? '' : ' · ' + (beforeLabel ? 'before' : 'after') + ' label'),
-                marker: { x: box.x, y: box.y, w: box.w, h: box.h },
-                steps: 'path' in item ? [{ kind: 'component', ...target, path: item.path }] : [],
-            };
-        }
+    function locate(site: Site): Site['tree'] {
+        return site.tree;
     }
 
-    const gap = hit.tree.close !== undefined ? gapAt(hit, sites, views, point) : undefined;
+    function viewOf(site: Site): Hit | undefined {
+        return views.find((view) => view.id === site.id);
+    }
+
+    const gap = hit.tree.close !== undefined ? gapAt(hit, sites, viewOf, point, locate) : undefined;
     const target = gap?.site ?? hit;
 
     if (! target.tree || target === source) {
@@ -216,40 +348,23 @@ export function dropTarget(
 
     const tree = target.tree;
     const siblings = sites.filter((site) => site.tree?.parent === tree.parent);
-    const { horizontal, reversed } = flow(
-        target,
-        views.find((hit) => hit.id === target.id) ?? box,
-        siblings,
-        views,
-    );
+    const { horizontal, reversed } = flow(target, viewOf(target) ?? box, siblings, viewOf, locate);
     const fraction = horizontal ? (point.x - box.x) / box.w : (point.y - box.y) / box.h;
     const label = { id: target.id, name: nameOf(target) };
-    const parent = (options?.containers ?? sites).find((site) => site.start === tree.parent);
+    const parent = options.containers.find((site) => site.start === tree.parent);
 
     if (! gap && tree.close !== undefined && (! parent || (fraction > 0.23 && fraction < 0.77))) {
-        if (target === options?.parent) {
+        if (target === options.parent) {
             return;
         }
 
-        const { x, y, w: width, h: height } = box;
+        const { x, y, w, h } = box;
 
         return {
             ...label,
             placement: 'inside',
-            marker: { x, y, w: width, h: height },
-            steps:
-                typeof item !== 'string' && ! ('path' in item)
-                    ? []
-                    : [
-                          typeof item === 'string'
-                              ? { kind: 'nest', id: item, parent: target.id }
-                              : {
-                                    kind: 'component',
-                                    id: target.id,
-                                    path: item.path,
-                                    placement: 'inside',
-                                },
-                      ],
+            marker: { x, y, w, h },
+            steps: [{ kind: 'nest', id: item, parent: target.id }],
         };
     }
 
@@ -258,27 +373,8 @@ export function dropTarget(
     }
 
     const far = fraction >= 0.5;
-    const after = !! gap || far !== reversed;
-    const { x, y, w: currentWidth, h: currentHeight } = box;
-    const marker =
-        gap?.marker ??
-        (horizontal
-            ? { x: far ? x + currentWidth : x, y, w: 0, h: currentHeight }
-            : { x, y: far ? y + currentHeight : y, w: currentWidth, h: 0 });
-    const placement = after ? 'after' : 'before';
-
-    if (typeof item !== 'string') {
-        return {
-            ...label,
-            placement,
-            marker,
-            steps:
-                'path' in item
-                    ? [{ kind: 'component', id: target.id, path: item.path, placement }]
-                    : [],
-        };
-    }
-
+    const placement = !! gap || far !== reversed ? 'after' : 'before';
+    const marker = gap?.marker ?? nextTo(box, horizontal, far);
     const steps = moveSteps(entry, item, target.id, placement);
 
     if (steps) {

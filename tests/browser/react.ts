@@ -12,7 +12,7 @@ import type { Locator } from 'playwright-core';
 
 test('connect a React project, edit an instance, save and reopen the preview', async (t) => {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-onboarding-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const project = join(dir, 'Studio');
     await fs.cp('examples/react/studio', project, {
         recursive: true,
@@ -49,9 +49,8 @@ test('connect a React project, edit an instance, save and reopen the preview', a
         await button('Connect folder').click();
         await page.getByPlaceholder('~/Code/my-app').fill(project);
         await button('Trust and connect').click();
-        await button('Browse components').waitFor();
+        await button('Add Notice to canvas').waitFor();
         await shot('connected');
-        await button('Browse components').click();
         await button('Add Notice to canvas').click();
         const card = page
             .frameLocator('iframe')
@@ -108,14 +107,14 @@ test('React Compiler keeps the canvas, undo, redo, review and patch in sync with
 
 async function editNestedTitle(t: TestContext, { compiler }: { compiler: boolean }): Promise<void> {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-jsx-editor-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const project = join(dir, 'Studio');
     await fs.cp('examples/react/studio', project, {
         recursive: true,
         filter: (path) => ! ['node_modules', 'dist'].includes(basename(path)),
     });
     await fs.symlink(resolve('node_modules'), join(project, 'node_modules'), 'dir');
-    const file = join(project, 'src/pages/Overview.jsx');
+    const file = join(project, 'src/components/Overview.jsx');
     const original = await fs.readFile(file, 'utf8');
     const config = join(project, 'vite.config.ts');
 
@@ -254,7 +253,7 @@ async function editNestedTitle(t: TestContext, { compiler }: { compiler: boolean
 
 test('browser-only React folder import renders TSX children in a sandbox without running Vite', async (t) => {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-react-folder-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const project = join(dir, 'Studio');
     await fs.cp('examples/react/studio/src', join(project, 'src'), { recursive: true });
     await fs.writeFile(join(project, 'vite.config.ts'), 'throw Error("do not run")');
@@ -275,8 +274,9 @@ test('browser-only React folder import renders TSX children in a sandbox without
         await button('Project menu').click();
         await page.getByText('Project library', { exact: true }).first().click();
         await page.locator('input[webkitdirectory]').setInputFiles(project);
-        await page.getByText('Studio/src/pages/Overview.jsx', { exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Run & insert' }).first().click();
+        await page.getByText('Studio/src/components/Overview.jsx', { exact: true }).waitFor();
+        const row = page.locator('.library-rows > .row').filter({ hasText: 'Overview.jsx' });
+        await row.getByRole('button', { name: 'Run & insert' }).click();
         const frame = page.frameLocator('iframe').first().locator('#preview');
         await frame.getByText('Type in motion').waitFor();
         await frame.getByText('Reserve a seat ↗').waitFor();

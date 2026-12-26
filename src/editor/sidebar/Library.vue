@@ -1,6 +1,7 @@
 <script lang="ts">
 // Keep the index and selected File objects only in this tab, and release it on reload.
-import { Diamond, File, FolderOpen, GripVertical, Palette, Plus, Search, X } from '@lucide/vue';
+
+import { Diamond, FolderOpen, GripVertical, Palette, Plus, Search, X } from '@lucide/vue';
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 
 const entries = shallowRef<Entry[]>([]);
@@ -11,6 +12,7 @@ let inputs = new Map<string, File | string>();
 const mode = shallowRef<'sample' | 'folder' | 'vite'>('folder');
 </script>
 <script setup lang="ts">
+import { findComponents } from '../../core/componentList';
 import { errorMessage } from '../../core/utilities';
 import {
     canPreview,
@@ -28,6 +30,7 @@ import {
     SegmentedControl,
     ToolButton,
 } from '../controls';
+import { forgetStops, projectSource } from '../preview/apps';
 import {
     activate,
     connect,
@@ -44,7 +47,7 @@ import type { Instance, Layer } from '../../core/model';
 import type { Origin, RemoteProject } from '../host';
 
 const emit = defineEmits<{
-    insert: [source: Instance, page: boolean];
+    insert: [source: Instance];
     place: [source: Instance, event?: PointerEvent];
     close: [];
     create: [];
@@ -73,20 +76,18 @@ const failure = ref('');
 const chooser = ref<HTMLInputElement>();
 const progress = ref('');
 const filter = ref('');
-const category = ref<'page' | 'component' | 'tokens'>('page');
+const category = ref<'component' | 'tokens'>('component');
 const tokens = computed(() => entries.value.flatMap((entry) => entry.tokens));
 const counts = computed(() => ({
-    page: entries.value.filter((entry) => entry.type === 'page').length,
     component: entries.value.filter((entry) => entry.type === 'component').length,
     tokens: tokens.value.length,
 }));
 const search = computed(() => filter.value.toLowerCase().trim());
 const files = computed(() =>
-    entries.value.filter(
-        (entry) =>
-            entry.type === category.value &&
-            (entry.path + ' ' + entry.uses.join(' ')).toLowerCase().includes(search.value),
-    ),
+    findComponents(
+        entries.value.filter((entry) => entry.type === 'component'),
+        search.value,
+    ).map(({ file }) => file),
 );
 const matches = computed(() =>
     tokens.value.filter((t) =>
@@ -136,8 +137,7 @@ function complete(
     entries.value = list;
     project.value = name;
     skipped.value = missed;
-    const fallback = counts.value.component ? 'component' : 'tokens';
-    selectCategory(counts.value.page ? 'page' : fallback);
+    selectCategory(counts.value.component ? 'component' : 'tokens');
     progress.value = '';
 }
 
@@ -182,11 +182,12 @@ async function localVite(refresh = false): Promise<void> {
                 throw Error('The active project changed. Click Local Vite to open it.');
             }
 
+            forgetStops(catalog.id);
             const updates: Preview[] = [];
 
             for (const item of running.value) {
                 progress.value = 'Rebuilding ' + item.source.path + '…';
-                updates.push(await renderVite(item.source, item.isPage));
+                updates.push(await renderVite(item.source));
 
                 if (stopped) {
                     return;
@@ -297,13 +298,7 @@ function weekend(): void {
 
 function reference(entry: Entry): Instance {
     if (mode.value === 'vite' && vite.value) {
-        return {
-            path: entry.path,
-            exportName: entry.exportName,
-            vite: vite.value.id,
-            stylesheet: vite.value.css,
-            values: {},
-        };
+        return projectSource(vite.value, entry.path, entry.exportName);
     }
 
     return {
@@ -334,7 +329,7 @@ async function run(entry: Entry): Promise<void> {
         const sources = inputs;
 
         if (source.vite) {
-            const preview = await renderVite(source, entry.type === 'page');
+            const preview = await renderVite(source);
 
             if (stopped) {
                 return;
@@ -344,7 +339,6 @@ async function run(entry: Entry): Promise<void> {
         } else {
             await connect(
                 source,
-                entry.type === 'page',
                 async (path) => {
                     const file = sources.get(path);
 
@@ -365,7 +359,7 @@ async function run(entry: Entry): Promise<void> {
         if (reconnect) {
             emit('close');
         } else {
-            emit('insert', source, entry.type === 'page');
+            emit('insert', source);
         }
     } catch (error) {
         failure.value = entry.name + ' · ' + errorMessage(error).slice(0, 420);
@@ -480,7 +474,7 @@ function use(token: Token, value: string): void {
             v-if="mode === 'vite'"
             @click="emit('create')"
           >
-            <Plus />{{ vite?.interrupted ? 'Recover file updates' : vite?.stack?.includes('React') && ! vite?.stack?.includes('Vue') ? 'New React files' : 'New Vue files' }}
+            <Plus />{{ vite?.interrupted ? 'Recover file updates' : vite?.stack?.includes('React') && ! vite?.stack?.includes('Vue') ? 'New React component' : 'New Vue component' }}
           </ToolButton>
           <ToolButton
             v-if="mode === 'vite' && running.length"
@@ -510,20 +504,9 @@ function use(token: Token, value: string): void {
             {{ $t('runAPreviewToInspectResolvedPluginsAnd') }}
           </p>
         </details>
-        <details
-          v-if="mode === 'vite'"
-          class="muted mb-3"
-        >
-          <summary>{{ $t('connectAnotherViteProject') }}</summary>
-          {{ $t('inTheDesignToolDirectorySelectATrusted') }}
-          <pre class="my-2 select-text overflow-auto">
-          {{ $t('npmRunConnectPathToProjectSrcStyle') }}</pre>
-          {{ $t('theStylesheetPathIsOptionalAdd') }} <code>{{ $t('write') }}</code> {{ $t('toEnableReviewedVueAndCSSEditsClick') }}
-        </details>
         <SegmentedControl>
           <ToolButton
             v-for="(label, k) in {
-              page: 'Pages',
               component: 'Components',
               tokens: 'Tokens',
             }"
@@ -583,7 +566,7 @@ function use(token: Token, value: string): void {
             >
               <details class="grow min-w-0">
                 <summary class="row">
-                  <component :is="category === 'page' ? File : Diamond" /><span
+                  <Diamond /><span
                     class="truncate"
                     :data-tooltip="entry.path"
                   >{{ entry.path }}</span><span class="tag ml-auto">{{ entry.uses.length }}

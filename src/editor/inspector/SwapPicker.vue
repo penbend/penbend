@@ -10,6 +10,7 @@ import { DialogSurface, InputControl, ToolButton } from '../controls';
 import LiveView from '../preview/LiveView.vue';
 import {
     activate,
+    builtPreview,
     childViews,
     fields,
     keyFor,
@@ -127,10 +128,10 @@ async function choose(file: string): Promise<void> {
                 vite: source.vite,
                 path: file,
                 stylesheet: source.stylesheet,
+                ...(source.app && { app: source.app }),
                 values: {},
             };
-            const preview =
-                previews.get(keyFor(replacement)) ?? (await renderVite(replacement, false));
+            const preview = builtPreview(replacement) ?? (await renderVite(replacement));
 
             if (token !== current) {
                 return;

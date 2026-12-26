@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, lstat, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, join, relative } from 'node:path';
+import { basename, join, posix, relative } from 'node:path';
 
 import { isReact } from '../adapter.ts';
 import { readManifest } from './manifest.ts';
+import { pagesOf } from './pages.ts';
 import { canIndex, canPreview, type Entry, holdsText, indexable, inspectFile } from './scan.ts';
 
 export function hash(text: string): string {
@@ -28,6 +29,34 @@ export interface Project {
     id: string;
     config: string;
     css?: string;
+    // The application that a preview runs, in a project that names its start files.
+    app?: { start: string; page?: string; pages?: string[] };
+    // The files that a build reads, for a host that keeps its result.
+    used?: Set<string>;
+    // The compiled files of earlier builds.
+    modules?: Modules;
+}
+
+export interface StoredModule {
+    code: string;
+    // The text of the file, which other steps of a build still read.
+    source: string;
+}
+
+export interface StoredSheet {
+    sheet: string;
+    // The classes that the editor asked for, besides the ones in the files.
+    candidates: string[];
+}
+
+// The names are paths in the project, with the part of the file that a plugin adds.
+export interface Modules {
+    get: (id: string) => StoredModule | undefined;
+    add: (id: string, code: string) => Promise<void>;
+    // The compiled stylesheets, by the text that they come from.
+    sheet: (name: string) => Promise<StoredSheet | undefined>;
+    addSheet: (name: string, sheet: StoredSheet) => void;
+    save: () => Promise<void>;
 }
 
 export { indexable };
@@ -137,6 +166,25 @@ export function sourcePath(project: Project, file: string): string {
     return relative(project.root, file);
 }
 
+// A start file often loads the stylesheet of its application.
+export async function importedStyle(root: string, start: string): Promise<string | undefined> {
+    const text = await optionalFile(root, start);
+    const path = /^\s*import\s*['"](\.{1,2}\/[^'"]+\.css)['"]/m.exec(text ?? '')?.[1];
+
+    if (! path) {
+        return;
+    }
+
+    try {
+        const css = posix.join(posix.dirname(start), path);
+        await fileAt(root, css);
+
+        return css;
+    } catch {
+        // Continue with the conventional stylesheets.
+    }
+}
+
 export async function viteProject(directory: string, style?: string): Promise<Project> {
     const root = await realpath(directory);
     const name = basename(root);
@@ -151,27 +199,7 @@ export async function viteProject(directory: string, style?: string): Promise<Pr
 
     if (! css) {
         for (const ext of ['ts', 'js', 'tsx', 'jsx']) {
-            try {
-                const file = join(root, 'src/main.' + ext);
-
-                if ((await realpath(file)) !== file || (await lstat(file)).size > 500000) {
-                    continue;
-                }
-
-                const text = await readFile(file, 'utf8');
-                const match = /^\s*import\s*['"](\.\/[^'"]+\.css)['"]/m.exec(text);
-
-                if (! match) {
-                    continue;
-                }
-
-                const candidate = 'src/' + match[1].slice(2);
-                await fileAt(root, candidate);
-                css = candidate;
-                break;
-            } catch {
-                /* Continue with conventional stylesheets. */
-            }
+            css ??= await importedStyle(root, 'src/main.' + ext);
         }
     }
 
@@ -227,10 +255,8 @@ export interface ProjectIndex {
 export async function indexProject(project: Project): Promise<ProjectIndex> {
     const { root, name, id, css } = project;
     const entries: Entry[] = [];
+    const texts = new Map<string, string>();
     const manifest = await readManifest(root);
-    // The catalog only reads metadata. Match paths encountered by the normal
-    // walk, so custom page entries cannot opt files into the project.
-    const pages = new Set(manifest.pages);
     const excluded = new Set(manifest.excluded);
     const labels = {
         vue: 'Vue',
@@ -257,10 +283,7 @@ export async function indexProject(project: Project): Promise<ProjectIndex> {
 
             if (entry.isDirectory()) {
                 if (canIndex(path + '/entry.vue')) {
-                    if (
-                        /(^|\/)(pages|views|components)(\/|$)/i.test(path) &&
-                        /^[\w/-]+$/.test(path)
-                    ) {
+                    if (/(^|\/)components(\/|$)/i.test(path) && /^[\w/-]+$/.test(path)) {
                         folders.push(path);
                     }
 
@@ -301,11 +324,8 @@ export async function indexProject(project: Project): Promise<ProjectIndex> {
                     continue;
                 }
 
-                if (item.type === 'component' && pages.has(path)) {
-                    item.type = 'page';
-                }
-
                 entries.push(item);
+                texts.set(item.path, text);
             } catch {
                 skipped++;
             }
@@ -313,6 +333,14 @@ export async function indexProject(project: Project): Promise<ProjectIndex> {
     }
 
     await Promise.all(Array.from({ length: Math.min(8, files.length) }, scan));
+
+    const pages = new Set(pagesOf(texts));
+
+    for (const entry of entries) {
+        if (entry.type === 'page' && ! pages.has(entry.path)) {
+            entry.type = 'component';
+        }
+    }
 
     return {
         linkedSources: project.links?.map((link) => 'linked/' + link.name + '/'),

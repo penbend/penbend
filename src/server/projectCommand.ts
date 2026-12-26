@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process';
-import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+
+import { packageStamp } from './packages.ts';
+import { engineStamp } from './resultCache.ts';
 
 type Result = Record<string, unknown>;
 
@@ -28,25 +30,12 @@ const marker = 'CANVAS_RESULT ';
 const longestRun = 60_000;
 const longestIdle = 60_000;
 const extraIdle = 1000;
-// Node keeps loaded packages and their environment until a process ends.
-const packageFiles = [
-    'node_modules',
-    'node_modules/.package-lock.json',
-    'package-lock.json',
-    'pnpm-lock.yaml',
-    'yarn.lock',
-    'bun.lock',
-    '.env',
-    '.env.local',
-    '.env.development',
-    '.env.development.local',
-];
 
 function start(config: string): Engine {
     const script = './vite-command.ts';
     const entry = import.meta.url.endsWith('.js') ? script.replace(/\.ts$/, '.js') : script;
     const file = fileURLToPath(new URL(entry, import.meta.url));
-    const { PATH, HOME, TMPDIR, USERPROFILE, SystemRoot } = process.env;
+    const { PATH, HOME, TMPDIR, USERPROFILE, SystemRoot, PENBEND_RESULTS } = process.env;
     const child = spawn(process.execPath, [file, config], {
         stdio: ['pipe', 'pipe', 'ignore'],
         env: {
@@ -55,6 +44,7 @@ function start(config: string): Engine {
             TMPDIR,
             USERPROFILE,
             SystemRoot,
+            PENBEND_RESULTS,
             NODE_COMPILE_CACHE: join(tmpdir(), 'penbend-compile-cache'),
         },
     });
@@ -118,26 +108,16 @@ export async function command(input: object, config: string): Promise<Result> {
     }
 }
 
-function packageStamp(root: string): string {
-    const times: (number | undefined)[] = [];
-    let directory = root;
-
-    // A workspace can keep its packages in a parent directory.
-    while (directory !== dirname(directory)) {
-        for (const name of packageFiles) {
-            times.push(statSync(join(directory, name), { throwIfNoEntry: false })?.mtimeMs);
-        }
-
-        directory = dirname(directory);
-    }
-
-    return times.join();
-}
-
 // A second build in the same process takes half the time, so two builds in a row are as
 // fast as a new process. An idle process holds much memory. Keep only the first one.
 export function createBuilder(): Builder {
-    let engines: { engine: Engine; config: string; stamp: string; timer?: NodeJS.Timeout }[] = [];
+    let engines: {
+        engine: Engine;
+        config: string;
+        stamp: string;
+        early: boolean;
+        timer?: NodeJS.Timeout;
+    }[] = [];
     let closed = false;
 
     function retire(retired: (typeof engines)[number]): void {
@@ -147,13 +127,20 @@ export function createBuilder(): Builder {
     }
 
     async function build(input: object, config: string, root: string): Promise<Result> {
-        const stamp = packageStamp(root);
+        // An engine keeps the packages and the version of Penbend that it started with.
+        const stamp = packageStamp(root) + (await engineStamp());
         const project = engines.filter((item) => item.config === config);
         project.filter((item) => item.stamp !== stamp || item.engine.ended()).forEach(retire);
-        let current = engines.find((item) => item.config === config && item.engine.waiting() < 2);
+        // The editor asks for these before a person needs them. Nobody has to wait behind them.
+        const early =
+            ('action' in input && input.action === 'outlines') ||
+            ('outline' in input && input.outline === 'styles');
+        let current = engines.find(
+            (item) => item.config === config && item.early === early && item.engine.waiting() < 2,
+        );
 
         if (! current) {
-            current = { engine: start(config), config, stamp };
+            current = { engine: start(config), config, stamp, early };
             engines.push(current);
         }
 
@@ -168,7 +155,8 @@ export function createBuilder(): Builder {
             if (closed || ! result || result.error) {
                 retire(current);
             } else if (! current.engine.waiting()) {
-                const idle = engines[0] === current ? longestIdle : extraIdle;
+                const first = engines.find((item) => ! item.early);
+                const idle = first === current ? longestIdle : extraIdle;
                 clearTimeout(current.timer);
                 current.timer = setTimeout(retire, idle, current);
             }

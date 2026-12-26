@@ -1,3 +1,4 @@
+import type { Origin } from './componentGraph.ts';
 import type { Site } from './nested.ts';
 import type { Step } from './structure.ts';
 
@@ -18,6 +19,8 @@ export type ImportPlanner = (
     readComponent?: (file: string) => Promise<string> | string,
     // The address of each image in the steps. A relative address needs an import in React.
     addresses?: ReadonlyMap<string, string>,
+    // The components that the file already imports, also through an index file.
+    listed?: ReadonlyMap<string, Origin>,
 ) => Promise<ComponentImports | undefined>;
 
 export function unusedName(stem: string, source: string, names: Iterable<string>): string {

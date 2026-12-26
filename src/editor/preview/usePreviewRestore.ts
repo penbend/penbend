@@ -5,12 +5,21 @@ import {
     activate,
     connect,
     keyFor,
+    type Preview,
     previews,
     restoreFailures,
     restorePaused,
     restoring,
 } from './session';
-import { type Catalog, loadCatalog, localCatalog, renderVite, selectedRoot } from './vite';
+import {
+    type Catalog,
+    loadCatalog,
+    localCatalog,
+    outlineVite,
+    renderVite,
+    selectedRoot,
+    withStyles,
+} from './vite';
 
 import type { Instance, Page } from '../../core/model';
 import type { RemoteSource } from '../host';
@@ -60,6 +69,9 @@ export function usePreviewRestore(
             }
 
             const viteEntries = missing.filter(([, instance]) => instance.vite);
+            const shown = new Set(
+                page().nodes.flatMap(({ source }) => (source ? [keyFor(source)] : [])),
+            );
 
             async function catalog(id: string): Promise<Catalog> {
                 const before = localCatalog.value;
@@ -119,22 +131,25 @@ export function usePreviewRestore(
                             throw new Error('File missing from the project library.');
                         }
 
-                        const base = await renderVite(
-                            { path, vite, stylesheet: index.css, values: {} },
-                            file?.type === 'page',
-                        );
+                        const saved = {
+                            path,
+                            vite,
+                            stylesheet: source.stylesheet ?? index.css,
+                            ...(source.app && { app: source.app }),
+                            values: {},
+                        };
+                        const base = shown.has(key)
+                            ? await renderVite(saved)
+                            : await restoreDefinition(saved);
 
                         if (current()) {
                             activate(base);
                         }
                     } else if (source.github && remote?.owns(source)) {
-                        const { catalogFile } = await import('../../frameworks/shared/scan');
                         const origin = source.github;
                         const text = await remote.read(origin, path);
-                        const entry = catalogFile(path, text);
                         await connect(
                             { path, github: origin, values: {} },
-                            entry.type === 'page',
                             async (name) => (name === path ? text : remote.read(origin, name)),
                             current,
                         );
@@ -151,7 +166,6 @@ export function usePreviewRestore(
 
                         await connect(
                             { path, sample: true, values: {} },
-                            file.type === 'page',
                             async (name) => {
                                 const text = weekendSources.get(name);
 
@@ -176,20 +190,43 @@ export function usePreviewRestore(
             }
 
             // Bound concurrent Vite builds even on canvases with many files.
-            const queue = viteEntries.values();
+            async function restoreAll(entries: [string, Instance][]): Promise<void> {
+                const queue = entries.values();
 
-            async function worker(): Promise<void> {
-                for (const job of queue) {
-                    if (! active) {
-                        return;
+                async function worker(): Promise<void> {
+                    for (const job of queue) {
+                        if (! active) {
+                            return;
+                        }
+
+                        await restore(job);
                     }
-
-                    await restore(job);
                 }
+
+                await Promise.all(Array.from({ length: Math.min(3, entries.length) }, worker));
+            }
+
+            const views = restoreAll(viteEntries.filter(([key]) => shown.has(key)));
+
+            // A changed component shows on its page, so its layers are enough. The page has its
+            // styles. Without a page, the component needs a complete preview.
+            async function restoreDefinition(source: Instance): Promise<Preview> {
+                const outline = outlineVite(source, undefined);
+                outline.catch(() => {});
+                await views;
+                const page = Array.from(previews.values()).find(
+                    (preview) =>
+                        ! preview.outline &&
+                        preview.source.vite === source.vite &&
+                        preview.source.app === source.app,
+                );
+
+                return page ? withStyles(await outline, page) : renderVite(source);
             }
 
             await Promise.all([
-                ...Array.from({ length: Math.min(3, viteEntries.length) }, worker),
+                views,
+                restoreAll(viteEntries.filter(([key]) => ! shown.has(key))),
                 ...missing.filter(([, instance]) => ! instance.vite).map(restore),
             ]);
         },

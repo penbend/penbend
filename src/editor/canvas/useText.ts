@@ -8,6 +8,7 @@ import { editable } from '../componentFocus';
 import { startInlineEdit } from '../preview/inlineEdit';
 import {
     type ChildView,
+    childViews,
     fields,
     keyFor,
     layerName,
@@ -204,6 +205,15 @@ export function useText(
         startTextEdit(slot, source, target, (key === 'default' ? 'Default' : key) + ' slot');
     }
 
+    // The component under the pointer, if it has a file to open.
+    function componentAt(element: Element | null): SelectionTarget | undefined {
+        const hit = canvas.targetAt(element, 'deep');
+        const source = hit && node(page.value, hit.layer)?.source;
+        const view = hit && childViews.get(hit.layer)?.find(({ id }) => id === hit.child);
+
+        return editable(source, view?.componentPath, focus.value) ? hit : undefined;
+    }
+
     function doubleClick(event: MouseEvent): void {
         if (pan.value || drawing.value || busy.value || event.button !== 0) {
             return;
@@ -229,9 +239,16 @@ export function useText(
         }
 
         const pageSlot = element?.closest<HTMLElement>('[data-page-slot]');
+        const open = componentAt(element);
+
+        // A double-click opens the component under the pointer, as a double-click in the list does.
+        if (open && ! pageSlot) {
+            pick(open.layer, open.child);
+        }
+
         const hit = canvas.targetAt(
             element,
-            pageSlot || event.metaKey || event.ctrlKey ? 'deep' : 'deeper',
+            pageSlot || open || event.metaKey || event.ctrlKey ? 'deep' : 'deeper',
         );
 
         if (! hit) {

@@ -13,11 +13,8 @@ function validOption(item: CreationOption): boolean {
         !! item.name.trim() &&
         item.name.length <= 48 &&
         creation &&
-        [creation.page, creation.component].some(Boolean) &&
-        [creation.page, creation.component, creation.include].every(
-            (value) => value === undefined || typeof value === 'string',
-        ) &&
-        [creation.heading, creation.title, creation.description, creation.accent].every(
+        !! creation.component &&
+        [creation.component, creation.title, creation.description, creation.accent].every(
             (value) => typeof value === 'string',
         ) &&
         (! creation.frame ||
@@ -69,18 +66,14 @@ export function saveOption(
     return [...list, { name, design: JSON.parse(JSON.stringify(design)) as Creation }];
 }
 
-export function unusedNames(design: Creation, paths: string[]): Creation {
-    function unique(path?: string): string | undefined {
-        if (! path) {
-            return;
-        }
+export function unusedName(design: Creation, paths: string[]): Creation {
+    const { component } = design;
+    const folder = component.slice(0, component.lastIndexOf('/'));
+    const extension = /\.[jt]sx$/.test(component) ? component.slice(-4) : '.vue';
+    const name = component.slice(folder.length + 1, -4);
 
-        const folder = path.slice(0, path.lastIndexOf('/'));
-        const name = path.slice(folder.length + 1, -4);
-        const extension = /\.[jt]sx$/.test(path) ? path.slice(-4) : '.vue';
-
-        return folder + '/' + creationName(name, folder, paths, extension) + extension;
-    }
-
-    return { ...design, page: unique(design.page), component: unique(design.component) };
+    return {
+        ...design,
+        component: folder + '/' + creationName(name, folder, paths, extension) + extension,
+    };
 }

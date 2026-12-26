@@ -8,6 +8,7 @@ import { errorMessage, previewEdits } from '../../core/utilities';
 import { hexColor, Skeleton } from '../controls';
 import { chosenFonts, usePreviewFonts } from '../fonts/preview';
 import { inspectionFrames } from '../inspector/boxModel';
+import { rememberStop } from './apps';
 import { vDocument } from './frame';
 import {
     type Application,
@@ -27,6 +28,7 @@ import {
     readChildren,
     readFields,
     readRequests,
+    refreshing,
     restoreFailures,
     restoring,
     schemaFields,
@@ -34,7 +36,7 @@ import {
     slotPositions,
 } from './session';
 import { componentPreview, filterDrafts, markers } from './useComponentPreview';
-import { buildVariant, openPages, sharedDocument } from './vite';
+import { buildVariant, completeVite, localCatalog, openPages, sharedDocument } from './vite';
 
 import type { Instance, Layer } from '../../core/model';
 
@@ -103,7 +105,7 @@ watch(
 );
 // A changed document loads out of sight behind the page on screen, and replaces
 // that page after it reports its layers.
-const documents = shallowRef<{ id: number; html: string; address?: string }[]>([]);
+const documents = shallowRef<{ id: number; html: string }[]>([]);
 // Which edits need a build is only known after these components are restored.
 const restoringDrafts = computed(() =>
     dependencies.value.some(({ source }) => source && restoring.has(keyFor(source))),
@@ -127,11 +129,22 @@ const updateFonts = usePreviewFonts(frame);
 const slotHits = ref<TextHit[]>([]);
 const error = ref('');
 const ready = ref(false);
+// The application asked for more of its pages, so this document goes away soon.
+const opening = ref(false);
+const outlined = computed(() => (preview.value?.outline ? preview.value : undefined));
 const failure = computed(
     () => error.value || (doc.value ? undefined : restoreFailures.get(key.value)),
 );
 const loading = computed(() => {
-    if (failure.value || ready.value || onScreen.value) {
+    if (failure.value) {
+        return false;
+    }
+
+    if (! onScreen.value && (outlined.value || opening.value || refreshing.has(key.value))) {
+        return true;
+    }
+
+    if (ready.value || onScreen.value) {
         return false;
     }
 
@@ -147,7 +160,7 @@ const pending = computed(() => {
         return loading.value;
     }
 
-    return composing.value || ! onScreen.value || documents.value.length > 1;
+    return opening.value || composing.value || ! onScreen.value || documents.value.length > 1;
 });
 watch(
     pending,
@@ -160,11 +173,21 @@ watch(
     },
     { immediate: true },
 );
+const isPage = computed(() =>
+    localCatalog.value?.entries.some(
+        ({ type, path }) => type === 'page' && path === props.source.path,
+    ),
+);
 // The iframe backdrop is editor chrome. Do not change project styles, nested
 // components, rounded opaque roots, or the placeholder while a view loads.
 const backdrop = computed(() => {
-    if (! props.standalone || loading.value || failure.value || preview.value?.isPage !== false) {
+    if (! props.standalone || loading.value || failure.value || ! preview.value) {
         return;
+    }
+
+    // A browser shows a page on white.
+    if (isPage.value) {
+        return 'var(--preview-backdrop, #ffffff)';
     }
 
     const style = childViews.get(props.layerId)?.[0]?.element?.style;
@@ -207,6 +230,18 @@ watch(error, (value) => {
         emit('error', value);
     }
 });
+// This component was only open on another page before. Here it needs a document of its own.
+watch(
+    outlined,
+    (outline) => {
+        if (outline) {
+            completeVite(outline, props.source.structure).catch((currentError) => {
+                error.value = errorMessage(currentError);
+            });
+        }
+    },
+    { immediate: true },
+);
 let timer = 0;
 let application: Application = { requests: [] };
 
@@ -244,6 +279,8 @@ watch(
         () => request.value?.path.join(' '),
         () => request.value?.token,
         () => JSON.stringify(drafts.value.styles),
+        // The complete preview of an open component knows more about the same layers.
+        () => scope.value?.definition.source && previewFor(scope.value.definition.source),
     ],
     ([path, token], [previousPath, previousToken]) => {
         if (path !== previousPath || token === previousToken) {
@@ -291,7 +328,7 @@ function send(): void {
     frame.value?.contentWindow?.postMessage(
         {
             action: 'props',
-            fonts: Array.from(fonts ?? []),
+            fonts: Array.from(fonts?.keys() ?? []),
             media: [
                 ...new Set(
                     preview.value?.entry?.elements.flatMap(
@@ -307,7 +344,7 @@ function send(): void {
             slotColor: props.slotColor,
             fillWidth: props.fillWidth,
             fillHeight: props.fillHeight,
-            measureComponent: preview.value?.isPage === false,
+            measureComponent: true,
             measureSlots: !! preview.value?.entry?.slots,
             slots: { ...props.source.slots },
             slotLayers: props.slotLayers?.map((slotLayer) => ({ ...slotLayer })),
@@ -331,6 +368,32 @@ function receive(event: MessageEvent): void {
     updateFonts(event.data);
     clearTimeout(timer);
 
+    if (Array.isArray(event.data.imitated)) {
+        application = {
+            ...application,
+            imitated: event.data.imitated.map((name: unknown) => String(name).slice(0, 60)),
+        };
+        applications.set(props.layerId, application);
+
+        return;
+    }
+
+    if (Array.isArray(event.data.failures)) {
+        application = {
+            ...application,
+            failures: event.data.failures
+                .slice(0, 5)
+                .map((failure: unknown) => String(failure).slice(0, 250)),
+        };
+        applications.set(props.layerId, application);
+
+        return;
+    }
+
+    if (event.data.problem) {
+        rememberStop(props.source);
+    }
+
     if (event.data.requests || event.data.problem) {
         const requests = new Map(application.requests.map((item) => [item.name, item]));
 
@@ -339,6 +402,7 @@ function receive(event: MessageEvent): void {
         }
 
         application = {
+            ...application,
             requests: Array.from(requests.values()),
             problem: event.data.problem
                 ? String(event.data.problem).slice(0, 250)
@@ -354,21 +418,24 @@ function receive(event: MessageEvent): void {
     }
 
     if (typeof event.data.error === 'string') {
+        const reason = event.data.error.slice(0, 250);
         const { problem } = application;
         applications.set(props.layerId, application);
         // An app that did not start is probably the cause, and the person can correct that.
-        error.value =
-            (problem ? t('applicationProblem', { problem }).replace(/\.?$/, '. ') : '') +
-            event.data.error.slice(0, 250);
+        const cause = problem ? t('applicationProblem', { problem }).replace(/\.?$/, '. ') : '';
+        error.value = cause + reason;
 
         return;
     }
 
     if (Array.isArray(event.data.pages)) {
         const base = previews.get(key.value) ?? preview.value!;
-        openPages(base, event.data.pages).catch((currentError) => {
-            error.value = errorMessage(currentError);
-        });
+        opening.value = true;
+        openPages(base, event.data.pages)
+            .catch((currentError) => {
+                error.value = errorMessage(currentError);
+            })
+            .finally(() => (opening.value = false));
 
         return;
     }
@@ -383,12 +450,7 @@ function receive(event: MessageEvent): void {
 
         const height = event.data.componentHeight;
 
-        if (
-            preview.value?.isPage === false &&
-            Number.isInteger(height) &&
-            height > 0 &&
-            height <= 9999
-        ) {
+        if (Number.isInteger(height) && height > 0 && height <= 9999) {
             componentHeights.set(props.layerId, height);
         } else {
             componentHeights.delete(props.layerId);
@@ -612,8 +674,8 @@ onUnmounted(() => {
 let id = 0;
 let shownEntry = preview.value?.entry;
 watch(
-    [doc, () => props.source.address],
-    ([html, address], previous) => {
+    doc,
+    (html) => {
         onScreen.value &&= !! html;
 
         // Layer IDs belong to one version of the source.
@@ -624,10 +686,10 @@ watch(
 
         shownEntry = preview.value?.entry;
         const current = onScreen.value ? documents.value.slice(0, 1) : [];
-        documents.value = html ? [...current, { id: id++, html, address }] : [];
+        documents.value = html ? [...current, { id: id++, html }] : [];
         ready.value = false;
-        // The same page sends the same requests again. Keep their rows in the inspector.
-        application = { requests: address === previous?.[1] ? application.requests : [] };
+        // The same application sends the same requests again. Keep their rows in the inspector.
+        application = { requests: application.requests };
         error.value = '';
         clearTimeout(timer);
 
@@ -660,15 +722,16 @@ watch(
 </script>
 <template>
   <iframe
-    v-for="({ id: documentId, html, address }, i) in documents"
+    v-for="({ id: documentId, html }, i) in documents"
     :key="documentId"
     :ref="(el) => setFrame(el, i)"
-    v-document="{ html, address }"
+    v-document="html"
     :class="{ incoming: i }"
     sandbox="allow-scripts"
     referrerpolicy="no-referrer"
     :style="{ backgroundColor: backdrop }"
     :title="source.path"
+    :data-pending="pending || undefined"
     tabindex="-1"
   />
   <div
@@ -732,6 +795,7 @@ watch(
       class="skeleton-body h-full max-w-full text-ui"
       :style="{ width: skeletonWidth }"
     />
+    <span class="building">{{ $t('buildingPreview') }}</span>
   </div>
   <div
     v-if="!loading && (failure || !doc)"
@@ -812,6 +876,31 @@ iframe,
         height: min(var(--spacing-control-lg), calc(100% - 26px));
     }
 }
+/* A short wait needs no words. */
+.building {
+    display: none;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    padding: 0.5em 0.9em;
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-size: min(12px / var(--z, 1), max(12px, 5cqw));
+    white-space: nowrap;
+    animation: building 0.2s 1.2s both;
+}
+@keyframes building {
+    from {
+        opacity: 0;
+    }
+}
+@container (height >= 120px) and (width >= 180px) {
+    .building {
+        display: block;
+    }
+}
 .view-status {
     display: grid;
     place-items: center;
@@ -822,14 +911,22 @@ iframe,
     display: flex;
     align-items: center;
     gap: 6px;
-    max-width: min(100%, 340px);
-    padding: 5px 8px;
+    max-width: min(100%, 28em);
+    padding: 0.4em 0.7em;
     border-radius: var(--radius-control);
     background: var(--color-surface);
     color: var(--color-ink);
-    font-size: 12px;
+    /* Keep the message readable at each zoom, if its layer has the space. */
+    font-size: min(12px / var(--z, 1), max(12px, 5cqw));
     line-height: 1.3;
     overflow-wrap: anywhere;
+}
+.view-message span {
+    display: block;
+}
+.view-message svg {
+    width: 1.2em;
+    height: 1.2em;
 }
 .view-message b {
     display: none;

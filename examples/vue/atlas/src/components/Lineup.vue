@@ -7,7 +7,7 @@ const event = inject('event', 'Atlas')
 </script>
 
 <template>
-    <main class="min-h-screen bg-shell p-8 text-ink">
+    <main class="bg-shell p-8 text-ink">
         <header class="mb-6 flex items-center justify-between border-b border-ink/15 pb-5">
             <strong class="text-xl tracking-tight">{{ event }}</strong>
             <span class="text-xs font-medium uppercase tracking-[.18em]">14 June</span>

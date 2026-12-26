@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { Diamond, File, Plus } from '@lucide/vue';
+import { Diamond, Plus } from '@lucide/vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { appOf, appsOf } from '../../core/apps';
+import { findComponents } from '../../core/componentList';
 import { errorMessage } from '../../core/utilities';
 import { SelectControl, ToolButton } from '../controls';
-import { activate, keyFor, previews, restoring } from '../preview/session';
+import { chooseApp, currentApp, projectSource } from '../preview/apps';
+import { activate, builtPreview, keyFor, restoring } from '../preview/session';
 import { type Catalog, localCatalog, renderVite } from '../preview/vite';
+import ProjectStyles from './_ProjectStyles.vue';
 import Pager from './Pager.vue';
 
 import type { Instance, Page } from '../../core/model';
@@ -21,7 +25,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
     place: [source: Instance, e?: PointerEvent, frame?: Page, addToCanvas?: () => void];
-    insert: [source: Instance, page: boolean];
+    insert: [source: Instance];
 }>();
 const pending = ref('');
 const error = ref('');
@@ -32,7 +36,17 @@ onUnmounted(() => {
 const section = ref<'components' | 'stories'>('components');
 const folder = ref('');
 const offset = ref(0);
-const files = computed(() => props.catalog.entries.filter((entry) => entry.type === 'component'));
+const apps = computed(() => appsOf(props.catalog));
+const app = computed(() => currentApp(props.catalog));
+// The files of the other applications stay out of the list. Shared files belong to each one.
+const entries = computed(() =>
+    apps.value.length
+        ? props.catalog.entries.filter(({ path }) =>
+              [undefined, app.value].includes(appOf(props.catalog, path)),
+          )
+        : props.catalog.entries,
+);
+const files = computed(() => entries.value.filter((entry) => entry.type === 'component'));
 
 function story(path: string): boolean {
     return /\/stories\/|\.stories\.vue$/i.test(path);
@@ -61,56 +75,30 @@ const sections = computed(() => {
         { key: 'stories' as const, label: t('stories'), count: stories },
     ].filter((field) => field.count);
 });
-watch([section, folder, () => props.filter], () => {
+watch(app, () => {
+    folder.value = '';
+});
+watch([section, folder, app, () => props.filter], () => {
     offset.value = 0;
 });
 const limit = 40;
 
-function instance(path: string): Instance {
-    return {
-        vite: props.catalog.id,
-        path,
-        exportName: props.catalog.entries.find((entry) => entry.path === path)?.exportName,
-        stylesheet: props.catalog.css,
-        values: {},
-    };
-}
+const components = computed(() =>
+    findComponents(
+        files.value.filter(
+            ({ path }) =>
+                (! folder.value || path.startsWith(props.catalog.name + '/' + folder.value + '/')) &&
+                story(path) === (section.value === 'stories'),
+        ),
+        props.filter,
+    ).map(({ file, label, folder: place }) => ({
+        label,
+        place,
+        source: projectSource(props.catalog, file.path, file.exportName),
+    })),
+);
 
-const groups = computed(() => {
-    const term = props.filter.toLowerCase().trim();
-    const matches = props.catalog.entries.filter(
-        (entry) =>
-            entry.type !== 'css' &&
-            (entry.path + ' ' + entry.uses.join(' ')).toLowerCase().includes(term),
-    );
-    const components = matches.filter(
-        (entry) =>
-            entry.type === 'component' &&
-            (! folder.value || entry.path.startsWith(props.catalog.name + '/' + folder.value + '/')),
-    );
-    const list = components.filter((entry) => story(entry.path) === (section.value === 'stories'));
-
-    return (['page', 'component'] as const)
-        .map((type) => ({
-            type,
-            files: (type === 'page' ? matches.filter((entry) => entry.type === 'page') : list).map(
-                (entry) => {
-                    const base = entry.name.slice(0, -4);
-
-                    return {
-                        name:
-                            base === 'Page' || base === 'Index'
-                                ? entry.path.split('/').at(-2) + ' / ' + base
-                                : base,
-                        source: instance(entry.path),
-                    };
-                },
-            ),
-        }))
-        .filter((group) => group.files.length && (! props.focused || group.type === 'component'));
-});
-
-async function add(source: Instance, page: boolean): Promise<void> {
+async function add(source: Instance): Promise<void> {
     if (pending.value || props.busy || props.focused) {
         return;
     }
@@ -123,8 +111,8 @@ async function add(source: Instance, page: boolean): Promise<void> {
     }
 
     try {
-        if (! previews.has(keyFor(source))) {
-            const result = await renderVite(source, page);
+        if (! builtPreview(source)) {
+            const result = await renderVite(source);
 
             if (! current()) {
                 return;
@@ -134,7 +122,7 @@ async function add(source: Instance, page: boolean): Promise<void> {
         }
 
         if (current() && ! props.busy && ! props.focused) {
-            emit('insert', source, page);
+            emit('insert', source);
         }
     } catch (currentError) {
         if (current()) {
@@ -146,12 +134,34 @@ async function add(source: Instance, page: boolean): Promise<void> {
 }
 
 function place(source: Instance, event?: PointerEvent): void {
-    const addToCanvas =
-        props.placement || props.focused ? undefined : () => void add(source, false);
+    const addToCanvas = props.placement || props.focused ? undefined : () => void add(source);
     emit('place', source, event, undefined, addToCanvas);
 }
 </script>
 <template>
+  <div
+    v-if="app"
+    class="row project-filters"
+  >
+    <SelectControl
+      variant="bare"
+      :aria-label="$t('projectApp')"
+      :value="app.start"
+      @change="chooseApp(catalog, ($event.target as HTMLSelectElement).value)"
+    >
+      <option
+        v-for="{ name, start } in apps"
+        :key="start"
+        :value="start"
+      >
+        {{ name }}
+      </option>
+    </SelectControl>
+  </div>
+  <ProjectStyles
+    :catalog="catalog"
+    :app="app"
+  />
   <div
     v-if="sections.length > 1 || folders.length > 3"
     class="row project-filters"
@@ -197,37 +207,28 @@ function place(source: Instance, event?: PointerEvent): void {
     {{ error }}
   </p>
   <p
-    v-if="!groups.length"
+    v-if="!components.length"
     class="muted px-2"
   >
     {{ $t('noMatchingFiles') }}
   </p>
-  <template
-    v-for="group in groups"
-    :key="group.type"
-  >
+  <template v-if="components.length">
     <div class="row">
       <h4 class="grow">
-        {{ group.type === 'page' ? 'Pages' : 'Project components' }}
+        {{ $t('projectComponents') }}
       </h4>
-      <span class="muted mr-2">{{ group.files.length }}</span>
+      <span class="muted mr-2">{{ components.length }}</span>
     </div>
-    <p
-      v-if="group.type === 'component'"
-      class="muted px-2 mb-1"
-    >
+    <p class="muted px-2 mb-1">
       {{ placement || $t(focused ? 'dragComponentOntoPage' : 'clickOrDragComponent') }}
     </p>
     <div>
       <div
-        v-for="{ name, source } in group.type === 'page'
-          ? group.files
-          : group.files.slice(offset, offset + limit)"
+        v-for="{ label, place: where, source } in components.slice(offset, offset + limit)"
         :key="source.path"
         class="row project-entry"
       >
         <ToolButton
-          v-if="group.type === 'component'"
           variant="item"
           class="component-grip"
           :tooltip="source.path"
@@ -235,22 +236,21 @@ function place(source: Instance, event?: PointerEvent): void {
           @pointerdown.prevent="place(source, $event)"
           @click="!$event.detail && place(source)"
         >
-          <Diamond class="pink" /><span class="truncate">{{ name }}</span><Plus
+          <Diamond class="pink" /><span class="truncate">{{ label }}</span><span
+            v-if="where"
+            class="muted truncate"
+          >{{ where }}</span><Plus
             v-if="placement"
             class="ml-auto"
           />
         </ToolButton>
         <ToolButton
           v-if="!focused"
-          :class="{ item: group.type === 'page' }"
-          :tooltip="$t('addNameToCanvas', { name: name })"
-          :aria-label="$t('addNameToCanvas', { name: name })"
+          :tooltip="$t('addNameToCanvas', { name: label })"
+          :aria-label="$t('addNameToCanvas', { name: label })"
           :disabled="busy || !!pending || restoring.has(keyFor(source))"
-          @click="add(source, group.type === 'page')"
+          @click="add(source)"
         >
-          <template v-if="group.type === 'page'">
-            <File /><span class="truncate">{{ name }}</span>
-          </template>
           <span
             v-if="pending === source.path"
             class="muted ml-auto"
@@ -263,10 +263,9 @@ function place(source: Instance, event?: PointerEvent): void {
       </div>
     </div>
     <Pager
-      v-if="group.type === 'component'"
       v-model="offset"
       :limit="limit"
-      :total="group.files.length"
+      :total="components.length"
     />
   </template>
 </template>

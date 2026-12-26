@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
+import { themeKey } from '../../core/model';
 import { type StyleSource, themeScope, traceToken } from '../../core/styleSource';
 import { SelectControl, ToolButton } from '../controls';
 import RuleReview from '../inspector/RuleReview.vue';
@@ -16,7 +17,7 @@ const sources = computed(() => {
     const declarations = new Map<string, StyleSource>();
 
     for (const preview of previews.values()) {
-        if (preview.source.vite !== props.project) {
+        if (themeKey(preview.source) !== props.project) {
             continue;
         }
 
@@ -52,7 +53,7 @@ const traces = computed(() => {
 function open(rule: StyleSource): void {
     const preview = [...previews.values()].find(
         (item) =>
-            item.source.vite === props.project &&
+            themeKey(item.source) === props.project &&
             item.styleSources?.some((source) => source.origin === rule.origin),
     );
 

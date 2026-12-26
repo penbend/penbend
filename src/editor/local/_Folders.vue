@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { FolderOpen, Plus, Unlink } from '@lucide/vue';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 
-import { Button, Dialog, TextField } from '../controls';
+import { Button, Dialog, FolderField } from '../controls';
 import { type Info, request } from './files';
 
-defineProps<{ info: Info }>();
+const props = defineProps<{ info: Info }>();
 const emit = defineEmits<{ update: [info: Info]; start: [id: string] }>();
 const dialog = ref<InstanceType<typeof Dialog>>();
 const path = ref('');
@@ -14,6 +14,10 @@ const busy = ref(false);
 const error = ref('');
 const failure = ref('');
 
+watch(path, () => {
+    error.value = '';
+});
+
 function show(id = ''): void {
     replace.value = id;
     path.value = '';
@@ -21,11 +25,16 @@ function show(id = ''): void {
     dialog.value?.showModal();
 }
 
+async function choose(signal: AbortSignal): Promise<string> {
+    return (await request<{ path: string }>('folder', {}, signal)).path;
+}
+
 async function update(forget?: string): Promise<void> {
     if (busy.value) {
         return;
     }
 
+    const known = new Set(props.info.projects.map((project) => project.id));
     busy.value = true;
     failure.value = '';
     error.value = '';
@@ -37,6 +46,13 @@ async function update(forget?: string): Promise<void> {
         );
         emit('update', next);
         dialog.value?.close();
+
+        // A person who connects a project wants to see it, so open a first design with its pages.
+        const added = next.projects.find((project) => ! known.has(project.id));
+
+        if (added && ! forget && ! replace.value) {
+            emit('start', added.id);
+        }
     } catch (currentError) {
         if (forget) {
             failure.value = (currentError as Error).message;
@@ -149,11 +165,13 @@ async function update(forget?: string): Promise<void> {
         class="grid gap-5"
         @submit.prevent="update()"
       >
-        <TextField
+        <FolderField
           v-model="path"
           :label="$t('localProjectPath')"
           :placeholder="$t('localPathExample')"
+          :hint="$t('localProjectHint')"
           :error="error"
+          :choose="choose"
         />
         <p class="text-muted">
           {{ $t('localTrust') }}

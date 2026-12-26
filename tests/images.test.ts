@@ -20,6 +20,7 @@ import { reviewChanges } from '../src/server/changeSet.ts';
 import { saveImage } from '../src/server/images.ts';
 import { decode } from '../src/server/library.ts';
 import { createFiles, reviewFiles } from '../src/server/newFiles.ts';
+import { command } from '../src/server/projectCommand.ts';
 
 import type { Kind, Layer, Page } from '../src/core/model.ts';
 import type { Project } from '../src/frameworks/shared/project.ts';
@@ -40,7 +41,7 @@ function save(folder: string, name: string, bytes: Buffer): Promise<string> {
 
 async function temporary(t: TestContext): Promise<string> {
     const folder = await mkdtemp(join(tmpdir(), 'penbend-images-'));
-    t.after(() => rm(folder, { recursive: true, force: true }));
+    t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
 
     return folder;
 }
@@ -181,8 +182,8 @@ for (const [name, { source, added, replaced }] of Object.entries(cases)) {
 }
 
 for (const [example, path] of [
-    ['vue/atlas', 'src/pages/Board.vue'],
-    ['react/studio', 'src/pages/Overview.jsx'],
+    ['vue/atlas', 'src/components/Board.vue'],
+    ['react/studio', 'src/components/Overview.jsx'],
 ]) {
     test('a review of ' + example + ' lists a new image and saves it with the page', async (t) => {
         const { project, image, storage } = await connected(t, example);
@@ -297,7 +298,7 @@ for (const [name, tag, write] of [
 
 test('a review never overwrites a file and needs the image in the design folder', async (t) => {
     const { project, image, storage } = await connected(t, 'vue/atlas');
-    const path = 'src/pages/Board.vue';
+    const path = 'src/components/Board.vue';
     const page = await buildPreview(project, path);
     const id = page.entry!.elements.find((site) => site.tree?.close !== undefined)!.id;
 
@@ -356,7 +357,6 @@ for (const [example, component] of [
         const spec = {
             component,
             frame,
-            heading: '',
             title: '',
             description: '',
             accent: '#123456',
@@ -377,7 +377,7 @@ function layerOf(page: Page, kind: Kind, parent?: string): Layer {
 }
 
 // The preview has its own code with the word data:image, so look for a complete type.
-const inlined = /data:image\/(?:png;base64|svg\+xml)/;
+const inlined = /"data:image\/(?:png;base64|svg\+xml)/;
 
 async function write(root: string, files: Record<string, string | Buffer>): Promise<void> {
     for (const [path, contents] of Object.entries(files)) {
@@ -572,7 +572,6 @@ for (const [framework, { path, code, lines, replaced, imported }] of Object.entr
         const plan = await reviewFiles(project, {
             component,
             frame,
-            heading: '',
             title: '',
             description: '',
             accent: '#123456',
@@ -582,3 +581,54 @@ for (const [framework, { path, code, lines, replaced, imported }] of Object.entr
         assert.equal(plan.files[0].preview.js.split(inlined).length, 3);
     });
 }
+
+// A host with more teams gives the folder of the images to the engine. A browser never can.
+test('a browser cannot choose the folder of the design images', async (t) => {
+    const { launch } = await import('../src/server/server.ts');
+    const { project, image, storage } = await connected(t, 'vue/atlas');
+    const { id, root } = project;
+    const [dir, config] = [join(storage, 'files'), join(storage, 'connection.json')];
+    await mkdir(dir);
+    await writeFile(join(dir, 'index.html'), '__TOKEN__');
+    await writeFile(config, JSON.stringify({ root }));
+    const server = await launch({
+        dir,
+        dist: dir,
+        port: 0,
+        home: storage,
+        projects: [{ id, name: 'atlas', config, writable: false, root }],
+    });
+    t.after(() => server.close());
+    const token = await (await fetch(server.url)).text();
+
+    async function send(path: string, data: object): Promise<Record<string, unknown>> {
+        const response = await fetch(server.url + path, {
+            method: 'POST',
+            headers: {
+                origin: server.url,
+                'X-CSRF-TOKEN': token,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(data),
+        });
+
+        return response.json();
+    }
+
+    const path = 'src/components/SessionCard.vue';
+    const { version, entry } = await buildPreview(project, path);
+    const step = { kind: 'image', image, id: entry!.elements![0].id, placement: 'inside' };
+    const input = { id, path, structure: { version, steps: [step] } };
+    const host = { images: project.images };
+    assert.match(String((await send('/vite-preview', { ...input, host })).error), /Cannot find/);
+
+    // The same folder from a host works.
+    const result = await command({ ...input, action: 'preview', host }, config);
+    assert.match(String(result.js), inlined);
+
+    // The downloads have the same strict addresses here.
+    const addresses = ['https://127.0.0.1/logo.png'];
+    assert.deepEqual(await send('/local/web-images', { addresses }), {
+        images: { [addresses[0]]: null },
+    });
+});

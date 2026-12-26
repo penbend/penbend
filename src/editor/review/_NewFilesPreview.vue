@@ -1,17 +1,14 @@
 <script setup lang="ts">
-import NewFilesSource from './_NewFilesSource.vue';
 import NewFilesWidth from './_NewFilesWidth.vue';
-import ImpactFrame from './ImpactFrame.vue';
+import PreviewFrame from './PreviewFrame.vue';
 
 import type { CreationPlan } from '../preview/vite';
 
 defineProps<{
-    active: number;
-    files: CreationPlan['files'];
+    plan: CreationPlan;
     comparison?: { label: string; doc: string }[];
 }>();
 const width = defineModel<number>('width', { required: true });
-const sourceView = defineModel<boolean>('sourceView', { required: true });
 const emit = defineEmits<{ ready: [index: number, done: boolean, error: string] }>();
 const empty = {};
 </script>
@@ -23,14 +20,13 @@ const empty = {};
   >
     <NewFilesWidth v-model="width" />
     <div class="pair">
-      <ImpactFrame
+      <PreviewFrame
         v-for="(side, i) in comparison"
-        :key="i + '-' + width + '-' + active"
+        :key="i + '-' + width"
         :label="side.label"
         :doc="side.doc"
         :width="width"
         :values="empty"
-        standalone
       />
     </div>
   </div>
@@ -38,28 +34,23 @@ const empty = {};
     v-if="!comparison"
     class="split"
   >
-    <NewFilesSource
-      v-model="sourceView"
-      :file="files[active]"
-    />
+    <div class="source-pane">
+      <div>
+        <span class="badge">{{ $t('newFile') }}</span>{{ plan.path }}
+      </div>
+      <pre>{{ plan.code }}</pre>
+    </div>
     <div class="preview-pane">
       <NewFilesWidth v-model="width" />
       <div class="preview-scroll">
-        <div
-          v-for="(f, i) in files"
-          :key="f.path + width"
-          :class="{ parked: active !== i }"
-          :inert="active !== i"
-        >
-          <ImpactFrame
-            :label="f.preview.isPage ? 'Page preview' : 'Component preview'"
-            :doc="f.preview.document"
-            :width="width"
-            :values="empty"
-            standalone
-            @ready="(done, error) => emit('ready', i, done, error)"
-          />
-        </div>
+        <PreviewFrame
+          :key="plan.fingerprint + width"
+          :label="$t('componentPreview')"
+          :doc="plan.preview.document"
+          :width="width"
+          :values="empty"
+          @ready="(done, error) => emit('ready', 0, done, error)"
+        />
       </div>
     </div>
   </div>
@@ -105,7 +96,27 @@ const empty = {};
     min-height: 0;
     min-width: 0;
 }
-.source-pane :deep(.badge) {
+.source-pane > div {
+    padding: 18px 20px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--subtle-ui);
+    overflow-wrap: anywhere;
+}
+pre {
+    margin: 0;
+    padding: 3px 20px 20px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    overflow: auto;
+    font:
+        12px/1.65 ui-monospace,
+        monospace;
+    color: var(--ink-ui);
+}
+.badge {
     color: var(--success-ui);
     background: var(--added-bg);
     border-radius: 5px;
@@ -123,13 +134,6 @@ const empty = {};
 }
 .preview-pane .tabs :deep(button) {
     padding-inline: 13px;
-}
-.parked {
-    position: absolute;
-    inset: 2px;
-    overflow: hidden;
-    pointer-events: none;
-    opacity: 0;
 }
 .preview-scroll {
     position: relative;

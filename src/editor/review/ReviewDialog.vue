@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import { errorMessage } from '../../core/utilities';
 import { DialogSurface, ToolButton } from '../controls';
@@ -15,7 +15,7 @@ const props = defineProps<{
     submit: () => Promise<void>;
 }>();
 const emit = defineEmits<{ close: [] }>();
-const file = props.path.split('/').at(-1);
+const file = computed(() => props.path.split('/').at(-1));
 const busy = ref(false);
 const failure = ref('');
 

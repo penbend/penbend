@@ -2,6 +2,7 @@ import { computed, type ComputedRef, inject, type Ref, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import {
+    addCanvases,
     type CanvasAction,
     type CanvasIndex,
     canvasSnapshot,
@@ -12,7 +13,7 @@ import {
     readIndex,
     saveCanvas,
 } from '../../core/canvasFiles';
-import { type History, node } from '../../core/model';
+import { add, empty, type History, type Instance, node } from '../../core/model';
 import { fileKey } from '../host';
 
 import type { CanvasSelection } from './session';
@@ -21,11 +22,19 @@ interface ClearCanvasAction {
     type: 'clear';
 }
 
+export interface ImportedPage {
+    label: string;
+    source: Instance;
+    // How tall the page is on a desktop, if its picture was on the screen.
+    height?: number;
+}
+
 export interface CanvasStorage {
     canvases: Ref<CanvasIndex>;
     activeCanvas: ComputedRef<CanvasIndex['items'][number]>;
     saveWarning: Ref<string>;
     manageCanvas: (action: CanvasAction | ClearCanvasAction) => void;
+    addPages: (pages: ImportedPage[]) => void;
 }
 
 interface StorageOptions {
@@ -159,5 +168,27 @@ export function useStorage({
         }
     }
 
-    return { canvases, activeCanvas, saveWarning, manageCanvas };
+    function addPages(pages: ImportedPage[]): void {
+        if (blocked || saveWarning.value) {
+            throw new Error(saveWarning.value);
+        }
+
+        addCanvases(
+            storage(),
+            pages.map(({ label, source, height = 0 }) => {
+                const page = empty();
+                Object.assign(add(page, 'vue', 0, 0), {
+                    name: label.split(' / ').at(-1),
+                    w: 1440,
+                    h: Math.min(9999, Math.max(960, height)),
+                    source,
+                });
+
+                return { name: label, page };
+            }),
+        );
+        reopen();
+    }
+
+    return { canvases, activeCanvas, saveWarning, manageCanvas, addPages };
 }

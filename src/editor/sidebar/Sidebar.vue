@@ -31,6 +31,7 @@ const {
     tokenFilter,
     placement,
     openTab,
+    pageImport,
 } = editor;
 const {
     focus,
@@ -187,13 +188,16 @@ defineExpose({ rename });
           :index="canvases"
           :current="activeCanvas"
           :manage="manageCanvas"
+          :has-pages="pageImport.hasPages.value"
           :disabled="busy || indexing || opening || !!drag"
+          @import="pageImport.isOpen.value = true"
         />
       </template>
       <Components
         v-if="tab === 'Components'"
         v-model="componentFilter"
         :browser-catalog="browserCatalog"
+        :reading="indexing"
         :drafts-on-canvas="draftsOnCanvas"
         :focused="!!focus"
         :busy="busy"
@@ -235,6 +239,7 @@ defineExpose({ rename });
       :selection="selection"
       :child-id="childId"
       :pointed="canvasHover"
+      :opening="opening"
       @pick-slot="canvas.pickSlot"
       @context="showContext"
       @update-row="canvas.updateRow"

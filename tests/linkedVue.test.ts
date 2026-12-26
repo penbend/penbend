@@ -7,7 +7,6 @@ import { test } from 'node:test';
 import { buildPreview, renderShared, viteProject } from '../src/frameworks/shared/vite.ts';
 import { applyChanges } from '../src/server/changeRecovery.ts';
 import { reviewChanges } from '../src/server/changeSet.ts';
-import { buildImpact } from '../src/server/impact.ts';
 
 test('a linked Vue export exposes editable layers, shared drafts and package-relative patches', async (context) => {
     const base = await realpath(await mkdtemp(join(tmpdir(), 'linked-vue-')));
@@ -70,9 +69,6 @@ test('a linked Vue export exposes editable layers, shared drafts and package-rel
     };
     const draft = await renderShared(project, 'Page.vue', undefined, [proposal]);
     assert.match(draft.js, /17px/);
-    const impact = await buildImpact(project, 'Page.vue', proposal);
-    assert.equal(impact.relation, 'indirect');
-    assert.match(impact.after!.js, /17px/);
     const review = await reviewChanges(project, [proposal]);
     assert.match(review.patch, /diff --git a\/Text.vue b\/Text.vue/);
     await assert.rejects(

@@ -34,7 +34,7 @@ async function workspace(
     draft?: 'button' | 'heading',
 ): Promise<Workspace> {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-sources-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const root = join(dir, 'Demo');
     const react = framework === 'React';
     const ext = react ? 'jsx' : 'vue';
@@ -44,7 +44,7 @@ async function workspace(
         filter: (path) => ! ['node_modules', 'dist'].includes(basename(path)),
     });
     await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
-    const sourcePath = 'src/pages/Message.' + ext;
+    const sourcePath = 'src/components/Message.' + ext;
     const source = join(root, sourcePath);
     const child = join(root, 'src/Stamp.' + ext);
     const css = join(root, 'src/message.css');

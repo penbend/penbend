@@ -11,6 +11,7 @@ export { default as ControlGroup } from './ControlGroup.vue';
 export { type DropdownItem, default as DropdownMenu } from './DropdownMenu.vue';
 export { default as Dialog } from './Dialog.vue';
 export { default as Field } from './Field.vue';
+export { default as FolderField } from './FolderField.vue';
 export { default as Hints } from './Hints.vue';
 export { default as MetricField } from './MetricField.vue';
 export { default as Overlay } from './Overlay.vue';

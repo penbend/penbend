@@ -15,7 +15,6 @@ interface CreationVersions {
     selectedOption: Ref<string>;
     option: ComputedRef<CreationOption | undefined>;
     label: Ref<string>;
-    sameKind: ComputedRef<CreationOption[]>;
     currentName: ComputedRef<string>;
     save: () => void;
     forget: () => void;
@@ -31,14 +30,6 @@ export function useCreationVersions(
     const selectedOption = ref('');
     const option = computed(() =>
         options.value.find((option) => option.name === selectedOption.value),
-    );
-    const sameKind = computed(() =>
-        options.value.filter(
-            (option) =>
-                option.design.insert?.path === reviewed.value?.insert?.path &&
-                !! option.design.page === !! reviewed.value?.page &&
-                !! option.design.component === !! reviewed.value?.component,
-        ),
     );
     const currentName = computed(
         () =>
@@ -94,5 +85,5 @@ export function useCreationVersions(
         }
     }
 
-    return { options, selectedOption, option, label, sameKind, currentName, save, forget };
+    return { options, selectedOption, option, label, currentName, save, forget };
 }

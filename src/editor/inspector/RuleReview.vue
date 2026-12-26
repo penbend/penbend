@@ -5,7 +5,7 @@ import { colorLiteral, type StyleSource, supportedDeclaration } from '../../core
 import { DialogSurface, InputControl, SelectControl, ToolButton } from '../controls';
 import { previewFor, previews } from '../preview/session';
 import { inspectDeclaration, writeDeclaration } from '../preview/vite';
-import ImpactFrame from '../review/ImpactFrame.vue';
+import PreviewFrame from '../review/PreviewFrame.vue';
 
 import type { Instance } from '../../core/model';
 
@@ -35,9 +35,8 @@ const consumers = computed(() => {
     return matches;
 });
 const active = computed(() => consumers.value.get(selected.value) ?? props.source);
-const page = computed(() => previewFor(active.value)?.isPage);
-const frameWidth = computed(() => props.width || (page.value ? 1024 : 380));
-const actualSize = ref(! page.value);
+const frameWidth = computed(() => props.width || 380);
+const actualSize = ref(true);
 
 const writable = computed(() => previewFor(active.value)?.writable);
 const valid = computed(() => {
@@ -104,7 +103,7 @@ async function apply(): Promise<void> {
 <template>
   <DialogSurface
     modal
-    class="impact"
+    class="comparison"
     :aria-label="$t('checkImpact')"
     @cancel.prevent="!busy && emit('close')"
   >
@@ -184,25 +183,23 @@ async function apply(): Promise<void> {
       :key="review.fingerprint"
       class="frames"
     >
-      <ImpactFrame
+      <PreviewFrame
         v-for="side in (['before', 'after'] as const)"
         :key="side"
         :label="$t(side)"
         :doc="review[side]"
         :values="active.values"
         :slots="active.slots"
-        :address="active.address"
         :width="frameWidth"
         :actual-size="actualSize"
-        :component-preview="!page"
-        standalone
+        component-preview
         @ready="side === 'after' && (ready = $event)"
       />
     </div>
   </DialogSurface>
 </template>
 <style scoped>
-.impact {
+.comparison {
     --preview-ink: var(--ink-ui);
     --preview-label: var(--surface);
     --preview-muted: var(--subtle-ui);
@@ -216,7 +213,7 @@ async function apply(): Promise<void> {
     color: var(--ink-ui);
     font-size: 13px;
 }
-.impact::backdrop {
+.comparison::backdrop {
     background: var(--modal-shade);
 }
 .bar, .row, label {
@@ -274,7 +271,7 @@ code + code {
     gap: 16px;
     padding: 16px;
 }
-.impact[open] {
+.comparison[open] {
     height: fit-content;
     overflow: auto;
 }

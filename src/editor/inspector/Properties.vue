@@ -13,6 +13,7 @@ import {
     layoutKeys,
     limits,
     textTags,
+    themeKey,
 } from '../../core/model';
 import {
     blockedLayer,
@@ -43,6 +44,7 @@ import { fileKey } from '../host';
 import { componentHeights, inlineWidths } from '../preview/session';
 import { localCatalog } from '../preview/vite';
 import { vOptionPreview } from '../review/optionPreview';
+import AppField from './_AppField.vue';
 import AppSection from './_AppSection.vue';
 import FlipButtons from './_FlipButtons.vue';
 import Appearance from './Appearance.vue';
@@ -378,6 +380,11 @@ defineExpose({ componentEditor });
         </SelectControl>
       </label>
     </section>
+    <AppField
+      v-if="layer.source && !componentEditor?.activeTool"
+      :source="layer.source"
+      @update="emit('patch', { source: $event })"
+    />
     <MetricLinks
       v-if="!layer.source && breakpoint === 'base'"
       :layer="layer"
@@ -390,7 +397,7 @@ defineExpose({ componentEditor });
       :source="layer.source"
       :owner="layer.id"
       :responsive="!!(layer.linked || layer.viewportEditing)"
-      :overrides="layer.source.vite ? page.viteTokens?.[layer.source.vite] : undefined"
+      :overrides="layer.source.vite ? page.viteTokens?.[themeKey(layer.source)] : undefined"
       :filled-slots="
         page.nodes.filter((n) => n.parent === layer.id && n.slotName).map((n) => n.slotName!)
       "

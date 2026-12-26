@@ -26,7 +26,7 @@ interface OpenDesign {
 
 async function openDesign(t: TestContext): Promise<OpenDesign> {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-refresh-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const doc = createDocument();
     const canvas = doc.active;
     const design = doc.canvases[0].page;

@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { link, lstat, open, readdir, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { mostCanvases } from '../core/canvasFiles.ts';
 import { imageFolder, validImage } from '../core/images.ts';
 
 import type { DesignDoc } from '../core/document.ts';
@@ -18,7 +19,7 @@ export function decode(value: unknown): Portable {
         throw new Error('Unsupported Penbend file version.');
     }
 
-    if (! Array.isArray(portable.canvases) || portable.canvases.length > 200) {
+    if (! Array.isArray(portable.canvases) || portable.canvases.length > mostCanvases) {
         throw new Error('Invalid canvas list.');
     }
 

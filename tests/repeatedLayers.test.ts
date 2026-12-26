@@ -83,7 +83,7 @@ test('the way a list is written does not decide if its rows are layers', () => {
     ]) {
         const { entry, code } = instrumentEntry(vueList(row, key));
         assert.ok(entry.sites[0]?.repeated, row + ' ' + key);
-        assert.ok(code.includes(', ' + key + ')'), code);
+        assert.ok(code.includes(', (' + key + ') ?? '), code);
     }
 
     for (const [rows, key] of [
@@ -179,4 +179,26 @@ test('source revisions include row labels and ignore inserted layers and row key
         sameSourceRevision([edits, { ...page, itemLabels: { 'c1_def~row_2': 'Home' } }]),
         false,
     );
+});
+
+// Vue accepts an empty key without a warning. The rows still need an address of their own.
+test('a row with an empty key uses its position', () => {
+    for (const [loop, code, position] of [
+        ['row in rows', '(row, $canvasRow) in rows', '$canvasRow'],
+        ['(row) of rows', '(row, $canvasRow) of rows', '$canvasRow'],
+        ['{ id, name } in rows', '({ id, name }, $canvasRow) in rows', '$canvasRow'],
+        ['(row, place) in rows', '(row, place) in rows', 'place'],
+        ['(row, name, place) in rows', '(row, name, place) in rows', 'name'],
+    ]) {
+        const source = `<template><ul><li v-for="${loop}" :key="row.id || name">One</li></ul></template>`;
+        const { code: marked, entry } = instrumentEntry(source);
+        assert.ok(marked.includes(`v-for="${code}"`), marked);
+        assert.ok(
+            marked.includes(`(row.id || name) ?? 'row ' + ${position}`) ||
+                marked.includes(`(row.id || name) ?? &#39;row &#39; + ${position}`),
+            marked,
+        );
+        // The code of the project stays as it is.
+        assert.equal(entry.source, source);
+    }
 });

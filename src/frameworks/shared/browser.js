@@ -41,6 +41,17 @@
     Object.defineProperty(window, 'sessionStorage', { value: storage() });
     Object.defineProperty(document, 'cookie', { get: () => '', set: () => {} });
 
+    // A browser gives this function only to a page on https or on this computer. The editor can
+    // have another address, and the application has one of its own.
+    window.crypto.randomUUID ??= () => {
+        const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const text = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+        return text.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+    };
+
     // The frame must keep its address, and must not add steps to the history of the editor.
     const { replaceState } = History.prototype;
     History.prototype.replaceState = History.prototype.pushState = function (state) {

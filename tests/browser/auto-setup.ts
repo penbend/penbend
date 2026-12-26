@@ -20,7 +20,7 @@ async function project(
     files: Record<string, string>,
 ): Promise<string> {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-setup-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     await fs.symlink(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
     await fs.mkdir(join(dir, 'src'));
     await fs.writeFile(join(dir, 'package.json'), '{}');
@@ -134,6 +134,8 @@ test('a start file that cannot run gives its reason, and explicit setup replaces
     const card = await render(t, dir, 'Card.tsx');
     await card.frameLocator('iframe').getByText('OK').waitFor();
     const page = await render(t, dir, 'Page.tsx');
+    // Nothing of this component shows, so its error does.
+    await page.waitForFunction(() => window.failure);
     assert.match((await page.evaluate(() => window.failure)) ?? '', /Missing account/);
     assert.match((await page.evaluate(() => window.problem)) ?? '', /missing/);
     await fs.writeFile(
@@ -149,99 +151,78 @@ test('a start file that cannot run gives its reason, and explicit setup replaces
 });
 
 for (const framework of ['vue', 'react']) {
-    test(
-        framework +
-            ' renders a nested public logo on the canvas, in both impact panes and after reopen',
-        async (t) => {
-            const vue = framework === 'vue';
-            const logo = vue ? 'Brand.vue' : 'Brand.tsx';
-            const markup = '<article><img alt="Logo" src="/brand.svg" /></article>';
-            const original = vue
-                ? '<template>' + markup + '</template>'
-                : 'export default function Brand() { return ' + markup + ' }';
-            const root = await project(t, framework, { [logo]: original });
-            await fs.mkdir(join(root, 'public'));
-            await fs.mkdir(join(root, 'src/pages'));
-            await fs.writeFile(
-                join(root, 'public/brand.svg'),
-                '<svg width="44" height="24" xmlns="http://www.w3.org/2000/svg"/>',
-            );
-            await fs.writeFile(
-                join(root, 'src/pages', vue ? 'Home.vue' : 'Home.tsx'),
-                vue
-                    ? '<script setup>import Brand from "../Brand.vue"</script><template><main><Brand /></main></template>'
-                    : 'import Brand from "../Brand"; export default function Home() { return <main><Brand /></main> }',
-            );
+    test(framework + ' renders a nested public logo on the canvas, and after reopen', async (t) => {
+        const vue = framework === 'vue';
+        const logo = vue ? 'Brand.vue' : 'Brand.tsx';
+        const markup = '<article><img alt="Logo" src="/brand.svg" /></article>';
+        const original = vue
+            ? '<template>' + markup + '</template>'
+            : 'export default function Brand() { return ' + markup + ' }';
+        const root = await project(t, framework, { [logo]: original });
+        await fs.mkdir(join(root, 'public'));
+        await fs.mkdir(join(root, 'src/components'));
+        await fs.writeFile(
+            join(root, 'public/brand.svg'),
+            '<svg width="44" height="24" xmlns="http://www.w3.org/2000/svg"/>',
+        );
+        await fs.writeFile(
+            join(root, 'src/components', vue ? 'Home.vue' : 'Home.tsx'),
+            vue
+                ? '<script setup>import Brand from "../Brand.vue"</script><template><main><Brand /></main></template>'
+                : 'import Brand from "../Brand"; export default function Home() { return <main><Brand /></main> }',
+        );
 
-            const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-designs-'));
-            t.after(() => fs.rm(dir, { recursive: true, force: true }));
-            const folders = await connections(dir, [], dir, dir);
-            const server = await launch({
-                dir,
-                dist: 'dist',
-                port: 0,
-                projects: folders.projects,
-                folders,
+        const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-designs-'));
+        t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
+        const folders = await connections(dir, [], dir, dir);
+        const server = await launch({
+            dir,
+            dist: 'dist',
+            port: 0,
+            projects: folders.projects,
+            folders,
+        });
+        t.after(() => server.close());
+        const browser = await openBrowser(t);
+        const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+        page.setDefaultTimeout(15000);
+
+        function button(name: string): Locator {
+            return page.getByRole('button', { name, exact: true });
+        }
+
+        async function checkLogo(frame: FrameLocator): Promise<(string | number)[]> {
+            const image = frame.getByAltText('Logo');
+            await image.waitFor();
+
+            return image.evaluate(async (el: HTMLImageElement) => {
+                await el.decode();
+
+                return [el.naturalWidth, getComputedStyle(el.parentElement!).borderRadius];
             });
-            t.after(() => server.close());
-            const browser = await openBrowser(t);
-            const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
-            page.setDefaultTimeout(15000);
+        }
 
-            function button(name: string): Locator {
-                return page.getByRole('button', { name, exact: true });
-            }
-
-            async function checkLogo(frame: FrameLocator): Promise<(string | number)[]> {
-                const image = frame.getByAltText('Logo');
-                await image.waitFor();
-
-                return image.evaluate(async (el: HTMLImageElement) => {
-                    await el.decode();
-
-                    return [el.naturalWidth, getComputedStyle(el.parentElement!).borderRadius];
-                });
-            }
-
-            await page.goto(server.url);
-            await button('Connect folder').click();
-            await page.getByPlaceholder('~/Code/my-app').fill(root);
-            await button('Trust and connect').click();
-            await button('Browse components').click();
-            await button('Add Brand to canvas').click();
-            const canvas = page.frameLocator('iframe').first();
-            assert.deepEqual(await checkLogo(canvas), [44, '0px']);
-            await page.getByText('Root styles', { exact: true }).waitFor();
-            const radius = page.getByLabel('Radius', { exact: true });
-            await radius.fill('16');
-            await radius.blur();
-            await button('Reset radius').waitFor();
-            await button('Component actions').click();
-            await page.getByRole('menuitem', { name: 'Check impact' }).click();
-            const impact = page.locator('.impact');
-
-            for (const width of [390, 1440]) {
-                await impact.getByRole('button', { name: String(width), exact: true }).click();
-                assert.deepEqual(await checkLogo(impact.frameLocator('iframe[title="Current"]')), [
-                    44,
-                    '0px',
-                ]);
-                assert.deepEqual(await checkLogo(impact.frameLocator('iframe[title="Draft"]')), [
-                    44,
-                    '16px',
-                ]);
-            }
-
-            await button('Close impact').click();
-            await page.keyboard.press('Control+s');
-            await page.getByLabel('File name').fill('Review');
-            await button('Save').click();
-            await page.waitForURL(/#file=Review.penbend/);
-            await page.reload();
-            assert.deepEqual(await checkLogo(canvas), [44, '16px']);
-            assert.equal(await fs.readFile(join(root, 'src', logo), 'utf8'), original);
-        },
-    );
+        await page.goto(server.url);
+        await button('Connect folder').click();
+        await page.getByPlaceholder('~/Code/my-app').fill(root);
+        await button('Trust and connect').click();
+        await button('Add Brand to canvas').click();
+        const canvas = page.frameLocator('iframe').first();
+        assert.deepEqual(await checkLogo(canvas), [44, '0px']);
+        await page.getByText('Root styles', { exact: true }).waitFor();
+        const radius = page.getByLabel('Radius', { exact: true });
+        await radius.fill('16');
+        await radius.blur();
+        await button('Reset radius').waitFor();
+        assert.deepEqual(await checkLogo(canvas), [44, '16px']);
+        await page.keyboard.press('Control+s');
+        await page.getByLabel('File name').fill('Review');
+        await button('Save').click();
+        await page.waitForURL(/#file=Review.penbend/);
+        await page.reload();
+        assert.deepEqual(await checkLogo(canvas), [44, '16px']);
+        assert.equal(await fs.readFile(join(root, 'src', logo), 'utf8'), original);
+    });
 }
 
 test('linked Vue layers keep native refs and measure both roots of a named component', async (t) => {
@@ -271,7 +252,7 @@ test('linked Vue layers keep native refs and measure both roots of a named compo
 
 test('stylesheet-driven navigation applies size and spacing edits over project CSS', async (t) => {
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-inspector-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const root = join(dir, 'atlas');
     await fs.cp('examples/vue/atlas', root, { recursive: true });
     await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');

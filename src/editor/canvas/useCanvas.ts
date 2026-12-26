@@ -87,6 +87,8 @@ export interface Canvas
     enterFocus: (target: ComponentFocus) => void;
     exitFocus: () => void;
     backFocus: () => void;
+    // Return to an opened component, by its place in the path. Zero is the page.
+    returnTo: (depth: number) => void;
     clearBreakpoint: (key?: (typeof layoutKeys)[number]) => void;
     documentPage: ComputedRef<Page>;
     transparentBackdrop: Ref<boolean>;
@@ -393,6 +395,12 @@ export function useCanvas(
         }
     }
 
+    function returnTo(depth: number): void {
+        while (focus.value && openedPath(focus.value).length > depth) {
+            backFocus();
+        }
+    }
+
     function restore(): void {
         tx.value = camera.x;
         ty.value = camera.y;
@@ -527,6 +535,7 @@ export function useCanvas(
         enterFocus,
         exitFocus,
         backFocus,
+        returnTo,
         breakpoint,
         clearBreakpoint,
         movingFrame: drag.movingFrame,
@@ -543,6 +552,7 @@ export function useCanvas(
         supportsHug: edits.supportsHug,
         saveWarning: storage.saveWarning,
         manageCanvas: storage.manageCanvas,
+        addPages: storage.addPages,
         h: canvasHistory,
         stage,
         page,

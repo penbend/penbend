@@ -5,6 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parse } from '@babel/parser';
 import { traverseFast } from '@babel/types';
 
+import { packages } from './filters.ts';
 import { optionalFile, type Project } from './project.ts';
 import { designImage } from './projectImages.ts';
 
@@ -112,40 +113,54 @@ export function publicImages(
     return {
         name: 'penbend-public-images',
         enforce: 'pre',
-        async resolveId(id, importer) {
-            if (importer && /^\.\.?\//.test(id)) {
-                return planned(resolve(dirname(importer), id));
-            }
-
-            if (importer && /\.vue(?:\?|$)/i.test(importer)) {
-                return find(id);
-            }
-        },
-        // Vue compiles template images into imports. JSX keeps literal URLs.
-        async transform(code, id) {
-            if (! /\.[jt]sx$/.test(id) || id.includes('/node_modules/') || ! code.includes('<img')) {
-                return;
-            }
-
-            const imports: string[] = [];
-            let updated = code;
-
-            for (const image of imageSources(code).reverse()) {
-                const file = await find(image.value);
-
-                if (! file || image.start == null || image.end == null) {
-                    continue;
+        resolveId: {
+            filter: { id: project.images ? /^(\/|\.\.?\/)/ : /^\// },
+            async handler(id, importer) {
+                if (importer && /^\.\.?\//.test(id)) {
+                    return planned(resolve(dirname(importer), id));
                 }
 
-                const alias = '__penbendImage' + imports.length;
-                imports.push('import ' + alias + ' from ' + JSON.stringify(file));
-                updated =
-                    updated.slice(0, image.start) + '{' + alias + '}' + updated.slice(image.end);
-            }
+                if (importer && /\.vue(?:\?|$)/i.test(importer)) {
+                    return find(id);
+                }
+            },
+        },
+        // Vue compiles template images into imports. JSX keeps literal URLs.
+        transform: {
+            filter: { id: { include: /\.[jt]sx$/, exclude: packages } },
+            async handler(code, id) {
+                if (
+                    ! /\.[jt]sx$/.test(id) ||
+                    id.includes('/node_modules/') ||
+                    ! code.includes('<img')
+                ) {
+                    return;
+                }
 
-            if (imports.length) {
-                return updated + '\n' + imports.join('\n');
-            }
+                const imports: string[] = [];
+                let updated = code;
+
+                for (const image of imageSources(code).reverse()) {
+                    const file = await find(image.value);
+
+                    if (! file || image.start == null || image.end == null) {
+                        continue;
+                    }
+
+                    const alias = '__penbendImage' + imports.length;
+                    imports.push('import ' + alias + ' from ' + JSON.stringify(file));
+                    updated =
+                        updated.slice(0, image.start) +
+                        '{' +
+                        alias +
+                        '}' +
+                        updated.slice(image.end);
+                }
+
+                if (imports.length) {
+                    return updated + '\n' + imports.join('\n');
+                }
+            },
         },
     };
 }

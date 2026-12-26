@@ -1,16 +1,14 @@
-import type { Directive } from 'vue';
+import { answerImages } from './webImages';
 
-interface FrameDocument {
-    html: string;
-    // The address that the application in the preview sees.
-    address?: string;
-}
+import type { Directive } from 'vue';
 
 const documents = new WeakMap<HTMLIFrameElement, string>();
 
 // A frame that moves to another place in the page loads again, in a new window.
-window.addEventListener('message', ({ source, data }) => {
-    if (data !== 'penbend-frame') {
+window.addEventListener('message', async ({ source, data }) => {
+    const asked = Array.isArray(data?.webImages) ? data.webImages : undefined;
+
+    if (data !== 'penbend-frame' && ! asked) {
         return;
     }
 
@@ -19,38 +17,40 @@ window.addEventListener('message', ({ source, data }) => {
     );
     const html = frame && documents.get(frame);
 
-    if (html) {
+    if (! html) {
+        return;
+    }
+
+    if (asked) {
+        const images = await answerImages(html, asked);
+        frame.contentWindow?.postMessage({ action: 'webImages', images }, '*');
+    } else {
         frame.contentWindow!.postMessage(html, '*');
     }
 });
 
 // The application of a connected project reads its address. The host of such a project serves a
-// frame page at each address, and the document replaces that page.
-export function showDocument(
-    frame: HTMLIFrameElement,
-    { html, address = '/' }: FrameDocument,
-): void {
+// frame page, and the document replaces that page.
+export function showDocument(frame: HTMLIFrameElement, html: string): void {
     // Only a connected project has a module. Other previews need no server.
     if (! html.includes('<script type="module">')) {
         frame.srcdoc = html;
+        documents.set(frame, html);
 
         return;
     }
 
     const url = new URL(location.origin);
-    // Use only these parts, so an address cannot lead to another host.
-    const { pathname, search, hash } = URL.parse(address, location.origin) ?? url;
-    Object.assign(url, { pathname, search, hash });
     url.searchParams.append('penbend-frame', '');
     frame.removeAttribute('srcdoc');
     frame.src = url.href;
     documents.set(frame, html);
 }
 
-export const vDocument: Directive<HTMLIFrameElement, FrameDocument> = {
+export const vDocument: Directive<HTMLIFrameElement, string> = {
     mounted: (frame, { value }) => showDocument(frame, value),
     updated(frame, { value, oldValue }) {
-        if (value.html !== oldValue?.html || value.address !== oldValue?.address) {
+        if (value !== oldValue) {
             showDocument(frame, value);
         }
     },

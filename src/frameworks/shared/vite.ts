@@ -8,17 +8,27 @@ import { accepts, type PropSchema } from '../../core/propShape.ts';
 import { normalizedToken, type Theme } from '../../core/theme.ts';
 import { capabilities, isReact, sandboxBoot } from '../adapter.ts';
 import { planReactImports } from '../react/imports.ts';
-import { inspectReact, reactComponent, selectable, usageFields } from '../react/inspect.ts';
+import {
+    inspectReact,
+    neededProps,
+    reactComponent,
+    selectable,
+    usageFields,
+} from '../react/inspect.ts';
 import { instrumentReact, markReactPropText } from '../react/instrument.ts';
 import { reactPreview } from '../react/preview.ts';
 import { planImports } from '../vue/componentImports.ts';
 import { vueImports } from '../vue/componentSources.ts';
 import { importName, instrumentEntry } from '../vue/instrument.ts';
+import { fitsPage, partCode, registeredParts, registerParts } from '../vue/parts.ts';
 import { vuePreview } from '../vue/preview.ts';
 import { declaredProps } from '../vue/props.ts';
 import { type CompiledClasses, readClasses } from './compiledClasses.ts';
+import { componentGraph } from './componentGraph.ts';
 import { loadConfig } from './config.ts';
 import { frameFiles } from './creation.ts';
+import { editableFiles, exactly } from './filters.ts';
+import { guardMissing } from './guards.ts';
 import { type EntrySource, type NestedValues, patchEntry, targets } from './nested.ts';
 import { previewBundle } from './previewBundle.ts';
 import { previewGraph } from './previewGraph.ts';
@@ -38,7 +48,7 @@ import {
 import { imageAddresses, publicFolder } from './projectImages.ts';
 import { readPropSchema } from './propSchema.ts';
 import { iconSheets, publicImages } from './publicAssets.ts';
-import { canPreview, holdsText } from './scan.ts';
+import { canPreview, holdsText, inProject } from './scan.ts';
 import {
     answersPath,
     captureStart,
@@ -48,6 +58,7 @@ import {
     startCode,
     startFile,
 } from './start.ts';
+import { storedModules } from './storedModules.ts';
 import { createdComponents, insertedImages } from './structure.ts';
 import { patchDeclaration } from './styleSources.ts';
 import {
@@ -57,6 +68,7 @@ import {
     utilityFamilies,
     verifyUtilities,
 } from './tailwind.ts';
+import { compileSheet } from './tailwindThread.ts';
 import { textFiles } from './textFiles.ts';
 import { findPlaces, type Instrumented } from './textPlaces.ts';
 import { applyEdits, type FileEdit } from './texts.ts';
@@ -90,7 +102,6 @@ export interface CompiledPreview {
     inputs: Inputs;
     watched?: Inputs;
     dependencies: string[];
-    relation: 'direct' | 'indirect' | 'dynamic' | 'none';
     diagnostics: { aliases: string[]; plugins: string[]; tailwind: boolean };
     js: string;
     css: string;
@@ -105,6 +116,10 @@ export interface CompiledPreview {
     files?: FileEdit[];
     // The project paths of the images that the project does not have yet.
     images?: string[];
+    // The components of the bundle that another version can replace.
+    parts?: string[];
+    // The code of one component, for a page that has its other modules.
+    part?: string;
 }
 
 interface Proposal {
@@ -294,12 +309,39 @@ export async function patchTexts(
 }
 
 // Assemble the live page using only validated edits against matching saved versions.
+// Read the layers of many components at once, so that each of them opens without a wait.
+export async function outlineComponents(
+    project: Project,
+    paths: string[],
+): Promise<Record<string, CompiledPreview>> {
+    if (! Array.isArray(paths) || paths.length > 40) {
+        throw new Error('Choose up to forty components.');
+    }
+
+    const outlines = await Promise.all(
+        paths.map(async (path) => {
+            try {
+                return [
+                    path,
+                    await buildPreview(project, path, undefined, undefined, undefined, 'layers'),
+                ];
+            } catch {
+                // Opening this component reports the problem.
+                return [];
+            }
+        }),
+    );
+
+    return Object.fromEntries(outlines.filter((outline) => outline.length));
+}
+
 export async function renderShared(
     project: Project,
     path: string,
     structure?: Structure,
     shared: SharedProposal[] = [],
     pages: string[] = [],
+    outline?: 'layers' | 'styles',
 ): Promise<CompiledPreview> {
     if (! Array.isArray(shared) || shared.length > 6) {
         throw new Error('Choose up to six shared component drafts.');
@@ -338,28 +380,135 @@ export async function renderShared(
         project,
         path,
         structure ? { draft: structure } : undefined,
-        undefined,
         sources.size ? sources : undefined,
         pages,
+        outline,
     );
+}
+
+export interface PartProposal extends SharedProposal {
+    // The preview shows only this component.
+    main?: boolean;
+}
+
+export interface CompiledPart {
+    path: string;
+    code: string;
+    entry: EntrySource;
+    version: string;
+    // The sources, for the patch of a review.
+    before: string;
+}
+
+// Compile only the changed components, for a page that has all other modules. Without a result, the
+// page needs a complete build.
+export async function renderParts(
+    project: Project,
+    proposals: PartProposal[],
+): Promise<CompiledPart[] | undefined> {
+    if (! Array.isArray(proposals) || ! proposals.length || proposals.length > 6) {
+        throw new Error('Choose up to six component drafts.');
+    }
+
+    // A setup file can prepare other data for each main component.
+    if (project.setup && proposals.some(({ main }) => main)) {
+        return;
+    }
+
+    try {
+        const parts = await Promise.all(
+            proposals.map((proposal) => compilePart(project, proposal)),
+        );
+
+        return parts.every((part) => part !== undefined) ? parts : undefined;
+    } catch (error) {
+        // The complete build reports a real mistake. A new class, for example, needs new styles.
+        if (error instanceof SourceConflict) {
+            throw error;
+        }
+    }
+}
+
+async function compilePart(
+    project: Project,
+    { path, version, edits = {}, structure, main }: PartProposal,
+): Promise<CompiledPart | undefined> {
+    if (isReact(path) || createdComponents(structure).length) {
+        return;
+    }
+
+    const file = await componentFile(project, path);
+    const before = await readFile(file, 'utf8');
+
+    if (hash(before) !== version) {
+        throw new SourceConflict('Source changed on disk. Refresh before reviewing.', before);
+    }
+
+    const changed = !! structure || Object.keys(edits).length > 0;
+    const proposal = changed ? { before, edits, structure } : undefined;
+
+    if (main) {
+        const { entry, files, images, part } = await buildPreview(
+            project,
+            path,
+            proposal,
+            undefined,
+            undefined,
+            undefined,
+            'main',
+        );
+
+        return part && ! files && ! images && fitsPage(before, entry!.source)
+            ? { path, code: part, entry: entry!, version: hash(entry!.source), before }
+            : undefined;
+    }
+
+    const outline = await buildPreview(project, path, proposal, undefined, undefined, 'layers');
+    const { source } = outline.entry!;
+
+    if (outline.files || outline.images || ! fitsPage(before, source)) {
+        return;
+    }
+
+    const { part } = await buildPreview(
+        project,
+        path,
+        undefined,
+        new Map([[file, source]]),
+        undefined,
+        undefined,
+        'layer',
+    );
+
+    return part
+        ? { path, code: part, entry: outline.entry!, version: hash(source), before }
+        : undefined;
 }
 
 type PreviewRequest = [
     path: string,
     proposal?: Proposal | { stylesheet: string } | { draft: Structure },
-    observation?: { file: string; original: string; replacement: string },
     virtual?: Map<string, string>,
     // Only a canvas names the pages of the application. Other builds have all of them.
     pages?: string[],
+    // Stop when the structure of the component is known, and leave the bundle empty. The effect of
+    // its classes needs the styles too.
+    outline?: 'layers' | 'styles',
+    // Compile only this component, as the main component of a preview or as a layer of a page.
+    part?: 'main' | 'layer',
 ];
 
 export async function buildPreview(
     project: Project,
     ...request: PreviewRequest
 ): Promise<CompiledPreview> {
-    const [, proposal] = request;
-    const known = project.setup || (proposal && 'sourceOnly' in proposal && proposal.sourceOnly);
-    const start = known ? undefined : await startFile(project.root);
+    const [, proposal, , , outline, part] = request;
+    const known =
+        outline ||
+        part ||
+        project.setup ||
+        (proposal && 'sourceOnly' in proposal && proposal.sourceOnly);
+    const start = known ? undefined : await startFile(project);
 
     try {
         return await compilePreview(project, start, ...request);
@@ -378,9 +527,11 @@ export async function buildPreview(
 async function compilePreview(
     project: Project,
     start: Start | undefined,
-    ...[path, proposal, observation, virtual, pages]: PreviewRequest
+    ...[path, proposal, virtual, pages, outline, part]: PreviewRequest
 ): Promise<CompiledPreview> {
-    const { root, config, css } = project;
+    const { root, config } = project;
+    // The styles of a large project take most of the time, and the structure does not need them.
+    const css = outline === 'layers' || part ? undefined : project.css;
     const features = capabilities(path);
 
     if (! features) {
@@ -406,6 +557,8 @@ async function compilePreview(
     }
 
     function sourceOf(file: string): string | Promise<string> {
+        project.used?.add(relative(root, file));
+
         return virtual?.get(file) ?? readFile(file, 'utf8');
     }
 
@@ -455,9 +608,7 @@ async function compilePreview(
                     'name' in plugin &&
                     plugin.name.startsWith('@tailwindcss/vite:generate'),
             );
-    const classSource = tailwind
-        ? (await sourceOf(component)) + '\n' + (observation?.replacement ?? '')
-        : '';
+    const classSource = tailwind ? await sourceOf(component) : '';
     const families = tailwind ? utilityFamilies(styleText!, classSource) : [];
     let compiled: CompiledClasses | undefined;
     let choices: ReturnType<typeof compiledFamilies> = [];
@@ -487,6 +638,7 @@ async function compilePreview(
     const buildStyle = tailwind
         ? styleText + '\n@source inline("' + candidates.join(' ') + '");\n'
         : stylesheet;
+    let ready: string | undefined;
     const entry = join(root, '__canvas_preview__.js');
     const reactSource = react ? await sourceOf(component) : '';
     const boot = sandboxBoot(
@@ -496,7 +648,11 @@ async function compilePreview(
             'utf8',
         ),
     );
-    const browser = await readFile(new URL('./browser.js', import.meta.url), 'utf8');
+    const [browser, frameImages, missing] = await Promise.all(
+        ['browser', 'frameImages', 'missing'].map((name) =>
+            readFile(new URL('./' + name + '.js', import.meta.url), 'utf8'),
+        ),
+    );
     const starter = start && (await readFile(new URL('./runProject.js', import.meta.url), 'utf8'));
     const previewEntry = adapter.entry({
         component,
@@ -515,7 +671,7 @@ async function compilePreview(
         project,
         component,
         !! virtual?.has(component),
-        observation?.file,
+        sourceOf,
         start && join(root, start.path),
     );
     const reactChildren = new Map<string, Set<string>>();
@@ -525,11 +681,42 @@ async function compilePreview(
         { child: NonNullable<ReturnType<typeof inspectReact>>; file: string }
     >();
 
-    const styles = previewStyles({ project, style, styleText, virtual, sourceOf });
+    const starts = [start?.path, project.setup].map((file) => file && join(root, file));
+    const stored = storedModules(
+        root,
+        outline || part || react ? undefined : project.modules,
+        (file) => file === component || !! virtual?.has(file) || starts.includes(file),
+        // The thread already compiled this stylesheet.
+        (id, plugin) => !! ready && id === style && plugin.startsWith('@tailwindcss/'),
+    );
+    const styles = previewStyles({
+        project,
+        style,
+        styleText,
+        virtual,
+        sourceOf,
+        stored: (id) => !! stored.find(id) || (!! ready && id === style),
+    });
+    const marked =
+        tailwind && style && buildStyle && ! outline && ! part && ! project.links?.length
+            ? styles.markSheet(styleText + '\n')
+            : undefined;
+    const sheetReady =
+        marked &&
+        compileSheet(project, {
+            project: { root, config },
+            style: style!,
+            text: marked.code,
+            candidates,
+            mode: adapter.mode,
+        });
     const diagnostics = { aliases: [] as string[], plugins: [] as string[], tailwind: !! tailwind };
     // Rolldown wraps plugin exceptions. Retain the typed cause for HTTP 409.
     let conflict: SourceConflict | undefined;
     let stopped = false;
+    // The components of this bundle that another version can replace.
+    const parts = new Set<string>();
+    let compiledPart: string | undefined;
 
     function changed(message: string): never {
         conflict = new SourceConflict(message);
@@ -550,8 +737,9 @@ async function compilePreview(
         logLevel: 'silent',
         publicDir: false,
         plugins: [
+            stored.plugin,
             ...(start ? [captureStart(entry)] : []),
-            ...(start && pages ? [leaveOutPages(project, component, [start.path, ...pages])] : []),
+            ...(start ? [leaveOutPages(project, component, start.path, pages)] : []),
             {
                 name: 'canvas-entry',
                 enforce: 'pre',
@@ -567,496 +755,556 @@ async function compilePreview(
                         ),
                     ];
                 },
-                async resolveId(id, importer): Promise<string | undefined> {
-                    if (virtual) {
-                        const file =
-                            importer && id.startsWith('.') ? resolve(dirname(importer), id) : id;
+                buildEnd(): void {
+                    for (const id of project.used ? this.getModuleIds() : []) {
+                        const file = relative(root, id.replace(/\?.*$/, ''));
 
-                        if (virtual.has(file)) {
-                            return file;
+                        if (isAbsolute(id) && inProject(file)) {
+                            project.used!.add(file);
                         }
-
-                        if (importer && id.startsWith('.')) {
-                            const matches = ['.tsx', '.jsx']
-                                .map((ext) => file + ext)
-                                .filter((path) => virtual.has(path));
-
-                            if (matches.length) {
-                                const existing = await this.resolve(id, importer, {
-                                    skipSelf: true,
-                                });
-
-                                if (
-                                    matches.length > 1 ||
-                                    (existing && existing.id !== matches[0])
-                                ) {
-                                    throw new Error('Ambiguous component import ' + id);
-                                }
-
-                                return matches[0];
-                            }
-                        }
-                    }
-
-                    if (id === entry) {
-                        return entry;
                     }
                 },
-                async transform(text, id): Promise<string | undefined> {
-                    if (capabilities(id) && indexable(relative(root, id))) {
-                        styles.references.set(relative(root, id), text);
-                    }
+                resolveId: {
+                    filter: virtual ? {} : { id: exactly(entry) },
+                    async handler(id, importer): Promise<string | undefined> {
+                        if (virtual) {
+                            const file =
+                                importer && id.startsWith('.')
+                                    ? resolve(dirname(importer), id)
+                                    : id;
 
-                    if (
-                        virtual &&
-                        ! virtual.has(id) &&
-                        ! (stylesheet !== undefined && id === style) &&
-                        id !== entry &&
-                        isAbsolute(id) &&
-                        ! /[?#\0]/.test(id)
-                    ) {
-                        const path = sourcePath(project, id);
+                            if (virtual.has(file)) {
+                                return file;
+                            }
 
-                        if (canPreview(path) && ! inputs.has(path)) {
-                            inputs.set(path, await sourceDigest(project, path));
-                        }
-                    }
+                            if (importer && id.startsWith('.')) {
+                                const matches = ['.tsx', '.jsx']
+                                    .map((ext) => file + ext)
+                                    .filter((path) => virtual.has(path));
 
-                    if (id !== entry && isAbsolute(id) && ! /[?#\0]/.test(id)) {
-                        const local = sourcePath(project, id);
+                                if (matches.length) {
+                                    const existing = await this.resolve(id, importer, {
+                                        skipSelf: true,
+                                    });
 
-                        if (canPreview(local) && ! watched.has(local)) {
-                            const replacement = virtual?.get(id);
+                                    if (
+                                        matches.length > 1 ||
+                                        (existing && existing.id !== matches[0])
+                                    ) {
+                                        throw new Error('Ambiguous component import ' + id);
+                                    }
 
-                            if (replacement !== undefined) {
-                                watched.set(local, hash(replacement));
-                            } else {
-                                const revision =
-                                    inputs.get(local) ??
-                                    (await sourceDigest(project, local).catch(() => undefined));
-
-                                if (revision) {
-                                    watched.set(local, revision);
+                                    return matches[0];
                                 }
                             }
                         }
-                    }
 
-                    const resolveModule = async (
-                        specifier: string,
-                        importer: string,
-                    ): Promise<string | undefined> => {
-                        return (await this.resolve(specifier, importer, { skipSelf: false }))?.id;
-                    };
+                        if (id === entry) {
+                            return entry;
+                        }
+                    },
+                },
+                transform: {
+                    filter: editableFiles(project),
+                    async handler(code, id): Promise<string | undefined> {
+                        const known = stored.find(id);
+                        const text = known?.source ?? code;
 
-                    // A person can open every project component on the page, at each depth.
-                    async function markLayers(source: string): Promise<string | undefined> {
-                        if (/[?#\0]/.test(id) || ! canPreview(sourcePath(project, id))) {
+                        if (capabilities(id) && indexable(relative(root, id))) {
+                            styles.references.set(relative(root, id), text);
+                        }
+
+                        if (
+                            virtual &&
+                            ! virtual.has(id) &&
+                            ! (stylesheet !== undefined && id === style) &&
+                            id !== entry &&
+                            isAbsolute(id) &&
+                            ! /[?#\0]/.test(id)
+                        ) {
+                            const path = sourcePath(project, id);
+
+                            if (canPreview(path) && ! inputs.has(path)) {
+                                inputs.set(path, await sourceDigest(project, path));
+                            }
+                        }
+
+                        if (id !== entry && isAbsolute(id) && ! /[?#\0]/.test(id)) {
+                            const local = sourcePath(project, id);
+
+                            if (canPreview(local) && ! watched.has(local)) {
+                                const replacement = virtual?.get(id);
+
+                                if (replacement !== undefined) {
+                                    watched.set(local, hash(replacement));
+                                } else {
+                                    const revision =
+                                        inputs.get(local) ??
+                                        (await sourceDigest(project, local).catch(() => undefined));
+
+                                    if (revision) {
+                                        watched.set(local, revision);
+                                    }
+                                }
+                            }
+                        }
+
+                        if (known) {
                             return;
                         }
 
-                        try {
-                            if (react && isReact(id)) {
-                                const names = reactChildren.get(id) ?? [];
+                        const resolveModule = async (
+                            specifier: string,
+                            importer: string,
+                        ): Promise<string | undefined> => {
+                            return (await this.resolve(specifier, importer, { skipSelf: false }))
+                                ?.id;
+                        };
 
-                                return markReactPropText(source, new Set(['default', ...names]));
+                        // A person can open every project component on the page, at each depth.
+                        async function markLayers(source: string): Promise<string | undefined> {
+                            if (/[?#\0]/.test(id) || ! canPreview(sourcePath(project, id))) {
+                                return;
                             }
-
-                            if (! react && id.endsWith('.vue')) {
-                                const imports = await vueImports(
-                                    project,
-                                    source,
-                                    id,
-                                    resolveModule,
-                                );
-
-                                return instrumentEntry(source, undefined, undefined, imports, true)
-                                    .code;
-                            }
-                        } catch {
-                            // The page still works. Opening this component reports the problem.
-                        }
-                    }
-
-                    if (id === observation?.file) {
-                        if (text !== observation.original) {
-                            changed('Shared component changed during preview. Refresh and retry.');
-                        }
-
-                        return (
-                            (await markLayers(observation.replacement)) ?? observation.replacement
-                        );
-                    }
-
-                    if (id !== component) {
-                        return markLayers(text);
-                    }
-
-                    // Tailwind's output decides what each class of the component does.
-                    if (tailwind && style) {
-                        await this.load({ id: style });
-                    }
-
-                    if (proposal && 'before' in proposal && proposal.before !== text) {
-                        throw new Error('Vite transformed the original source. Use draft export.');
-                    }
-
-                    let structure: Structure | undefined;
-
-                    if (proposal && 'draft' in proposal) {
-                        structure = proposal.draft;
-                    } else if (proposal && 'edits' in proposal) {
-                        structure = proposal.structure;
-                    }
-
-                    if (structure && structure.version !== hash(text)) {
-                        changed(
-                            'Source changed on disk. Reset the template draft or reconnect the original file.',
-                        );
-                    }
-
-                    async function parameters(
-                        code: string,
-                        file: string,
-                        exportName?: string,
-                    ): Promise<PropSchema> {
-                        try {
-                            return await readPropSchema(
-                                code,
-                                file,
-                                async (specifier, importer) => {
-                                    const resolved = await resolveModule(specifier, importer);
-
-                                    if (! resolved || ! /\.[jt]sx?$/.test(resolved)) {
-                                        return;
-                                    }
-
-                                    const local = sourcePath(project, resolved);
-
-                                    if (! canPreview(local)) {
-                                        return;
-                                    }
-
-                                    const revision = await sourceDigest(project, local);
-                                    const source = await sourceOf(resolved);
-
-                                    if (hash(source) !== revision) {
-                                        return;
-                                    }
-
-                                    watched.set(local, revision);
-
-                                    if (virtual && ! virtual.has(resolved)) {
-                                        inputs.set(local, revision);
-                                    }
-
-                                    return { source, file: resolved };
-                                },
-                                exportName,
-                            );
-                        } catch {
-                            return {};
-                        }
-                    }
-
-                    const schema = await parameters(text, id);
-                    const resolvedVue = react
-                        ? undefined
-                        : await vueImports(project, text, id, resolveModule);
-                    const imports =
-                        structure &&
-                        (await (react ? planReactImports : planImports)(
-                            text,
-                            id,
-                            structure.steps,
-                            async (path) => locate(path),
-                            async (specifier) => {
-                                const planned = resolve(dirname(id), specifier);
-
-                                if (specifier.startsWith('.') && virtual?.has(planned)) {
-                                    return planned;
-                                }
-
-                                return resolveModule(specifier, id);
-                            },
-                            async (file) => sourceOf(await locate(sourcePath(project, file))),
-                            await imageAddresses(
-                                project,
-                                insertedImages(structure),
-                                path,
-                                publicPath,
-                            ),
-                        ));
-                    const openText = textFiles(project, resolveModule, async (file, local) => {
-                        const source = await sourceOf(file);
-                        const revision = hash(source);
-                        watched.set(local, revision);
-                        texts[local] = source;
-
-                        if (virtual && ! virtual.has(file)) {
-                            inputs.set(local, revision);
-                        }
-
-                        return source;
-                    });
-
-                    // Give each text its places in the code, and keep only the files with a text.
-                    async function locateTexts(result: Instrumented): Promise<void> {
-                        const { entry, expressions } = result;
-                        await findPlaces(result, id, openText);
-                        const paths = expressions.flatMap(({ text }) =>
-                            text.places.flatMap((place) => place.path ?? []),
-                        );
-
-                        if (paths.length) {
-                            entry.files = Object.fromEntries(
-                                paths.map((path) => [path, texts[path]]),
-                            );
-                        }
-                    }
-
-                    const parsed: Instrumented = structure
-                        ? restructure(
-                              text,
-                              structure.steps,
-                              utilities,
-                              imports,
-                              (name, code) => {
-                                  const file = join(root, name);
-
-                                  if (virtual?.get(file) !== '') {
-                                      throw new Error(
-                                          'Review the extracted component together with its page.',
-                                      );
-                                  }
-
-                                  virtual.set(file, code);
-                              },
-                              react,
-                              resolvedVue,
-                              schema,
-                          )
-                        : (react ? instrumentReact : instrumentEntry)(
-                              text,
-                              utilities,
-                              undefined,
-                              resolvedVue,
-                          );
-
-                    if (structure?.reviewed && structure.reviewed !== hash(parsed.entry.source)) {
-                        changed(
-                            'The component imports changed. Refresh the preview and review again.',
-                        );
-                    }
-
-                    if (imports) {
-                        for (const [path, name] of imports.names) {
-                            if (
-                                parsed.entry.sites.some(
-                                    (site) =>
-                                        (site.id.startsWith('n') ||
-                                            structure?.steps.some(
-                                                (step) =>
-                                                    step.kind === 'swap' && step.id === site.id,
-                                            )) &&
-                                        site.name === name,
-                                )
-                            ) {
-                                graph.inserted.add(join(root, path));
-                            }
-                        }
-                    }
-
-                    const declarations = new Map<
-                        string,
-                        {
-                            props: ReturnType<typeof declaredProps>;
-                            schema?: PropSchema;
-                            componentPath?: string;
-                            outlets?: string[];
-                        }
-                    >();
-
-                    for (const site of targets(parsed.entry)) {
-                        if (site.element && ! site.element.forwarded) {
-                            continue;
-                        }
-
-                        const tag = importName(site.name);
-
-                        if (! declarations.has(tag)) {
-                            let outlets: string[] | undefined;
-                            let props = {};
-                            let childSchema: PropSchema | undefined;
-                            let componentPath: string | undefined;
 
                             try {
-                                const specifier = parsed.imports.get(tag)!;
-                                const planned = resolve(dirname(id), specifier);
-                                const resolved =
-                                    specifier.startsWith('.') && virtual?.has(planned)
-                                        ? { id: planned }
-                                        : await this.resolve(specifier, id, { skipSelf: false });
+                                if (react && isReact(id)) {
+                                    const names = reactChildren.get(id) ?? [];
 
-                                if (react && resolved && isReact(resolved.id)) {
-                                    const file = await locate(relative(root, resolved.id));
-                                    const childSource = await sourceOf(file);
-                                    childSchema = await parameters(
-                                        childSource,
-                                        file,
-                                        site.importName,
+                                    return markReactPropText(
+                                        source,
+                                        new Set(['default', ...names]),
                                     );
-                                    const child = inspectReact(childSource, site.importName);
+                                }
 
-                                    if (child) {
-                                        if (selectable(childSource, child)) {
-                                            componentPath = relative(root, file);
-                                        }
+                                if (! react && id.endsWith('.vue')) {
+                                    const imports = await vueImports(
+                                        project,
+                                        source,
+                                        id,
+                                        resolveModule,
+                                    );
 
-                                        const names = reactChildren.get(file) ?? new Set<string>();
-                                        names.add(child.name);
-                                        reactChildren.set(file, names);
-                                        childBindings.set(tag, { child, file });
-
-                                        if (child.children) {
-                                            outlets = ['default'];
-                                        }
-                                    }
-                                } else if (! react && resolved?.id.endsWith('.vue')) {
-                                    const file = await locate(sourcePath(project, resolved.id));
-                                    componentPath = sourcePath(project, file);
-                                    const childSource = await sourceOf(file);
-                                    childSchema = await parameters(childSource, file);
-                                    props = declaredProps(childSource, undefined, file);
-
-                                    if (childSource.includes('<slot')) {
-                                        outlets = Object.keys(
-                                            instrumentEntry(childSource).entry.slots ?? {},
-                                        );
-                                    }
+                                    return instrumentEntry(
+                                        source,
+                                        undefined,
+                                        undefined,
+                                        imports,
+                                        true,
+                                    ).code;
                                 }
                             } catch {
-                                /* Leave unresolved imports export-only. */
-                            }
-
-                            declarations.set(tag, {
-                                props,
-                                componentPath,
-                                outlets,
-                                schema: childSchema,
-                            });
-                        }
-
-                        const { outlets, ...declaration } = declarations.get(tag)!;
-
-                        if (site.element) {
-                            site.componentPath = declaration.componentPath;
-                            site.schema = declaration.schema;
-                            continue;
-                        }
-
-                        Object.assign(site, declaration);
-                        const binding = childBindings.get(tag);
-
-                        if (binding) {
-                            const fields = usageFields(binding.child, site, binding.file);
-                            site.props = Object.fromEntries(
-                                fields.map((field) => [field.key, field.kind]),
-                            );
-                        }
-
-                        for (const [name, field] of Object.entries(site.schema ?? {})) {
-                            if (
-                                field.kind === 'string' ||
-                                field.kind === 'number' ||
-                                field.kind === 'boolean'
-                            ) {
-                                site.props ??= {};
-                                site.props[name] = field.kind;
+                                // The page still works. Opening this component reports the problem.
                             }
                         }
 
-                        if (site.slotTemplates && outlets?.length) {
-                            site.emptySlots = outlets.filter(
-                                (key) => site.slotTemplates![key] !== null,
+                        if (id !== component || part === 'layer') {
+                            return markLayers(text);
+                        }
+
+                        // Tailwind's output decides what each class of the component does.
+                        if (tailwind && style) {
+                            await this.load({ id: style });
+                        }
+
+                        if (proposal && 'before' in proposal && proposal.before !== text) {
+                            throw new Error(
+                                'Vite transformed the original source. Use draft export.',
                             );
                         }
-                    }
 
-                    await locateTexts(parsed);
-                    let result = parsed;
+                        let structure: Structure | undefined;
 
-                    if (proposal && 'edits' in proposal) {
-                        const next = proposedEntry(
-                            parsed.entry,
-                            proposal,
-                            utilities,
-                            requested,
-                            resolvedVue,
-                        );
-                        await locateTexts(next);
-                        files = next.files;
-                        result = next;
-                    }
+                        if (proposal && 'draft' in proposal) {
+                            structure = proposal.draft;
+                        } else if (proposal && 'edits' in proposal) {
+                            structure = proposal.structure;
+                        }
 
-                    for (const site of result.entry.sites) {
-                        const binding = childBindings.get(site.name);
-
-                        if (binding) {
-                            canvasFields.set(
-                                site.id,
-                                usageFields(binding.child, site, binding.file),
+                        if (structure && structure.version !== hash(text)) {
+                            changed(
+                                'Source changed on disk. Reset the template draft or reconnect the original file.',
                             );
                         }
-                    }
 
-                    result.entry.schema =
-                        result.entry.source === text
-                            ? schema
-                            : await parameters(result.entry.source, id);
-                    styles.references.set(path, result.entry.source);
-                    original = result.entry;
+                        async function parameters(
+                            code: string,
+                            file: string,
+                            exportName?: string,
+                        ): Promise<PropSchema> {
+                            try {
+                                return await readPropSchema(
+                                    code,
+                                    file,
+                                    async (specifier, importer) => {
+                                        const resolved = await resolveModule(specifier, importer);
 
-                    if (compiled) {
-                        verifyUtilities(compiled, requested);
-                        Object.assign(original, classValues(choices, compiled));
-                    }
+                                        if (! resolved || ! /\.[jt]sx?$/.test(resolved)) {
+                                            return;
+                                        }
 
-                    if (proposal && 'edits' in proposal && proposal.sourceOnly) {
-                        stopped = true;
-                        throw new Error('The proposed source is ready.');
-                    }
+                                        const local = sourcePath(project, resolved);
 
-                    return result.code;
+                                        if (! canPreview(local)) {
+                                            return;
+                                        }
+
+                                        const revision = await sourceDigest(project, local);
+                                        const source = await sourceOf(resolved);
+
+                                        if (hash(source) !== revision) {
+                                            return;
+                                        }
+
+                                        watched.set(local, revision);
+
+                                        if (virtual && ! virtual.has(resolved)) {
+                                            inputs.set(local, revision);
+                                        }
+
+                                        return { source, file: resolved };
+                                    },
+                                    exportName,
+                                );
+                            } catch {
+                                return {};
+                            }
+                        }
+
+                        const schema = await parameters(text, id);
+                        const resolvedVue = react
+                            ? undefined
+                            : await vueImports(project, text, id, resolveModule);
+                        const imports =
+                            structure &&
+                            (await (react ? planReactImports : planImports)(
+                                text,
+                                id,
+                                structure.steps,
+                                async (path) => locate(path),
+                                async (specifier) => {
+                                    const planned = resolve(dirname(id), specifier);
+
+                                    if (specifier.startsWith('.') && virtual?.has(planned)) {
+                                        return planned;
+                                    }
+
+                                    return resolveModule(specifier, id);
+                                },
+                                async (file) => sourceOf(await locate(sourcePath(project, file))),
+                                await imageAddresses(
+                                    project,
+                                    insertedImages(structure),
+                                    path,
+                                    publicPath,
+                                ),
+                                await componentGraph({
+                                    read: async (file) => sourceOf(file),
+                                    resolve: resolveModule,
+                                }).imports(id),
+                            ));
+                        const openText = textFiles(project, resolveModule, async (file, local) => {
+                            const source = await sourceOf(file);
+                            const revision = hash(source);
+                            watched.set(local, revision);
+                            texts[local] = source;
+
+                            if (virtual && ! virtual.has(file)) {
+                                inputs.set(local, revision);
+                            }
+
+                            return source;
+                        });
+
+                        // Give each text its places in the code, and keep only the files with a text.
+                        async function locateTexts(result: Instrumented): Promise<void> {
+                            const { entry, expressions } = result;
+                            await findPlaces(result, id, openText);
+                            const paths = expressions.flatMap(({ text }) =>
+                                text.places.flatMap((place) => place.path ?? []),
+                            );
+
+                            if (paths.length) {
+                                entry.files = Object.fromEntries(
+                                    paths.map((path) => [path, texts[path]]),
+                                );
+                            }
+                        }
+
+                        const parsed: Instrumented = structure
+                            ? restructure(
+                                  text,
+                                  structure.steps,
+                                  utilities,
+                                  imports,
+                                  (name, code) => {
+                                      const file = join(root, name);
+
+                                      if (virtual?.get(file) !== '') {
+                                          throw new Error(
+                                              'Review the extracted component together with its page.',
+                                          );
+                                      }
+
+                                      virtual.set(file, code);
+                                  },
+                                  react,
+                                  resolvedVue,
+                                  schema,
+                              )
+                            : (react ? instrumentReact : instrumentEntry)(
+                                  text,
+                                  utilities,
+                                  undefined,
+                                  resolvedVue,
+                              );
+
+                        if (
+                            structure?.reviewed &&
+                            structure.reviewed !== hash(parsed.entry.source)
+                        ) {
+                            changed(
+                                'The component imports changed. Refresh the preview and review again.',
+                            );
+                        }
+
+                        if (imports) {
+                            for (const [path, name] of imports.names) {
+                                if (
+                                    parsed.entry.sites.some(
+                                        (site) =>
+                                            (site.id.startsWith('n') ||
+                                                structure?.steps.some(
+                                                    (step) =>
+                                                        step.kind === 'swap' && step.id === site.id,
+                                                )) &&
+                                            site.name === name,
+                                    )
+                                ) {
+                                    graph.inserted.add(join(root, path));
+                                }
+                            }
+                        }
+
+                        const declarations = new Map<
+                            string,
+                            {
+                                props: ReturnType<typeof declaredProps>;
+                                schema?: PropSchema;
+                                componentPath?: string;
+                                outlets?: string[];
+                            }
+                        >();
+
+                        for (const site of targets(parsed.entry)) {
+                            if (site.element && ! site.element.forwarded) {
+                                continue;
+                            }
+
+                            const tag = importName(site.name);
+
+                            if (! declarations.has(tag)) {
+                                let outlets: string[] | undefined;
+                                let props = {};
+                                let childSchema: PropSchema | undefined;
+                                let componentPath: string | undefined;
+
+                                try {
+                                    const specifier = parsed.imports.get(tag)!;
+                                    const planned = resolve(dirname(id), specifier);
+                                    const resolved =
+                                        specifier.startsWith('.') && virtual?.has(planned)
+                                            ? { id: planned }
+                                            : await this.resolve(specifier, id, {
+                                                  skipSelf: false,
+                                              });
+
+                                    if (react && resolved && isReact(resolved.id)) {
+                                        const file = await locate(relative(root, resolved.id));
+                                        const childSource = await sourceOf(file);
+                                        childSchema = await parameters(
+                                            childSource,
+                                            file,
+                                            site.importName,
+                                        );
+                                        const child = inspectReact(childSource, site.importName);
+
+                                        if (child) {
+                                            if (selectable(childSource, child)) {
+                                                componentPath = relative(root, file);
+                                            }
+
+                                            const names =
+                                                reactChildren.get(file) ?? new Set<string>();
+                                            names.add(child.name);
+                                            reactChildren.set(file, names);
+                                            childBindings.set(tag, { child, file });
+
+                                            if (child.children) {
+                                                outlets = ['default'];
+                                            }
+                                        }
+                                    } else if (! react && resolved?.id.endsWith('.vue')) {
+                                        const file = await locate(sourcePath(project, resolved.id));
+                                        componentPath = sourcePath(project, file);
+                                        const childSource = await sourceOf(file);
+                                        childSchema = await parameters(childSource, file);
+                                        props = declaredProps(childSource, undefined, file);
+
+                                        if (childSource.includes('<slot')) {
+                                            outlets = Object.keys(
+                                                instrumentEntry(childSource).entry.slots ?? {},
+                                            );
+                                        }
+                                    }
+                                } catch {
+                                    /* Leave unresolved imports export-only. */
+                                }
+
+                                declarations.set(tag, {
+                                    props,
+                                    componentPath,
+                                    outlets,
+                                    schema: childSchema,
+                                });
+                            }
+
+                            const { outlets, ...declaration } = declarations.get(tag)!;
+
+                            if (site.element) {
+                                site.componentPath = declaration.componentPath;
+                                site.schema = declaration.schema;
+                                continue;
+                            }
+
+                            Object.assign(site, declaration);
+                            const binding = childBindings.get(tag);
+
+                            if (binding) {
+                                const fields = usageFields(binding.child, site, binding.file);
+                                site.props = Object.fromEntries(
+                                    fields.map((field) => [field.key, field.kind]),
+                                );
+                            }
+
+                            for (const [name, field] of Object.entries(site.schema ?? {})) {
+                                if (
+                                    field.kind === 'string' ||
+                                    field.kind === 'number' ||
+                                    field.kind === 'boolean'
+                                ) {
+                                    site.props ??= {};
+                                    site.props[name] = field.kind;
+                                }
+                            }
+
+                            if (site.slotTemplates && outlets?.length) {
+                                site.emptySlots = outlets.filter(
+                                    (key) => site.slotTemplates![key] !== null,
+                                );
+                            }
+                        }
+
+                        await locateTexts(parsed);
+                        let result = parsed;
+
+                        if (proposal && 'edits' in proposal) {
+                            const next = proposedEntry(
+                                parsed.entry,
+                                proposal,
+                                utilities,
+                                requested,
+                                resolvedVue,
+                            );
+                            await locateTexts(next);
+                            files = next.files;
+                            result = next;
+                        }
+
+                        for (const site of result.entry.sites) {
+                            const binding = childBindings.get(site.name);
+
+                            if (binding) {
+                                canvasFields.set(
+                                    site.id,
+                                    usageFields(binding.child, site, binding.file),
+                                );
+                            }
+                        }
+
+                        result.entry.schema =
+                            result.entry.source === text
+                                ? schema
+                                : await parameters(result.entry.source, id);
+                        styles.references.set(path, result.entry.source);
+                        original = result.entry;
+
+                        if (compiled) {
+                            verifyUtilities(compiled, requested);
+                            Object.assign(original, classValues(choices, compiled));
+                        }
+
+                        if (outline || (proposal && 'edits' in proposal && proposal.sourceOnly)) {
+                            stopped = true;
+                            throw new Error('The proposed source is ready.');
+                        }
+
+                        return result.code;
+                    },
                 },
-                async load(id): Promise<string | undefined> {
-                    if (virtual?.has(id)) {
-                        return virtual.get(id);
-                    }
+                load: {
+                    filter: editableFiles(project),
+                    async handler(id): Promise<string | undefined> {
+                        if (virtual?.has(id)) {
+                            return virtual.get(id);
+                        }
 
-                    if (id === style && buildStyle !== undefined) {
-                        return buildStyle;
-                    }
+                        if (id === style && buildStyle !== undefined) {
+                            ready = await sheetReady;
 
-                    if (id !== entry) {
-                        return;
-                    }
+                            if (ready) {
+                                styles.sources.push(...marked!.sources);
+                            }
 
-                    return previewEntry;
+                            return ready ?? buildStyle;
+                        }
+
+                        if (id !== entry) {
+                            return;
+                        }
+
+                        return previewEntry;
+                    },
                 },
             },
             graph.plugin,
             styles.plugin,
             publicImages(project, publicPath, images),
             ...(loaded.config.plugins || []),
+            ...(outline ? [] : [guardMissing(project)]),
+            ...(react || outline || part ? [] : [registerParts(project, parts)]),
+            part && {
+                name: 'penbend-part',
+                moduleParsed({ id, code }): void {
+                    // The other modules are in the page already.
+                    if (part && id === component) {
+                        compiledPart = code ?? undefined;
+                        stopped = true;
+                        throw new Error('The component is ready.');
+                    }
+                },
+            },
             {
                 name: 'penbend-compiled-classes',
                 enforce: 'pre',
-                transform(code, id): void {
-                    if (tailwind && id === style) {
-                        compiled = readClasses(postcss.parse(code));
-                        choices = compiledFamilies(families, compiled, classSource);
-                    }
+                transform: {
+                    filter: { id: exactly(style ?? '') },
+                    handler(code, id): void {
+                        if (tailwind && id === style) {
+                            compiled = readClasses(postcss.parse(code));
+                            choices = compiledFamilies(families, compiled, classSource);
+                        }
+                    },
                 },
             },
         ],
@@ -1064,7 +1312,7 @@ async function compilePreview(
             write: false,
             emptyOutDir: false,
             copyPublicDir: false,
-            minify: ! observation,
+            minify: true,
             cssMinify: false,
             sourcemap: false,
             lib: {
@@ -1111,6 +1359,22 @@ async function compilePreview(
         }
     }
 
+    const code =
+        (answers ? 'window.$canvasAnswers=' + JSON.stringify(answers) + ';\n' : '') +
+        (sheets ? 'window.$canvasSheets=' + JSON.stringify(sheets) + ';\n' : '') +
+        browser +
+        frameImages +
+        missing +
+        '\n' +
+        (react
+            ? 'window.$canvasFields=' +
+              JSON.stringify(Object.fromEntries(canvasFields)) +
+              ';\nwindow.$canvasNeeded=' +
+              JSON.stringify(neededProps(reactSource, original?.schema)) +
+              ';\n'
+            : '') +
+        script;
+
     return {
         theme,
         styleSources: styles.sources,
@@ -1118,17 +1382,20 @@ async function compilePreview(
         watched: [...watched.entries()],
         inputs: [...inputs.entries()].sort(([first], [second]) => first.localeCompare(second)),
         dependencies: [...graph.dependencies].sort(),
-        relation: graph.relation,
         diagnostics,
-        js:
-            (answers ? 'window.$canvasAnswers=' + JSON.stringify(answers) + ';\n' : '') +
-            (sheets ? 'window.$canvasSheets=' + JSON.stringify(sheets) + ';\n' : '') +
-            browser +
-            '\n' +
-            (react
-                ? 'window.$canvasFields=' + JSON.stringify(Object.fromEntries(canvasFields)) + ';\n'
-                : '') +
-            script,
+        js: outline || part ? '' : code,
+        ...(parts.size ? { parts: registeredParts(script, parts, graph.ready) } : {}),
+        ...(part
+            ? {
+                  part:
+                      compiledPart &&
+                      partCode(
+                          compiledPart,
+                          Object.keys(loaded.config.define ?? {}),
+                          (await import('vite')).parseAst,
+                      ),
+              }
+            : {}),
         css: sheet,
         colors,
         entry: original,
@@ -1166,7 +1433,6 @@ export async function reviewPreview(
         project,
         path,
         { before, edits, structure, sourceOnly },
-        undefined,
         virtual,
     );
 
@@ -1331,7 +1597,7 @@ export async function reviewDeclaration(
     const preview =
         path === project.css
             ? await buildPreview(project, entry, { stylesheet: after })
-            : await buildPreview(project, entry, undefined, undefined, new Map([[file, after]]));
+            : await buildPreview(project, entry, undefined, new Map([[file, after]]));
 
     if (
         ! preview.styleSources?.some(
@@ -1362,7 +1628,7 @@ export async function applyDeclaration(
         const review = await reviewDeclaration(project, change);
 
         if (approval !== review.fingerprint) {
-            throw new SourceConflict('The reviewed preview changed. Check impact again.');
+            throw new SourceConflict('The reviewed preview changed. Review it again.');
         }
 
         return { code: review.after, result: review.preview };

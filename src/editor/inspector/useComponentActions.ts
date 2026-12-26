@@ -1,22 +1,12 @@
-import {
-    ArrowLeftRight,
-    ArrowUpRight,
-    Columns2,
-    Component as ComponentIcon,
-    FilePlus2,
-    Workflow,
-} from '@lucide/vue';
+import { ArrowLeftRight, ArrowUpRight, Columns2, Component as ComponentIcon } from '@lucide/vue';
 import { computed, type ComputedRef, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { capabilities } from '../../frameworks/adapter.ts';
-import { keyFor, previewFor, previews } from '../preview/session';
-import { localCatalog } from '../preview/vite';
+import { keyFor, previews } from '../preview/session';
 
 import type { ChildView } from '../../core/preview';
 import type { Canvas } from '../canvas/useCanvas';
 import type { DropdownItem } from '../controls';
-import type { useProjectFiles } from '../sidebar/useProjectFiles';
 import type { useComponentEditing } from '../useComponentEditing';
 
 interface InspectorControls {
@@ -29,13 +19,11 @@ interface InspectorControls {
 export function useComponentActions(
     canvas: Canvas,
     editing: ReturnType<typeof useComponentEditing>,
-    files: ReturnType<typeof useProjectFiles>,
     controls: InspectorControls,
 ): ComputedRef<DropdownItem[]> {
     const { t } = useI18n();
     const { layer, multiple, modal, focus } = canvas;
     const { child, busy } = controls;
-    const { currentAnchor, indexing, newFiles } = files;
     const { draftComponent, extracted, commands, opening } = editing;
 
     return computed(() => {
@@ -66,15 +54,6 @@ export function useComponentActions(
             });
         }
 
-        if (child.value && currentAnchor.value && ! focus.value) {
-            actions.push({
-                label: t('newComponentHere'),
-                icon: FilePlus2,
-                disabled: indexing.value || busy.value,
-                action: () => newFiles(true),
-            });
-        }
-
         if (commands.canExtract()) {
             actions.push({
                 label: t('createComponent'),
@@ -90,20 +69,6 @@ export function useComponentActions(
                 icon: ComponentIcon,
                 disabled: busy.value,
                 action: commands.explore,
-            });
-        }
-
-        if (
-            source.vite &&
-            capabilities(source.path)?.impact &&
-            localCatalog.value?.id === source.vite &&
-            previewFor(source)?.isPage === false
-        ) {
-            actions.push({
-                label: t('checkImpact'),
-                icon: Workflow,
-                disabled: busy.value,
-                action: () => (modal.value = 'impact'),
             });
         }
 

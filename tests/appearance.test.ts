@@ -137,10 +137,24 @@ test('both exporters include each Google family once across responsive text laye
 });
 
 test('saved Google imports are loaded by the host while the sandbox keeps project rules', () => {
-    const families = new Set<string>();
+    const families = new Map<string, string[]>();
     const rule = '.title { font-family: DM Sans; }';
     const css = googleImport('DM Sans') + googleImport('Exo 2') + rule;
     assert.equal(sandboxStyles(css, families), rule);
-    assert.deepEqual([...families], ['DM Sans', 'Exo 2']);
+    assert.deepEqual([...families.keys()], ['DM Sans', 'Exo 2']);
+    // The project can use a version with other weights than the catalogue of the editor.
+    const own = 'https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Lora';
+    const imported = new Map<string, string[]>();
+    assert.equal(sandboxStyles(`@import url('${own}');` + rule, imported), rule);
+    assert.deepEqual(
+        [...imported],
+        [
+            ['Inter', [own]],
+            ['Lora', [own]],
+        ],
+    );
+    const older = 'https://fonts.googleapis.com/css?family=Inter:400,700|Lora';
+    sandboxStyles(`@import "${older}";`, imported);
+    assert.deepEqual(imported.get('Lora'), [own, older]);
     assert.equal(sandboxStyles('@import "project.css";' + rule), '@import "project.css";' + rule);
 });

@@ -1,5 +1,5 @@
 import { Notice } from '../Notice';
-import Button from '../components/Button';
+import Button from './Button';
 import '../theme.css';
 
 export default function Overview() {

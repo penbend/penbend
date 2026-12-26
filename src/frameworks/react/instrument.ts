@@ -2,6 +2,7 @@ import { simpleStyle, type StaticStyle } from '../../core/elementStyle.ts';
 import { pictureFile } from '../../core/images.ts';
 import { type LiteralRange, literalValue } from '../shared/literal.ts';
 import { type EntrySource, type Site } from '../shared/nested.ts';
+import { holdsMore } from '../shared/places.ts';
 import { readsOnly } from '../shared/repetition.ts';
 import { signature } from '../shared/signature.ts';
 import {
@@ -62,6 +63,14 @@ function isLocked(site: Site, name: string): boolean {
 type Component = NonNullable<ReturnType<typeof inspectReact>>;
 
 const containers = ['div', 'main', 'section', 'article', 'aside', 'footer', 'header', 'nav'];
+
+// A component can call this function many times, or never.
+function isFunctionChild(node: Node): boolean {
+    return (
+        node.type === 'JSXExpressionContainer' &&
+        /^(?:Arrow)?FunctionExpression$/.test(node.expression.type)
+    );
+}
 
 function attribute(
     currentAttribute: JSXAttribute,
@@ -626,6 +635,8 @@ function scan(
         child = false,
         slot = false,
         loop?: string,
+        // The place next to this node, when it stands in the markup itself.
+        beside?: { parent: number; index: number; open: boolean },
     ): boolean {
         if (isCall(node) && ! loop) {
             mappedRow(node, depth, parent, slot);
@@ -657,8 +668,12 @@ function scan(
         }
 
         if (node.type === 'JSXFragment') {
-            for (const part of node.children) {
-                visit(part, depth, parent, undefined, true, slot, loop);
+            for (const [order, part] of node.children.entries()) {
+                visit(part, depth, parent, undefined, true, slot, loop, {
+                    parent: node.start!,
+                    index: order,
+                    open: ! beside || beside.open,
+                });
             }
 
             return true;
@@ -708,6 +723,17 @@ function scan(
             if (slot) {
                 site.slot = 'default';
             }
+
+            const elements = node.children.filter(({ type }) => type === 'JSXElement');
+            const holds = site.element
+                ? holdsMore(site.name, elements.length > 0)
+                : elements.length > 0 && ! node.children.some(isFunctionChild);
+            site.place = {
+                parent: beside?.parent ?? parent?.start ?? -1,
+                index: beside?.index ?? 0,
+                ...(beside?.open ? { before: true, after: true } : {}),
+                ...(holds && node.closingElement ? { close: node.closingElement.start! } : {}),
+            };
 
             if (index !== undefined) {
                 site.tree = { parent: parent?.start ?? -1, index, end: node.end! };
@@ -761,6 +787,14 @@ function scan(
         );
         let count = 0;
         const container = site?.tree?.close !== undefined;
+        const tag = node.openingElement.name;
+        const isNative = tag.type === 'JSXIdentifier' && /^[a-z]/.test(tag.name);
+        const open =
+            ! isNative ||
+            holdsMore(
+                tag.name,
+                node.children.some(({ type }) => type === 'JSXElement'),
+            );
 
         for (const part of node.children) {
             if (part.type === 'JSXText' && ! part.value.trim()) {
@@ -776,6 +810,7 @@ function scan(
                     true,
                     slot || (!! site && ! site.element),
                     loop,
+                    { parent: site?.start ?? node.start!, index: count, open },
                 )
             ) {
                 blocked = true;

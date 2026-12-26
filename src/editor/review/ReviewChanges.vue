@@ -8,7 +8,7 @@ import { keyFor, type Preview, previewFor, previews, sourceChanges } from '../pr
 import { combineDrafts, renderVite, StaleFile } from '../preview/vite';
 import ReviewDiff from './_ReviewDiff.vue';
 import ConflictView from './ConflictView.vue';
-import ImpactFrame from './ImpactFrame.vue';
+import PreviewFrame from './PreviewFrame.vue';
 import { templateConflict } from './rebase';
 import { reconcilePreview, type UpdatedReview } from './reconcilePreview';
 import ReviewDialog from './ReviewDialog.vue';
@@ -66,7 +66,7 @@ async function rebuild(): Promise<void> {
     error.value = '';
 
     try {
-        const latest = await renderVite(preview.source, preview.isPage);
+        const latest = await renderVite(preview.source);
 
         if (requestId !== current) {
             return;
@@ -181,13 +181,12 @@ async function apply(): Promise<void> {
             <ReviewDiff :changes="updated.changes" />
           </div>
           <div class="visual-pane updated-preview">
-            <ImpactFrame
+            <PreviewFrame
               :doc="updated.doc"
               :label="$t('selectedChanges')"
               :instance="instance"
               :width="instance.width"
-              :component-preview="!preview.isPage"
-              standalone
+              component-preview
               @ready="ready = $event"
             />
           </div>

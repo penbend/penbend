@@ -12,6 +12,8 @@ execFileSync(process.execPath, [
     '--rootDir', 'src', '--outDir', join(stage, 'runtime'), '--target', 'es2023', '--module', 'esnext', '--moduleResolution', 'bundler',
     '--rewriteRelativeImportExtensions', '--skipLibCheck', '--strict', '--types', 'node,vite/client',
     'src/cli/index.ts', 'src/mcp/local.ts', 'src/server/vite-command.ts', 'src/core/index.ts', 'src/frameworks/react/sandboxPlugin.ts',
+    // A thread starts this file by its address, so no other file imports it.
+    'src/frameworks/shared/tailwindWorker.ts',
 ], { stdio: 'inherit' });
 const files = execFileSync('git', ['ls-files', '-z', 'docs', 'examples', 'src']).toString().split('\0').filter(Boolean);
 for (const path of [...files, 'LICENSE', 'THIRD_PARTY.md', 'README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CLA.md']) cpSync(path, join(stage, path));
@@ -19,7 +21,7 @@ for (const framework of ['vue', 'react', 'shared']) {
     const boot = 'frameworks/' + framework + '/boot.js';
     cpSync('src/' + boot, join(stage, 'runtime', boot));
 }
-for (const file of ['frameworks/shared/browser.js', 'frameworks/shared/runProject.js', 'server/frame.html']) cpSync('src/' + file, join(stage, 'runtime', file));
+for (const file of ['frameworks/shared/browser.js', 'frameworks/shared/frameImages.js', 'frameworks/shared/runProject.js', 'frameworks/shared/missing.js', 'server/frame.html']) cpSync('src/' + file, join(stage, 'runtime', file));
 cpSync('dist', join(stage, 'dist'), { recursive: true });
 const { name, license, engines, dependencies, devDependencies, exports } = JSON.parse(readFileSync('package.json', 'utf8'));
 for (const key of ['@babel/parser', '@babel/types', '@tailwindcss/oxide', '@tailwindcss/vite', '@vitejs/plugin-vue', '@vue/compiler-dom',

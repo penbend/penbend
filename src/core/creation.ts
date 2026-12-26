@@ -1,18 +1,8 @@
 import type { Page } from './model.ts';
 
+// A new component file, from a drawn frame or from a title and a description.
 export interface Creation {
-    insert?: {
-        path: string;
-        version: string;
-        id: string;
-        placement: 'inside' | 'before' | 'after';
-    };
-    page?: string;
-    component?: string;
-    include?: string;
-    values?: Record<string, string | number | boolean>;
-    slots?: Record<string, string>;
-    heading: string;
+    component: string;
     title: string;
     description: string;
     accent: string;
@@ -31,17 +21,8 @@ export function importPath(target: string, dependency: string): string {
     return (directory.length ? '../'.repeat(directory.length) : './') + parts.join('/');
 }
 
-export function projectFolders(folders: string[], kind: 'page' | 'component'): string[] {
-    return folders.filter((path) => {
-        const parts = path.toLowerCase().split('/');
-
-        return kind === 'component'
-            ? parts.includes('components')
-            : parts.some((part) => part === 'views' || part === 'pages') &&
-                  ! parts.some((part) =>
-                      ['layouts', 'stories', 'components', 'partials'].includes(part),
-                  );
-    });
+export function componentFolders(folders: string[]): string[] {
+    return folders.filter((path) => path.toLowerCase().split('/').includes('components'));
 }
 
 export function reactExtension(paths: string[]): '.jsx' | '.tsx' {

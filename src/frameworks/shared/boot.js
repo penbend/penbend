@@ -8,6 +8,31 @@ window.startCanvas = function startCanvas(createRenderer) {
         const { childElementCount, textContent } = document.getElementById('preview')
         return !childElementCount && !textContent.trim()
     }
+    // Without a text, a picture or a color, a person sees nothing.
+    const isBlank = () => {
+        const isClear = (color) => color === 'transparent' || /^rgba\(.+, 0\)$/.test(color)
+        const shows = (element) => {
+            const { width, height } = element.getBoundingClientRect()
+            if (width < 2 || height < 2) return false
+            const style = getComputedStyle(element)
+            return (
+                element.matches('img, svg, video, canvas, input, select, textarea') ||
+                !isClear(style.backgroundColor) ||
+                style.backgroundImage !== 'none' ||
+                style.boxShadow !== 'none' ||
+                (parseFloat(style.borderTopWidth) > 0 && !isClear(style.borderTopColor)) ||
+                (parseFloat(style.borderBottomWidth) > 0 && !isClear(style.borderBottomColor))
+            )
+        }
+        const elements = document.querySelectorAll('#preview *, body > :not(#preview, script, style, [data-canvas-hidden]) *')
+        return !document.body.innerText.trim() && !Array.from(elements).some(shows)
+    }
+    // Name what is missing. The error of a package can be only a number.
+    const explain = ({ names, reason }) => {
+        const text = String(reason?.message || reason)
+        const known = names.size && 'Nothing shows without ' + Array.from(names).slice(0, 5).join(', ') + '.'
+        return [known, (!known || /[a-z]/i.test(text)) && text].filter(Boolean).join(' ')
+    }
     const fail = (error) => {
         const missing = window.$canvasUnanswered?.(error)
         if (!missing) return report({ error: String(error?.message || error).slice(0, 250) })
@@ -15,9 +40,23 @@ window.startCanvas = function startCanvas(createRenderer) {
             if (empty()) report({ error: 'Add sample data for ' + missing.slice(0, 200) + '.' })
         })
     }
+    // One part of a page can miss its data. Show the rest, and say what is missing.
+    // The first error is the cause. A template without its setup only gives more errors.
+    const failures = new Set()
+    let cause
+    const failPart = (error) => {
+        if (window.$canvasUnanswered?.(error)) return fail(error)
+        failures.add(String(error?.message || error).slice(0, 250))
+        cause ??= error
+        setTimeout(() => {
+            if (empty()) fail(cause)
+            else report({ failures: Array.from(failures).slice(0, 5) })
+        }, 50)
+    }
     // Only an empty preview tells that the error is not from the application out of sight.
     const failOutside = (error) => {
         if (window.$canvasStartFailed) window.$canvasStartFailed(error)
+        else if (empty() && window.$canvasRecover?.(error)) return
         else if (!window.runProject) fail(error)
         else setTimeout(() => empty() && fail(error), 100)
     }
@@ -55,6 +94,8 @@ window.startCanvas = function startCanvas(createRenderer) {
             for (const name of measuredProperties) {
                 values[name] = s.getPropertyValue(name)
             }
+            const image = values['background-image']
+            if (image?.includes('data:')) values['background-image'] = window.$canvasImageAddress?.(image) ?? image
             return values
         }
         // Use the browser's cascade for specificity, layers, media and !important.
@@ -770,14 +811,28 @@ window.startCanvas = function startCanvas(createRenderer) {
             selection.addRange(range)
         }
         const renderer = createRenderer({
-            canvasRef, fail, committed, projected, projectedLayers,
+            canvasRef, fail, failPart, committed, projected, projectedLayers,
+            // The layers of a start that failed are not on the canvas.
+            forget() {
+                refs.clear()
+                texts.clear()
+            },
         })
         const { nodeOf } = renderer
         let queries = []
         let pending = false
         let ready = false
         let measureOnly = false
+        let imitated = 0
         function committed() {
+            const { names, reason } = window.$canvasMissing
+            if (reason && !failures.size) {
+                setTimeout(() => isBlank() && fail(explain(window.$canvasMissing)), 50)
+            }
+            if (names.size > imitated) {
+                imitated = names.size
+                report({ imitated: Array.from(names).slice(0, 30) })
+            }
             if (measureOnly) {
                 const roots = document.getElementById('preview').children
                 const rect = roots.length === 1 && roots[0].getBoundingClientRect()
@@ -902,19 +957,52 @@ window.startCanvas = function startCanvas(createRenderer) {
 
         const projectFaces = new Set()
         const requestedFonts = new Set()
-        function fonts() {
-            if (!requestedFonts.size) return []
-            const result = []
-            for (const vm of [...refs.values(), ...localRefs.values()]) {
-                const el = nodeOf(vm)
-                if (!(el instanceof Element)) continue
-                const style = getComputedStyle(el)
-                const name = style.fontFamily.split(',')[0].trim().replace(/^['"]|['"]$/g, '')
-                if (projectFaces.has(name) || !requestedFonts.has(name)) continue
-                result.push({ family: name, weight: style.fontWeight, italic: style.fontStyle === 'italic',
-                    text: (el.textContent || el.getAttribute('placeholder') || '').slice(0, 2048) })
+        // Each text on the page needs its font, also inside a component that is not open.
+        function usedFonts() {
+            const used = new Map()
+            const add = (el, text) => {
+                const { fontFamily, fontWeight: weight, fontStyle } = getComputedStyle(el)
+                const family = fontFamily.split(',')[0].trim().replace(/^['"]|['"]$/g, '')
+                if (projectFaces.has(family) || !requestedFonts.has(family)) return
+                const italic = fontStyle !== 'normal'
+                const key = [family, weight, italic].join()
+                if (!used.has(key)) used.set(key, { family, weight, italic, characters: new Set() })
+                for (const character of text) used.get(key).characters.add(character)
             }
-            return result
+            // The application out of sight has the same texts again.
+            const walker = document.createTreeWalker(
+                document.body,
+                NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+                (node) => node.nodeType === 1 && node.matches('script,style,[data-canvas-hidden]')
+                    ? NodeFilter.FILTER_REJECT
+                    : NodeFilter.FILTER_ACCEPT,
+            )
+            while (walker.nextNode()) {
+                const node = walker.currentNode
+                if (node.nodeType === 3) {
+                    if (node.data.trim()) add(node.parentElement, node.data)
+                } else if (node.matches('input,textarea,select')) {
+                    add(node, (node.value ?? '') + (node.placeholder ?? ''))
+                }
+            }
+            return Array.from(used.values(), ({ characters, ...font }) => ({
+                ...font,
+                text: Array.from(characters).slice(0, 2048).join(''),
+            }))
+        }
+        // A drag measures the page many times each second, but it does not change the fonts.
+        let reportedFonts
+        let fontTimer
+        function reportFonts() {
+            if (!requestedFonts.size || fontTimer) return
+            fontTimer = setTimeout(() => {
+                fontTimer = undefined
+                const fonts = usedFonts()
+                const key = JSON.stringify(fonts)
+                if (key === reportedFonts) return
+                reportedFonts = key
+                report({ fonts })
+            }, reportedFonts ? 100 : 0)
         }
         // Keep the last result while the user types, so the layer tree does not change.
         const measuredTexts = new Map()
@@ -1016,22 +1104,10 @@ window.startCanvas = function startCanvas(createRenderer) {
                 applyStyles(draftStyles())
                 collectScope()
                 applyState()
+                reportFonts()
                 if (compare) {
-                    const impact = Array.from(
-                        document.querySelectorAll('[data-penbend-impact]'),
-                    ).flatMap((el) => {
-                        const { width, height } = el.getBoundingClientRect()
-                        if (!width || !height || getComputedStyle(el).visibility !== 'visible') return []
-                        if (
-                            el.checkVisibility &&
-                            !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-                        )
-                            return []
-                        return [true]
-                    }).length
                     report({
-                        impact,
-                        fonts: fonts(),
+                        compared: true,
                         ...componentSize(),
                         height: document.documentElement.scrollHeight,
                         overflow: document.documentElement.scrollWidth > innerWidth,
@@ -1039,7 +1115,6 @@ window.startCanvas = function startCanvas(createRenderer) {
                 } else
                     report({
                         sites: measuredSites(refs),
-                        fonts: fonts(),
                         scope: scope?.token,
                         definition: opened && measuredSites(localRefs),
                         opened: opened && boxOf(opened),
@@ -1147,6 +1222,11 @@ window.startCanvas = function startCanvas(createRenderer) {
             ready = false
             pageEdits = e.data.nested ?? {}
             measureOnly = e.data.measureOnly
+            if (failures.size) {
+                failures.clear()
+                cause = undefined
+                report({ failures: [] })
+            }
             renderer.update(e.data)
         })
         for (const face of document.fonts) projectFaces.add(face.family.replace(/^['"]|['"]$/g, ''))

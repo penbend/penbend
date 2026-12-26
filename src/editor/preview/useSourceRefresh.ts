@@ -96,7 +96,7 @@ export function useSourceRefresh(layers: () => Layer[], toast: (message: string)
         }
 
         try {
-            const next = await renderVite(base.source, base.isPage);
+            const next = await renderVite(base.source);
 
             if (! current(base)) {
                 return;

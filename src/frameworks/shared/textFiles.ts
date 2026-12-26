@@ -1,15 +1,14 @@
-import { glob } from 'node:fs/promises';
 import { extname, join, relative } from 'node:path';
 
 import { parse, parseExpression } from '@babel/parser';
 
+import { projectFiles } from './files.ts';
 import { type Project } from './project.ts';
+import { languageFolders } from './projectPaths.ts';
 import { holdsText } from './scan.ts';
 import { readBindings, type SourceFile, type TextFiles } from './textPlaces.ts';
 
 import type { ExportDefaultDeclaration } from '@babel/types';
-
-const languageFolders = 'locale,locales,lang,langs,language,languages,i18n,messages,translations';
 
 function parseFile(file: string, code: string): SourceFile['body'] {
     if (extname(file) === '.json') {
@@ -58,17 +57,14 @@ export function textFiles(
     }
 
     async function findLanguages(): Promise<SourceFile[]> {
-        const pattern = `**/{${languageFolders}}/**/*.{ts,js,json}`;
-        const paths: string[] = [];
+        const paths = (await projectFiles(root)).filter((path) => {
+            const folders = path.split('/').slice(0, -1);
 
-        for await (const path of glob(pattern, {
-            cwd: root,
-            exclude: (path) => ! holdsText(join(path, 'x.ts')),
-        })) {
-            paths.push(path);
-        }
-
-        const files = await Promise.all(paths.sort().map((path) => read(join(root, path))));
+            return (
+                /\.(ts|js|json)$/.test(path) && folders.some((name) => languageFolders.has(name))
+            );
+        });
+        const files = await Promise.all(paths.map((path) => read(join(root, path))));
 
         return files.filter((file) => file !== undefined);
     }

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, FilePlus2, X } from '@lucide/vue';
 import { computed, ref, shallowRef, watch } from 'vue';
-import { useI18n } from 'vue-i18n';
 
-import { unusedNames } from '../../core/creationDrafts';
+import { unusedName } from '../../core/creationDrafts';
 import { copy } from '../../core/model';
 import { errorMessage } from '../../core/utilities';
 import { DialogSurface, SelectControl, ToolButton } from '../controls';
@@ -18,7 +17,6 @@ import { useReviewFrames } from './useReviewFrames';
 
 import type { Creation } from '../../core/creation';
 
-const { t } = useI18n();
 const props = defineProps<CreationContext>();
 const emit = defineEmits<{
     close: [];
@@ -68,54 +66,19 @@ const busy = ref(false);
 const failure = ref('');
 const draft = useCreationForm(props, failure);
 const { design, restored, reset, storageKey, reactProject, paths, problem } = draft;
-const { draftProblem } = draft.target;
 const reviewed = shallowRef<Creation>();
 const versions = useCreationVersions(draft.baseKey + '.options', reviewed, failure);
 const { options, selectedOption, option, currentName, forget } = versions;
-const confirming = ref(false);
-const sourceView = ref(false);
 const comparing = shallowRef<{ plan: Plan; name: string; design: Creation }>();
-const savedPage = ref(false);
-const showCreationActions = computed(() => ! pending && ! savedPage.value && ! comparing.value);
-const confirmingInsertion = computed(() => confirming.value && !! reviewed.value?.insert);
-const comparison = computed(() => {
-    const preview = file.value?.preview;
-
-    if (! preview) {
-        return;
-    }
-
-    if (savedPage.value && preview.isPage && plan.value?.baseline) {
-        return [
-            { label: t('savedPage'), doc: plan.value.baseline },
-            {
-                label: t('withName', {
-                    name: reviewed.value?.component?.split('/').at(-1)?.slice(0, -4),
-                }),
-                doc: preview.document,
-            },
-        ];
-    }
-
-    const other = comparing.value?.plan.files.find(
-        (file) => file.preview.isPage === preview.isPage,
-    );
-
-    if (comparing.value && other) {
-        return [
-            { label: currentName.value, doc: preview.document },
-            { label: comparing.value.name, doc: other.preview.document },
-        ];
-    }
-
-    return undefined;
-});
-
-function compareSavedPage(): void {
-    confirming.value = false;
-    resetFrames();
-    savedPage.value = true;
-}
+const showCreationActions = computed(() => ! pending && ! comparing.value);
+const comparison = computed(() =>
+    plan.value && comparing.value
+        ? [
+              { label: currentName.value, doc: plan.value.preview.document },
+              { label: comparing.value.name, doc: comparing.value.plan.preview.document },
+          ]
+        : undefined,
+);
 
 function load(creation: Creation): void {
     draft.load(creation);
@@ -127,18 +90,12 @@ async function compare(): Promise<void> {
         return;
     }
 
-    confirming.value = false;
     busy.value = true;
     failure.value = '';
 
     try {
         const { name, design: creation } = option.value;
-        const design = unusedNames(creation, paths);
-
-        if (design.insert && draftProblem(design.insert.path)) {
-            throw new Error(draftProblem(design.insert.path));
-        }
-
+        const design = unusedName(creation, paths);
         const plan = await planCreation(project, design);
         resetFrames();
         comparing.value = { plan, name, design };
@@ -174,17 +131,14 @@ function useAlternative(): void {
 }
 
 const plan = shallowRef<Plan>();
-const active = ref(0);
 const width = ref(768);
-const file = computed(() => plan.value?.files[active.value]);
-const count = computed(() => plan.value?.files.length ?? 0);
 const {
     allReady,
     waiting,
     failed,
     report,
     reset: resetFrames,
-} = useReviewFrames(() => plan.value?.files.map((created) => created.path));
+} = useReviewFrames(() => plan.value && [plan.value.path]);
 
 function close(): void {
     if (! busy.value) {
@@ -192,16 +146,7 @@ function close(): void {
     }
 }
 
-watch([active, width, plan], () => {
-    confirming.value = false;
-    sourceView.value = false;
-});
-watch([active, plan], () => {
-    savedPage.value = false;
-});
-watch(width, () => {
-    resetFrames();
-});
+watch(width, resetFrames);
 
 async function review(): Promise<void> {
     if (problem.value || busy.value) {
@@ -216,7 +161,6 @@ async function review(): Promise<void> {
         const result = await planCreation(project, spec);
         selectedOption.value = '';
         reviewed.value = spec;
-        active.value = result.files.length - 1;
         resetFrames();
         plan.value = result;
     } catch (error) {
@@ -227,7 +171,6 @@ async function review(): Promise<void> {
 }
 
 function showSource(): void {
-    savedPage.value = false;
     comparing.value = undefined;
     failure.value = '';
 }
@@ -249,24 +192,6 @@ async function create(): Promise<void> {
 
     if (busy.value || ! plan.value?.writable || ! reviewed.value || ! allReady.value) {
         return;
-    }
-
-    if (reviewed.value.insert) {
-        const reason = draftProblem(reviewed.value.insert.path);
-
-        if (reason) {
-            failure.value = reason;
-
-            return;
-        }
-
-        if (! confirming.value) {
-            confirming.value = true;
-
-            return;
-        }
-
-        confirming.value = false;
     }
 
     busy.value = true;
@@ -304,10 +229,8 @@ async function create(): Promise<void> {
           pending
             ? 'Interrupted creation'
             : plan
-              ? reviewed?.insert
-                ? 'Review insertion'
-                : 'Review new files'
-              : reactProject ? 'New React files' : 'New Vue files'
+              ? 'Review new component'
+              : reactProject ? 'New React component' : 'New Vue component'
         }}
       </h2>
       <span class="muted">{{ project.name }}</span><ToolButton
@@ -401,58 +324,33 @@ async function create(): Promise<void> {
       <NewFilesForm
         :draft="draft"
         :busy="busy"
-        :project-name="project.name"
       />
     </div>
-    <template v-if="!pending && plan && file">
+    <template v-if="!pending && plan">
       <NewFilesToolbar
-        v-model:active="active"
         :versions="versions"
         :plan="plan"
         :busy="busy"
         :comparison="!!comparison"
-        :all-ready="allReady"
         @compare="compare"
-        @compare-saved-page="compareSavedPage"
         @show-source="showSource"
       />
       <NewFilesPreview
         v-model:width="width"
-        v-model:source-view="sourceView"
-        :active="active"
-        :files="plan.files"
+        :plan="plan"
         :comparison="comparison"
         @ready="report"
       />
-      <p
-        v-if="savedPage"
-        class="note muted"
-      >
-        {{ $t('bothPreviewsUseTheStylesAndDefaultProps') }}
-      </p>
-      <p
-        v-if="! (savedPage) && (comparing)"
-        class="note muted"
-      >
-        {{ $t('bothVersionsUseTheCurrentProjectChooseA') }}
-      </p>
-      <p
-        v-if="! (savedPage) && ! (comparing) && (reviewed?.insert && plan.writable)"
-        class="note muted"
-      >
-        {{ $t('create') }} {{ reviewed.component?.split('/').at(-1) }} {{ $t('andUpdate') }} {{ reviewed.insert.path }}{{ $t('thePreviewUsesSavedStylesAndDefaultProps') }}
-      </p>
-      <p
-        v-if="! (savedPage) && ! (comparing) && ! (reviewed?.insert && plan.writable) && (plan.writable)"
-        class="note muted"
-      >
-        {{ $t('createAdds') }} {{ count === 1 ? 'this file' : 'both files' }} {{ $t('to') }} {{ project.name }} {{ $t('andPlaces') }} {{ count === 1 ? 'it' : 'them' }} {{ $t('onTheCanvasAFileBasedRouterMay') }}
-      </p>
-      <p
-        v-if="! (savedPage) && ! (comparing) && ! (reviewed?.insert && plan.writable) && ! (plan.writable)"
-        class="note muted"
-      >
-        {{ $t('readOnlyProjectYouCanDownloadEachProposed') }}
+      <p class="note muted">
+        <template v-if="comparing">
+          {{ $t('bothVersionsUseTheCurrentProjectChooseA') }}
+        </template>
+        <template v-if="!comparing && plan.writable">
+          {{ $t('createAdds') }} {{ $t('to') }} {{ project.name }} {{ $t('andPlaces') }}
+        </template>
+        <template v-if="!comparing && !plan.writable">
+          {{ $t('readOnlyProjectYouCanDownloadEachProposed') }}
+        </template>
       </p>
       <div
         v-if="!comparison && plan.images.length"
@@ -494,18 +392,7 @@ async function create(): Promise<void> {
         {{ busy ? 'Checking…' : 'Finish creation' }}
       </ToolButton>
     </footer>
-    <footer v-if="!pending && savedPage">
-      <ToolButton @click="back">
-        <ArrowLeft />{{ $t('editDetails') }}
-      </ToolButton>
-      <ToolButton
-        variant="primary"
-        @click="showSource"
-      >
-        {{ $t('reviewChanges') }}<ArrowRight />
-      </ToolButton>
-    </footer>
-    <footer v-if="!pending && !savedPage && comparing">
+    <footer v-if="!pending && comparing">
       <ToolButton @click="showSource">
         {{ $t('keep') }} {{ currentName }}
       </ToolButton>
@@ -516,20 +403,7 @@ async function create(): Promise<void> {
         {{ $t('review') }} {{ comparing.name }}
       </ToolButton>
     </footer>
-    <footer v-if="showCreationActions && confirmingInsertion">
-      <ToolButton @click="confirming = false">
-        {{ $t('cancel') }}
-      </ToolButton>
-      <span class="muted">{{ $t('updateTheExistingPageOnDiskAndClear') }}</span>
-      <ToolButton
-        variant="primary"
-        :disabled="busy || !allReady"
-        @click="create"
-      >
-        {{ $t('confirmInsertion') }}
-      </ToolButton>
-    </footer>
-    <footer v-if="showCreationActions && !confirmingInsertion">
+    <footer v-if="showCreationActions">
       <ToolButton
         :disabled="busy"
         @click="plan ? back() : close()"
@@ -566,12 +440,7 @@ async function create(): Promise<void> {
         :disabled="busy || !allReady"
         @click="create"
       >
-        <template v-if="reviewed?.insert">
-          {{ $t('createAndInsert') }}
-        </template>
-        <template v-if="!reviewed?.insert">
-          {{ $t('create') }} {{ count }} {{ count === 1 ? 'file' : 'files' }}
-        </template>
+        {{ $t('createComponent') }}
       </ToolButton>
     </footer>
   </DialogSurface>

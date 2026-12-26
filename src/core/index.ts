@@ -10,3 +10,4 @@ export {
     readCanvas,
     readIndex,
 } from './canvasFiles.ts';
+export { validImage } from './images.ts';

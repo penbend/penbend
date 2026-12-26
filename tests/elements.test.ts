@@ -178,7 +178,7 @@ test('reviewing a component style changes only the chosen property, preserving o
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
     const path = 'src/components/SessionCard.vue';
-    const pagePath = 'src/pages/Board.vue';
+    const pagePath = 'src/components/Board.vue';
     const pageText = await readFile(join(root, pagePath), 'utf8');
     const file = join(root, path);
     await writeFile(

@@ -35,11 +35,20 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
         }
         return fields
     }
-    window.startCanvas(({ canvasRef, fail, committed, projected, projectedLayers }) => {
+    window.startCanvas(({ canvasRef, fail, failPart, committed, forget, projected, projectedLayers }) => {
         const style = document.createElement('style')
         style.textContent = css
         document.head.append(style)
-        const component = load()
+        // A changed component takes the place of the one in this bundle, for the whole application.
+        const parts = window.$canvasParts ?? {}
+        for (const [name, create] of window.$canvasPatches ?? []) {
+            const { component: old, scope } = parts[name]
+            const modules = scope()
+            const next = create((source, key) => (source === 'vue' && key !== '*' ? Vue[key] : modules[source][key]))
+            for (const key of Object.keys(old)) if (!(key in next)) delete old[key]
+            Object.assign(old, next)
+        }
+        const component = window.$canvasMain ? parts[window.$canvasMain].component : load()
         function nodeOf(vm) {
             if (vm instanceof Element) {
                 return vm
@@ -170,9 +179,9 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                 $canvasClass: (id, initial) => initial,
             }) && context
         }
-        // Find the values that the layout and the page around the component provide. Without
-        // the component on the page, use the values of the whole application.
-        function providedValues(root, app) {
+        // Find the values that the layout and the page around the component provide, and the props
+        // that they give it. Without the component on the page, use the values of the application.
+        function valuesAround(root, app) {
             const values = new Map()
             let place
             function add(scope) {
@@ -200,7 +209,9 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                 values.clear()
                 add(place.parent?.provides)
             }
-            return values
+            const given = { ...place?.vnode.props }
+            delete given['data-canvas-root']
+            return { provided: values, given }
         }
         // Let the start file add its plugins to the app of this preview.
         async function runApplication(app) {
@@ -233,8 +244,110 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
             // An app that broke before it mounted already has a part of its plugins.
             if (root && root !== component && !hidden) app.mount(document.createElement('div'))
             app.mount = mount
-            app.config.errorHandler = fail
-            return providedValues(hidden, app)
+            return valuesAround(hidden, app)
+        }
+        const missing = window.$canvasMissing
+        // The components that failed again, after the project's code could do without a value.
+        const failed = new Set()
+        let attempts = 0
+        let isPlanned = false
+        // The tree on the canvas. A tree that failed can be incomplete, so each start makes a new one.
+        let tree
+        let restart = () => {}
+        const own = new Set([component, ...Object.values(parts).map((part) => part.component)])
+        function emptyValue(type, name) {
+            const kinds = [type].flat()
+            if (kinds.includes(Array)) return () => []
+            if (kinds.includes(String)) return ''
+            if (kinds.includes(Number)) return 0
+            return kinds.includes(Function) ? missing.standIn(name) : () => ({})
+        }
+        // Give a component an empty value for each property that it cannot do without.
+        function complete(type, context) {
+            const { props = {} } = type
+            for (const [key, def] of Object.entries(Array.isArray(props) ? {} : props)) {
+                if (!def?.required || def.type === Boolean) continue
+                const value = emptyValue(def.type, key)
+                type.props = { ...type.props, [key]: { ...def, required: false, default: value } }
+                if (type === component) missing.names.add(key)
+            }
+            context.propsCache?.delete(type)
+        }
+        // A package does not always name its components. The component around it does.
+        function nameOf({ type, vnode }) {
+            const values = Object.entries(vnode.ctx?.setupState ?? {})
+            return type.name ?? type.__name ?? values.find(([, value]) => value === type)?.[0]
+        }
+        const showContents = (props, { slots }) => () => slots.default?.({})
+        // A component can fail without its application. Decide how it starts again.
+        function repair(app, error, instance) {
+            while (typeof instance?.type === 'function') instance = instance.parent
+            const type = instance?.type
+            const isNamed = missing.declare(error)
+            if (attempts > 40) return false
+            if (!missing.isAllowed()) {
+                missing.allow(error)
+                own.forEach((type) => complete(type, app._context))
+                return true
+            }
+            if (isNamed) return true
+            if (!type || type === component) return false
+            if (failed.has(type) || own.has(type)) {
+                // Only its contents are left. A component of the project can have a mistake.
+                if (own.has(type)) failPart(error)
+                else missing.names.add(nameOf(instance) ?? String(error?.message ?? error))
+                Object.assign(type, { setup: showContents, render: undefined })
+            } else complete(type, app._context)
+            failed.add(type)
+            return true
+        }
+        function recover(app, error, vm) {
+            // Vue does not name a function that failed, but it is still the current one.
+            const instance = vm?.$ ?? Vue.getCurrentInstance()
+            // The next start already comes, or the error is from an earlier one.
+            if (isPlanned || (tree && instance && instance.root !== tree)) return true
+            if (window.$canvasUnanswered?.(error) || !repair(app, error, instance)) return false
+            isPlanned = true
+            Vue.nextTick(() => {
+                isPlanned = false
+                attempts++
+                restart()
+                Vue.nextTick(committed)
+            })
+            return true
+        }
+        // A plugin that is not here also takes its functions for the template with it. The project's
+        // own code can do without them, but the code of a package cannot.
+        function fillGlobals(app) {
+            const isMissing = (target, key) =>
+                typeof key === 'string' &&
+                key.startsWith('$') &&
+                !key.startsWith('$canvas') &&
+                (target[key] ?? undefined) === undefined &&
+                missing.isAllowed() &&
+                !own.has(Vue.getCurrentInstance()?.type)
+            app.config.globalProperties = new Proxy(app.config.globalProperties, {
+                getOwnPropertyDescriptor: (target, key) =>
+                    Reflect.getOwnPropertyDescriptor(target, key) ??
+                    (isMissing(target, key)
+                        ? { value: missing.standIn(key), configurable: true, enumerable: true, writable: true }
+                        : undefined),
+                get: (target, key) => (isMissing(target, key) ? missing.standIn(key) : target[key]),
+            })
+            // A component that only the application registers becomes a plain element.
+            const plain = new Map()
+            app._context.components = new Proxy(app._context.components, {
+                get(target, key) {
+                    const isName = typeof key === 'string' && /^[A-Z]/.test(key)
+                    if (key in target || !isName || !missing.isAllowed()) return target[key]
+                    missing.names.add(key)
+                    if (!plain.has(key)) {
+                        const setup = (props, { slots }) => () => Vue.h('span', slots.default?.({}))
+                        plain.set(key, { name: 'Plain' + key, setup })
+                    }
+                    return plain.get(key)
+                },
+            })
         }
         let current
         return {
@@ -271,14 +384,30 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                 }
                 current = Vue.shallowRef(next)
                 const context = { path }
-                const render = () => Vue.h(component, { ...current.value }, renderSlots())
-                let provided = new Map()
-                const app = Vue.createApp({
+                let around = { provided: new Map(), given: {} }
+                const render = () => Vue.h(
+                        component,
+                        { ...around.given, ...current.value },
+                        renderSlots(),
+                    )
+                const content = {
                     setup() {
-                        for (const [key, value] of provided) Vue.provide(key, value)
+                        tree = Vue.getCurrentInstance()
+                        for (const [key, value] of around.provided) Vue.provide(key, value)
                         return () => (context.wrap ? context.wrap(render) : render())
                     },
-                })
+                }
+                const app = Vue.createApp(content)
+                restart = () => {
+                    tree.scope.stop()
+                    forget()
+                    const place = document.getElementById('preview')
+                    place.textContent = ''
+                    place._vnode = null
+                    const next = Vue.h(content)
+                    next.appContext = app._context
+                    guard(() => Vue.render(next, place))
+                }
                 app.config.globalProperties.$canvasProps = (id) => nested.value[id] || {}
                 app.config.globalProperties.$canvasItem = window.$canvasItem
                 app.config.globalProperties.$canvasText = (id, key, value) =>
@@ -290,14 +419,23 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                     canvasRef(id)(vm)
                 }
                 app.config.globalProperties.$canvasClass = (id, initial) => classes.value[id] ?? initial
-                app.config.errorHandler = fail
+                // An endless component can also stop Vue itself.
+                function guard(start) {
+                    try {
+                        start()
+                    } catch (error) {
+                        if (!recover(app, error)) fail(error)
+                    }
+                }
                 const mount = () => {
-                    app.mount('#preview')
+                    fillGlobals(app)
+                    app.config.errorHandler = (error, vm) => recover(app, error, vm) || failPart(error)
+                    guard(() => app.mount('#preview'))
                     Vue.nextTick(committed)
                 }
                 async function prepare() {
                     if (setup) await setup(app, context)
-                    else provided = await runApplication(app)
+                    else around = await runApplication(app)
                     mount()
                 }
                 if (setup || start) prepare().catch(fail)

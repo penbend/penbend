@@ -29,7 +29,7 @@ async function fixture(context: TestContext): Promise<Fixture> {
     await cp(resolve('examples/vue/atlas'), root, { recursive: true });
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
     const project = await viteProject(root);
-    const path = 'src/pages/Board.vue';
+    const path = 'src/components/Board.vue';
     const shared = 'src/components/SessionCard.vue';
     const page = await buildPreview(project, path);
     const card = await buildPreview(project, shared);

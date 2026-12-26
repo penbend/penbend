@@ -126,7 +126,7 @@ function start(id: string): void {
             h: 960,
             source: {
                 vite: id,
-                path: source.name + '/src/pages/Board.vue',
+                path: source.name + '/src/components/Board.vue',
                 stylesheet: source.css,
                 values: {},
             },

@@ -11,6 +11,7 @@ import {
 import { drawnComponents } from '../frameworks/shared/structure.ts';
 
 import type { ChildView } from '../core/preview.ts';
+import type { Site } from '../frameworks/shared/nested.ts';
 
 export type ComponentFocus = Box & {
     parent?: ComponentFocus;
@@ -56,6 +57,27 @@ export function editable(
     );
 }
 
+// The saved file of a component that another component uses.
+export function definition(parent: Instance, path: string, exportName?: string): Instance {
+    return {
+        vite: parent.vite,
+        stylesheet: parent.stylesheet,
+        ...(parent.app && { app: parent.app }),
+        path: parent.path.split('/')[0] + '/' + path,
+        exportName,
+        values: {},
+    };
+}
+
+export function definitionsIn(
+    parent: Instance,
+    sites: Pick<Site, 'componentPath' | 'importName'>[],
+): Instance[] {
+    return sites
+        .filter(({ componentPath }) => editable(parent, componentPath))
+        .map(({ componentPath, importName }) => definition(parent, componentPath!, importName));
+}
+
 export function definitionsFor(page: Page): { project: string; path: string; frame: Page }[] {
     const result = new Map<string, { project: string; path: string; frame: Page }>();
 
@@ -99,6 +121,22 @@ export function shownContent({
     return Object.keys(slots).length ? { values, slots } : { values };
 }
 
+const views = new WeakMap<Instance, Map<string | undefined, Instance>>();
+
+// A draft of a shared component looks like the application that it opens from. An edit that waits
+// for the server checks that this is still the same object, so keep each view.
+function inApp(source: Instance, { app, stylesheet }: Instance): Instance {
+    if (source.app === app) {
+        return source;
+    }
+
+    const known = views.get(source) ?? new Map<string | undefined, Instance>();
+    const view = known.get(app) ?? { ...source, app, stylesheet };
+    views.set(source, known.set(app, view));
+
+    return view;
+}
+
 export function focusPage(page: Page, focus: ComponentFocus): Page | undefined {
     const owner = node(page, focus.owner);
 
@@ -119,8 +157,7 @@ export function focusPage(page: Page, focus: ComponentFocus): Page | undefined {
             definitionVersion: def?.definitionVersion ?? focus.version,
             w: focus.w,
             h: focus.h,
-            // An edit that waits for the server checks that this is still the same object.
-            source: def?.source ?? focus.saved,
+            source: def ? inApp(def.source!, focus.saved) : focus.saved,
         });
         // Include edits to nested definitions when returning to their parent.
         result.definitions = page.definitions?.filter((item) => item !== def);
@@ -197,6 +234,7 @@ export function mergeFocus(page: Page, focus: ComponentFocus, working: Page): Pa
     for (const layer of frame.nodes) {
         if (layer.source) {
             delete layer.source.stylesheet;
+            delete layer.source.app;
         }
     }
 

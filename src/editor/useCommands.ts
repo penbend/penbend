@@ -12,7 +12,6 @@ import {
     CornerUpLeft,
     Diamond,
     EyeOff,
-    File,
     FolderOpen,
     Group,
     Image,
@@ -57,6 +56,7 @@ import {
     node,
     type Page,
     type Point,
+    themeKey,
 } from '../core/model';
 import {
     type Clip,
@@ -71,7 +71,15 @@ import { errorMessage } from '../core/utilities';
 import { editable } from './componentFocus';
 import { boxFor, editStyles } from './inspector/boxModel';
 import { capturePaint, pastePaint } from './inspector/styleClipboard';
-import { activate, childViews, keyFor, previewFor, previews } from './preview/session';
+import { projectSource } from './preview/apps';
+import {
+    activate,
+    builtPreview,
+    childViews,
+    keyFor,
+    previewFor,
+    previews,
+} from './preview/session';
 import { localCatalog, renderVite } from './preview/vite';
 
 import type { SelectionTarget } from '../core/layerSelection';
@@ -96,7 +104,7 @@ interface Hooks {
     tab: (tab: string, filter?: string) => void;
     vue: () => void;
     toggleTheme: () => void;
-    insert: (source: Instance, page: boolean) => void;
+    insert: (source: Instance) => void;
     images: Images;
 }
 
@@ -332,7 +340,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
         }
     }
 
-    async function insert(source: Instance, isPage: boolean): Promise<void> {
+    async function insert(source: Instance): Promise<void> {
         if (loading.value) {
             return;
         }
@@ -341,7 +349,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
         const current = currentCanvas.activeCanvas.value.id;
 
         try {
-            const result = previews.get(keyFor(source)) ?? (await renderVite(source, isPage));
+            const result = builtPreview(source) ?? (await renderVite(source));
 
             if (
                 disposed ||
@@ -353,7 +361,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
             }
 
             activate(result);
-            hooks.insert(source, isPage);
+            hooks.insert(source);
         } catch (error) {
             currentCanvas.toast(errorMessage(error).slice(0, 160));
         } finally {
@@ -728,7 +736,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
 
             const seen = new Set<string>();
 
-            function file(source: Instance, isPage: boolean): void {
+            function file(source: Instance): void {
                 if (seen.has(keyFor(source))) {
                     return;
                 }
@@ -737,9 +745,9 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                 list.push({
                     label: source.path.split('/').at(-1)!,
                     detail: source.path,
-                    icon: isPage ? File : Diamond,
-                    group: isPage ? t('commandPages') : t('components'),
-                    run: () => void insert(source, isPage),
+                    icon: Diamond,
+                    group: t('components'),
+                    run: () => void insert(source),
                 });
             }
 
@@ -747,23 +755,14 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
 
             if (catalog) {
                 for (const entry of catalog.entries) {
-                    if (entry.type === 'page' || entry.type === 'component') {
-                        file(
-                            {
-                                vite: catalog.id,
-                                path: entry.path,
-                                exportName: entry.exportName,
-                                stylesheet: catalog.css,
-                                values: {},
-                            },
-                            entry.type === 'page',
-                        );
+                    if (entry.type === 'component') {
+                        file(projectSource(catalog, entry.path, entry.exportName));
                     }
                 }
             }
 
             for (const preview of previews.values()) {
-                file(preview.source, preview.isPage);
+                file(preview.source);
             }
 
             function token(label: string, color: string, project = false): number {
@@ -788,7 +787,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
                     continue;
                 }
 
-                const project = item.source.vite;
+                const project = themeKey(item.source);
 
                 for (const [k, v] of Object.entries({
                     ...previewFor(item.source)?.colors,

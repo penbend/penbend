@@ -8,17 +8,17 @@ import {
     applyPreview,
     applyTheme,
     buildPreview,
+    renderShared,
     reviewPreview,
     SourceConflict,
     viteProject,
 } from '../src/frameworks/shared/vite.ts';
 import { applyChanges } from '../src/server/changeRecovery.ts';
 import { reviewChanges } from '../src/server/changeSet.ts';
-import { buildImpact } from '../src/server/impact.ts';
 
 import type { Project } from '../src/frameworks/shared/project.ts';
 
-const page = 'src/pages/Overview.jsx';
+const page = 'src/components/Overview.jsx';
 const notice = 'src/Notice.tsx';
 const button = 'src/components/Button.tsx';
 
@@ -72,10 +72,8 @@ test('React reviews child props and CSS, applies only the reviewed version, and 
             steps: [{ kind: 'defaults' as const, id: '', changes: { enabled: false } }],
         },
     };
-    const impact = await buildImpact(project, page, shared);
-    assert.equal(impact.measurable, true);
-    assert.equal(impact.relation, 'direct');
-    assert.notEqual(impact.before?.js, impact.after?.js);
+    const together = await renderShared(project, page, undefined, [shared]);
+    assert.notEqual(together.js, preview.js);
     assert.equal(await read(notice), component.entry!.source);
     await assert.rejects(
         applyPreview(project, page, version, edits, () => false),

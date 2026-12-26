@@ -16,7 +16,7 @@ import { copyFinder, projectImages } from '../frameworks/shared/projectImages.ts
 import { type Project, SourceConflict } from '../frameworks/shared/vite.ts';
 
 // The name of a file can be wrong, so only its contents decide the type.
-function typeOf(bytes: Buffer): ImageType | undefined {
+export function typeOf(bytes: Buffer): ImageType | undefined {
     const start = bytes.toString('latin1', 0, 16);
 
     if (start.startsWith('\x89PNG\r\n\x1a\n')) {

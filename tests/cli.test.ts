@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 
 test('a start that is not possible gives one sentence and no stack trace', async (t) => {
     const home = await mkdtemp(join(tmpdir(), 'penbend-cli-'));
-    t.after(() => rm(home, { recursive: true, force: true }));
+    t.after(() => rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const plain = join(home, 'plain');
     await mkdir(plain);
     const other = createServer().listen(0, '127.0.0.1');
@@ -50,7 +50,7 @@ test('a start that is not possible gives one sentence and no stack trace', async
 
 test('a project without its packages says what to do', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'penbend-packages-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    t.after(() => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     await writeFile(
         join(root, 'vite.config.ts'),
         'import vue from \'@vitejs/plugin-vue\'; export default { plugins: [vue()] };',

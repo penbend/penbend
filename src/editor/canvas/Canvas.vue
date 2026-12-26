@@ -5,10 +5,10 @@ import { useI18n } from 'vue-i18n';
 
 import { sizeDescription } from '../../core/canvasSizing';
 import { children, node, viewports } from '../../core/model';
-import { editable, mounted } from '../componentFocus';
+import { editable, mounted, openedPath } from '../componentFocus';
 import { ToolButton } from '../controls';
 import HostSlot from '../HostSlot.vue';
-import { childViews, horizontalOverflow, layerName } from '../preview/session';
+import { childViews, horizontalOverflow, layerName, pendingViews } from '../preview/session';
 import { icons, viewportIcon } from '../toolbar/tools';
 import Controls from './_Controls.vue';
 import Guides from './_Guides.vue';
@@ -30,7 +30,7 @@ const {
     focus,
     context,
     exitFocus,
-    backFocus,
+    returnTo,
     h: history,
     transparentBackdrop,
     page,
@@ -102,14 +102,16 @@ const dropDescription = computed(() => {
     }
 
     if (target) {
-        return target.placement + ' ' + target.name;
+        const place = target.placement + ' ' + target.name;
+
+        return target.repeated ? t('inEachRow', { place }) : place;
     }
 
     if (canvasTarget.value) {
         return 'Inside ' + canvasTarget.value.name;
     }
 
-    return open ? t('onTheCanvas') : 'No drop here';
+    return open ? t('onTheCanvas') : t('noDropHere');
 });
 
 const markerOrigin = computed(() =>
@@ -206,6 +208,11 @@ const trail = computed(() =>
       <template v-if="!item.linked">
         <component :is="icons[item.kind]" />{{ item.name }}
       </template>
+      <span
+        v-if="pendingViews.has(item.id)"
+        class="building-preview"
+        role="status"
+      >{{ $t('buildingPreview') }}</span>
     </div>
     <CanvasLayer
       v-for="item in children(renderPage, null).filter((item) => !item.hidden)"
@@ -409,10 +416,20 @@ const trail = computed(() =>
     class="component-path"
     :aria-label="$t('componentPath')"
   >
-    <ToolButton @click="backFocus">
-      {{ focus.parent?.name ?? activeParent?.name }}
-    </ToolButton><span> / </span>
+    <template
+      v-for="(name, depth) in [activeParent?.name, ...openedPath(focus).slice(0, -1).map((opened) => opened.name)]"
+      :key="depth"
+    >
+      <ToolButton @click="returnTo(depth)">
+        {{ name }}
+      </ToolButton><span> / </span>
+    </template>
     <b :title="$t('sharedChangesUpdateThisComponentAcrossTheCanvas')"><Diamond />{{ focus.name }} <small>{{ $t('shared') }}</small></b>
+    <span
+      v-if="pendingViews.size"
+      class="building-preview"
+      role="status"
+    >{{ $t('buildingPreview') }}</span>
     <ToolButton
       :tooltip="focus.parent ? $t('done') : $t('returnToPageEscape')"
       @click="exitFocus"

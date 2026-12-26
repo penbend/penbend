@@ -1,5 +1,7 @@
 import { sandboxBoot } from '../../frameworks/adapter';
 import shared from '../../frameworks/shared/boot.js?raw';
+import frameImages from '../../frameworks/shared/frameImages.js?raw';
+import missing from '../../frameworks/shared/missing.js?raw';
 import { type Bundle, previewDocument } from './compile';
 
 export async function browserDocument(bundle: Bundle): Promise<string> {
@@ -13,7 +15,7 @@ export async function browserDocument(bundle: Bundle): Promise<string> {
               import('../../frameworks/vue/boot.js?raw'),
           ]));
 
-    return previewDocument(bundle, runtime, sandboxBoot(shared, boot));
+    return previewDocument(bundle, frameImages + missing + runtime, sandboxBoot(shared, boot));
 }
 
 export { bundlePreview } from './compile';

@@ -52,15 +52,12 @@ test('comparison separates loaded source, live edits, stale edits, and disconnec
     const source = phone.source!;
     const entry = instrumentEntry('<template><main>Original</main></template>').entry;
     assert.throws(() => resolveDraft(source), /Reconnect/);
-    activate({ source, entry, document: 'BASE', isPage: true });
+    activate({ source, entry, document: 'BASE' });
     source.nested = { [entry.elements[0].id]: { $text: 'Edited' } };
     assert.deepEqual(resolveDraft(source).overrides?.texts[entry.elements[0].id], {
         $text: { Original: 'Edited' },
     });
     assert.deepEqual(resolveDraft(source, true).values, {});
-    source.address = '/users/7';
-    assert.equal(resolveDraft(source).address, '/users/7');
-    assert.equal(resolveDraft(source, true).address, '/users/7');
     assert.equal(resolveDraft(source, true).overrides, undefined);
     source.nested = { old: { $text: 'Stale' } };
     assert.throws(() => resolveDraft(source), /changed/);

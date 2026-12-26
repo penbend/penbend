@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Diamond, Download, File } from '@lucide/vue';
+import { Diamond, Download } from '@lucide/vue';
 
 import { InputControl, SelectControl, ToolButton } from '../controls';
 
@@ -11,54 +11,33 @@ const props = defineProps<{
     plan: CreationPlan;
     busy: boolean;
     comparison: boolean;
-    allReady: boolean;
 }>();
-const active = defineModel<number>('active', { required: true });
-const emit = defineEmits<{ compare: []; compareSavedPage: []; showSource: [] }>();
-const { label, selectedOption, currentName, option, sameKind, save } = props.versions;
+const emit = defineEmits<{ compare: []; showSource: [] }>();
+const { label, selectedOption, currentName, option, options, save } = props.versions;
 
-function download(patch = false): void {
-    const file = props.plan.files[active.value];
-
-    if (! file) {
-        return;
-    }
-
+function download(): void {
+    const { path, code } = props.plan;
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(
-        new Blob([patch ? props.plan.patch : file.code], {
-            type: 'text/plain;charset=utf-8',
-        }),
-    );
-    link.download = patch ? 'penbend.patch' : file.path.split('/').at(-1)!;
+    link.href = URL.createObjectURL(new Blob([code], { type: 'text/plain;charset=utf-8' }));
+    link.download = path.split('/').at(-1)!;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
 </script>
 <template>
   <nav>
-    <ToolButton
-      v-for="(f, i) in plan.files"
-      :key="f.path"
-      :aria-pressed="active === i"
-      :tooltip="f.path"
-      @click="active = i"
+    <span
+      class="name"
+      :data-tooltip="plan.path"
     >
-      <component :is="f.preview.isPage ? File : Diamond" />{{ f.path.split('/').at(-1) }}
-    </ToolButton>
+      <Diamond />{{ plan.path.split('/').at(-1) }}
+    </span>
     <ToolButton
       v-if="!comparison"
       class="download"
-      @click="download(false)"
+      @click="download"
     >
       <Download />{{ $t('downloadFile') }}
-    </ToolButton>
-    <ToolButton
-      v-if="!comparison && plan.files.length > 1"
-      :disabled="!allReady"
-      @click="download(true)"
-    >
-      <Download />{{ $t('downloadPatch') }}
     </ToolButton>
   </nav>
   <div class="versions bar">
@@ -84,16 +63,8 @@ function download(patch = false): void {
       v-if="currentName !== 'Current draft'"
       class="badge"
     >{{ currentName }} {{ $t('saved') }}</span>
-    <ToolButton
-      v-if="plan.files[active].patch && plan.baseline && !comparison"
-      class="choose"
-      :disabled="busy"
-      @click="emit('compareSavedPage')"
-    >
-      {{ $t('compareSavedPage') }}
-    </ToolButton>
     <div
-      v-if="sameKind.length && !comparison"
+      v-if="options.length && !comparison"
       class="versions choose"
     >
       <SelectControl
@@ -106,7 +77,7 @@ function download(patch = false): void {
           {{ $t('compareWith2') }}
         </option>
         <option
-          v-for="o in sameKind"
+          v-for="o in options"
           :key="o.name"
           :value="o.name"
         >
@@ -156,8 +127,10 @@ select {
 nav {
     padding: 12px 18px;
 }
-nav button[aria-pressed='true'] {
-    background: var(--surface);
+.name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-weight: 500;
 }
 

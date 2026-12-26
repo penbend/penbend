@@ -51,7 +51,7 @@ export function measureComponent(
 
             if (Array.isArray(event.data.pages)) {
                 openPages(preview, event.data.pages).then(
-                    ({ document }) => showDocument(frame, { html: document }),
+                    ({ document }) => showDocument(frame, document),
                     (error) => finish(undefined, undefined, errorMessage(error)),
                 );
             } else if (typeof event.data.error === 'string') {
@@ -68,6 +68,6 @@ export function measureComponent(
 
         window.addEventListener('message', receive);
         document.body.append(frame);
-        showDocument(frame, { html: preview.document });
+        showDocument(frame, preview.document);
     });
 }

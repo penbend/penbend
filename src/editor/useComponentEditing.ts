@@ -1,23 +1,34 @@
 import { computed, type ComputedRef, type Ref, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { creationName, projectFolders } from '../core/creation';
-import { copy, type Instance, node, type Variant } from '../core/model';
+import { componentFolders, creationName } from '../core/creation';
+import { copy, node, type Variant } from '../core/model';
 import { errorMessage } from '../core/utilities';
 import { type NestedValues, type Site, targets } from '../frameworks/shared/nested';
 import { createdComponents, drawnComponents, type Step } from '../frameworks/shared/structure';
 import { markupText } from '../frameworks/shared/texts';
-import { editable, shownContent } from './componentFocus';
+import { definition, definitionsIn, editable, shownContent } from './componentFocus';
 import {
     activate,
+    builtPreview,
     type ChildView,
+    childViews,
     type Field,
     fields,
     keyFor,
+    needsStyles,
+    pendingViews,
     previewFor,
     previews,
 } from './preview/session';
-import { buildVariant, localCatalog, renderVite } from './preview/vite';
+import {
+    buildVariant,
+    localCatalog,
+    openOutline,
+    prepareOutlines,
+    renderVite,
+    styleOutline,
+} from './preview/vite';
 
 import type { Canvas } from './canvas/useCanvas';
 import type { useProjectFiles } from './sidebar/useProjectFiles';
@@ -104,6 +115,7 @@ export function useComponentEditing(
         change,
         modal,
         page,
+        context,
         multiple,
     } = canvas;
     const { busy, site, options: destinations, failure, run } = editing;
@@ -124,13 +136,69 @@ export function useComponentEditing(
                 const base = previews.get(keyFor(source));
 
                 if (base) {
-                    void buildVariant(base, source.structure).catch(() =>
+                    void buildVariant(base, source.structure, base.outline).catch(() =>
                         toast(t('reconnectFailed', { name: layer.name })),
                     );
                 }
             }
         },
         { immediate: true },
+    );
+
+    // The tools for classes need to know what each class does. Read that after the component opens.
+    const outlined = computed(() => {
+        if (pendingViews.size || opening.value || busy.value) {
+            return;
+        }
+
+        const drafts = (history.value.current.definitions ?? []).flatMap(({ source }) =>
+            source?.structure ? [source] : [],
+        );
+
+        return (
+            Array.from(previews.values()).find(needsStyles) ??
+            drafts.map(previewFor).find((preview) => preview && needsStyles(preview))
+        );
+    });
+    watch(
+        outlined,
+        async (outline) => {
+            if (! outline) {
+                return;
+            }
+
+            try {
+                await styleOutline(outline, history.value.current.definitions ?? []);
+            } catch {
+                // The component stays open, without the tools for its classes.
+            }
+        },
+        { immediate: true },
+    );
+
+    // Read the components on the canvas before a person opens one of them.
+    watch(
+        () => {
+            if (pendingViews.size || opening.value || busy.value) {
+                return;
+            }
+
+            const nodes = [...page.value.nodes, ...(focus.value ? context.value!.nodes : [])];
+
+            return nodes.flatMap(({ id, source }) =>
+                source?.vite && childViews.get(id)?.length ? [[id, source] as const] : [],
+            );
+        },
+        (layers) => {
+            for (const [id, source] of layers ?? []) {
+                const preview = previewFor(source);
+
+                if (preview) {
+                    prepareOutlines(preview, definitionsIn(source, childViews.get(id)!));
+                }
+            }
+        },
+        { flush: 'post' },
     );
 
     const draftComponent = computed(() =>
@@ -144,16 +212,6 @@ export function useComponentEditing(
             (step) => step.kind === 'extract' && step.path === child.value?.componentPath,
         ),
     );
-
-    function definition(parent: Instance, path: string, exportName?: string): Instance {
-        return {
-            vite: parent.vite,
-            stylesheet: parent.stylesheet,
-            path: parent.path.split('/')[0] + '/' + path,
-            exportName,
-            values: {},
-        };
-    }
 
     async function edit(): Promise<void> {
         const parent = layer.value;
@@ -199,7 +257,7 @@ export function useComponentEditing(
             const base =
                 cached && (! revision || cached.version === revision)
                     ? cached
-                    : await renderVite(saved, false);
+                    : await openOutline(saved, previewFor(source), revision);
 
             if (revision && base.version !== revision) {
                 throw new Error(
@@ -207,7 +265,10 @@ export function useComponentEditing(
                 );
             }
 
-            if (layer.value !== parent || child.value?.id !== site.id) {
+            // The layer is a new object after each measurement of its height.
+            const now = layer.value;
+
+            if (now?.id !== parent.id || now.source !== source || child.value?.id !== site.id) {
                 return;
             }
 
@@ -248,10 +309,8 @@ export function useComponentEditing(
         opening.value = true;
 
         try {
-            const key = keyFor(source);
-
-            if (! previews.has(key)) {
-                const result = await renderVite(source, false);
+            if (! builtPreview(source)) {
+                const result = await renderVite(source);
 
                 if (childId.value !== site.id || layer.value?.source !== parent) {
                     return;
@@ -265,7 +324,7 @@ export function useComponentEditing(
                 openTab('Design');
                 fit();
             } else {
-                insertVue(source, false);
+                insertVue(source);
             }
         } catch (error) {
             toast(errorMessage(error));
@@ -292,7 +351,7 @@ export function useComponentEditing(
             return;
         }
 
-        const folder = projectFolders(catalog.folders, 'component')[0];
+        const folder = componentFolders(catalog.folders)[0];
         const entry = previewFor(source)?.entry;
 
         if (! entry || ! folder) {
@@ -370,9 +429,7 @@ export function useComponentEditing(
             return child.value.componentPath ? child.value.fields : [];
         }
 
-        return previewFor(candidate.source)?.isPage
-            ? []
-            : (fields.get(keyFor(candidate.source)) ?? []);
+        return fields.get(keyFor(candidate.source)) ?? [];
     });
 
     const variantKey = computed(

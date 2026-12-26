@@ -64,7 +64,7 @@ In Vue, an error in one component leaves the rest of the preview. The frame then
 
 The catalog gives each file a kind. A page is a component with the kind `page`, so it opens, changes and goes to a review in the same way, and only the component list leaves it out. `isPage` in `src/frameworks/shared/scan.ts` finds the pages by their place, and `pagesOf` in `pages.ts` takes out the files that another page imports, because these are parts of that page. `ImportPages.vue` shows the pages with a live picture and gives each chosen one a canvas. It builds only the pictures on the screen, a few at a time, and keeps the last ones that left it. There is no list of routes and no address of a page.
 
-An application without its server stops at its start. `rememberStop` in `src/editor/preview/apps.ts` keeps such a start file out of the next builds, until the project loads again or gets sample data. `findComponents` in `src/core/componentList.ts` searches the list and names two components that have the same file name.
+An application without its server stops at its start. `rememberStop` in `src/editor/preview/apps.ts` keeps such a start file out of the next builds, until the project loads again or gets sample data. `findComponents` in `src/core/componentList.ts` searches the list and names two components that have the same file name. `groupComponents` puts the files beside `Card/Card.vue` below `Card`.
 
 ## Fast previews
 

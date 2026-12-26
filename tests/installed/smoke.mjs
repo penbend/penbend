@@ -47,8 +47,13 @@ test('the embedded editor renders packaged examples without a project server', a
         await page.getByText('Project library', { exact: true }).first().click();
         const project = resolve('node_modules/penbend/examples', folder);
         await page.locator('input[webkitdirectory]').setInputFiles(project);
-        await page.getByText(source, { exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Run & insert' }).first().click();
+        const run = page.getByRole('button', { name: 'Run & insert' });
+        await page
+            .locator('.row')
+            .filter({ has: page.getByText(source, { exact: true }) })
+            .filter({ has: run })
+            .locator(run)
+            .click();
 
         return page.frameLocator('iframe').first();
     }

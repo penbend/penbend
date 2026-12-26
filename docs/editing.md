@@ -249,7 +249,11 @@ Recovery covers a stopped program. It does not guarantee a result after a power 
 
 Open **Project library** in the logo menu to see the components and tokens of a project. **Run & insert** adds a separate preview. **Refresh previews** builds the open previews again and keeps your changes. When a design opens, its previews build again from the connected project. After a failed start, fix the project and choose **Retry previews** in the logo menu.
 
-The list has no pages: files in `pages/` and `views/`, files with the name `Page` and `src/App`. Find these in **Import pages**, beside **Canvases**. A file that another page imports is a part of that page, so it is in the list, like the components in a `components`, `partials` or `layouts` folder. To leave out other files and folders, name them in the `package.json` of your project:
+The list has no pages: files in `pages/` and `views/`, files with the name `Page` and `src/App`. Find these in **Import pages**, beside **Canvases**. A file that another page imports is a part of that page. Choose **Parts of pages** above the list to see these files, and the components in a folder inside the pages.
+
+**Components** shows a component once. When its folder has the same name, such as `Card/Card.vue`, the other files in that folder are its parts. Click the number behind the name to see them. A search finds each file.
+
+To leave out other files and folders, name them in the `package.json` of your project:
 
 ```json
 {

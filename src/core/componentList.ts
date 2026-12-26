@@ -86,3 +86,37 @@ export function findComponents<File extends ComponentFile>(
                 : 0,
         );
 }
+
+export interface ComponentGroup<
+    File extends ComponentFile = ComponentFile,
+> extends ListedComponent<File> {
+    parts: ListedComponent<File>[];
+}
+
+function plain(name: string): string {
+    return name.replace(/\.\w+$|[-_]/g, '').toLowerCase();
+}
+
+// A folder with the name of a component, such as Card/Card.vue, holds the parts of that component.
+// Only the files beside it are its parts. A folder below it can have components of its own.
+export function groupComponents<File extends ComponentFile>(
+    items: ListedComponent<File>[],
+): ComponentGroup<File>[] {
+    const folders = new Map<string, ListedComponent<File>[]>();
+
+    for (const item of items) {
+        const folder = item.file.path.split('/').slice(0, -1).join('/');
+        folders.set(folder, [...(folders.get(folder) ?? []), item]);
+    }
+
+    return Array.from(folders).flatMap(([folder, files]) => {
+        const name = folder.split('/').findLast((part) => ! /^components$/i.test(part)) ?? '';
+        const main = [name, 'index'].flatMap((wanted) =>
+            files.filter(({ file }) => plain(file.name) === plain(wanted)),
+        )[0];
+
+        return main
+            ? [{ ...main, parts: files.filter((item) => item !== main) }]
+            : files.map((item) => ({ ...item, parts: [] }));
+    });
+}

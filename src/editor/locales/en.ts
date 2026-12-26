@@ -610,6 +610,8 @@ export default {
     apply: 'Apply',
     readOnly: 'Read only',
     librarySection: 'Library section',
+    pageParts: 'Parts of pages',
+    partsOf: 'Parts of {name}',
     allFolders: 'All folders',
     noMatchingFiles: 'No matching files',
     previous: 'Previous',

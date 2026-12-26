@@ -403,6 +403,7 @@ for (const framework of ['vue', 'react'] as const) {
         // The part of a page is a component, and the page is not in that list.
         await sidebar.getByRole('button', { name: 'Components', exact: true }).click();
         assert.equal(await page.getByRole('button', { name: /^Add (Team|Welcome) / }).count(), 0);
+        await sidebar.getByLabel('Library section').selectOption('pageParts');
         await add('Row');
 
         // Later, the same choice is beside the list of canvases.
@@ -414,6 +415,43 @@ for (const framework of ['vue', 'react'] as const) {
         assert.deepEqual(await canvases.allInnerTexts(), ['Team', 'Welcome', 'Welcome 2']);
     });
 }
+
+test('the list shows a component once, and its parts after a click', async (t) => {
+    function part(text: string): string {
+        return `<template><p>${text}</p></template>`;
+    }
+
+    const { page, frame, sidebar, add } = await studio(t, 'vue', {
+        'web/components/Card/Card.vue': part('A card'),
+        'web/components/Card/CardFooter.vue': part('A footer'),
+        'web/components/Card/CardTitle.vue': part('A title'),
+        'web/pages/team/Page.vue':
+            '<script setup>import Row from \'./Row.vue\'</script><template><Row /></template>',
+        'web/pages/team/Row.vue': part('A row'),
+    });
+    await sidebar.getByRole('button', { name: 'Components', exact: true }).click();
+    const names = sidebar.locator('.component-grip');
+    const card = names.filter({ hasText: /^Card$/ });
+    const title = names.filter({ hasText: /^CardTitle$/ });
+    await card.waitFor();
+    assert.equal(await names.filter({ hasText: /Card(Title|Footer)|Row/ }).count(), 0);
+    const toggle = sidebar.getByRole('button', { name: 'Parts of Card', exact: true });
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    await toggle.click();
+    await title.waitFor();
+    await shot(page, 'component-parts');
+    await add('CardTitle');
+    await frame.locator('#preview').getByText('A title').waitFor();
+    await sidebar.getByRole('button', { name: 'Components', exact: true }).click();
+
+    // A search finds each file, also a part that is not in the list.
+    await sidebar.getByRole('searchbox').fill('row');
+    await names.filter({ hasText: /^Row$/ }).waitFor();
+    await sidebar.getByRole('searchbox').fill('');
+    await sidebar.getByLabel('Library section').selectOption('pageParts');
+    await names.filter({ hasText: /^Row$/ }).waitFor();
+    assert.equal(await names.count(), 1);
+});
 
 test('all pages become canvases at once, also the ones that nobody saw yet', async (t) => {
     const names = Array.from({ length: 24 }, (_, index) => 'Page' + (index + 10));

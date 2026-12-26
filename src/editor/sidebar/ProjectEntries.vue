@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { Diamond, Plus } from '@lucide/vue';
-import { computed, onUnmounted, ref, watch } from 'vue';
-import { useI18n } from 'vue-i18n';
+import { ChevronDown, ChevronRight, Diamond, Plus } from '@lucide/vue';
+import { computed, onUnmounted, reactive, ref, watch } from 'vue';
 
 import { appOf, appsOf } from '../../core/apps';
-import { findComponents } from '../../core/componentList';
+import { findComponents, groupComponents } from '../../core/componentList';
 import { errorMessage } from '../../core/utilities';
 import { SelectControl, ToolButton } from '../controls';
 import { chooseApp, currentApp, projectSource } from '../preview/apps';
@@ -15,7 +14,6 @@ import Pager from './Pager.vue';
 
 import type { Instance, Page } from '../../core/model';
 
-const { t } = useI18n();
 const props = defineProps<{
     catalog: Catalog;
     filter: string;
@@ -33,7 +31,7 @@ let closed = false;
 onUnmounted(() => {
     closed = true;
 });
-const section = ref<'components' | 'stories'>('components');
+const chosen = ref<Section>('components');
 const folder = ref('');
 const offset = ref(0);
 const apps = computed(() => appsOf(props.catalog));
@@ -48,14 +46,38 @@ const entries = computed(() =>
 );
 const files = computed(() => entries.value.filter((entry) => entry.type === 'component'));
 
-function story(path: string): boolean {
-    return /\/stories\/|\.stories\.vue$/i.test(path);
+type Section = 'components' | 'pageParts' | 'stories';
+
+function sectionOf(path: string): Section {
+    if (/\/stories\/|\.stories\.vue$/i.test(path)) {
+        return 'stories';
+    }
+
+    return /(^|\/)(pages|views)\//i.test(path) ? 'pageParts' : 'components';
 }
 
+const sections = computed(() => {
+    const keys = ['components', 'pageParts', 'stories'] as const;
+
+    return keys
+        .map((key) => {
+            const inSection = files.value.filter(({ path }) => sectionOf(path) === key);
+
+            return {
+                key,
+                files: inSection,
+                count: groupComponents(findComponents(inSection)).length,
+            };
+        })
+        .filter(({ count }) => count);
+});
+const section = computed(
+    () => sections.value.find(({ key }) => key === chosen.value) ?? sections.value[0],
+);
 const folders = computed(() =>
     [
         ...new Set(
-            files.value.map((entry) =>
+            (section.value?.files ?? []).map((entry) =>
                 entry.path
                     .split('/')
                     .slice(1, -1)
@@ -67,36 +89,57 @@ const folders = computed(() =>
         .filter(Boolean)
         .sort(),
 );
-const sections = computed(() => {
-    const stories = files.value.filter((entry) => story(entry.path)).length;
-
-    return [
-        { key: 'components' as const, label: t('components'), count: files.value.length - stories },
-        { key: 'stories' as const, label: t('stories'), count: stories },
-    ].filter((field) => field.count);
-});
 watch(app, () => {
     folder.value = '';
 });
-watch([section, folder, app, () => props.filter], () => {
+watch([chosen, folder, app, () => props.filter], () => {
     offset.value = 0;
 });
 const limit = 40;
 
-const components = computed(() =>
-    findComponents(
-        files.value.filter(
+const components = computed(() => {
+    // A search in the components also finds the parts of pages.
+    const searched =
+        props.filter && section.value?.key === 'components'
+            ? files.value.filter(({ path }) => sectionOf(path) !== 'stories')
+            : (section.value?.files ?? []);
+    const found = findComponents(
+        searched.filter(
             ({ path }) =>
-                (! folder.value || path.startsWith(props.catalog.name + '/' + folder.value + '/')) &&
-                story(path) === (section.value === 'stories'),
+                ! folder.value || path.startsWith(props.catalog.name + '/' + folder.value + '/'),
         ),
         props.filter,
-    ).map(({ file, label, folder: place }) => ({
-        label,
-        place,
-        source: projectSource(props.catalog, file.path, file.exportName),
-    })),
+    );
+
+    return props.filter ? found.map((item) => ({ ...item, parts: [] })) : groupComponents(found);
+});
+const opened = reactive(new Set<string>());
+// The parts of an opened component follow it. They do not count for the length of a page.
+const rows = computed(() =>
+    components.value.slice(offset.value, offset.value + limit).flatMap((item) => {
+        const isOpen = opened.has(item.file.path);
+
+        return [
+            { ...item, isPart: false, isOpen },
+            ...(isOpen ? item.parts : []).map((part) => ({
+                ...part,
+                parts: [],
+                folder: undefined,
+                isPart: true,
+                isOpen: false,
+            })),
+        ].map((row) => ({
+            ...row,
+            source: projectSource(props.catalog, row.file.path, row.file.exportName),
+        }));
+    }),
 );
+
+function toggle(path: string): void {
+    if (! opened.delete(path)) {
+        opened.add(path);
+    }
+}
 
 async function add(source: Instance): Promise<void> {
     if (pending.value || props.busy || props.focused) {
@@ -168,7 +211,7 @@ function place(source: Instance, event?: PointerEvent): void {
   >
     <SelectControl
       v-if="sections.length > 1"
-      v-model="section"
+      v-model="chosen"
       variant="bare"
       :aria-label="$t('librarySection')"
       @change="folder = ''"
@@ -178,7 +221,7 @@ function place(source: Instance, event?: PointerEvent): void {
         :key="s.key"
         :value="s.key"
       >
-        {{ s.label }} {{ $t('dot') }} {{ s.count }}
+        {{ $t(s.key) }} {{ $t('dot') }} {{ s.count }}
       </option>
     </SelectControl>
     <SelectControl
@@ -224,9 +267,10 @@ function place(source: Instance, event?: PointerEvent): void {
     </p>
     <div>
       <div
-        v-for="{ label, place: where, source } in components.slice(offset, offset + limit)"
+        v-for="{ label, folder: where, file, source, parts, isPart, isOpen } in rows"
         :key="source.path"
         class="row project-entry"
+        :class="{ 'pl-5': isPart }"
       >
         <ToolButton
           variant="item"
@@ -243,6 +287,16 @@ function place(source: Instance, event?: PointerEvent): void {
             v-if="placement"
             class="ml-auto"
           />
+        </ToolButton>
+        <ToolButton
+          v-if="parts.length"
+          :aria-expanded="isOpen"
+          :aria-label="$t('partsOf', { name: label })"
+          :tooltip="$t('partsOf', { name: label })"
+          @click="toggle(file.path)"
+        >
+          <span class="muted">{{ parts.length }}</span>
+          <component :is="isOpen ? ChevronDown : ChevronRight" />
         </ToolButton>
         <ToolButton
           v-if="!focused"

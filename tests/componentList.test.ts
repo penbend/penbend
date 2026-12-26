@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { findComponents, type ListedComponent } from '../src/core/componentList.ts';
+import {
+    findComponents,
+    groupComponents,
+    type ListedComponent,
+} from '../src/core/componentList.ts';
 
 function named(paths: string[], term = ''): ListedComponent[] {
     return findComponents(
@@ -56,4 +60,44 @@ test('components with the same name show where they are different', () => {
 
 test('an index file has the name of its folder', () => {
     assert.equal(named(['shop/panel/Dialog/Index.vue'])[0].label, 'Dialog / Index');
+});
+
+function grouped(paths: string[]): string[] {
+    return groupComponents(named(paths)).map(({ label, parts }) =>
+        [label, ...parts.map((part) => part.label)].join(' > '),
+    );
+}
+
+test('a component keeps the other files of its own folder as its parts', () => {
+    assert.deepEqual(
+        grouped([
+            'shop/system/Card/CardFooter.vue',
+            'shop/system/Card/Card.vue',
+            'shop/system/Card/CardTitle.vue',
+            'shop/panel/Select/components/Option.vue',
+            'shop/panel/Select/components/Select.vue',
+            'shop/ui/dropdown-menu/DropdownMenu.vue',
+            'shop/ui/dropdown-menu/DropdownMenuItem.vue',
+            'shop/ui/Tabs/index.vue',
+            'shop/ui/Tabs/Tab.vue',
+        ]),
+        [
+            'Card > CardFooter > CardTitle',
+            'Select > Option',
+            'DropdownMenu > DropdownMenuItem',
+            'Tabs / index > Tab',
+        ],
+    );
+});
+
+test('a folder without a component of its own name keeps each file in the list', () => {
+    assert.deepEqual(
+        grouped([
+            'shop/src/app/App.vue',
+            'shop/src/app/components/Button.vue',
+            'shop/src/app/components/Input.vue',
+            'shop/src/app/components/Input/Hint.vue',
+        ]),
+        ['App', 'Button', 'Input', 'Hint'],
+    );
 });

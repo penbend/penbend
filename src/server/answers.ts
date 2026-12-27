@@ -14,10 +14,10 @@ interface SampleAnswer {
 export async function saveAnswer(
     project: Project,
     { name, value }: SampleAnswer,
-    canWrite: () => boolean,
+    isConnected: () => boolean,
 ): Promise<{ saved: true }> {
-    if (! canWrite()) {
-        throw new SourceConflict('Connection is read-only or changed. Reconnect before writing.');
+    if (! isConnected()) {
+        throw new SourceConflict('The connection changed. Reconnect the project before you save.');
     }
 
     if (typeof name !== 'string' || name.length > 512 || ! /^[A-Z]+ \S+$/.test(name)) {

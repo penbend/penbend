@@ -34,7 +34,7 @@ async function openProject(
         dir,
         dist: 'dist',
         port: 0,
-        projects: [{ id, name, config, root, writable: true }],
+        projects: [{ id, name, config, root }],
     });
     t.after(() => server.close());
     const browser = await openBrowser(t);

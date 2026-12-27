@@ -42,7 +42,7 @@ for (const framework of ['vue', 'react']) {
             const css = join(root, 'src/style.css');
             await fs.writeFile(file, source);
             await fs.writeFile(css, sheet);
-            const folders = await connections(dir, [{ dir: root, writable: true }], dir, dir);
+            const folders = await connections(dir, [{ dir: root }], dir, dir);
             const server = await launch({
                 builder,
                 dir,

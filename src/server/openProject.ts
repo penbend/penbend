@@ -13,12 +13,13 @@ export interface ProjectLocation {
     imageFolder?: string;
     root: string;
     css?: string;
-    write?: boolean;
+    // More people use these files, so a change is only a patch.
+    shared?: boolean;
     id?: string;
     name?: string;
 }
 
-// Read the file of a connection each time, so that a permission that is taken away stops at once.
+// Read the file of a connection each time, so that a connection that is taken away stops at once.
 export function readLocation(path: string): ProjectLocation {
     return existsSync(path)
         ? JSON.parse(readFileSync(path, 'utf8'))
@@ -26,7 +27,6 @@ export function readLocation(path: string): ProjectLocation {
               root:
                   process.argv[3] ||
                   fileURLToPath(new URL('../../examples/vue/atlas', import.meta.url)),
-              write: true,
           };
 }
 

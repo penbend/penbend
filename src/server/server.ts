@@ -65,16 +65,6 @@ const allowed = new Set([
     'plan',
     'answer',
 ]);
-const writes = new Set([
-    'rule-apply',
-    'theme',
-    'apply',
-    'batch',
-    'restore',
-    'recover',
-    'create',
-    'answer',
-]);
 const types: Record<string, string> = {
     '.js': 'text/javascript',
     '.css': 'text/css',
@@ -295,18 +285,15 @@ export async function launch({
                     root,
                     cloud,
                     missing: folders?.missing(),
-                    projects: projects.map(
-                        ({ id, name, writable, root, css, stack, example, aliases }) => ({
-                            id,
-                            name,
-                            writable,
-                            root,
-                            css,
-                            stack,
-                            example,
-                            aliases,
-                        }),
-                    ),
+                    projects: projects.map(({ id, name, root, css, stack, example, aliases }) => ({
+                        id,
+                        name,
+                        root,
+                        css,
+                        stack,
+                        example,
+                        aliases,
+                    })),
                 });
             }
 
@@ -393,10 +380,6 @@ export async function launch({
 
             if (! project) {
                 return reply(404, { error: 'Reconnect the project from Local files.' });
-            }
-
-            if (writes.has(action) && ! project?.writable) {
-                return reply(403, { error: 'Restart with --write for this trusted source.' });
             }
 
             // The local host can check inputs without starting Vite or a child process.

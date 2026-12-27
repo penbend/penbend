@@ -256,7 +256,9 @@ export async function recoverCreation(
 ): Promise<{ finished: boolean }> {
     function check(): void {
         if (! allowed()) {
-            throw new SourceConflict('Connection is read-only or changed.');
+            throw new SourceConflict(
+                'The connection changed. Reconnect the project before you save.',
+            );
         }
     }
 
@@ -383,7 +385,7 @@ export async function createFiles(
     function check(): void {
         if (! allowed()) {
             throw new SourceConflict(
-                'Connection is read-only or changed. Reconnect before creating files.',
+                'The connection changed. Reconnect the project before you save.',
             );
         }
     }

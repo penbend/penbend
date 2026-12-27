@@ -203,9 +203,9 @@ for (const framework of ['vue', 'react']) {
         }
 
         await page.goto(server.url);
-        await button('Connect folder').click();
+        await button('Type a folder path instead').click();
         await page.getByPlaceholder('~/Code/my-app').fill(root);
-        await button('Trust and connect').click();
+        await button('Connect your project').click();
         await button('Add Brand to canvas').click();
         const canvas = page.frameLocator('iframe').first();
         assert.deepEqual(await checkLogo(canvas), [44, '0px']);
@@ -264,7 +264,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
         join(root, 'src/style.css'),
         '\nbody nav {display:flex; flex-direction:column; gap:3px; padding:0 12px; width:50%; height:180px;} body nav > div {gap:8px; width:120px; height:36px;}',
     );
-    const folders = await connections(dir, [{ dir: root, writable: false }], dir, dir);
+    const folders = await connections(dir, [{ dir: root }], dir, dir);
     const server = await launch({
         builder,
         dir,

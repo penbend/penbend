@@ -36,7 +36,7 @@ export async function twoApps(
 
     await symlink(resolve('node_modules'), join(root, 'node_modules'));
     const config = join(storage, 'vite-local-test.json');
-    await writeFile(config, JSON.stringify({ root, write: true }));
+    await writeFile(config, JSON.stringify({ root }));
 
     return { root, storage, config };
 }

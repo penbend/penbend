@@ -596,7 +596,7 @@ test('a browser cannot choose the folder of the design images', async (t) => {
         dist: dir,
         port: 0,
         home: storage,
-        projects: [{ id, name: 'atlas', config, writable: false, root }],
+        projects: [{ id, name: 'atlas', config, root }],
     });
     t.after(() => server.close());
     const token = await (await fetch(server.url)).text();

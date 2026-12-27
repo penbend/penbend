@@ -101,14 +101,14 @@ export async function studio(
     await sameTimes(root);
     const config = join(base, 'editor/vite-local-test.json');
     await mkdir(dirname(config), { recursive: true });
-    await writeFile(config, JSON.stringify({ root, write: false }));
+    await writeFile(config, JSON.stringify({ root }));
     const { id, name } = await viteProject(root);
     const server = await launch({
         builder,
         dir,
         dist: 'dist',
         port: 0,
-        projects: [{ id, name, config, root, writable: false }],
+        projects: [{ id, name, config, root }],
     });
     t.after(() => server.close());
     const browser = await openBrowser(t);

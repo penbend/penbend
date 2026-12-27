@@ -46,7 +46,7 @@ async function demo(context: TestContext): Promise<Demo> {
         appendFileSync(${JSON.stringify(log)}, process.pid + '\\n');
         export default { plugins: [vue()] };`,
     );
-    await writeFile(config, JSON.stringify({ root, write: true }));
+    await writeFile(config, JSON.stringify({ root }));
 
     function index(): Promise<Record<string, unknown>> {
         return builder.build({ action: 'index' }, config, root);

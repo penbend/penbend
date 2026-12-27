@@ -277,7 +277,7 @@ function originalWidth(index: number): number {
 }
 
 const widths = computed(() => [...new Set([originalWidth(index.value), 390, 768, 1440])]);
-const canApply = computed(() => result.value?.writable);
+const canApply = computed(() => result.value && ! result.value.patchOnly);
 const partial = computed(() => selected.value.some((option) => option.changes?.partial));
 // A text can be in another file only, so its component does not change.
 const destination = computed(() => {
@@ -463,8 +463,8 @@ async function apply(): Promise<void> {
     const plan = result.value;
 
     if (
-        ! plan?.writable ||
-        ! plan.fingerprint ||
+        ! plan?.fingerprint ||
+        plan.patchOnly ||
         ! ready.value ||
         applying.value ||
         ! confirming.value ||
@@ -932,7 +932,7 @@ function download(): void {
         role="status"
       >{{ $t('previewsFailed', { files: failed }) }}</span>
       <span v-if="ready && !blocked && !failed">
-        {{ result?.writable && result.files.some((f) => f.created)
+        {{ canApply && result?.files.some((f) => f.created)
           ? $t('applyingCreatesTheNewComponentsAndUpdatesThe')
           : canApply ? $t('onlyCheckedFilesWillChange') : $t('downloadAPatchWithoutWritingToTheProject') }}
       </span>

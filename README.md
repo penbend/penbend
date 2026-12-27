@@ -16,26 +16,22 @@ npm run build
 npm start
 ```
 
-Open [the editor](http://127.0.0.1:4321) and choose **Explore Atlas** to try working Vue components. You need no account and no database. Penbend is not on npm yet, so it starts from this folder.
+Open [the editor](http://127.0.0.1:4321) and choose **Try the example project** to see working Vue components. You need no account and no database. Penbend is not on npm yet, so it starts from this folder.
 
 ## Edit your own project
 
-**Only connect a project that you trust.** Penbend runs its Vite config and plugins on your computer, also in read-only mode.
+**Only connect a project that you trust.** Penbend runs its Vite config and plugins on your computer, and it reads and writes the files in that folder.
 
-Install the dependencies of your project first. Then start Penbend with the path to the project:
+Install the dependencies of your project first.
 
-```sh
-npm start -- --project ~/Code/my-app --write
-```
-
-1. Choose **Browse components** beside your project.
-2. Click a component to add it to the canvas.
+1. Choose **Connect your project**, or **Connect folder** if you already have one, and select its folder. Penbend remembers it.
+2. Choose the pages to import, or click a component to add it to the canvas.
 3. Double-click a text until you can type. Each double-click goes one layer deeper. Press Enter when you are done.
 4. Select a layer to change its spacing, layout, colors and other styles in the right sidebar.
 5. Choose **Review** to see the changed files. **Show patch** shows the exact difference.
 6. Choose **Apply**, then **Confirm update**. Penbend changes your source files only in this step.
 
-Without `--write`, you can design and download a patch, but Penbend cannot change the project. Commit your work in Git before you apply changes, so that you can always go back.
+Commit your work in Git before you apply changes, so that you can always go back.
 
 ## What works, and what does not
 

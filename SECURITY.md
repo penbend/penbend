@@ -2,9 +2,9 @@
 
 Run the development build on a trusted workstation. The editor binds to loopback. Keep it off public interfaces, tunnels and shared proxies.
 
-- Opening a connected project can execute its Vite configuration, dependencies, plugins and preview setup with your local privileges. Read-only mode restricts Penbend source writes. Only connect projects you trust to run.
+- Opening a connected project can execute its Vite configuration, dependencies, plugins and preview setup with your local privileges. Penbend reads and writes the files of each connected project. Only connect projects you trust to run.
 - Choose a dedicated design folder. Keep designs, recovery data and connection records private. Back up files before testing migrations.
-- Source edits require an explicit write grant. Review the proposed diff before applying changes. A normal restart restores remembered projects as read-only.
+- A design never changes your source files on its own. **Apply** in the review writes the shown diff. Commit your work first, so that you can go back.
 - A preview has no network. Penbend downloads the images that a project names by a public `https` address, without cookies. The code in a preview cannot choose another address.
 - While Penbend runs, a program on your computer can use its MCP address. It can read and change the designs in your folder, and read the source of the connected projects. It cannot change project files. A website cannot use the address, because Penbend refuses requests from another origin.
 

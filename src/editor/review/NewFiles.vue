@@ -190,7 +190,7 @@ async function create(): Promise<void> {
         return;
     }
 
-    if (busy.value || ! plan.value?.writable || ! reviewed.value || ! allReady.value) {
+    if (busy.value || ! plan.value || plan.value.patchOnly || ! reviewed.value || ! allReady.value) {
         return;
     }
 
@@ -267,12 +267,6 @@ async function create(): Promise<void> {
       <p class="muted">
         {{ $t('releaseRemovesTheRecoveryRecordAndUnusedStaging') }}
       </p>
-      <p
-        v-if="!project.writable"
-        class="error"
-      >
-        {{ $t('reconnectWithWritesEnabledToRecover') }}
-      </p>
     </div>
     <div
       v-if="!pending && !plan"
@@ -345,11 +339,11 @@ async function create(): Promise<void> {
         <template v-if="comparing">
           {{ $t('bothVersionsUseTheCurrentProjectChooseA') }}
         </template>
-        <template v-if="!comparing && plan.writable">
+        <template v-if="!comparing && !plan.patchOnly">
           {{ $t('createAdds') }} {{ $t('to') }} {{ project.name }} {{ $t('andPlaces') }}
         </template>
-        <template v-if="!comparing && !plan.writable">
-          {{ $t('readOnlyProjectYouCanDownloadEachProposed') }}
+        <template v-if="!comparing && plan.patchOnly">
+          {{ $t('patchOnly') }}
         </template>
       </p>
       <div
@@ -379,14 +373,14 @@ async function create(): Promise<void> {
         {{ $t('close') }}
       </ToolButton>
       <ToolButton
-        :disabled="busy || !project.writable"
+        :disabled="busy"
         @click="recover('release')"
       >
         {{ $t('release') }}
       </ToolButton>
       <ToolButton
         variant="primary"
-        :disabled="busy || !project.writable || !canFinish"
+        :disabled="busy || !canFinish"
         @click="recover('finish')"
       >
         {{ busy ? 'Checking…' : 'Finish creation' }}
@@ -435,7 +429,7 @@ async function create(): Promise<void> {
         {{ $t('buildReview') }}<ArrowRight />
       </ToolButton>
       <ToolButton
-        v-if="plan?.writable"
+        v-if="plan && !plan.patchOnly"
         variant="primary"
         :disabled="busy || !allReady"
         @click="create"

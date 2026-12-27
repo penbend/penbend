@@ -12,7 +12,7 @@ import { projectTool } from '../src/mcp/project.ts';
 import { connections } from '../src/server/connections.ts';
 import { command } from '../src/server/projectCommand.ts';
 
-test('launch from a checkout, restart read-only and reattach a moved project without breaking design IDs', async (context) => {
+test('launch from a checkout, restart and reattach a moved project without breaking design IDs', async (context) => {
     const home = await mkdtemp(join(tmpdir(), 'penbend-home-'));
     context.after(() => rm(home, { force: true, recursive: true, maxRetries: 20, retryDelay: 50 }));
     const directory = join(home, 'shop');
@@ -60,15 +60,12 @@ test('launch from a checkout, restart read-only and reattach a moved project wit
     const { id, css, stack } = first.projects[0];
     assert.equal(css, 'src/brand.css');
     assert.equal(stack, 'React · Tailwind CSS');
-    assert.equal(first.projects[0].writable, false);
     first.cleanup();
-    const enabled = await connections(home, [{ dir: directory, writable: true }], home, home);
-    assert.equal(enabled.projects.length, 1);
-    assert.equal(enabled.projects[0].writable, true);
-    enabled.cleanup();
+    const named = await connections(home, [{ dir: directory }], home, home);
+    assert.equal(named.projects.length, 1);
+    named.cleanup();
     const restored = await connections(home, [], home, home);
     assert.equal(restored.projects[0].id, id);
-    assert.equal(restored.projects[0].writable, false);
     restored.cleanup();
     const moved = join(home, 'new-shop');
     await rename(directory, moved);
@@ -85,7 +82,7 @@ test('launch from a checkout, restart read-only and reattach a moved project wit
     const source = reopened.projects[0];
     const index = await command({ action: 'index' }, source.config);
     assert.equal(index.id, id);
-    assert.equal(index.writable, false);
+    assert.equal(index.patchOnly, undefined);
     assert.ok(
         (index.entries as { path: string }[]).some((file) => file.path === 'shop/src/Button.jsx'),
     );

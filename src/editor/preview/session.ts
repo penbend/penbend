@@ -543,7 +543,13 @@ export async function connect(
         const document = await browserDocument(bundle);
 
         if (active()) {
-            activate({ document, source, entry: bundle.entry, fontStyles: bundle.css });
+            activate({
+                document,
+                source,
+                entry: bundle.entry,
+                fontStyles: bundle.css,
+                patchOnly: true,
+            });
         }
     }
 }

@@ -137,7 +137,7 @@ test('the images of a project need the address of this launch', async (context) 
     }
 
     await symlink(join(base, 'secret.svg'), join(root, 'public/linked.svg'));
-    const folders = await connections(home, [{ dir: root, writable: false }], home, home);
+    const folders = await connections(home, [{ dir: root }], home, home);
     const { projects } = folders;
     const host = await launch({ dir: home, dist: home, projects, folders, port: 0 });
     context.after(() => host.close());
@@ -315,9 +315,10 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
         await cp('tests/fixtures/Board.vue', join(path, 'src/components/Board.vue'));
         const { id, root, css } = await viteProject(path);
         const config = join(directory, name + '.json');
-        const writable = name === 'studio';
-        await writeFile(config, JSON.stringify({ root, css, write: writable }));
-        projects.push({ id, name, config, writable, root, css });
+        // More people use the reference, so nobody changes its files.
+        const shared = name === 'reference' || undefined;
+        await writeFile(config, JSON.stringify({ root, css, shared }));
+        projects.push({ id, name, config, root, css });
     }
 
     const server = await launch({ dir: directory, dist: directory, projects, port: 0 });
@@ -339,6 +340,7 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
             error?: string;
             version: string;
             entry: { sites: { id: string }[] };
+            patchOnly?: boolean;
             fingerprint: string;
             revisions: (string | null)[];
         };
@@ -352,8 +354,10 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
         return { status: response.status, data: await response.json() };
     }
 
-    for (const root of projects) {
-        assert.equal((await request('project?id=' + root.id)).data.name, root.name);
+    for (const [index, { id, name }] of projects.entries()) {
+        const { data } = await request('project?id=' + id);
+        assert.equal(data.name, name);
+        assert.equal(data.patchOnly, index === 1 || undefined);
     }
 
     const studio = projects[0];
@@ -392,7 +396,9 @@ test('two source roots and a reviewed Vue edit stay independent', async (context
     assert.ok(review.data.fingerprint);
     assert.equal(await read('studio'), original);
     const approved = { ...draft, fingerprint: review.data.fingerprint };
-    assert.equal((await request('apply', { ...approved, id: projects[1].id })).status, 403);
+    const refused = await request('apply', { ...approved, id: projects[1].id });
+    assert.equal(refused.status, 409);
+    assert.match(refused.data.error!, /Download the patch/);
     const result = await request('apply', approved);
     assert.equal(result.status, 200, result.data.error);
     assert.match(await read('studio'), /Reviewed change/);

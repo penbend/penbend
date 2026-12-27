@@ -23,7 +23,6 @@ function catalog(apps: Catalog['apps'], css?: string): Catalog {
         id: 'demo-' + Math.random(),
         name: 'demo',
         folders: [],
-        writable: false,
         skipped: 0,
         css,
         apps,

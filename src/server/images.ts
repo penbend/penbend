@@ -136,7 +136,7 @@ export async function readImage(
 export async function addImages(
     project: Project,
     previews: { images?: string[] }[],
-    allowed: () => boolean,
+    isConnected: () => boolean,
 ): Promise<() => Promise<void>> {
     const created: string[] = [];
 
@@ -149,8 +149,10 @@ export async function addImages(
             const target = join(project.root, path);
             const folder = dirname(target);
 
-            if (! allowed()) {
-                throw new SourceConflict('Connection is read-only or changed.');
+            if (! isConnected()) {
+                throw new SourceConflict(
+                    'The connection changed. Reconnect the project before you save.',
+                );
             }
 
             await mkdir(folder, { recursive: true });

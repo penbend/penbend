@@ -120,7 +120,7 @@ async function save(name: string, text?: string): Promise<void> {
             v-model="draft"
             spellcheck="false"
             class="font-mono"
-            :readonly="!preview?.writable"
+            :readonly="preview?.patchOnly"
             :aria-label="$t('answerFor', { name })"
             @keydown.stop
           />
@@ -132,13 +132,13 @@ async function save(name: string, text?: string): Promise<void> {
             {{ failure }}
           </p>
           <p
-            v-if="!preview?.writable"
+            v-if="preview?.patchOnly"
             class="muted"
           >
-            {{ $t('sampleReadOnly') }}
+            {{ $t('patchOnly') }}
           </p>
           <div
-            v-if="preview?.writable"
+            v-if="!preview?.patchOnly"
             class="row justify-end"
           >
             <ToolButton

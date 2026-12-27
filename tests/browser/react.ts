@@ -103,7 +103,7 @@ test('connect a React project, edit an instance, save and reopen the preview', a
 test('React canvas edits reach the JSX page only after review and confirmation', (t) =>
     editNestedTitle(t, { compiler: false }));
 
-test('React Compiler keeps the canvas, undo, redo, review and patch in sync without writes', (t) =>
+test('React Compiler keeps the canvas, undo, redo, review and code in sync', (t) =>
     editNestedTitle(t, { compiler: true }));
 
 async function editNestedTitle(t: TestContext, { compiler }: { compiler: boolean }): Promise<void> {
@@ -145,7 +145,7 @@ async function editNestedTitle(t: TestContext, { compiler }: { compiler: boolean
     }
 
     const originalConfig = await fs.readFile(config, 'utf8');
-    const folders = await connections(dir, [{ dir: project, writable: ! compiler }], dir, dir);
+    const folders = await connections(dir, [{ dir: project }], dir, dir);
     const server = await launch({
         builder,
         dir,
@@ -219,18 +219,6 @@ async function editNestedTitle(t: TestContext, { compiler }: { compiler: boolean
         assert.match(patch, /^\+.*title="Design workshop"/m);
         assert.equal(await fs.readFile(file, 'utf8'), original);
         assert.equal(await fs.readFile(config, 'utf8'), originalConfig);
-
-        if (compiler) {
-            assert.equal(
-                await page
-                    .locator('dialog.project-changes')
-                    .getByRole('button', { name: /^Apply \d+ changes? to [^/]+\.(?:vue|tsx|jsx)$/ })
-                    .count(),
-                0,
-            );
-
-            return;
-        }
 
         await button('Show preview').click();
         await page

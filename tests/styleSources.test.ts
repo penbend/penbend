@@ -122,7 +122,7 @@ for (const react of [true, false]) {
             assert.equal(await readFile(join(root, path), 'utf8'), review.before);
             await assert.rejects(
                 applyDeclaration(project, change, review.fingerprint, () => false),
-                /read-only/,
+                /connection changed/,
             );
             await applyDeclaration(project, change, review.fingerprint, () => true);
             assert.equal(await readFile(join(root, path), 'utf8'), review.after);

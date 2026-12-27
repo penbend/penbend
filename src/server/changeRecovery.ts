@@ -35,7 +35,7 @@ function journalPath(project: Project, storage: string): string {
 
 function check(allowed: () => boolean): void {
     if (! allowed()) {
-        throw new SourceConflict('Connection is read-only or changed.');
+        throw new SourceConflict('The connection changed. Reconnect the project before you save.');
     }
 }
 

@@ -556,7 +556,7 @@ test('the canvas saves sample data for a component of the app, and applies an ed
     });
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-canvas-'));
     t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
-    const folders = await connections(dir, [{ dir: root, writable: true }], dir, dir);
+    const folders = await connections(dir, [{ dir: root }], dir, dir);
     const [{ id, name }] = folders.projects;
     const doc = createDocument();
 

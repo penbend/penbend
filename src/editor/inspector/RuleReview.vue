@@ -38,7 +38,7 @@ const active = computed(() => consumers.value.get(selected.value) ?? props.sourc
 const frameWidth = computed(() => props.width || 380);
 const actualSize = ref(true);
 
-const writable = computed(() => previewFor(active.value)?.writable);
+const patchOnly = computed(() => previewFor(active.value)?.patchOnly);
 const valid = computed(() => {
     const name = props.rule.property;
 
@@ -161,14 +161,14 @@ async function apply(): Promise<void> {
           {{ $t('review') }}
         </ToolButton>
         <ToolButton
-          v-if="writable"
+          v-if="!patchOnly"
           variant="primary"
           :disabled="busy || !review || !ready"
           @click="apply"
         >
           {{ $t('ruleApply') }}
         </ToolButton>
-        <span v-if="!writable">{{ $t('sourceReadOnly') }}</span>
+        <span v-if="patchOnly">{{ $t('patchOnly') }}</span>
       </div>
       <span v-if="!valid">{{ $t('invalidLiteral') }}</span>
       <span

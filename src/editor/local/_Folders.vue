@@ -1,64 +1,43 @@
 <script setup lang="ts">
 import { FolderOpen, Plus, Unlink } from '@lucide/vue';
-import { ref, watch } from 'vue';
+import { ref } from 'vue';
 
-import { Button, Dialog, FolderField } from '../controls';
+import { Button, Dialog } from '../controls';
+import ConnectForm from './_ConnectForm.vue';
 import { type Info, request } from './files';
 
-const props = defineProps<{ info: Info }>();
+defineProps<{ info: Info }>();
 const emit = defineEmits<{ update: [info: Info]; start: [id: string] }>();
 const dialog = ref<InstanceType<typeof Dialog>>();
-const path = ref('');
 const replace = ref('');
+// Each time that the dialog opens, its form is empty.
+const opened = ref(0);
 const busy = ref(false);
-const error = ref('');
 const failure = ref('');
-
-watch(path, () => {
-    error.value = '';
-});
 
 function show(id = ''): void {
     replace.value = id;
-    path.value = '';
-    error.value = '';
+    opened.value++;
     dialog.value?.showModal();
 }
 
-async function choose(signal: AbortSignal): Promise<string> {
-    return (await request<{ path: string }>('folder', {}, { signal })).path;
+function connected(info: Info): void {
+    dialog.value?.close();
+    emit('update', info);
 }
 
-async function update(forget?: string): Promise<void> {
+async function forget(id: string): Promise<void> {
     if (busy.value) {
         return;
     }
 
-    const known = new Set(props.info.projects.map((project) => project.id));
     busy.value = true;
     failure.value = '';
-    error.value = '';
 
     try {
-        const next = await request<Info>(
-            'connect',
-            forget ? { forget } : { path: path.value.trim(), replace: replace.value },
-        );
-        emit('update', next);
-        dialog.value?.close();
-
-        // A person who connects a project wants to see it, so open a first design with its pages.
-        const added = next.projects.find((project) => ! known.has(project.id));
-
-        if (added && ! forget && ! replace.value) {
-            emit('start', added.id);
-        }
-    } catch (currentError) {
-        if (forget) {
-            failure.value = (currentError as Error).message;
-        } else {
-            error.value = (currentError as Error).message;
-        }
+        emit('update', await request<Info>('connect', { forget: id }));
+    } catch (error) {
+        failure.value = (error as Error).message;
     } finally {
         busy.value = false;
     }
@@ -100,7 +79,7 @@ async function update(forget?: string): Promise<void> {
             v-if="!source.example"
             class="mt-1 truncate text-caption text-muted"
           >
-            {{ [source.stack, source.css, source.writable ? $t('localWrite') : $t('localRead')].filter(Boolean).join(' · ') }}
+            {{ [source.stack, source.css].filter(Boolean).join(' · ') }}
           </p>
         </div>
         <Button
@@ -116,7 +95,7 @@ async function update(forget?: string): Promise<void> {
           :aria-label="$t('localForget') + ' ' + source.name"
           :title="$t('localForget')"
           :disabled="busy"
-          @click="update(source.id)"
+          @click="forget(source.id)"
         >
           <Unlink />
         </Button>
@@ -144,7 +123,7 @@ async function update(forget?: string): Promise<void> {
           icon-only
           variant="ghost"
           :aria-label="$t('localForget') + ' ' + item.name"
-          @click="update(item.id)"
+          @click="forget(item.id)"
         >
           <Unlink />
         </Button>
@@ -161,37 +140,21 @@ async function update(forget?: string): Promise<void> {
       ref="dialog"
       :title="replace ? $t('localRelink') : $t('localConnect')"
     >
-      <form
-        class="grid gap-5"
-        @submit.prevent="update()"
+      <ConnectForm
+        :key="opened"
+        :info="info"
+        :label="$t('localTrustConnect')"
+        :replace="replace"
+        @update="connected"
+        @start="emit('start', $event)"
       >
-        <FolderField
-          v-model="path"
-          :label="$t('localProjectPath')"
-          :placeholder="$t('localPathExample')"
-          :hint="$t('localProjectHint')"
-          :error="error"
-          :choose="choose"
-        />
-        <p class="text-muted">
-          {{ $t('localTrust') }}
-        </p>
-        <div class="flex justify-end gap-2">
-          <Button
-            variant="ghost"
-            @click="dialog?.close()"
-          >
-            {{ $t('cancel') }}
-          </Button>
-          <Button
-            type="submit"
-            :loading="busy"
-            :disabled="!path.trim()"
-          >
-            {{ $t('localTrustConnect') }}
-          </Button>
-        </div>
-      </form>
+        <Button
+          variant="ghost"
+          @click="dialog?.close()"
+        >
+          {{ $t('cancel') }}
+        </Button>
+      </ConnectForm>
     </Dialog>
   </section>
 </template>

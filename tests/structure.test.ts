@@ -107,7 +107,7 @@ test('a structural Vite draft builds without writing, applies once, and rebases 
     currentLayer.source = { ...shared, nested: { [first.id]: { color: '#123456' } } };
     await assert.rejects(
         applyPreview(project, path, base.version!, {}, () => false, structure),
-        /read.only/i,
+        /connection changed/,
     );
     const after = await applyPreview(project, path, base.version!, {}, () => true, structure);
     assert.equal(await readFile(file, 'utf8'), draft.entry!.source);

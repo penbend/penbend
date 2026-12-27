@@ -60,21 +60,21 @@ function readSettings(args: string[]): Settings {
         } else if (flag === '--port') {
             settings.port = portNumber(value(flag));
         } else if (flag === '--project') {
-            settings.inputs.push({ dir: value(flag), writable: false });
-        } else if (['--write', '--css'].includes(flag) && ! last) {
-            throw new Error('Put ' + flag + ' after the --project that it belongs to.');
-        } else if (flag === '--write') {
-            last!.writable = true;
+            settings.inputs.push({ dir: value(flag) });
         } else if (flag === '--css') {
-            last!.css = value(flag);
+            if (! last) {
+                throw new Error('Put --css after the --project that it belongs to.');
+            }
+
+            last.css = value(flag);
         } else if (flag === '--cloud') {
             settings.cloud = cloudOrigin(value(flag));
         } else if (flag === '--help') {
             console.log(
-                'penbend [--files folder] [--port number] [--cloud URL] [--project trusted-folder [--css relative.css] [--write]] ...',
+                'penbend [--files folder] [--port number] [--cloud URL] [--project trusted-folder [--css relative.css]] ...',
             );
             console.log(
-                'Run inside a trusted Vue or React Vite project. Saved folders reopen read-only. Use --project . --write for reviewed Vue or React edits.',
+                'Run inside a trusted Vue or React Vite project. Penbend reads and writes the files of each project.',
             );
             process.exit(0);
         } else {
@@ -92,11 +92,7 @@ async function start(): Promise<void> {
     const folders = await connections(directory, inputs);
 
     for (const project of folders.projects) {
-        console.log(
-            project.name,
-            project.writable ? '(reviewed writes)' : '(read only)',
-            project.css ?? '',
-        );
+        console.log(project.name, project.css ?? '');
     }
 
     const server = await launch({

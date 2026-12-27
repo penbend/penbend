@@ -119,7 +119,7 @@ watch(
 async function apply(): Promise<void> {
     const plan = updated.value;
 
-    if (! plan || ! ready.value || ! preview.writable) {
+    if (! plan || ! ready.value || preview.patchOnly) {
         return;
     }
 
@@ -143,7 +143,7 @@ async function apply(): Promise<void> {
     :title="$t('reviewChanges')"
     class="visual-review"
     :recovery="!updated"
-    :read-only="!preview.writable"
+    :read-only="preview.patchOnly"
     :blocked="!ready || !updated"
     :path="layer.name + ' · ' + source.path"
     :count="conflict || !updated?.changes.length ? 0 : count"

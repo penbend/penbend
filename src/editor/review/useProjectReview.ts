@@ -199,7 +199,7 @@ export function useProjectReview(
 
         const preview = previewFor(source);
 
-        if (! preview?.writable || ! preview.entry) {
+        if (! preview?.entry || preview.patchOnly) {
             return false;
         }
 

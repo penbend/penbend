@@ -12,7 +12,6 @@ export interface Info {
     projects: {
         id: string;
         name: string;
-        writable: boolean;
         root?: string;
         css?: string;
         stack?: string;
@@ -76,6 +75,26 @@ export async function request<T>(
     }
 
     return result;
+}
+
+// Open the folder window of the system. An empty answer means that the person closed it.
+export async function chooseFolder(signal: AbortSignal): Promise<string> {
+    return (await request<{ path: string }>('folder', {}, { signal })).path;
+}
+
+// The added project is new for this person. A replaced one keeps its place.
+export async function connectFolder(
+    info: Info,
+    path: string,
+    replace?: string,
+): Promise<{ next: Info; added?: Info['projects'][number] }> {
+    const known = new Set(info.projects.map((project) => project.id));
+    const next = await request<Info>('connect', { path: path.trim(), replace });
+
+    return {
+        next,
+        added: replace ? undefined : next.projects.find((project) => ! known.has(project.id)),
+    };
 }
 
 async function base64(file: File): Promise<string> {

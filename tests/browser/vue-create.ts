@@ -117,12 +117,12 @@ scenario('create a component, and change a prop of its instance on the canvas', 
 });
 
 scenario(
-    'download exactly the reviewed code in read-only mode',
+    'download exactly the reviewed code of a shared project',
     async (context) => {
         const { page, btn, dialog } = context;
         const { child } = await reviewNote(context);
 
-        await dialog.getByText('Read-only project.', { exact: false }).waitFor();
+        await dialog.getByText('Penbend cannot save', { exact: false }).waitFor();
         assert.equal(await btn('Create component').count(), 0);
         const dl = page.waitForEvent('download');
         await btn('Download file').click();
@@ -134,7 +134,7 @@ scenario(
         );
         assert.ok(! fs.existsSync(child));
     },
-    { write: false },
+    { shared: true },
 );
 
 scenario('extract a frame, keep the drawing and override a named prop', async (context) => {

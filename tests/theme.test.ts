@@ -94,7 +94,7 @@ test('applies selected Tailwind tokens once, rebuilding both page and component 
         return applyTheme(project, path, version, edits, entries, () => allowed);
     }
 
-    await assert.rejects(apply(false), /read.only/i);
+    await assert.rejects(apply(false), /connection changed/);
     await assert.rejects(
         applyTheme(project, 'other.css', version, edits, entries, () => true),
         /stylesheet/i,
@@ -169,7 +169,7 @@ test('plain CSS updates a base color without replacing aliases or touching condi
     assert.equal(await readFile(file, 'utf8'), source.replace('#ABC', '#11cc77'));
 });
 
-test('color review shows exact declarations and requires consistent writable previews', async () => {
+test('color review shows exact declarations and requires consistent previews', async () => {
     const { projectTheme, reviewColors } = await import('../src/core/theme.ts');
     const theme = {
         path: 'colors.css',
@@ -179,13 +179,12 @@ test('color review shows exact declarations and requires consistent writable pre
     const preview = {
         theme,
         version: 'vue',
-        writable: true,
         document: '',
         isPage: false,
         source: { path: 'Card.vue', values: {} },
     };
     assert.deepEqual(projectTheme([preview]).theme, theme);
-    assert.match(projectTheme([{ ...preview, writable: false }]).reason, /Read-only/);
+    assert.match(projectTheme([{ ...preview, patchOnly: true }]).reason, /cannot save/);
     assert.match(
         projectTheme([preview, { ...preview, theme: { ...theme, version: 'b' } }]).reason,
         /Refresh/,

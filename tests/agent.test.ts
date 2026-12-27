@@ -59,7 +59,7 @@ async function start(t: TestContext): Promise<Host> {
         ['atlas', 'shop'].map(async (folder) => {
             const { root, id, name, css } = await viteProject(join(home, folder));
 
-            return { id, name, root, css, writable: false, config: join(home, 'none.json') };
+            return { id, name, root, css, config: join(home, 'none.json') };
         }),
     );
 

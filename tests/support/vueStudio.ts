@@ -51,7 +51,8 @@ export interface Studio {
 }
 
 export interface ScenarioOptions {
-    write?: boolean;
+    // More people use the project, so the review only gives a patch.
+    shared?: boolean;
     width?: number;
 }
 
@@ -64,7 +65,7 @@ export async function pickFont(page: Page, family: string): Promise<void> {
 export function scenario(
     name: string,
     verify: (studio: Studio) => Promise<void>,
-    { write = true, width = 1580 }: ScenarioOptions = {},
+    { shared, width = 1580 }: ScenarioOptions = {},
 ): void {
     test(name, async (t) => {
         const temp = await testFolder();
@@ -84,7 +85,7 @@ export function scenario(
         const config = path.join(temp, 'editor/vite-local-test.json');
         await sameTimes(root);
         fs.mkdirSync(path.dirname(config), { recursive: true });
-        fs.writeFileSync(config, JSON.stringify({ root: fs.realpathSync(root), write }));
+        fs.writeFileSync(config, JSON.stringify({ root: fs.realpathSync(root), shared }));
 
         async function request(input: object): Promise<Answer> {
             return (await builder.build(input, config, root)) as unknown as Answer;
@@ -96,7 +97,7 @@ export function scenario(
             dir: temp,
             dist: 'output/editor',
             port: 0,
-            projects: [{ id, name: folder, config, root, css: style, writable: write }],
+            projects: [{ id, name: folder, config, root, css: style }],
         });
         t.after(() => server.close());
 

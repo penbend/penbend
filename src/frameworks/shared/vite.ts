@@ -1465,7 +1465,7 @@ export async function applyPreview(
     path: string,
     version: string,
     edits: NestedValues,
-    canWrite: () => boolean,
+    isConnected: () => boolean,
     structure?: Structure,
     reviewedBuild?: string,
 ): Promise<CompiledPreview> {
@@ -1483,7 +1483,7 @@ export async function applyPreview(
         throw new Error('Review the page and its new components together.');
     }
 
-    return reviewedWrite(project, path, version, canWrite, async (before) => {
+    return reviewedWrite(project, path, version, isConnected, async (before) => {
         const preview = await buildPreview(project, path, { before, edits, structure });
 
         if (preview.files) {
@@ -1514,7 +1514,7 @@ export async function applyTheme(
     version: string,
     edits: Record<string, string>,
     entries: { path: string; version: string }[],
-    canWrite: () => boolean,
+    isConnected: () => boolean,
 ): Promise<CompiledPreview[]> {
     if (! project.css || path !== project.css) {
         throw new SourceConflict('The connected stylesheet changed. Refresh previews.');
@@ -1524,7 +1524,7 @@ export async function applyTheme(
         throw new Error('Reconnect a preview before applying colors.');
     }
 
-    return reviewedWrite(project, path, version, canWrite, async (before) => {
+    return reviewedWrite(project, path, version, isConnected, async (before) => {
         const stylesheet = patchTheme(before, edits);
         const result: Awaited<ReturnType<typeof buildPreview>>[] = [];
         const verified = new Set<string>();
@@ -1633,9 +1633,9 @@ export async function applyDeclaration(
     project: Project,
     change: DeclarationChange,
     approval: string,
-    canWrite: () => boolean,
+    isConnected: () => boolean,
 ): Promise<CompiledPreview> {
-    return reviewedWrite(project, change.path, change.version, canWrite, async () => {
+    return reviewedWrite(project, change.path, change.version, isConnected, async () => {
         const review = await reviewDeclaration(project, change);
 
         if (approval !== review.fingerprint) {
@@ -1650,13 +1650,13 @@ async function reviewedWrite<T>(
     project: Project,
     path: string,
     version: string,
-    canWrite: () => boolean,
+    isConnected: () => boolean,
     prepare: (before: string) => Promise<{ code: string; result: T }>,
 ): Promise<T> {
     async function check(): Promise<{ file: string; before: string }> {
-        if (! canWrite()) {
+        if (! isConnected()) {
             throw new SourceConflict(
-                'Connection is read-only or changed. Reconnect before writing.',
+                'The connection changed. Reconnect the project before you save.',
             );
         }
 

@@ -63,7 +63,7 @@ test('reviewed writes rebuild an isolated project and keep other props and varia
 
     await assert.rejects(
         applyPreview(project, path, version, edits, () => false),
-        /read.only/i,
+        /connection changed/,
     );
     assert.equal(await readFile(file, 'utf8'), original);
     let allowed = true;
@@ -74,7 +74,7 @@ test('reviewed writes rebuild an isolated project and keep other props and varia
 
             return approved;
         }),
-        /read.only/i,
+        /connection changed/,
     );
     assert.equal(await readFile(file, 'utf8'), original);
     const result = await applyPreview(project, path, version, edits, () => true);

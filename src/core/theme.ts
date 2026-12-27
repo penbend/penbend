@@ -27,8 +27,8 @@ export function projectTheme(active: Preview[]): { theme?: Theme; reason: string
         return { reason: 'Reconnect in Project library to review colors.' };
     }
 
-    const reason = active.some((preview) => ! preview.writable)
-        ? 'Read-only connection. Reconnect with --write to apply colors.'
+    const reason = active.some((preview) => preview.patchOnly)
+        ? 'Penbend cannot save to this source. Colors stay in this design.'
         : '';
     const theme = first.theme;
 

@@ -22,6 +22,18 @@ import { checkProject, failure, openProject, readLocation } from './openProject.
 import { type State } from './resultCache.ts';
 import { sourceStatus } from './sourceStatus.ts';
 
+// The actions that change files of the project.
+const writes = new Set([
+    'rule-apply',
+    'theme',
+    'apply',
+    'batch',
+    'restore',
+    'recover',
+    'create',
+    'answer',
+]);
+
 // Run one command for a connection, and give its result to the host.
 export async function run(
     input: any, // eslint-disable-line @typescript-eslint/no-explicit-any -- Each action checks its own input.
@@ -45,23 +57,21 @@ export async function run(
             project.modules = await openModules(storage, project, state);
         }
 
-        function canWrite(): boolean {
-            if (
-                (input.path && linkedSource(project, input.path)) ||
-                (Array.isArray(input.files) &&
-                    input.files.some((file: { path: string }) => linkedSource(project, file.path)))
-            ) {
-                return false;
-            }
+        // A file of a linked package or a shared project is not only of this person.
+        const paths: string[] = [
+            ...(input.path ? [input.path] : []),
+            ...(Array.isArray(input.files) ? input.files : []).map(
+                (file: { path: string }) => file.path,
+            ),
+        ];
+        const patchOnly =
+            selected.shared || paths.some((path) => linkedSource(project, path)) || undefined;
 
+        // The person can change the connection while a review is open.
+        function isConnected(): boolean {
             const current = readLocation(path);
 
-            return (
-                selected.write === true &&
-                current.write === true &&
-                current.root === project.root &&
-                current.css === selected.css
-            );
+            return current.root === project.root && current.css === selected.css;
         }
 
         if (input.action === 'index') {
@@ -73,7 +83,7 @@ export async function run(
                 apps,
                 interrupted: await pendingChanges(project, storage),
                 pending: await pendingCreation(project, storage),
-                writable: canWrite(),
+                patchOnly,
             });
         } else {
             checkProject(project, input.id);
@@ -81,6 +91,12 @@ export async function run(
             process.chdir(project.root);
             const { action, path: target, version, edits, structure, entries, fingerprint } = input;
             let result;
+
+            if (patchOnly && writes.has(action)) {
+                throw new SourceConflict(
+                    'Penbend cannot save to this source. Download the patch instead.',
+                );
+            }
 
             if (
                 ['create', 'apply', 'theme', 'batch', 'rule-apply'].includes(action) &&
@@ -113,10 +129,10 @@ export async function run(
 
                     break;
                 case 'rule-apply':
-                    result = await applyDeclaration(project, input, fingerprint, canWrite);
+                    result = await applyDeclaration(project, input, fingerprint, isConnected);
                     break;
                 case 'answer':
-                    result = await saveAnswer(project, input, canWrite);
+                    result = await saveAnswer(project, input, isConnected);
                     break;
                 case 'status':
                     result = { revisions: await sourceStatus(project, input.paths) };
@@ -126,7 +142,7 @@ export async function run(
                         project,
                         input.files,
                         fingerprint,
-                        canWrite,
+                        isConnected,
                         storage,
                         undefined,
                         input.theme,
@@ -138,7 +154,7 @@ export async function run(
                         storage,
                         input.record,
                         input.operation,
-                        canWrite,
+                        isConnected,
                     );
                     break;
                 case 'changes':
@@ -150,7 +166,7 @@ export async function run(
                         storage,
                         fingerprint,
                         input.operation,
-                        canWrite,
+                        isConnected,
                     );
                     break;
                 case 'plan':
@@ -161,7 +177,7 @@ export async function run(
                         project,
                         input.design,
                         fingerprint,
-                        canWrite,
+                        isConnected,
                         undefined,
                         storage,
                     );
@@ -177,7 +193,7 @@ export async function run(
                             version,
                             edits,
                             entries,
-                            canWrite,
+                            isConnected,
                         ),
                     };
                     break;
@@ -187,7 +203,7 @@ export async function run(
                         target,
                         version,
                         edits,
-                        canWrite,
+                        isConnected,
                         structure,
                         fingerprint,
                     );
@@ -230,7 +246,7 @@ export async function run(
                 {
                     ...result,
                     ...(texts ? { stylesheet: css, texts: others } : {}),
-                    writable: canWrite(),
+                    patchOnly,
                 },
                 used,
             );

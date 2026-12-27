@@ -48,7 +48,8 @@ export interface Catalog {
         files: { path: string; state: 'created' | 'ready' | 'conflict' | 'missing' }[];
     };
     folders: string[];
-    writable: boolean;
+    // This source has no folder of the person, so a change is only a patch.
+    patchOnly?: boolean;
     id: string;
     name: string;
     config?: string;
@@ -139,6 +140,7 @@ export function loadCatalog(id = selectedRoot.value): Promise<Catalog> {
 type ViteResult = Pick<
     Preview,
     | 'styleSources'
+    | 'patchOnly'
     | 'entry'
     | 'colors'
     | 'palette'
@@ -212,7 +214,7 @@ export async function writeDeclaration(
     value: string,
     fingerprint: string,
 ): Promise<void> {
-    const result = await request<ViteResult & { writable: boolean }>('/vite-rule-apply', {
+    const result = await request<ViteResult>('/vite-rule-apply', {
         id: source.vite,
         path: rule.path,
         entry: projectPath(source),
@@ -226,11 +228,11 @@ export async function writeDeclaration(
     const base = previewFor(source);
 
     if (base && ! source.structure) {
-        activate(makePreview(base.source, result, result.writable));
+        activate(makePreview(base.source, result));
     }
 }
 
-function makePreview(source: Instance, result: ViteResult, writable: boolean): Preview {
+function makePreview(source: Instance, result: ViteResult): Preview {
     const { colors, palette, measures, entry, version, theme } = result;
 
     return {
@@ -251,13 +253,13 @@ function makePreview(source: Instance, result: ViteResult, writable: boolean): P
         theme,
         images: result.images,
         parts: result.parts,
-        writable,
+        patchOnly: result.patchOnly,
     };
 }
 
 export interface OpeningLibrary {
     catalog: Catalog;
-    previews: Record<string, ViteResult & { writable: boolean }>;
+    previews: Record<string, ViteResult>;
 }
 
 // The server verified this catalog and these base builds in one filesystem pass.
@@ -278,7 +280,7 @@ export function openLibrary({ catalog, previews }: OpeningLibrary): void {
         }
 
         const source = projectSource(catalog, path);
-        activate(makePreview(source, result, result.writable));
+        activate(makePreview(source, result));
     }
 }
 
@@ -335,14 +337,14 @@ export function openPages(preview: Preview, paths: string[]): Promise<Preview> {
 }
 
 export async function renderVite(source: Instance): Promise<Preview> {
-    const result = await request<ViteResult & { writable: boolean }>('/vite-preview', {
+    const result = await request<ViteResult>('/vite-preview', {
         id: source.vite,
         path: projectPath(source),
         app: appInput(source),
         pages: openedPages(source),
     });
 
-    return makePreview(source, result, result.writable);
+    return makePreview(source, result);
 }
 
 // Read the structure of a component without a bundle. A component that opens on its page needs
@@ -353,17 +355,14 @@ export async function outlineVite(
     page: Preview | undefined,
     outline: 'layers' | 'styles' = 'layers',
 ): Promise<Preview> {
-    const result = await request<ViteResult & { writable: boolean }>('/vite-preview', {
+    const result = await request<ViteResult>('/vite-preview', {
         id: source.vite,
         path: projectPath(source),
         app: appInput(source),
         outline,
     });
 
-    return withStyles(
-        { ...makePreview(source, result, result.writable), document: '', outline },
-        page,
-    );
+    return withStyles({ ...makePreview(source, result), document: '', outline }, page);
 }
 
 // The outlines that the editor reads before a person opens a component.
@@ -385,7 +384,7 @@ export function prepareOutlines(page: Preview, sources: Instance[]): void {
     const paths = [...new Set(missing.map(projectPath))].slice(0, 40);
     const answer = request<{
         outlines: Record<string, ViteResult>;
-        writable: boolean;
+        patchOnly?: boolean;
     }>('/vite-outlines', { id: page.source.vite, app: appInput(page.source), paths }).catch(
         () => undefined,
     );
@@ -403,7 +402,7 @@ export function prepareOutlines(page: Preview, sources: Instance[]): void {
 
             return withStyles(
                 {
-                    ...makePreview(source, data, result.writable),
+                    ...makePreview(source, { ...data, patchOnly: result.patchOnly }),
                     document: '',
                     outline: 'layers',
                 },
@@ -512,22 +511,19 @@ export async function applyColors(
     edits: Record<string, string>,
 ): Promise<Preview[]> {
     const { source, theme } = active[0];
-    const { previews, writable } = await request<{ previews: ViteResult[]; writable: boolean }>(
-        '/vite-theme',
-        {
-            id: source.vite,
-            path: theme!.path,
-            app: { ...appInput(source), stylesheet: theme!.path },
-            version: theme!.version,
-            edits,
-            entries: active.map((preview) => ({
-                path: projectPath(preview.source),
-                version: preview.version,
-            })),
-        },
-    );
+    const { previews } = await request<{ previews: ViteResult[] }>('/vite-theme', {
+        id: source.vite,
+        path: theme!.path,
+        app: { ...appInput(source), stylesheet: theme!.path },
+        version: theme!.version,
+        edits,
+        entries: active.map((preview) => ({
+            path: projectPath(preview.source),
+            version: preview.version,
+        })),
+    });
 
-    return previews.map((result, index) => makePreview(active[index].source, result, writable));
+    return previews.map((result, index) => makePreview(active[index].source, result));
 }
 
 // Linked views can reconnect simultaneously after reload. Share the in-flight compile.
@@ -568,14 +564,14 @@ async function compileVariant(
         );
     }
 
-    const result = await request<ViteResult & { writable: boolean }>('/vite-preview', {
+    const result = await request<ViteResult>('/vite-preview', {
         id: base.source.vite,
         path: projectPath(base.source),
         app: appInput(base.source),
         structure,
         ...(outline ? { outline } : { pages: openedPages(base.source) }),
     });
-    const complete = makePreview(base.source, result, result.writable);
+    const complete = makePreview(base.source, result);
     const preview = outline ? withStyles({ ...complete, document: '', outline }, base) : complete;
     rememberVariant(base, structure, preview);
 
@@ -634,7 +630,7 @@ export async function completeVite(outline: Preview, structure?: Structure): Pro
 
 export interface CreationPlan {
     fingerprint: string;
-    writable: boolean;
+    patchOnly?: boolean;
     images: string[];
     entry: Entry;
     path: string;
@@ -652,7 +648,7 @@ export async function planCreation(
     const result = await request<{
         files: { entry: Entry; path: string; code: string; preview: ViteResult }[];
         fingerprint: string;
-        writable: boolean;
+        patchOnly?: boolean;
         images: string[];
     }>(fingerprint ? '/vite-create' : '/vite-plan', {
         id: catalog.id,
@@ -665,9 +661,9 @@ export async function planCreation(
     return {
         ...file,
         fingerprint: result.fingerprint,
-        writable: result.writable,
+        patchOnly: result.patchOnly,
         images: result.images,
-        preview: makePreview(source, preview, result.writable),
+        preview: makePreview(source, preview),
     };
 }
 
@@ -690,7 +686,7 @@ export interface ChangeInput {
 
 export interface CombinedDrafts {
     patch: string;
-    writable: boolean;
+    patchOnly?: boolean;
     fingerprint: string;
     // Changed files without a preview, for example a language file or a stylesheet.
     others: { path: string; patch: string }[];
@@ -741,7 +737,6 @@ export async function sketchDrafts(
 
     return {
         patch: '',
-        writable: false,
         fingerprint: '',
         images: [],
         others: [],
@@ -793,7 +788,7 @@ export async function combineDrafts(
             created: boolean;
         }[];
         patch: string;
-        writable: boolean;
+        patchOnly?: boolean;
         fingerprint: string;
         texts: { path: string; patch: string }[];
         images: string[];
@@ -816,7 +811,7 @@ export async function combineDrafts(
 
     return {
         patch: result.patch,
-        writable: result.writable,
+        patchOnly: result.patchOnly,
         fingerprint: result.fingerprint,
         images: result.images,
         others: [...result.texts, ...(result.stylesheet ? [result.stylesheet] : [])],
@@ -836,7 +831,7 @@ export async function combineDrafts(
                     );
                 }
 
-                preview = makePreview(base.source, file.preview, result.writable);
+                preview = makePreview(base.source, file.preview);
             } else {
                 const owner = additions.get(file.path);
 
@@ -854,7 +849,6 @@ export async function combineDrafts(
                         values: {},
                     },
                     file.preview,
-                    result.writable,
                 );
             }
 

@@ -19,12 +19,12 @@ test('offline start, recovery, save, autosave, reload and reopen', async (t) => 
     const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-browser-'));
     const config = join(dir, '.project.json');
     const { root, id, name, css } = await viteProject('examples/vue/atlas');
-    await fs.writeFile(config, JSON.stringify({ root, css, write: false }));
+    await fs.writeFile(config, JSON.stringify({ root, css }));
     const server = await launch({
         dir,
         dist: 'dist',
         port: 0,
-        projects: [{ id, name, config, writable: false }],
+        projects: [{ id, name, config }],
     });
     t.after(() => server.close());
     const browser = await openBrowser(t);
@@ -115,12 +115,12 @@ test('inspector drags preview size limits, grid gaps and numeric component props
     t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const config = join(dir, '.project.json');
     const { root, id, name, css } = await viteProject('examples/vue/atlas');
-    await fs.writeFile(config, JSON.stringify({ root, css, write: false }));
+    await fs.writeFile(config, JSON.stringify({ root, css }));
     const server = await launch({
         dir,
         dist: 'dist',
         port: 0,
-        projects: [{ id, name, config, writable: false }],
+        projects: [{ id, name, config }],
     });
     t.after(() => server.close());
     const browser = await openBrowser(t);
@@ -275,7 +275,8 @@ test('Connect folder opens the folder window of the system', async (t) => {
     const dir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'penbend-pick-')));
     t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const shop = join(dir, 'shop');
-    await fs.mkdir(join(dir, 'designs'));
+    // A person with a folder in the library is not new, so Home shows.
+    await fs.mkdir(join(dir, 'designs/Old'), { recursive: true });
     await fs.cp('examples/vue/atlas', shop, { recursive: true });
     const systemPath = process.env.PATH;
     t.after(() => {
@@ -295,7 +296,7 @@ test('Connect folder opens the folder window of the system', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.goto(server.url);
     await page.getByRole('button', { name: 'Connect folder', exact: true }).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog', { name: 'Connect folder' });
     const field = dialog.getByRole('textbox', { name: 'Vue or React project' });
     const browse = dialog.getByRole('button', { name: 'Browse' });
     await field.fill(join(dir, 'missing'));

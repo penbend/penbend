@@ -297,7 +297,7 @@ scenario(
 );
 
 scenario(
-    'inspect a color-only draft in a read-only project and after disconnect',
+    'inspect a color-only draft in a shared project and after disconnect',
     async ({ page, btn, root }) => {
         await projectAction(page, 'Project library', 'Local Vite', 'Run & insert', 'Theme');
         await btn('--color-lagoon').click();
@@ -305,7 +305,7 @@ scenario(
         await input.fill('#905744');
         await input.press('Enter');
 
-        for (const message of ['Read-only connection', 'Reconnect']) {
+        for (const message of ['Penbend cannot save', 'Reconnect']) {
             await page
                 .locator('aside.right header')
                 .getByRole('button', { name: /^Review(?: \d+)?$/ })
@@ -316,7 +316,7 @@ scenario(
             assert.equal(await review.getByRole('button', { name: /Apply/ }).count(), 0);
             await btn('Close review').click();
 
-            if (message === 'Read-only connection') {
+            if (message === 'Penbend cannot save') {
                 await btn('Design').click();
                 await projectAction(page, 'Project library', 'Clear');
                 await page.reload();
@@ -325,5 +325,5 @@ scenario(
 
         assert.doesNotMatch(fs.readFileSync(root + '/src/style.css', 'utf8'), /#905744/);
     },
-    { write: false },
+    { shared: true },
 );

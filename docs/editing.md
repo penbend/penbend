@@ -2,7 +2,7 @@
 
 This document describes every way to select, draw, change and review in the editor. Start with [Using Penbend](guide.md) if you are new.
 
-The examples use Atlas, the Vue project that comes with Penbend. Choose **Explore Atlas** on the home screen to open a design with its `Board.vue` component. Atlas is read-only, so you can edit it, review the result and download a patch. To try **Apply**, use a project of your own with `--write` and commit your work first.
+The examples use Atlas, the Vue project that comes with Penbend. Choose **Explore Atlas** on the home screen to open a design with its `Board.vue` component. **Apply** changes the files of Atlas in the Penbend folder. Run `git checkout examples` there to get the original back.
 
 Every edit stays in the design until you apply it. **Undo** reverses one completed action.
 
@@ -204,7 +204,7 @@ Choose **New Vue component** or **New React component** in the logo menu. The fo
 1. Enter a name and the content. **Start from** uses a frame that you drew. A text layer with the name “Pass name” becomes the prop `passName`.
 2. **Build & review** builds the file in memory. Look at it at 390, 768 and 1440 px. **Edit details** goes back to the form.
 3. **Save version** keeps a version in this browser, and **Compare with** puts two next to each other.
-4. **Create component** writes the file and puts it on the canvas. This needs a project with `--write`.
+4. **Create component** writes the file and puts it on the canvas.
 
 Penbend uses the components folder that your project already has. A frame can have up to 200 layers.
 

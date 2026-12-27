@@ -79,9 +79,7 @@ async function start(
         await fs.writeFile(join(desktop, name), contents);
     }
 
-    const folders = project
-        ? await connections(dir, [{ dir: project, writable: true }], dir, dir)
-        : undefined;
+    const folders = project ? await connections(dir, [{ dir: project }], dir, dir) : undefined;
     const doc = createDocument();
     edit(doc.canvases[0].page, folders?.projects[0] ?? { id: '', name: '' });
     await createLibrary(dir).save(

@@ -29,7 +29,8 @@ export interface Preview {
     answers?: Record<string, unknown>;
     diagnostics?: { aliases: string[]; plugins: string[]; tailwind: boolean };
     theme?: Theme;
-    writable?: boolean;
+    // This source has no folder of the person, so a change is only a patch.
+    patchOnly?: boolean;
     version?: string;
     entry?: EntrySource;
     // The project paths of the images that are only in the design.

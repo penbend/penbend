@@ -265,7 +265,7 @@ test('an agent gets a picture with components from two projects', async (t) => {
         );
         // The editor can know a project by another ID than the one of its folder, after a move.
         const id = createHash('sha256').update(name).digest('hex').slice(0, 24);
-        projects.push({ id, name, root, writable: false, config: '' });
+        projects.push({ id, name, root, config: '' });
     }
 
     const host = await launch({ dir, dist: 'dist', port: 0, projects, home });

@@ -52,7 +52,7 @@ const drafts = computed(() =>
         const entry = preview?.entry;
         const path = exportPath(layer);
         const info = {
-            writable: preview?.writable,
+            preview,
             id: layer.id,
             path,
             original: layer.source.path,
@@ -257,7 +257,7 @@ function download(): void {
           {{ $t('downloadACopyToSaveBeside') }} {{ showDraft.original }}.
         </p>
         <ToolButton
-          v-if="showDraft.writable"
+          v-if="showDraft.preview && !showDraft.preview.patchOnly"
           variant="primary"
           @click="emit('review', showDraft.id)"
         >
@@ -265,10 +265,10 @@ function download(): void {
         </ToolButton>
       </div>
       <p
-        v-if="showDraft.writable === false"
+        v-if="showDraft.preview?.patchOnly"
         class="muted mt-2"
       >
-        {{ $t('readOnlyConnectionReconnectWith') }} <code>{{ $t('write') }}</code> {{ $t('toReviewSourceChanges') }}
+        {{ $t('patchOnly') }}
       </p>
       <ReviewDiff :changes="showDraft.changes" />
     </template>

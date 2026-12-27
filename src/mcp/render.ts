@@ -169,7 +169,7 @@ export async function render(
                     const local = wanted ? locals.get(wanted) : known[0];
 
                     if (path === '/vite-project' && local) {
-                        return route.fulfill({ json: { ...local.index, writable: false } });
+                        return route.fulfill({ json: local.index });
                     }
 
                     if (path === '/vite-preview' && local) {
@@ -190,7 +190,7 @@ export async function render(
                             input.pages,
                         );
 
-                        return route.fulfill({ json: { ...preview, writable: false } });
+                        return route.fulfill({ json: preview });
                     }
 
                     return route.fulfill({

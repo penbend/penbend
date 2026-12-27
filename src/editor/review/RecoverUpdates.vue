@@ -22,7 +22,7 @@ function close(): void {
 }
 
 async function resolve(operation: 'release' | 'restore'): Promise<void> {
-    if (busy.value || ! props.catalog.writable) {
+    if (busy.value) {
         return;
     }
 
@@ -105,12 +105,6 @@ function download(file: (typeof record.files)[number]): void {
       {{ $t('aFileChangedOrIsMissingDownloadThe') }}
     </p>
     <p
-      v-if="!catalog.writable"
-      class="warn"
-    >
-      {{ $t('reconnectWithWritesEnabledToRestoreOrRelease') }}
-    </p>
-    <p
       v-if="error"
       role="alert"
       class="warn"
@@ -146,14 +140,14 @@ function download(file: (typeof record.files)[number]): void {
         {{ $t('close') }}
       </ToolButton>
       <ToolButton
-        :disabled="busy || !catalog.writable"
+        :disabled="busy"
         @click="release = true"
       >
         {{ $t('keepCurrentFiles') }}
       </ToolButton>
       <ToolButton
         variant="primary"
-        :disabled="busy || blocked || !catalog.writable"
+        :disabled="busy || blocked"
         @click="resolve('restore')"
       >
         {{ $t('restoreOriginals') }}

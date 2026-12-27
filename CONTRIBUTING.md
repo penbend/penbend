@@ -28,7 +28,7 @@ Describe what changed, how you tested it and any effect on saved documents or so
 
 After a build, run `npm start -- --project . --css src/editor/local/app.css`. The editor preview uses a small native canvas so it can render inside itself.
 
-To try the bundled React project, run `npm start -- --project examples/react/studio`. Choose **Browse components**, add **Overview** and Cmd/Ctrl-click **Type in motion**. Edit its title and open **Review** for a patch. Use a disposable checkout with `--write` to test Apply.
+To try the bundled React project, run `npm start -- --project examples/react/studio`. Choose **Browse components**, add **Overview** and Cmd/Ctrl-click **Type in motion**. Edit its title and open **Review**. **Apply** changes the example in your checkout, so restore it with `git checkout examples`.
 
 ## Test the package
 

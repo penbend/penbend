@@ -391,9 +391,10 @@ function use(token: Token, value: string): void {
       <div class="row">
         <FolderOpen />
         <h2>{{ $t('projectLibrary') }}</h2>
-        <span class="tag">{{
-          origin && remote ? remote.access : mode === 'vite' && vite?.writable ? 'Reviewed writes' : 'Read-only'
-        }}</span>
+        <span
+          v-if="origin && remote"
+          class="tag"
+        >{{ remote.access }}</span>
         <ToolButton
           variant="icon"
           class="ml-auto"
@@ -489,7 +490,7 @@ function use(token: Token, value: string): void {
           class="muted mb-3 break-words"
         >
           <summary>
-            {{ $t('projectSetup') }} {{ vite.writable ? 'Apply enabled' : 'Read only' }}
+            {{ $t('projectSetup') }}
           </summary>
           <p>
             {{ vite.stack?.length ? vite.stack.join(' · ') + ' · ' : '' }}{{ vite.config }} {{ $t('dot') }}
@@ -532,11 +533,7 @@ function use(token: Token, value: string): void {
           class="muted mb-2"
         >
           {{ $t('onlyRunProjectsYouTrustSavedPreviewsRebuild') }}
-          {{
-            vite?.writable
-              ? 'Review changes to templates, props, Tailwind classes, inline styles and colors before applying them.'
-              : 'Read-only connection. Drafts stay in this design.'
-          }}
+          {{ $t(vite?.patchOnly ? 'patchOnly' : 'reviewBeforeApply') }}
         </p>
         <p
           v-if="! (mode === 'vite') && (category !== 'tokens')"

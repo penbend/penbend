@@ -94,7 +94,7 @@ test('new imports avoid name collisions, are shared across drops and allow revie
     const changes = { n1: { title: 'New workshop' } };
     await assert.rejects(
         applyPreview(project, path, version, changes, () => false, { version, steps }),
-        /read.only/i,
+        /connection changed/,
     );
     await assert.rejects(
         applyPreview(project, path, version, changes, () => true, {

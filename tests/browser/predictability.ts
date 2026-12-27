@@ -34,7 +34,7 @@ test('common actions preserve the selection and match the rendered result', asyn
         join(root, 'src/components/Notice.vue'),
         '<script setup>import EventLabel from \'./EventLabel.vue\'</script><template><nav class="flex gap-4 p-4"><aside class="rounded-2xl"><h2 class="text-4xl leading-none">Inside the studio</h2></aside><div class="uppercase"><span>Archive</span></div><EventLabel /></nav></template>',
     );
-    const folders = await connections(dir, [{ dir: root, writable: false }], dir, dir);
+    const folders = await connections(dir, [{ dir: root }], dir, dir);
     const server = await launch({
         builder,
         dir,

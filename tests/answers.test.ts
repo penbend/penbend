@@ -26,7 +26,7 @@ test('sample answers are saved, replaced and removed in one project file', async
 
     await assert.rejects(
         saveAnswer(project, { name, value: {} }, () => false),
-        /read-only/,
+        /connection changed/,
     );
     await assert.rejects(readFile(file), /ENOENT/);
 

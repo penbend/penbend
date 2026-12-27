@@ -13,10 +13,10 @@ The home screen shows the designs in your folder, with the last changed one on t
 Supply a separate design folder and one or more trusted Vue or React projects with their dependencies installed.
 
 ```sh
-npm start -- --files ~/Designs --project ~/Code/shop --css src/style.css --write --project ~/Code/ui
+npm start -- --files ~/Designs --project ~/Code/shop --css src/style.css --project ~/Code/ui
 ```
 
-Switch sources in the logo menu. Each layer remembers its source. Penbend remembers trusted folders per design library in `~/.penbend/libraries`. Normal launches restore them read-only. With explicit `--project` arguments, only those folders are loaded at startup. Use **Relink folder** on Home after moving a checkout to keep existing design references. **Forget folder** removes a connection and leaves the project and designs on disk. A CLI argument or launching inside that project can add it again. The optional `--css` and `--write` switches apply to the preceding project. The example above allows reviewed edits in shop and keeps ui read-only.
+Switch sources in the logo menu. Each layer remembers its source. Penbend reads and writes the files of each connected project. It remembers the folders per design library in `~/.penbend/libraries`. With explicit `--project` arguments, only those folders are loaded at startup. Use **Relink folder** on Home after moving a checkout to keep existing design references. **Forget folder** removes a connection and leaves the project and designs on disk. A CLI argument or launching inside that project can add it again. The optional `--css` switch applies to the preceding project.
 
 A new design of a project starts with **Import pages**. It shows a picture of each page. Tick the pages to design, or choose **Import all**, and each one becomes a canvas. A design can have 200 canvases. Choose **Not now** to start empty. The same choice is later beside **Canvases**. A page stays connected to its file, so you change it like any other component. Without your server, a list has no rows and a text can show its readable name. See [What a component misses](previews.md#what-a-component-misses).
 
@@ -74,7 +74,7 @@ Use a React Vite project with React 18 or 19 and React DOM installed. Penbend us
 
 1. Insert a component. Double-click to step into its layers or Cmd/Ctrl-click a nested component. Change a prop in the inspector to update that usage. Top-level instance overrides stay in the design.
 2. Double-click text to edit it. Penbend saves the change in the component, variable or language file that holds it, and marks text without a fixed place as **Not saved to code**. Change inline CSS or static Tailwind classes, or reorganize supported JSX layers. Use **Edit component** for a shared component. Explicit props on a caller still override shared defaults.
-3. Choose **Review** for a visual review and a downloadable patch. A writable connection also offers **Apply** and a confirmation step. If a reviewed file changes on disk, review it again.
+3. Choose **Review** for a visual review and a downloadable patch. **Apply** saves the change to your code, after a confirmation step. If a reviewed file changes on disk, review it again.
 4. Create a component from **New React component** in the project menu. Penbend uses an existing Components folder. Export a canvas or frame to JSX or TSX, or call the MCP tool `export_react`.
 
 Dynamic expressions, repeated callback bodies and spreads can limit editing. The inspector shows the props that the code sets with their current values, and names the file that sets them. Package types and unrecognized wrappers may render without prop controls. React children use the default slot. Keep Vue and React components in separate exports.

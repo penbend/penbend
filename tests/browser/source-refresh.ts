@@ -80,7 +80,7 @@ async function workspace(
             : '<template><footer>Independent</footer></template>',
     );
     await sameTimes(root);
-    const folders = await connections(dir, [{ dir: root, writable: true }], dir, dir);
+    const folders = await connections(dir, [{ dir: root }], dir, dir);
     const [{ id, config }] = folders.projects;
     const doc = createDocument();
     const canvas = doc.canvases[0].page;

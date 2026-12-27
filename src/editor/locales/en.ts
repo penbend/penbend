@@ -161,7 +161,9 @@ export default {
     sourceMatches: 'Matching elements in this preview · {count}',
     styleConsumers: 'Loaded components using this stylesheet',
     tokenLocations: 'References in loaded files',
-    sourceReadOnly: 'Preview only. This connection is read only.',
+    patchOnly: 'Penbend cannot save to this source. Download the patch instead.',
+    reviewBeforeApply:
+        'Review changes to templates, props, Tailwind classes, inline styles and colors before applying them.',
     inheritedScope:
         'This token comes from the base theme. Editing it changes every theme that inherits it.',
     statePreview: 'State',
@@ -181,8 +183,6 @@ export default {
     localDesigns: 'Designs',
     localRecover: 'Recover a draft',
     localUntitled: 'Untitled',
-    localWrite: 'Reviewed writes',
-    localRead: 'Read only',
     localSources: 'Projects',
     localConnect: 'Connect folder',
     localExample: 'Atlas example',
@@ -196,8 +196,18 @@ export default {
     localProjectHint: 'The folder of an app that uses Vite.',
     localPathExample: '~/Code/my-app',
     localTrust:
-        'Only connect a project you trust. Its Vite plugins run on your computer. Penbend remembers this folder and opens it read-only.',
+        'Only connect a project you trust. Its Vite plugins run on your computer. Penbend reads and writes the files in this folder.',
     localTrustConnect: 'Trust and connect',
+    welcomeTitle: 'Design with your real components.',
+    welcomeHelp:
+        'Open your Vue or React project on a canvas. Change a component by hand, and Penbend writes it to your code.',
+    welcomeConnect: 'Connect your project',
+    welcomeExample: 'Try the example project',
+    welcomeType: 'Type a folder path instead',
+    welcomeEmpty: 'Start with an empty design',
+    welcomeLocal: 'Runs on this computer, without an account',
+    welcomeDemo: 'Try it: change a component',
+    welcomeDrag: 'Now you: drag this corner',
     localName: 'File name',
     localUp: 'Parent folder',
     browseFolders: 'Browse',
@@ -299,7 +309,6 @@ export default {
     plugins: 'Plugins ·',
     runAPreviewToInspectResolvedPluginsAnd:
         'Run a preview to inspect resolved plugins and aliases.',
-    write: '--write',
     filterNamesPathsOrValues: 'Filter names, paths or values',
     onlyRunProjectsYouTrustSavedPreviewsRebuild:
         'Only run projects you trust. Saved previews rebuild on reload, running your project’s\n          Vite config and plugins.',
@@ -416,8 +425,6 @@ export default {
     canvasWrapper: 'Canvas wrapper',
     downloadACopyToSaveBeside: 'Download a copy to save beside',
     reviewChanges: 'Review changes',
-    readOnlyConnectionReconnectWith: 'Read-only connection. Reconnect with',
-    toReviewSourceChanges: 'to review source changes.',
     line2: 'Line',
     downloadEachDraftAboveAsWellThisWrapper:
         'Download each draft above as well. This wrapper imports those files.',
@@ -453,7 +460,6 @@ export default {
         'Creation stopped before the editor confirmed the full set. Existing files will stay\n        in place.',
     releaseRemovesTheRecoveryRecordAndUnusedStaging:
         'Release removes the recovery record and unused staging files. It keeps all published\n        files.',
-    reconnectWithWritesEnabledToRecover: 'Reconnect with writes enabled to recover.',
     restoredYourLastDraft: 'Restored your last draft',
     startOver: 'Start over',
     savedVersions: 'Saved versions',
@@ -495,8 +501,6 @@ export default {
     createAdds: 'This adds the file',
     to: 'to',
     andPlaces: 'and places it on the canvas.',
-    readOnlyProjectYouCanDownloadEachProposed:
-        'Read-only project. You can download each proposed file or reconnect with writes enabled.',
     release: 'Release',
     keep: 'Keep',
     waitingFor: 'Waiting for',
@@ -614,7 +618,6 @@ export default {
     onlyCheckedFilesWillChange: 'Only checked files will change.',
     downloadAPatchWithoutWritingToTheProject: 'Download a patch without writing to the project.',
     apply: 'Apply',
-    readOnly: 'Read only',
     librarySection: 'Library section',
     pageParts: 'Parts of pages',
     partsOf: 'Parts of {name}',
@@ -689,8 +692,6 @@ export default {
     original: 'Original',
     aFileChangedOrIsMissingDownloadThe:
         'A file changed or is missing. Download the originals and resolve the changes manually.',
-    reconnectWithWritesEnabledToRestoreOrRelease:
-        'Reconnect with writes enabled to restore or release this record.',
     releasePermanentlyDeletesTheseRecoveryCopiesFilesIn:
         'Release permanently deletes these recovery copies. Files in the project stay as they are.',
     releaseCopies: 'Release copies',
@@ -859,7 +860,6 @@ export default {
     answerFor: 'Answer for {name}',
     saveSample: 'Save sample',
     removeSample: 'Remove',
-    sampleReadOnly: 'Open this project with --write to change its sample data.',
     password: 'Password',
     showPassword: 'Show password',
     hidePassword: 'Hide password',

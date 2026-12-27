@@ -28,7 +28,7 @@ Values that are there stay the same, and your code never changes. **App** in the
 
 ## Sample data
 
-A preview cannot reach your server. **Sample data** in the inspector lists each request that the app made. Select a request without an answer, enter the JSON that the server would return and choose **Save sample**. This needs a project that is open with `--write`.
+A preview cannot reach your server. **Sample data** in the inspector lists each request that the app made. Select a request without an answer, enter the JSON that the server would return and choose **Save sample**.
 
 Penbend keeps the answers in `penbend.data.json` in the project folder, so your team can share them. Do not put secrets or real customer data in this file.
 

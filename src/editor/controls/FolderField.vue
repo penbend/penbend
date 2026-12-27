@@ -48,6 +48,8 @@ async function browse(): Promise<void> {
     }
 }
 
+defineExpose({ browse });
+
 // Also close the window of the system.
 onBeforeUnmount(() => controller.abort());
 </script>

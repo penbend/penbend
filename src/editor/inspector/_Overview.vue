@@ -25,9 +25,7 @@ const emit = defineEmits<{ insert: [kind: Kind] }>();
       v-if="localCatalog"
       class="row"
     >
-      <FolderOpen /><span class="truncate">{{ localCatalog.name }}</span><span class="muted ml-auto">{{
-        localCatalog.writable ? 'Local Vite' : 'Read only'
-      }}</span>
+      <FolderOpen /><span class="truncate">{{ localCatalog.name }}</span>
     </div>
   </section>
   <section

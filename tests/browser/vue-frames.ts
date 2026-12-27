@@ -59,7 +59,6 @@ scenario(
         await kids.nth(2).frameLocator('iframe').getByText('Action').waitFor();
         assert.equal(await kids.count(), 3);
     },
-    { write: false },
 );
 
 scenario(

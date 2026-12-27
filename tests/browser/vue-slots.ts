@@ -178,7 +178,6 @@ scenario(
         await button.filter({ hasText: 'Try it' }).waitFor();
         assert.equal(fs.readFileSync(file, 'utf8'), original);
     },
-    { write: false },
 );
 
 scenario(
@@ -262,7 +261,6 @@ scenario(
             throw e;
         }
     },
-    { write: false },
 );
 
 scenario(
@@ -299,7 +297,6 @@ scenario(
         assert.equal((await boxOf(items.first())).x, 480);
         assert.equal(last.x + last.width, 1116);
     },
-    { write: false },
 );
 
 scenario(
@@ -342,7 +339,6 @@ scenario(
         assert.equal(await items.count(), 4);
         assert.equal((await boxOf(items.nth(2))).width, width);
     },
-    { write: false },
 );
 
 scenario(
@@ -385,7 +381,6 @@ scenario(
         await btn('Undo').click();
         assert.equal(await count(), 0);
     },
-    { write: false },
 );
 
 scenario(
@@ -447,7 +442,6 @@ scenario(
             config,
             JSON.stringify({
                 root: fs.realpathSync(root),
-                write: true,
                 links: [{ name: 'widgets', root: fs.realpathSync(widgets) }],
             }),
         );

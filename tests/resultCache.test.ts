@@ -69,7 +69,7 @@ async function project(t: TestContext): Promise<Project> {
 
     await symlink(resolve('node_modules'), join(root, 'node_modules'));
     const config = join(storage, 'vite-local-test.json');
-    await writeFile(config, JSON.stringify({ root, write: false }));
+    await writeFile(config, JSON.stringify({ root }));
     const { id } = await viteProject(root);
 
     function builds(): Promise<number> {

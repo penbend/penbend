@@ -13,7 +13,6 @@ import { findFolder } from './folders.ts';
 export interface Input {
     dir: string;
     css?: string;
-    writable: boolean;
 }
 
 interface Saved {
@@ -28,7 +27,6 @@ interface Saved {
 export interface Connected {
     id: string;
     name: string;
-    writable: boolean;
     config: string;
     root?: string;
     css?: string;
@@ -83,8 +81,8 @@ async function identity(root: string): Promise<string> {
     return dev + ':' + ino;
 }
 
-// Only the CLI grants writes. Remember directory identities outside the portable
-// document, and require a new trust decision if a path has been replaced.
+// Penbend reads and writes each connected folder. Remember directory identities outside the
+// portable document, and require a new trust decision if a path has been replaced.
 export interface Connections {
     projects: Connected[];
     missing: () => { id: string; name: string; root: string }[];
@@ -191,7 +189,6 @@ export async function connections(
             css: project.css,
             images,
             imageFolder,
-            write: input.writable,
         };
         await writeFile(config, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
         configs.add(config);
@@ -218,7 +215,6 @@ export async function connections(
             root,
             css: project.css,
             imageFolder,
-            writable: input.writable,
             example,
             aliases: example
                 ? exampleAliases(editor).filter(
@@ -231,7 +227,7 @@ export async function connections(
 
     // Explicit project lists stay isolated from the other remembered folders.
     for (const input of inputs) {
-        await connect(input, undefined, ! input.writable && (await realpath(input.dir)) === atlas);
+        await connect(input, undefined, (await realpath(input.dir)) === atlas);
     }
 
     if (! inputs.length) {
@@ -245,7 +241,7 @@ export async function connections(
                 const moved = saved.find((saved) => saved.identity === current);
 
                 if (! moved) {
-                    await connect({ dir: directory, writable: false });
+                    await connect({ dir: directory });
                 }
             }
         }
@@ -260,7 +256,7 @@ export async function connections(
                     (await realpath(item.root)) === item.root &&
                     (await identity(item.root)) === item.identity
                 ) {
-                    await connect({ dir: item.root, writable: false });
+                    await connect({ dir: item.root });
                 }
             } catch {
                 /* Keep unavailable checkouts visible for explicit relinking. */
@@ -272,7 +268,7 @@ export async function connections(
         );
 
         if (! projects.some((connected) => connected.root === atlas)) {
-            await connect({ dir: atlas, writable: false }, undefined, true);
+            await connect({ dir: atlas }, undefined, true);
         }
     }
 
@@ -327,7 +323,7 @@ export async function connections(
             }
 
             const dir = await findFolder(data.path, home);
-            await connect({ dir, writable: false }, data.replace);
+            await connect({ dir }, data.replace);
         });
     }
 

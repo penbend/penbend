@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
+import { engineEnvironment } from './environment.ts';
 import { packageStamp } from './packages.ts';
 import { engineStamp } from './resultCache.ts';
 
@@ -42,16 +43,10 @@ function start(config: string): Engine {
 
 // Start a program that answers one line for each command.
 export function startProgram(...args: string[]): Engine {
-    const { PATH, HOME, TMPDIR, USERPROFILE, SystemRoot, PENBEND_RESULTS } = process.env;
     const child = spawn(process.execPath, args, {
         stdio: ['pipe', 'pipe', 'ignore'],
         env: {
-            PATH,
-            HOME,
-            TMPDIR,
-            USERPROFILE,
-            SystemRoot,
-            PENBEND_RESULTS,
+            ...engineEnvironment(),
             NODE_COMPILE_CACHE: join(tmpdir(), 'penbend-compile-cache'),
         },
     });

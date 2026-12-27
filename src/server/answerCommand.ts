@@ -8,7 +8,15 @@ function respond(text: string): void {
 // Answer one command for the connection in this file. A saved result does not need Vite.
 export async function answerCommand(line: string, config: string): Promise<void> {
     const input = JSON.parse(line);
-    const results = await openResults(config, input);
+    let results: Awaited<ReturnType<typeof openResults>>;
+
+    try {
+        results = await openResults(config, input);
+    } catch {
+        // Files can go away at any moment, for example when a person opens another branch. The
+        // command itself gives the reason, and the ones behind it need this program too.
+    }
+
     const saved = await results?.read();
 
     if (saved !== undefined) {

@@ -3,8 +3,10 @@ import { createInterface } from 'node:readline';
 import { setFlagsFromString } from 'node:v8';
 
 import { answerCommand } from './answerCommand.ts';
+import { forgetHost } from './environment.ts';
 
 const config = resolve(process.argv[2]);
+forgetHost();
 
 // A build makes much garbage. Collect it before the heap grows by more than half.
 setFlagsFromString('--heap-growing-percent=50');

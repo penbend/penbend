@@ -133,6 +133,16 @@ test('a package change, a failed build and a closed host end the process', async
     }
 });
 
+test('a command that cannot start gives its reason to the person', async (context) => {
+    const { config, preview } = await demo(context);
+    const connection = await readFile(config, 'utf8');
+    await writeFile(config, '{');
+    const { error } = await preview();
+    assert.match(String(error), /JSON/);
+    await writeFile(config, connection);
+    assert.match(String((await preview()).js), /First/);
+});
+
 test('a third build at the same time starts a second process', async (context) => {
     const { write, preview, processes } = await demo(context);
     await write('src/Other.vue', '<template><p>Other</p></template>');

@@ -228,6 +228,24 @@ test('the host chooses the folder of the results', async (t) => {
     assert.deepEqual(await readdir(storage), ['vite-local-test.json']);
 });
 
+// A review of the open engine must be equal to the one of a write, which runs in a new process.
+test('a project does not get the settings of its host', async (t) => {
+    const { storage, id, root, write } = await project(t);
+    await write(
+        'web/Home.vue',
+        '<template><main>{{ $config }}</main></template><script>export default { computed: { $config: () => import.meta.env } }</script>',
+    );
+    const config = join(storage, 'vite-local-test.json');
+    const env = { VITE_HOST_NAME: 'Name of the host', PENBEND_RESULTS: join(root, '../new') };
+    const own = await command({ id, ...home }, config, env);
+    const builder = createBuilder();
+    t.after(() => builder.close());
+    const open = await builder.build({ id, ...home }, config, root);
+    assert.match(String(own.js), /PENBEND_PATH/);
+    assert.doesNotMatch(String(own.js), /Name of the host/);
+    assert.equal(own.js, open.js);
+});
+
 // An update of Penbend can arrive while an engine stays loaded.
 test('a loaded engine stops when its own code changes', async (t) => {
     const { storage, id, root } = await project(t);

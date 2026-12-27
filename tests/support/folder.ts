@@ -30,11 +30,21 @@ async function clear(directory: string): Promise<void> {
     }
 }
 
+async function isSaving(): Promise<boolean> {
+    return (await readdir(folder)).some((name) => name.endsWith('.lock'));
+}
+
 // An empty folder at the same address for each test of a file. The editor keeps a build while no
 // file changes, so a test with the same project as an earlier one does not build it again.
 export async function testFolder(): Promise<string> {
     // A build of the last test must not read the files of this one.
     await settle();
+
+    // Its last save can also be busy.
+    for (let tries = 0; tries < 200 && (await isSaving()); tries++) {
+        await new Promise((done) => setTimeout(done, 10));
+    }
+
     await clear(folder);
 
     return folder;

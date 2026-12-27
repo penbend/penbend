@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import fs, { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -8,8 +9,9 @@ import { reconcile } from '../src/editor/review/reconcile.ts';
 import { instrumentReact } from '../src/frameworks/react/instrument.ts';
 import { patchEntry } from '../src/frameworks/shared/nested.ts';
 import { hash } from '../src/frameworks/shared/project.ts';
+import { viteProject } from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { sourceStatus } from '../src/server/sourceStatus.ts';
+import { connectionStatus, sourceStatus } from '../src/server/sourceStatus.ts';
 
 test('status checks only local source inputs and detects replacement, removal and repair', async (context) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'penbend-status-')));
@@ -35,6 +37,60 @@ test('status checks only local source inputs and detects replacement, removal an
     for (const path of ['../test.js', '.env', '/etc/test.js', 'node_modules/test.js']) {
         await assert.rejects(sourceStatus(project, [path]));
     }
+});
+
+test('status only reads a file again after a change', async (context) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'penbend-status-')));
+    context.after(() => rm(root, { recursive: true, force: true }));
+    const project = { root, config: join(root, 'vite.config.ts'), name: 'Test', id: 'test' };
+    const files = ['one.css', 'two.css'];
+    await writeFile(join(root, 'one.css'), 'A');
+    await writeFile(join(root, 'two.css'), 'B');
+    const read = context.mock.method(fs, 'readFile');
+    syncBuiltinESMExports();
+    context.after(() => {
+        read.mock.restore();
+        syncBuiltinESMExports();
+    });
+
+    async function reads(expected: string[]): Promise<number> {
+        read.mock.resetCalls();
+        assert.deepEqual(await sourceStatus(project, files), expected.map(hash));
+
+        return read.mock.callCount();
+    }
+
+    // The clock of a disk can be coarse, so a second change can have the time of the first one.
+    assert.equal(await reads(['A', 'B']), 2);
+    assert.equal(await reads(['A', 'B']), 2);
+
+    context.mock.timers.enable({ apis: ['Date'], now: Date.now() + 5000 });
+    assert.equal(await reads(['A', 'B']), 2);
+    assert.equal(await reads(['A', 'B']), 0);
+    await writeFile(join(root, 'one.css'), 'C');
+    assert.equal(await reads(['C', 'B']), 1);
+    assert.equal(await reads(['C', 'B']), 0);
+});
+
+test('a host asks for changed files with the file of a connection', async (context) => {
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'penbend-status-')));
+    context.after(() => rm(base, { recursive: true, force: true }));
+    const root = join(base, 'shop');
+    const config = join(base, 'connection.json');
+    await fs.mkdir(root);
+    await writeFile(join(root, 'vite.config.js'), 'export default {}');
+    await writeFile(join(root, 'one.css'), 'A');
+    await writeFile(config, JSON.stringify({ root }));
+    const { id } = await viteProject(root);
+    const paths = ['one.css'];
+    assert.deepEqual(await connectionStatus(config, { id, paths }), { revisions: [hash('A')] });
+
+    // An answer, and not a stop, so that the host does not start a program for each question.
+    const other = await connectionStatus(config, { id: 'other', paths });
+    assert.ok('error' in other && other.conflict && other.error);
+    await rm(root, { recursive: true });
+    const missing = await connectionStatus(config, { id, paths });
+    assert.ok('error' in missing && missing.error);
 });
 
 for (const framework of ['vue', 'react']) {

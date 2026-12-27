@@ -38,7 +38,9 @@ For connected Vite previews, the build adds the project's own start file to the 
 
 An application reads its address. The host therefore answers `/?penbend-frame` with `src/server/frame.html` and the headers of `src/server/frame.ts`. The editor sends the preview to it. The `sandbox` header gives it an origin of its own, also when somebody opens the address in a tab.
 
-The local server builds the catalog, previews and reviews in a [process that stays open](../src/server/projectCommand.ts) for one minute, because a second build in the same process takes half the time. A change of a package, of the environment or of Penbend itself ends that process. A write always runs in a new process.
+The local server builds the catalog, previews and reviews in a [process that stays open](../src/server/projectCommand.ts) for one minute, because a second build in the same process takes half the time. A change of a package, of the environment or of Penbend itself ends that process. A write always runs in a new process. Both processes get only a few settings of the computer, so a project never sees the settings of its host, and a write gives the same result as its review.
+
+The editor asks twice each second if a file of an open preview changed. The [answer](../src/server/sourceStatus.ts) needs no build process, and the server reads a file again only when its date or size changes. A host sets the time between two questions with `penbend-source-refresh` in its page.
 
 Hosts can register read-only source folders in the local connection’s `links` array. Each entry supplies a simple `name`, a canonical absolute `root` and an optional project-relative `folder`. Vite resolves Vue imports and explicit re-exports within the connected roots. Drafts refer to `linked/<name>/<package-relative path>`. The server validates those paths against the registered folder and generates a separate patch relative to the package root. The host’s write permission never extends to linked sources.
 

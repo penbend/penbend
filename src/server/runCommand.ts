@@ -1,10 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { errorMessage } from '../core/utilities.ts';
-import { forApp, viteApps } from '../frameworks/shared/apps.ts';
-import { linkedSource, type SourceLink } from '../frameworks/shared/project.ts';
+import { viteApps } from '../frameworks/shared/apps.ts';
+import { linkedSource } from '../frameworks/shared/project.ts';
 import { outlineComponents, renderParts, renderShared } from '../frameworks/shared/vite.ts';
 import {
     applyDeclaration,
@@ -14,26 +12,15 @@ import {
     reviewDeclaration,
     reviewPreview,
     SourceConflict,
-    viteProject,
 } from '../frameworks/shared/vite.ts';
 import { saveAnswer } from './answers.ts';
 import { applyChanges, pendingChanges, resolveChanges } from './changeRecovery.ts';
 import { patchFile, reviewChanges, type ReviewedChanges } from './changeSet.ts';
 import { openModules } from './moduleCache.ts';
 import { createFiles, pendingCreation, recoverCreation, reviewFiles } from './newFiles.ts';
+import { checkProject, failure, openProject, readLocation } from './openProject.ts';
 import { type State } from './resultCache.ts';
 import { sourceStatus } from './sourceStatus.ts';
-
-interface ProjectLocation {
-    links?: SourceLink[];
-    images?: string;
-    imageFolder?: string;
-    root: string;
-    css?: string;
-    write?: boolean;
-    id?: string;
-    name?: string;
-}
 
 // Run one command for a connection, and give its result to the host.
 export async function run(
@@ -49,34 +36,8 @@ export async function run(
             throw new Error('This local connection has been removed.');
         }
 
-        function location(): ProjectLocation {
-            return existsSync(path)
-                ? JSON.parse(readFileSync(path, 'utf8'))
-                : {
-                      root:
-                          process.argv[3] ||
-                          fileURLToPath(new URL('../../examples/vue/atlas', import.meta.url)),
-                      write: true,
-                  };
-        }
-
-        const selected = location();
-        const connected = await viteProject(selected.root, selected.css);
-        connected.links = selected.links;
-        // A host with more teams names the folder for each request.
-        connected.images = input.host?.images ?? selected.images;
-        connected.imageFolder = selected.imageFolder;
-
-        if (selected.id && selected.root !== connected.root) {
-            throw new Error('The project path changed. Reconnect the folder.');
-        }
-
-        if (selected.id && selected.name) {
-            connected.id = selected.id;
-            connected.name = selected.name;
-        }
-
-        const project = await forApp(connected, input.app);
+        const selected = readLocation(path);
+        const project = await openProject(selected, input);
         const used = new Set<string>();
         project.used = used;
 
@@ -93,7 +54,7 @@ export async function run(
                 return false;
             }
 
-            const current = location();
+            const current = readLocation(path);
 
             return (
                 selected.write === true &&
@@ -115,9 +76,7 @@ export async function run(
                 writable: canWrite(),
             });
         } else {
-            if (input.id !== project.id) {
-                throw new SourceConflict('The connected project changed. Open Local Vite again.');
-            }
+            checkProject(project, input.id);
 
             process.chdir(project.root);
             const { action, path: target, version, edits, structure, entries, fingerprint } = input;
@@ -280,13 +239,7 @@ export async function run(
         // The answer is out, so this does not hold the person up.
         await project.modules?.save();
     } catch (error) {
-        respond({
-            conflict: error instanceof SourceConflict,
-            disk: error instanceof SourceConflict ? error.disk : undefined,
-            error: errorMessage(error)
-                .replace(new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g'), '')
-                .slice(0, 480),
-        });
+        respond(failure(error));
         process.exitCode = 1;
     }
 }

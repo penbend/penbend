@@ -310,6 +310,7 @@ test('an agent gets a picture with components from two projects', async (t) => {
         projects.map(({ id }) => id),
     );
     const [picture, report] = await call('get_screenshot', target);
+    assert.ok(report, picture.text);
     assert.deepEqual(JSON.parse(report.text).warnings, []);
     const browser = await openBrowser(t);
     const page = await browser.newPage();

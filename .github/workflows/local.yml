@@ -57,7 +57,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: npx playwright-core install --with-deps --only-shell chromium
+      - run: npx playwright-core install --with-deps chromium
       - run: npm run test:browser -- --test-shard=${{ matrix.part }}/6
       - run: git diff --exit-code
   package:
@@ -71,7 +71,7 @@ jobs:
         with:
           node-version: 26
       - run: npm ci
-      - run: npx playwright-core install --with-deps --only-shell chromium
+      - run: npx playwright-core install --with-deps chromium
       - name: Verify the installed CLI and embedded Vue and React previews
         env:
           PLAYWRIGHT_CORE: ${{ github.workspace }}/node_modules/playwright-core

@@ -8,7 +8,6 @@ export interface ColorToken {
 }
 
 export interface Theme {
-    design?: Record<string, DesignToken>;
     usage?: Record<string, string[]>;
     path: string;
     version: string;
@@ -89,10 +88,12 @@ export function reviewColors(theme: Theme, overrides: Record<string, string>): T
     });
 }
 
-export type TokenKind = 'Typography' | 'Spacing' | 'Radii' | 'Shadows';
+export type TokenKind = 'Typography' | 'Spacing' | 'Radii' | 'Shadows' | 'Sizes';
 
 export interface DesignToken {
     value: string;
+    // What the value gives, without links to other tokens. A length is in pixels.
+    shown: string;
     kind: TokenKind;
     usage: string[];
 }
@@ -113,6 +114,34 @@ export function tokenKind(name: string): TokenKind | undefined {
     if (/^--(?:box-)?shadow(?:-|$)/.test(name)) {
         return 'Shadows';
     }
+}
+
+// The names of a project say where a token belongs. The first group with the name decides.
+const fits: [name: RegExp, property: RegExp][] = [
+    [/radius|rounded/, /radius$/],
+    [/shadow/, /shadow$/],
+    [/tracking|letter-spacing/, /^letter-spacing$/],
+    [/leading|line-height/, /^line-height$/],
+    [/weight/, /^font-weight$/],
+    [/^--(?:text|font-size|type|fs)-/, /^font-size$/],
+    [/^--(?:font|ease|z)-/, /^$/],
+    [/(?:border|outline|stroke|ring).*width/, /^(?:border|outline)-width$/],
+    [/(?:container|width|height)/, /^(?:min-|max-)?(?:width|height)$/],
+];
+const measures =
+    /^(?:(?:padding|margin)(?:-\w+)?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height))$/;
+
+// A token with another name, such as --gutter, is a distance or a size.
+export function fitsStyle(name: string, property: string): boolean {
+    // Tailwind multiplies the first one. The others, such as --text-md--line-height, are a part of
+    // another token.
+    if (name === '--spacing' || name.slice(2).includes('--')) {
+        return false;
+    }
+
+    const group = fits.find(([names]) => names.test(name));
+
+    return (group ? group[1] : measures).test(property);
 }
 
 export function tokenLiteral(name: string, value: string): boolean {

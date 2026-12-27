@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
+import TokenButton from './_TokenButton.vue';
 import ControlGroup from './ControlGroup.vue';
 import DecimalInput from './DecimalInput.vue';
 import { InputControl } from './inputs';
@@ -29,6 +30,8 @@ const p = withDefaults(
         placeholder?: string;
         changed?: boolean;
         variant?: 'field' | 'property';
+        // The style of this field, if it can use a token.
+        property?: string;
     }>(),
     { min: 0, max: 9999, precision: 0, step: 1, pixelsPerStep: 1 },
 );
@@ -175,6 +178,12 @@ function start(event: PointerEvent, slider = false): void {
       />
     </slot>
     <small v-if="unit">{{ unit }}</small>
+    <TokenButton
+      v-if="property"
+      :label="label"
+      :property="property"
+      class="tokens"
+    />
   </component>
   <InputControl
     v-if="slider"
@@ -192,6 +201,22 @@ function start(event: PointerEvent, slider = false): void {
 <style scoped>
 .metric {
     min-width: 0;
+}
+/* The button is there for a pointer, for the keyboard and for a field with a token. */
+.metric {
+    position: relative;
+}
+.tokens {
+    position: absolute;
+    right: 2px;
+    border-radius: 5px;
+    background: var(--chrome);
+    opacity: 0;
+}
+.metric:hover .tokens,
+.metric:focus-within .tokens,
+.tokens.linked {
+    opacity: 1;
 }
 .metric.changed {
     color: var(--signal);

@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import postcss from 'postcss';
 
 import { cssColor } from '../src/core/color.ts';
+import { validStyle } from '../src/core/elementStyle.ts';
+import { fitsStyle } from '../src/core/theme.ts';
 import { declaredTokens } from '../src/frameworks/shared/importedCss.ts';
 import { previewTheme } from '../src/frameworks/shared/previewTheme.ts';
 import { patchTheme, readTheme } from '../src/frameworks/shared/theme.ts';
@@ -261,8 +263,80 @@ test('a token from an imported file is known, also when no component uses it', a
         '@theme { --color-harbor: oklch(0.872 0.01 258.338); --color-quay: var(--color-harbor); --radius-tile: 9px }',
     );
     const preview = await buildPreview(await viteProject(root), 'src/components/SessionCard.vue');
-    const { colors, theme, css } = preview;
+    const { colors, measures, css } = preview;
     assert.equal(colors['--color-quay'], '#d1d5dc');
-    assert.equal(theme!.design!['--radius-tile'].value, '9px');
+    assert.equal(measures['--radius-tile'].value, '9px');
     assert.ok(css.includes('.bg-quay'), 'a person can choose it as a class');
+});
+
+test('a field offers the tokens that fit its style', () => {
+    const names = {
+        'border-radius': ['--radius-tile', '--border-radius-lg', '--rounded-card'],
+        'box-shadow': ['--shadow-card'],
+        'font-size': ['--text-md', '--font-size-lg'],
+        'line-height': ['--leading-snug'],
+        'letter-spacing': ['--tracking-wide'],
+        'padding-top': ['--spacing-gutter', '--space-2', '--grid-gap', '--gutter'],
+        // Tailwind also takes a distance as a width.
+        'max-width': [
+            '--container-page',
+            '--max-width-container',
+            '--spacing-gutter',
+            '--space-2',
+            '--grid-gap',
+            '--gutter',
+        ],
+    };
+    const all = [
+        ...new Set([
+            ...Object.values(names).flat(),
+            '--spacing',
+            '--font-body',
+            '--text-md--line-height',
+        ]),
+    ];
+
+    for (const [property, expected] of Object.entries(names)) {
+        const found = all.filter((name) => fitsStyle(name, property));
+        assert.deepEqual(found.sort(), [...expected].sort(), property);
+    }
+
+    assert.ok(fitsStyle('--space-2', 'margin') && fitsStyle('--space-2', 'column-gap'));
+});
+
+test('a token has the size that it gives now', () => {
+    const css = `:root { --spacing: 0.25rem; --spacing-gutter: calc(var(--spacing) * 24);
+        --radius-tile: 0.5rem; --radius-card: var(--radius-tile); --sidebar: 280px; --ease: ease-out }`;
+    const names = declaredTokens(css);
+    const { measures } = previewTheme(postcss.parse(css), new Map(), names, 'app.css', css);
+    const sizes = Object.entries(measures).map(([name, { shown }]) => [name, shown]);
+    assert.deepEqual(Object.fromEntries(sizes), {
+        '--spacing': '4px',
+        '--spacing-gutter': '96px',
+        '--radius-tile': '8px',
+        '--radius-card': '8px',
+        '--sidebar': '280px',
+    });
+});
+
+test('a style can use a token for each measure, and nothing else that is loose', () => {
+    for (const property of [
+        'padding-top',
+        'margin-left',
+        'gap',
+        'border-radius',
+        'width',
+        'max-width',
+        'font-size',
+        'line-height',
+        'letter-spacing',
+        'box-shadow',
+        'border-width',
+    ]) {
+        assert.ok(validStyle(property, 'var(--space-2)'), property);
+        assert.ok(! validStyle(property, 'var(--space-2); color: red'), property);
+        assert.ok(! validStyle(property, 'var(--space-2, url(x))'), property);
+    }
+
+    assert.ok(! validStyle('display', 'var(--space-2)'));
 });

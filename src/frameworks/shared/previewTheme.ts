@@ -1,5 +1,6 @@
 import { cssColor } from '../../core/color.ts';
-import { normalizedToken, type Theme, tokenKind } from '../../core/theme.ts';
+import { type DesignToken, normalizedToken, type Theme, tokenKind } from '../../core/theme.ts';
+import { lengthOf } from '../../core/utilities.ts';
 import { hash } from './project.ts';
 import { readTheme, tokenUsage } from './theme.ts';
 
@@ -36,7 +37,10 @@ function isConditional(rule: Rule): boolean {
 }
 
 // A token can use other tokens, as a whole or in a function. The last value that is a color counts.
-function resolveColors(tokens: Map<string, string[]>): Record<string, string> {
+function resolveTokens(tokens: Map<string, string[]>): {
+    colors: Record<string, string>;
+    textOf: (name: string) => string;
+} {
     const known = new Map<string, string | undefined>();
 
     function read(value: string, path: string[]): string {
@@ -49,7 +53,9 @@ function resolveColors(tokens: Map<string, string[]>): Record<string, string> {
 
                 const values = tokens.get(name) ?? (fallback === undefined ? [] : [fallback]);
 
-                return colorOf(name, path) ?? values.at(-1) ?? whole;
+                const last = values.at(-1);
+
+                return colorOf(name, path) ?? (last ? read(last, [...path, name]) : whole);
             },
         );
     }
@@ -64,13 +70,15 @@ function resolveColors(tokens: Map<string, string[]>): Record<string, string> {
         return known.get(name);
     }
 
-    return Object.fromEntries(
+    const colors = Object.fromEntries(
         [...tokens.keys()].flatMap((name) => {
             const color = colorOf(name, []);
 
             return color ? [[name, color]] : [];
         }),
     );
+
+    return { colors, textOf: (name) => read(tokens.get(name)!.at(-1)!, [name]) };
 }
 
 export function previewTheme(
@@ -79,41 +87,56 @@ export function previewTheme(
     own: Set<string>,
     css?: string,
     styleText?: string,
-): { colors: Record<string, string>; palette: Record<string, string>; theme?: Theme } {
+): {
+    colors: Record<string, string>;
+    palette: Record<string, string>;
+    measures: Record<string, DesignToken>;
+    theme?: Theme;
+} {
     const tokens = rootTokens(compiled);
-    const known = Object.entries(resolveColors(tokens));
+    const { colors: all, textOf } = resolveTokens(tokens);
+    const known = Object.entries(all);
     const colors = Object.fromEntries(known.filter(([name]) => own.has(name)));
     const palette = Object.fromEntries(known.filter(([name]) => ! own.has(name)));
+    const usage = tokenUsage(compiled, references);
+    const measures: Record<string, DesignToken> = {};
     let theme: Theme | undefined;
+
+    for (const [name, values] of tokens) {
+        const value = values.at(-1)!;
+
+        if (! own.has(name) || colors[name] || value.length > 240) {
+            continue;
+        }
+
+        const text = textOf(name);
+        const pixels = lengthOf(text, { rem: 16 });
+        const isLength = Number.isFinite(pixels) && pixels !== 0;
+        const kind = tokenKind(name) ?? (isLength ? 'Sizes' : undefined);
+        const shown = isLength ? Number(pixels.toFixed(2)) + 'px' : text;
+
+        if (kind) {
+            measures[name] = { value, shown, kind, usage: usage[name] ?? [] };
+        }
+    }
 
     if (css && styleText !== undefined) {
         try {
             const editable = readTheme(styleText, true);
-            const design: NonNullable<Theme['design']> = {};
-            const usage = tokenUsage(compiled, references);
-
-            for (const [name, values] of tokens) {
-                const kind = tokenKind(name);
-                const value = values.at(-1)!;
-
-                if (kind && own.has(name) && ! colors[name] && value.length <= 240) {
-                    design[name] = { value, kind, usage: usage[name] ?? [] };
-                }
-            }
 
             for (const [name, token] of Object.entries(editable)) {
-                const found = colors[name] ?? design[name]?.value;
+                const found = colors[name] ?? measures[name]?.value;
 
                 if (! found || normalizedToken(token.value) !== normalizedToken(found)) {
                     delete editable[name];
                 }
             }
 
-            theme = { path: css, version: hash(styleText), tokens: editable, design, usage };
+            theme = { path: css, version: hash(styleText), tokens: editable, usage };
         } catch {
             /* Custom syntax can still preview without token writeback. */
         }
     }
 
-    return { colors, palette, theme };
+    return { colors, palette, measures, theme };
 }

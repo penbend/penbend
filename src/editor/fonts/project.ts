@@ -194,7 +194,7 @@ export function useProjectFonts(
 
                 const preview = previewFor(layer.source);
 
-                for (const [name, token] of Object.entries(preview?.theme?.design ?? {})) {
+                for (const [name, token] of Object.entries(preview?.measures ?? {})) {
                     if (/^--font-(?!size-|weight-)/.test(name)) {
                         add(token.value, source ? name : undefined);
                     }

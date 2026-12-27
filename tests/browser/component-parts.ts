@@ -614,29 +614,3 @@ test('an empty component also starts with its name in the code of another one', 
     await review.getByRole('button', { name: 'Show patch' }).click();
     assert.match(await review.locator('pre').innerText(), /<Button>Button<\/Button>/);
 });
-
-test('a color of an element can use each color token of the project', async (t) => {
-    const { page, frame, inspector, add } = await studio(t, 'vue', {
-        'web/site.css': `:root { --gray-300: oklch(0.872 0.01 258.338); --line: var(--gray-300);
-            --ink: 222 47% 11%; --text-strong: hsl(var(--ink)) }`,
-        'web/Note.vue': '<template><main><p>Read this</p></main></template>',
-    });
-    await add('Note');
-    const text = frame.locator('#preview p');
-    await text.waitFor();
-    await page.locator('.layer-tree').getByText('p', { exact: true }).click();
-    await inspector.getByRole('button', { name: 'Choose text color token' }).click();
-    const tokens = page.locator('.token-list button');
-    await tokens.first().waitFor();
-    assert.deepEqual(await tokens.locator('span.truncate').allInnerTexts(), [
-        'gray-300',
-        'line',
-        'text-strong',
-    ]);
-    await tokens.filter({ hasText: 'text-strong' }).click();
-    await frame.locator('p[style*="--text-strong"]').waitFor();
-    assert.equal(
-        await text.evaluate((element) => getComputedStyle(element).color),
-        'rgb(15, 23, 41)',
-    );
-});

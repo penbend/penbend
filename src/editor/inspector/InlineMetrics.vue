@@ -145,6 +145,7 @@ function resetGap(): void {
         <MetricField
           :label="k === 'width' ? 'Width' : 'Height'"
           :short="k === 'width' ? 'W' : 'H'"
+          :property="k"
           :value="design ? measurement(k) : Math.round(pixels(k) * 100) / 100"
           :measured="!!design && !fixed(k)"
           :inherited="design?.inherited.has(k)"
@@ -215,6 +216,7 @@ function resetGap(): void {
         v-for="gap in gaps"
         :key="gap.key"
         :label="$t(gap.label)"
+        :property="gap.key"
         :value="parseFloat(gap.value) || 0"
         :expression="gap.expression"
         :inherited="design?.inherited.has('gap')"

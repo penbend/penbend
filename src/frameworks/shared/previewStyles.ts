@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path';
 import postcss from 'postcss';
 
 import { packages } from './filters.ts';
+import { declaredTokens } from './importedCss.ts';
 import { previewTheme } from './previewTheme.ts';
 import { fileAt, linkedSource, type Project, sourcePath } from './project.ts';
 import { canPreview } from './scan.ts';
@@ -102,7 +103,11 @@ export function previewStyles(inputs: StyleInputs): PreviewStyles {
             }
         }
 
-        return previewTheme(compiled, files, inputs.tokens, project.css, styleText);
+        // The code of the project can also load a stylesheet itself.
+        const loaded = [...files].filter(([path]) => /\.css$/.test(path)).map(([, text]) => text);
+        const own = new Set([...inputs.tokens, ...declaredTokens(loaded.join('\n'))]);
+
+        return previewTheme(compiled, files, own, project.css, styleText);
     }
 
     return { plugin, references, sources: styleSources, analyze, markSheet };

@@ -11,6 +11,7 @@ import {
     DropdownMenu,
     MetricField,
     PanelSection,
+    TokenButton,
 } from '../controls';
 import PaintActions from './_PaintActions.vue';
 import { type Part, readParts, replacePart, type Styles, writeParts } from './appearance';
@@ -103,6 +104,15 @@ function add(): void {
       >
         <SlidersVertical />
       </DropdownMenu>
+    </template>
+    <template
+      v-if="!inset"
+      #tokens
+    >
+      <TokenButton
+        :label="label"
+        property="box-shadow"
+      />
     </template>
     <div
       v-if="!all"

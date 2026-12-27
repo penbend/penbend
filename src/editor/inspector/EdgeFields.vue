@@ -44,6 +44,7 @@ function value(amount?: number, index?: number): Partial<Layer> | undefined {
       <MetricField
         v-if="!layer[key]"
         :label="label"
+        :property="kind === 'padding' ? kind : 'border-radius'"
         :value="layer[kind]"
         @preview="emit('preview', value($event))"
         @edit="emit('patch', value($event)!)"

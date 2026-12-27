@@ -50,9 +50,9 @@ import FlipButtons from './_FlipButtons.vue';
 import Appearance from './Appearance.vue';
 import EdgeFields from './EdgeFields.vue';
 import ImageSection from './ImageSection.vue';
-import MetricLinks from './MetricLinks.vue';
 import PropEditor from './PropEditor.vue';
 import TypeControls from './TypeControls.vue';
+import { useDrawingTokens } from './useDrawingTokens';
 
 import type { MetricKey } from '../../core/metrics';
 import type { StyleChanges } from './styleEdits';
@@ -67,7 +67,7 @@ const p = defineProps<{
 }>();
 const emit = defineEmits<{
     bindMetric: [key: MetricKey, name: string, value?: number];
-    patch: [value: Partial<Layer>];
+    patch: [value: Partial<Layer>, tokens?: Record<string, string>];
     preview: [value?: Partial<Layer>];
     createToken: [name: string, value: string, style: Partial<Layer>];
     wrap: [];
@@ -174,9 +174,26 @@ function limit(key: (typeof limits)[number], event: Event): void {
 }
 
 const text = computed(() => p.layer.kind === 'text');
-const tokens = computed(() =>
-    Object.fromEntries(Object.entries(p.page.tokens).map(([key, value]) => ['--' + key, value])),
+const {
+    colors: tokens,
+    newColors,
+    withColors,
+} = useDrawingTokens(
+    () => p.page,
+    () => p.layer,
+    () => p.breakpoint === 'base',
+    (key, name, value) => emit('bindMetric', key, name, value),
 );
+
+// A color of a project becomes a color of the design in the same step.
+function saveColors(changes: Partial<Layer>): void {
+    emit('patch', changes, newColors(changes));
+}
+
+function previewColors(changes?: Partial<Layer>): void {
+    emit('preview', changes && withColors(changes));
+}
+
 const palette = computed(() => {
     const colors = new Set<string>();
 
@@ -266,11 +283,11 @@ function sizeMode(axis: 'widthMode' | 'heightMode', event: Event): void {
 }
 
 function restyle(changes: StyleChanges): void {
-    emit('patch', layerPatch(p.layer, changes));
+    saveColors(layerPatch(p.layer, changes));
 }
 
 function previewStyle(changes?: StyleChanges): void {
-    emit('preview', changes && layerPatch(p.layer, changes));
+    previewColors(changes && layerPatch(p.layer, changes));
 }
 
 function fixed(size: { w: number; h: number }): Partial<Layer> {
@@ -385,12 +402,6 @@ defineExpose({ componentEditor });
       :source="layer.source"
       @update="emit('patch', { source: $event })"
     />
-    <MetricLinks
-      v-if="!layer.source && breakpoint === 'base'"
-      :layer="layer"
-      :page="page"
-      @bind="(key, name, value) => emit('bindMetric', key, name, value)"
-    />
     <PropEditor
       v-if="layer.source"
       ref="componentEditor"
@@ -428,8 +439,8 @@ defineExpose({ componentEditor });
         :value="layer.fill"
         :tokens="tokens"
         :palette="palette"
-        @edit="emit('patch', { fill: $event })"
-        @preview="emit('preview', $event ? { fill: $event } : undefined)"
+        @edit="saveColors({ fill: $event })"
+        @preview="previewColors($event ? { fill: $event } : undefined)"
         @create="(name, value) => emit('createToken', name, value, { fill: 'var(--' + name + ')' })"
       />
     </section>
@@ -672,6 +683,7 @@ defineExpose({ componentEditor });
           />
           <MetricField
             :label="$t('columnGap')"
+            property="gap"
             short="Col gap"
             :value="layer.gap"
             @preview="emit('preview', columnGap($event))"
@@ -740,6 +752,7 @@ defineExpose({ componentEditor });
           <MetricField
             v-if="layer.layout !== 'grid'"
             :label="$t('gap')"
+            property="gap"
             :value="layer.gap"
             @preview="previewMetric('gap', $event)"
             @edit="emit('patch', { gap: $event })"

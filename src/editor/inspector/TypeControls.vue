@@ -152,6 +152,7 @@ function select(key: TypeKey, event: Event): void {
         v-for="[key, label, icon, min, max, step] in measures"
         :key="key"
         :label="label"
+        :property="key"
         :changed="changed.includes(key)"
         :inherited="inherited(key)"
         :expression="expression(key)"

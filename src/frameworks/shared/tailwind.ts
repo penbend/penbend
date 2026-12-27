@@ -33,10 +33,23 @@ interface CompiledFamily extends Family {
 // Tailwind 4 changed the order of the words.
 const corners =
     'top-left left-top top-right right-top bottom-left left-bottom bottom-right right-bottom';
-const spacing = '0 px 0.5 1 1.5 2 2.5 3 3.5 4 5 6 7 8 9 10 11 12 14 16 20 24 28 32';
+const spacingSteps = '0 px 0.5 1 1.5 2 2.5 3 3.5 4 5 6 7 8 9 10 11 12 14 16 20 24 28 32';
 
 function prefix(name: string, steps: string): string[] {
     return steps.split(' ').map((value) => name + '-' + value);
+}
+
+// The names that the project adds to a scale of Tailwind, such as card in --radius-card.
+function ownSteps(css: string, scale: string): string {
+    const names = Array.from(
+        css.matchAll(new RegExp('--' + scale + '-([a-zA-Z][\\w-]{0,60})\\s*:', 'g')),
+        ([, name]) => name,
+    ).filter((name) => ! name.includes('--'));
+
+    return [...new Set(names)]
+        .slice(0, 40)
+        .map((name) => ' ' + name)
+        .join('');
 }
 
 export function utilityFamilies(css: string, source: string): Family[] {
@@ -62,6 +75,7 @@ export function utilityFamilies(css: string, source: string): Family[] {
     }
 
     const colors = [...names].join(' ');
+    const spacing = spacingSteps + ownSteps(css, 'spacing');
     const families: Family[] = [];
 
     function add(
@@ -133,7 +147,10 @@ export function utilityFamilies(css: string, source: string): Family[] {
                 name,
                 name,
                 name,
-                prefix(bound + '-' + axis, sizes + ' none screen xs sm md lg xl 2xl'),
+                prefix(
+                    bound + '-' + axis,
+                    sizes + ' none screen xs sm md lg xl 2xl' + ownSteps(css, 'container'),
+                ),
                 'container',
             );
         }
@@ -172,7 +189,7 @@ export function utilityFamilies(css: string, source: string): Family[] {
         'shadow',
         'Shadow',
         'box-shadow',
-        ['shadow', ...prefix('shadow', '2xs xs sm md lg xl 2xl none')],
+        ['shadow', ...prefix('shadow', '2xs xs sm md lg xl 2xl none' + ownSteps(css, 'shadow'))],
         'container',
     );
 
@@ -190,21 +207,28 @@ export function utilityFamilies(css: string, source: string): Family[] {
         'rounded',
         'Radius',
         'border-radius',
-        ['rounded', ...prefix('rounded', 'none xs sm md lg xl 2xl 3xl 4xl full')],
-        'root',
+        [
+            'rounded',
+            ...prefix('rounded', 'none xs sm md lg xl 2xl 3xl 4xl full' + ownSteps(css, 'radius')),
+        ],
+        'container',
     );
     add(
         'size',
         'Font size',
         'font-size',
-        prefix('text', 'xs sm base lg xl 2xl 3xl 4xl 5xl 6xl 7xl 8xl 9xl'),
+        prefix('text', 'xs sm base lg xl 2xl 3xl 4xl 5xl 6xl 7xl 8xl 9xl' + ownSteps(css, 'text')),
         'root',
     );
     add(
         'weight',
         'Weight',
         'font-weight',
-        prefix('font', 'thin extralight light normal medium semibold bold extrabold black'),
+        prefix(
+            'font',
+            'thin extralight light normal medium semibold bold extrabold black' +
+                ownSteps(css, 'font-weight'),
+        ),
         'root',
     );
     const fonts = new Set(['sans', 'serif', 'mono']);
@@ -222,13 +246,17 @@ export function utilityFamilies(css: string, source: string): Family[] {
         'leading',
         'Line height',
         'line-height',
-        prefix('leading', 'none tight snug normal relaxed loose 3 4 5 6 7 8 9 10 11 12 14 16 20'),
+        prefix(
+            'leading',
+            'none tight snug normal relaxed loose 3 4 5 6 7 8 9 10 11 12 14 16 20' +
+                ownSteps(css, 'leading'),
+        ),
     );
     add(
         'tracking',
         'Letter spacing',
         'letter-spacing',
-        prefix('tracking', 'tighter tight normal wide wider widest'),
+        prefix('tracking', 'tighter tight normal wide wider widest' + ownSteps(css, 'tracking')),
     );
     add('align', 'Text align', 'text-align', prefix('text', 'left center right justify start end'));
     add('italic', 'Italic', 'font-style', ['italic', 'not-italic']);

@@ -119,6 +119,7 @@ const unset = Object.fromEntries(
       <div class="pair">
         <MetricField
           :label="$t(kind + 'Width')"
+          :property="kind + '-width'"
           :max="999"
           :precision="2"
           :mixed="mixed"

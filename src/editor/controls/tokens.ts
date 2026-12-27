@@ -12,3 +12,14 @@ export interface TokenChoice {
 // The colors that Tailwind adds. A search finds them, but they are not a part of the project.
 export const tailwindColors: InjectionKey<ComputedRef<Record<string, string>>> =
     Symbol('tailwindColors');
+
+// The tokens for the fields of one element. A field asks for them with the name of its style.
+export interface FieldTokens {
+    own: (property: string) => TokenChoice[];
+    more: (property: string) => TokenChoice[];
+    link: (property: string) => string | undefined;
+    choose: (property: string, value: string) => void;
+    preview: (property: string, value?: string) => void;
+}
+
+export const fieldTokens: InjectionKey<FieldTokens> = Symbol('fieldTokens');

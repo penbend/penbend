@@ -64,7 +64,8 @@ async function openProject(
 
 async function wait(check: () => Promise<boolean>, message: string): Promise<void> {
     for (let i = 0; i < 160; i++) {
-        if (await check()) {
+        // A new build replaces the frame, also in the middle of a check.
+        if (await check().catch(() => false)) {
             return;
         }
 

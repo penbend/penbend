@@ -109,6 +109,8 @@ Drag the icon beside font size, line height or letter spacing to try values, or 
 
 Open a color to choose one on the field, enter a hex value, pick one from the screen or use a token. **Save as canvas token** names the color and links the layer to it. Edit the token under **Theme** to change all linked layers. **Detach** keeps the current value on this layer only.
 
+Size, gap, margin, padding, font size, line height, letter spacing, radius, border width, opacity and shadow also take a token. Point at the field and use the token button. The list has the tokens that fit the field. In a project with Tailwind, a search also finds its steps, such as `p-4`, and the token becomes a class if there is one. A drawn layer can use a token for its colors, gap, padding, radius, font size and line height.
+
 ## Work in a component
 
 Select an element of a component and use the same inspector as for a drawn layer. The changes go to your code when you apply them.
@@ -220,7 +222,7 @@ Select a component and choose a width at the top of the canvas: **Desktop** (144
 
 ## Change the theme
 
-Open **Theme** and select a token to see where your project uses it. Change `--color-lagoon` in Atlas, and all cards on the canvas follow. **Show unused defaults** lists the other tokens of the framework.
+Open **Theme** and select a token to see where your project uses it. Change `--color-lagoon` in Atlas, and all cards on the canvas follow. **Theme** has only the tokens that your project declares, not those of Tailwind.
 
 **Review tokens** or **Review colors** shows the change in your stylesheet. Penbend can write a value that the connected stylesheet declares once in `:root` or `@theme`, also inside a `@layer`. Values from an import and rules with a condition stay a preview. For a token that refers to another one, change the token that holds the value.
 

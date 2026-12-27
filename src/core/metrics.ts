@@ -1,3 +1,5 @@
+import { fitsStyle } from './theme.ts';
+
 import type { Layer, Page } from './model.ts';
 
 export const metrics = {
@@ -14,24 +16,17 @@ export type Links = Partial<Record<MetricKey, string>>;
 
 export const keys = Object.keys(metrics) as MetricKey[];
 
+// The style that each measure of a drawn layer becomes.
+export const metricStyles: Record<MetricKey, string> = {
+    size: 'font-size',
+    lineHeight: 'line-height',
+    padding: 'padding',
+    gap: 'gap',
+    radius: 'border-radius',
+};
+
 export function compatible(key: MetricKey, name: string): boolean {
-    if (! /^[a-z][a-z0-9-]{0,80}$/i.test(name)) {
-        return false;
-    }
-
-    if (key === 'size') {
-        return /^(text|font-size|type)-/.test(name);
-    }
-
-    if (key === 'lineHeight') {
-        return /^(leading|line-height)-/.test(name);
-    }
-
-    if (key === 'radius') {
-        return /^(border-)?radius-/.test(name);
-    }
-
-    return /^(space|spacing|padding|gap)-/.test(name);
+    return /^[a-z][a-z0-9-]{0,80}$/i.test(name) && fitsStyle('--' + name, metricStyles[key]);
 }
 
 export function metricVars(page: Page): { [k: string]: string } {
@@ -123,14 +118,6 @@ export function applyMetrics(page: Page, layer: Layer, style: Record<string, str
         return;
     }
 
-    const names = {
-        padding: 'padding',
-        radius: 'border-radius',
-        size: 'font-size',
-        lineHeight: 'line-height',
-        gap: 'gap',
-    };
-
     for (const key of keys) {
         const name = layer.metricLinks[key];
 
@@ -138,7 +125,7 @@ export function applyMetrics(page: Page, layer: Layer, style: Record<string, str
             continue;
         }
 
-        const property = names[key];
+        const property = metricStyles[key];
         const ref = 'var(--ui-' + name + ')';
 
         if (key === 'gap' && layer.layout === 'grid' && layer.rowGap != null) {

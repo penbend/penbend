@@ -19,6 +19,10 @@ import type { OverriddenClass, Utility } from '../../core/utilities.ts';
 
 export type StyleChanges = Record<string, string | undefined>;
 
+export function isToken(value: unknown): value is string {
+    return typeof value === 'string' && /^var\(--[\w-]+\)$/.test(value);
+}
+
 // What the code alone gives a style that the design also sets.
 export interface CodeStyle {
     // The value that the browser calculates.
@@ -118,6 +122,11 @@ function exactUtility(
             choice.endsWith('!') === important &&
             hasValue(field, choice, value, context),
     );
+}
+
+// A token of the project is a class in a project with Tailwind, also on an element without one.
+function tokenClass(field: Utility, value: string, context: Context): string | undefined {
+    return isToken(value) ? exactUtility(field, value, false, context) : undefined;
 }
 
 function setByClass(context: Context, property: string): boolean {
@@ -342,7 +351,8 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
                 scope ||
                 context.values[shorthand.key] ||
                 shorthand.current ||
-                context.preference === 'tailwind'
+                context.preference === 'tailwind' ||
+                tokenClass(shorthand, value, context)
             )
         ) {
             continue;
@@ -396,7 +406,12 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
         }
 
         const styled = sources.length > 0 || setByClass(context, property);
-        const useUtility = scope || (! inline && (styled || context.preference === 'tailwind'));
+        const useUtility =
+            scope ||
+            (! inline &&
+                (styled ||
+                    context.preference === 'tailwind' ||
+                    (field && tokenClass(field, value, context))));
 
         if (! useUtility) {
             changes[property] = value;

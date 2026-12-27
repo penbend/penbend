@@ -132,6 +132,7 @@ function nudge(side: Side, event: KeyboardEvent): void {
           :label="$t(kind) + (separate ? ' ' + side : '')"
           :short="separate ? side[0].toUpperCase() + side.slice(1) : undefined"
           :value="pixels(side)"
+          :property="separate ? property(side) : kind"
           :expression="expression(side)"
           :inherited="design?.inherited.has(property(side)) || design?.inherited.has(kind)"
           :min="margin ? -9999.99 : 0"

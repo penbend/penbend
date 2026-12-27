@@ -437,7 +437,6 @@ export default {
     noLayers: 'No layers',
     renameLayer: 'Rename layer',
     moveToCanvas: 'Move to canvas',
-    designTokens: 'Design tokens',
     unavailableProperties: 'Unavailable properties',
     sourceControlsSize: '{name} uses component sizing.',
     linkedProportions: '{name} keeps its proportions.',

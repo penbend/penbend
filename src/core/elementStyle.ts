@@ -170,9 +170,18 @@ export function tokenLinks(css: string): ElementStyle {
     return links;
 }
 
+// A measure can be a token of the project.
+const tokenLink = /^var\(--[\w-]{1,120}\)$/;
+const takesToken =
+    /^(?:(?:padding|margin)-\w+|(?:row-|column-)?gap|border-radius|(?:min-|max-)?(?:width|height)|font-size|font-weight|line-height|letter-spacing|box-shadow|(?:border|outline)-width|opacity)$/;
+
 export function validStyle(key: string, value: unknown): value is string {
     if (typeof value !== 'string') {
         return false;
+    }
+
+    if (tokenLink.test(value) && takesToken.test(key)) {
+        return true;
     }
 
     if (key === 'color' || key === 'background-color') {

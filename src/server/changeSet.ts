@@ -424,10 +424,7 @@ export async function reviewChanges(
         for (const [name, value] of Object.entries(theme.edits)) {
             const compiled = files
                 .filter((file) => file.css === theme.path)
-                .map(
-                    (file) =>
-                        file.preview.colors[name] ?? file.preview.theme?.design?.[name]?.value,
-                )
+                .map((file) => file.preview.colors[name] ?? file.preview.measures[name]?.value)
                 .filter(Boolean);
 
             if (

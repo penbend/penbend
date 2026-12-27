@@ -37,7 +37,7 @@ export interface CanvasEdits {
         source: NonNullable<Layer['source']>,
         sizing: Pick<Partial<Layer>, 'widthMode' | 'heightMode'>,
     ) => void;
-    patch: (value: Partial<Layer>) => void;
+    patch: (value: Partial<Layer>, tokens?: Record<string, string>) => void;
     previousCopies: (ids: string[]) => string[] | undefined;
     rememberCopies: (from: string[] | undefined, to: string[]) => void;
     duplicate: () => void;
@@ -113,13 +113,16 @@ export function useEdits(
         }
     }
 
-    function patch(value: Partial<Layer>): void {
+    // The changes can use colors that the design does not have yet.
+    function patch(value: Partial<Layer>, tokens: Record<string, string> = {}): void {
         change((draft) => {
             const item = node(draft, selected.value);
 
             if (! item) {
                 return;
             }
+
+            Object.assign(draft.tokens, tokens);
 
             // Follow an inline control's label only when the drop gave it its natural width.
             if (value.source?.slots && ! item.widthMode && item.w === inlineWidths.get(item.id)) {

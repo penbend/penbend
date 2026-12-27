@@ -106,6 +106,7 @@ function toggleCorners(): void {
     >
       <MetricField
         :label="$t('radius')"
+        property="border-radius"
         :slider="100"
         :precision="2"
         :empty="!corners"
@@ -151,6 +152,7 @@ function toggleCorners(): void {
     <div class="pair">
       <MetricField
         :label="$t('opacity')"
+        property="opacity"
         :max="100"
         unit="%"
         :value="opacity"

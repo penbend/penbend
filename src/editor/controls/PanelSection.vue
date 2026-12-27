@@ -36,6 +36,7 @@ const emit = defineEmits<{ add: []; reset: [] }>();
         v-if="!empty"
         name="actions"
       />
+      <slot name="tokens" />
       <ToolButton
         v-if="empty || addable"
         :tooltip="$t('addName', { name: (item ?? label).toLowerCase() })"

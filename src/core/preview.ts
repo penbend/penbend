@@ -3,7 +3,7 @@ import type { TextHit } from './directText.ts';
 import type { ElementStyle } from './elementStyle.ts';
 import type { Box, Instance, PropValue } from './model.ts';
 import type { StyleSource } from './styleSource.ts';
-import type { Theme } from './theme.ts';
+import type { DesignToken, Theme } from './theme.ts';
 import type { Utility } from './utilities.ts';
 
 export interface Field {
@@ -43,6 +43,8 @@ export interface Preview {
     colors?: Record<string, string>;
     // The colors that Tailwind adds to those of the project.
     palette?: Record<string, string>;
+    // The other tokens of the project, such as a radius or a distance.
+    measures?: Record<string, DesignToken>;
 }
 
 export interface Picture {

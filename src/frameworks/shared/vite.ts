@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import postcss from 'postcss';
 
 import { accepts, type PropSchema } from '../../core/propShape.ts';
-import { normalizedToken, type Theme } from '../../core/theme.ts';
+import { type DesignToken, normalizedToken, type Theme } from '../../core/theme.ts';
 import { capabilities, isReact, sandboxBoot } from '../adapter.ts';
 import { planReactImports } from '../react/imports.ts';
 import {
@@ -109,6 +109,8 @@ export interface CompiledPreview {
     colors: Record<string, string>;
     // The colors that Tailwind adds to those of the project.
     palette: Record<string, string>;
+    // The other tokens of the project, such as a radius or a distance.
+    measures: Record<string, DesignToken>;
     entry?: EntrySource;
     // The file that starts the application around this component.
     start?: string;
@@ -1343,7 +1345,7 @@ async function compilePreview(
         }
     });
     const { script, sheet } = built ? previewBundle(built, entry) : { script: '', sheet: '' };
-    const { colors, palette, theme } = styles.analyze(sheet);
+    const { colors, palette, measures, theme } = styles.analyze(sheet);
     const answers = await readAnswers(root);
     const sheets = await iconSheets(root, publicPath, script);
 
@@ -1406,6 +1408,7 @@ async function compilePreview(
         css: sheet,
         colors,
         palette,
+        measures,
         entry: original,
         ...(answers ? { answers } : {}),
         ...((project.setup ?? start) ? { start: project.setup ?? start?.path } : {}),
@@ -1536,7 +1539,7 @@ export async function applyTheme(
             }
 
             for (const [name, value] of Object.entries(edits)) {
-                const token = preview.colors[name] ?? preview.theme?.design?.[name]?.value;
+                const token = preview.colors[name] ?? preview.measures[name]?.value;
 
                 if (token === undefined) {
                     continue;

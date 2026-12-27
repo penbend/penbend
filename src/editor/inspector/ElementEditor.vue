@@ -23,6 +23,7 @@ import LayoutEditor from './LayoutEditor.vue';
 import {
     canonical,
     isFixed,
+    isToken,
     loadPreference,
     metricStops,
     planStyles,
@@ -31,10 +32,12 @@ import {
     type StyleChanges,
 } from './styleEdits';
 import TypeControls from './TypeControls.vue';
+import { useElementTokens } from './useElementTokens';
 import UtilityEditor from './UtilityEditor.vue';
 
 import type { PropValue } from '../../core/model';
 import type { Picture } from '../../core/preview';
+import type { DesignToken } from '../../core/theme';
 import type { Styles } from './appearance';
 import type { BoxModel } from './boxModel';
 
@@ -49,6 +52,8 @@ const props = defineProps<{
     styleValues: ElementStyle;
     links: ElementStyle;
     tokens: Record<string, string>;
+    // The other tokens of the project, such as a radius or a distance.
+    measures?: Record<string, DesignToken>;
     scope?: string;
     utilities?: Utility[];
     overriddenClasses?: OverriddenClass[];
@@ -210,6 +215,13 @@ const visualValues = computed(() => {
         }
     }
 
+    // A field shows what a token gives. Its button shows the name.
+    for (const [key, value] of Object.entries(values)) {
+        if (isToken(value) && ! key.endsWith('color')) {
+            values[key] = shownStyles.value[key as keyof ElementStyle] ?? '';
+        }
+    }
+
     return values;
 });
 
@@ -340,8 +352,35 @@ function display(key: keyof ElementStyle): string {
         return source;
     }
 
-    return String(props.values[key] ?? props.links[key] ?? shownStyles.value[key] ?? '');
+    return String(visualValues.value[key] ?? props.links[key] ?? shownStyles.value[key] ?? '');
 }
+
+useElementTokens({
+    tokens: () => props.measures ?? {},
+    fieldOf: (property) =>
+        styleContext.value.utilities?.find(
+            (field) =>
+                field.property === property &&
+                (field.breakpoint ?? '') === currentScope.value &&
+                ! field.shadowed &&
+                field.matches !== false,
+        ),
+    sourceOf(property) {
+        const value = props.values[property];
+
+        return isToken(value) ? value : design.value?.source[property as keyof ElementStyle];
+    },
+    values: () => props.values,
+    spacing: () => props.spacing,
+    save: applyStyles,
+    saveClass(changes, preview) {
+        if (preview) {
+            emit('previewMetrics', changes);
+        } else {
+            emit('layout', changes!);
+        }
+    },
+});
 </script>
 <template>
   <label

@@ -249,7 +249,14 @@ scenario(
             return page.evaluate(() => localStorage.getItem('penbend.playground.v1'));
         }
 
-        const saved = await raw();
+        // The first picture of a component sets its size, so wait until the design is complete.
+        let saved: string | null;
+
+        do {
+            saved = await raw();
+            await page.waitForTimeout(400);
+        } while (saved !== (await raw()));
+
         const calls: string[] = [];
         page.on('request', (req) => {
             if (req.url().endsWith('/vite-preview')) {

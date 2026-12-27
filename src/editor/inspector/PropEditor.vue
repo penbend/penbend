@@ -749,6 +749,7 @@ function edit(field: Field, event: Event): void {
       :style-values="styleTarget.element.style"
       :links="styleTarget.element.links"
       :tokens="{ ...previews.get(key)?.colors, ...overrides }"
+      :measures="previewFor(source)?.measures"
       :authored="authoredStyle"
       :state="previewState"
       :picture="picture"

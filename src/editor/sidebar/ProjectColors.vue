@@ -105,8 +105,8 @@ const themes = computed(() => {
         }
 
         const group = groups.get(project)!;
-        const theme = previewFor(layer.source)?.theme;
-        Object.assign(group.design, theme?.design);
+        const { measures, theme } = previewFor(layer.source) ?? {};
+        Object.assign(group.design, measures);
 
         for (const key of Object.keys(theme?.tokens ?? {})) {
             group.editable.add(key);

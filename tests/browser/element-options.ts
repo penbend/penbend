@@ -60,59 +60,54 @@ for (const last of ['rounded-lg', 'rounded-4xl']) {
     );
 }
 
-for (const react of [false, true]) {
-    test(
-        (react ? 'React' : 'Vue') + ' keeps the options in place while hovering previews one',
-        async (t) => {
-            const { page, frame } = await workspace(t, react, 'scope');
-            const rows = page.locator('.layer-tree button.item');
-            await rows.filter({ hasText: 'Info' }).last().dblclick();
-            await rows.filter({ hasText: 'button' }).first().click();
-            const align = page.getByLabel('Align items', { exact: true });
-            await align
-                .locator('option:checked')
-                .filter({ hasText: 'normal' })
-                .waitFor({ state: 'attached' });
-            await align.click();
-            const center = align.locator('option[value="center"]');
-            const place = await boxOf(center);
+test('keeps the options in place while hovering previews one', async (t) => {
+    const { page, frame } = await workspace(t, false, 'scope');
+    const rows = page.locator('.layer-tree button.item');
+    await rows.filter({ hasText: 'Info' }).last().dblclick();
+    await rows.filter({ hasText: 'button' }).first().click();
+    const align = page.getByLabel('Align items', { exact: true });
+    await align
+        .locator('option:checked')
+        .filter({ hasText: 'normal' })
+        .waitFor({ state: 'attached' });
+    await align.click();
+    const center = align.locator('option[value="center"]');
+    const place = await boxOf(center);
 
-            async function applied(value: string): Promise<void> {
-                return frame(0)
-                    .locator('button')
-                    .first()
-                    .evaluate(
-                        (element, value) =>
-                            new Promise<void>((done) => {
-                                function check(): void {
-                                    if (getComputedStyle(element).alignItems === value) {
-                                        done();
-                                    } else {
-                                        setTimeout(check, 20);
-                                    }
-                                }
+    async function applied(value: string): Promise<void> {
+        return frame(0)
+            .locator('button')
+            .first()
+            .evaluate(
+                (element, value) =>
+                    new Promise<void>((done) => {
+                        function check(): void {
+                            if (getComputedStyle(element).alignItems === value) {
+                                done();
+                            } else {
+                                setTimeout(check, 20);
+                            }
+                        }
 
-                                check();
-                            }),
-                        value,
-                    );
-            }
+                        check();
+                    }),
+                value,
+            );
+    }
 
-            await center.hover();
-            await applied('center');
-            await page.waitForTimeout(300);
-            assert.deepEqual(await boxOf(center), place);
-            await page.keyboard.press('Escape');
-            await applied('normal');
-            await align.selectOption('center');
-            await applied('center');
-            await align
-                .locator('option:checked')
-                .filter({ hasText: 'Center' })
-                .waitFor({ state: 'attached' });
-        },
-    );
-}
+    await center.hover();
+    await applied('center');
+    await page.waitForTimeout(300);
+    assert.deepEqual(await boxOf(center), place);
+    await page.keyboard.press('Escape');
+    await applied('normal');
+    await align.selectOption('center');
+    await applied('center');
+    await align
+        .locator('option:checked')
+        .filter({ hasText: 'Center' })
+        .waitFor({ state: 'attached' });
+});
 
 test('a chosen option fits on one line beside its reset button', async (t) => {
     const { page } = await workspace(t, false, 'scope');

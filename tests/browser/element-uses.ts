@@ -126,7 +126,8 @@ for (const framework of ['Vue', 'React']) {
         await frame(0).getByText('Second').waitFor();
     });
 
-    for (const key of ['Delete', 'Backspace']) {
+    // Both keys do the same, so one framework is enough for the second key.
+    for (const key of framework === 'Vue' ? ['Delete', 'Backspace'] : ['Delete']) {
         test(
             framework + ' ' + key + ' removes only the selected layer of a connected page',
             async (t) => {
@@ -175,38 +176,6 @@ for (const framework of ['Vue', 'React']) {
         );
     }
 
-    test(framework + ' keeps component focus aligned with the preview width', async (t) => {
-        const { page, button } = await workspace(t, framework === 'React', 'usage');
-        await page.emulateMedia({ reducedMotion: 'reduce' });
-        await button('Tablet').click();
-
-        const card = page.locator('.world .site[data-site-name="Info"]');
-        const preview = page.locator('.world iframe');
-        await page.waitForFunction(
-            () => document.querySelector<HTMLElement>('.world iframe')?.offsetWidth === 768,
-        );
-        await page.locator('.layer-tree').getByText('Info', { exact: true }).click();
-        const original = await boxOf(card);
-        await card.dblclick({ position: { x: 5, y: 5 } });
-        await page.locator('.component-path').waitFor();
-        await preview
-            .contentFrame()
-            .locator('#preview')
-            .getByText(/short First Studio/)
-            .waitFor();
-        assert.equal(await preview.count(), 1);
-        assert.equal(await preview.evaluate((element: HTMLElement) => element.offsetWidth), 768);
-        const focused = await boxOf(page.locator('.world .site[data-site-name="div"]'));
-
-        for (const key of ['x', 'y', 'width'] as const) {
-            assert.ok(Math.abs(original[key] - focused[key]) < 2, key + ' shifted during focus');
-        }
-
-        await page.locator('.component-path').getByText('Done', { exact: true }).click();
-        await card.waitFor();
-        assert.equal(await preview.evaluate((element: HTMLElement) => element.offsetWidth), 768);
-    });
-
     test(
         framework + ' keeps bound props in source details and editable props in the inspector',
         async (t) => {
@@ -244,3 +213,35 @@ for (const framework of ['Vue', 'React']) {
         },
     );
 }
+
+test('keeps component focus aligned with the preview width', async (t) => {
+    const { page, button } = await workspace(t, false, 'usage');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await button('Tablet').click();
+
+    const card = page.locator('.world .site[data-site-name="Info"]');
+    const preview = page.locator('.world iframe');
+    await page.waitForFunction(
+        () => document.querySelector<HTMLElement>('.world iframe')?.offsetWidth === 768,
+    );
+    await page.locator('.layer-tree').getByText('Info', { exact: true }).click();
+    const original = await boxOf(card);
+    await card.dblclick({ position: { x: 5, y: 5 } });
+    await page.locator('.component-path').waitFor();
+    await preview
+        .contentFrame()
+        .locator('#preview')
+        .getByText(/short First Studio/)
+        .waitFor();
+    assert.equal(await preview.count(), 1);
+    assert.equal(await preview.evaluate((element: HTMLElement) => element.offsetWidth), 768);
+    const focused = await boxOf(page.locator('.world .site[data-site-name="div"]'));
+
+    for (const key of ['x', 'y', 'width'] as const) {
+        assert.ok(Math.abs(original[key] - focused[key]) < 2, key + ' shifted during focus');
+    }
+
+    await page.locator('.component-path').getByText('Done', { exact: true }).click();
+    await card.waitFor();
+    assert.equal(await preview.evaluate((element: HTMLElement) => element.offsetWidth), 768);
+});

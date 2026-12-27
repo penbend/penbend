@@ -185,6 +185,8 @@ scenario(
             '<SessionCard :afternoon="false" />',
             '<SessionCard :afternoon="false" title="Team edit" />',
         );
+        // The person confirms before the editor sees the change of the file.
+        await page.route('**/vite-status', (route) => route.abort());
         fs.writeFileSync(board, teamEdit);
         await btn('Confirm update').click();
         const conflict = page.locator('dialog.review');

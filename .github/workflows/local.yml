@@ -2,13 +2,35 @@ name: Local editor
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
+concurrency:
+  group: local-${{ github.ref }}
+  cancel-in-progress: true
+# A machine of GitHub has few processors, so divide the tests between machines.
 jobs:
-  editor:
+  code:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run test:lint
+      - run: npm run build
+      - run: git diff --exit-code
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
         node: [24, 26]
+        part: [1, 2]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,14 +39,40 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
-      - run: npm run check
-      - name: Install Chromium
-        run: npx playwright-core install --with-deps chromium
-      - name: Save and recover a local file in Chromium
-        if: matrix.node == 24
-        run: npm run test:browser
+      - run: npx vite build
+      - run: npm test -- --test-shard=${{ matrix.part }}/2
+      - run: git diff --exit-code
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright-core install --with-deps --only-shell chromium
+      - run: npm run test:browser -- --test-shard=${{ matrix.part }}/6
+      - run: git diff --exit-code
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: npx playwright-core install --with-deps --only-shell chromium
       - name: Verify the installed CLI and embedded Vue and React previews
-        if: matrix.node == 26
         env:
           PLAYWRIGHT_CORE: ${{ github.workspace }}/node_modules/playwright-core
         run: |
@@ -35,4 +83,3 @@ jobs:
           node_modules/.bin/penbend --help
           node_modules/.bin/vite build
           node --test smoke.mjs
-      - run: git diff --exit-code

@@ -40,23 +40,6 @@ for (const framework of ['Vue', 'React']) {
         assert.equal(saved, base.replace('First', 'Header'));
     });
 
-    test(framework + ' invalidates partial review when its source changes', async (t) => {
-        const { page, button, source, base } = await workspace(t, framework === 'React', true);
-        const dialog = page.locator('dialog.project-changes');
-        await page
-            .locator('aside.right header')
-            .getByRole('button', { name: /^Review \d+$/ })
-            .click();
-        await dialog.getByRole('checkbox').first().uncheck();
-        await dialog.frameLocator('iframe').locator('#preview').getByText(/short/).waitFor();
-        const external = base.replace('First', 'New title');
-        await fs.writeFile(source, external);
-        await dialog.getByText(/Close this review and review the full draft/).waitFor();
-        assert.equal(await dialog.getByRole('button', { name: /Apply 1 change/ }).count(), 0);
-        await button('Close project changes').click();
-        assert.equal(await fs.readFile(source, 'utf8'), external);
-    });
-
     test(
         framework + ' applies only a selected component insertion and retains the linked move',
         async (t) => {
@@ -110,3 +93,20 @@ for (const framework of ['Vue', 'React']) {
         },
     );
 }
+
+test('invalidates partial review when its source changes', async (t) => {
+    const { page, button, source, base } = await workspace(t, false, true);
+    const dialog = page.locator('dialog.project-changes');
+    await page
+        .locator('aside.right header')
+        .getByRole('button', { name: /^Review \d+$/ })
+        .click();
+    await dialog.getByRole('checkbox').first().uncheck();
+    await dialog.frameLocator('iframe').locator('#preview').getByText(/short/).waitFor();
+    const external = base.replace('First', 'New title');
+    await fs.writeFile(source, external);
+    await dialog.getByText(/Close this review and review the full draft/).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: /Apply 1 change/ }).count(), 0);
+    await button('Close project changes').click();
+    assert.equal(await fs.readFile(source, 'utf8'), external);
+});

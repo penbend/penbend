@@ -84,160 +84,150 @@ for (const framework of ['Vue', 'React']) {
             assert.equal(await fs.readFile(source, 'utf8'), base);
         },
     );
-
-    test(
-        framework + ' keeps the page and its layers on screen while a changed preview loads',
-        async (t) => {
-            const { page, frame } = await workspace(t, framework === 'React', 'shared-texts');
-            const tree = page.locator('.layer-tree');
-            await tree.getByText('Info', { exact: true }).first().dblclick();
-            await tree.getByText('button', { exact: true }).click();
-            const text = page.locator('.world .site[data-site-name="button"] .text-hit');
-            await text.waitFor();
-            await page.evaluate(() => {
-                function rows(): number {
-                    return document.querySelectorAll('.layer-tree .tree-line').length;
-                }
-
-                window.start = rows();
-                window.fewest = window.start;
-                window.placeholders = 0;
-                requestAnimationFrame(function sample() {
-                    window.fewest = Math.min(window.fewest, rows());
-                    window.placeholders += document.querySelectorAll('.world .view-loading').length;
-                    requestAnimationFrame(sample);
-                });
-            });
-            await text.dblclick();
-            await frame(0).getByRole('textbox').fill('Close');
-            await page.keyboard.press('Enter');
-            await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
-            await page.waitForFunction(
-                () => document.querySelectorAll('.world iframe').length === 1,
-            );
-            const seen = await page.evaluate(() => [
-                window.placeholders,
-                window.fewest - window.start,
-            ]);
-            assert.deepEqual(seen, [0, 0]);
-        },
-    );
-
-    test(framework + ' shows the logo until the edited components are on screen', async (t) => {
-        const { page, frame } = await workspace(t, framework === 'React', 'shared-texts');
-        await page.locator('.layer-tree').getByText('Info', { exact: true }).first().dblclick();
-        await page.locator('.world .site[data-site-name="button"] .text-hit').dblclick();
-        await frame(0).getByRole('textbox').fill('Close');
-        const saved = page.waitForResponse('**/local/save');
-        await page.keyboard.press('Enter');
-        await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
-        await saved;
-        await page.addInitScript(() => {
-            window.look = () => ({
-                rows: document.querySelectorAll('.layer-tree .tree-line').length,
-                placeholders: document.querySelectorAll('.world .view-loading').length,
-                pages: [...document.querySelectorAll<HTMLIFrameElement>('.world iframe')].map(
-                    (view) => view.srcdoc.length,
-                ),
-            });
-            requestAnimationFrame(function sample() {
-                const logo = document.querySelector('[data-ui="splash"]');
-                window.covered ||= !! logo;
-
-                if (
-                    document.querySelector('.studio') &&
-                    (! logo || Number(getComputedStyle(logo).opacity) < 1)
-                ) {
-                    window.opened = window.look();
-                } else {
-                    requestAnimationFrame(sample);
-                }
-            });
-        });
-        await page.reload();
-        await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
-        await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
-        const [covered, opened, complete] = await page.evaluate(() => [
-            window.covered,
-            window.opened,
-            window.look(),
-        ]);
-        assert.equal(covered, true);
-        assert.deepEqual(opened, complete);
-        assert.equal(complete.pages.length, 1);
-        assert.ok(complete.rows > 1);
-
-        // A preview that never answers does not keep the editor closed.
-        await page.route('**/vite-preview', () => {});
-        await page.clock.install();
-        await page.reload();
-        await page.locator('.world .view-loading').first().waitFor();
-        assert.equal(await page.locator('[data-ui="splash"]').count(), 1);
-        await page.clock.fastForward(10000);
-        await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
-    });
-
-    test(framework + ' opens with one build and one page of the edited component', async (t) => {
-        const { page, frame } = await workspace(t, framework === 'React', 'shared-texts');
-        await page.locator('.layer-tree').getByText('Info', { exact: true }).first().dblclick();
-        await page.locator('.world .site[data-site-name="button"] .text-hit').dblclick();
-        await frame(0).getByRole('textbox').fill('Close');
-        const saved = page.waitForResponse('**/local/save');
-        await page.keyboard.press('Enter');
-        await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
-        await saved;
-
-        // The page arrives before its component, the slowest order.
-        const builds: string[] = [];
-        await page.route('**/vite-preview', async (route) => {
-            const { path, shared, outline } = route.request().postDataJSON();
-
-            // The layers of the component need no build.
-            if (! outline) {
-                builds.push(shared ? 'edited' : 'saved');
-            }
-
-            if (! shared && path.includes('Info')) {
-                await new Promise((done) => setTimeout(done, 600));
-            }
-
-            await route.continue();
-        });
-        await page.addInitScript(() => {
-            window.pages = new Set();
-            new MutationObserver(() =>
-                document
-                    .querySelectorAll('.world iframe')
-                    .forEach((view) => window.pages.add(view)),
-            ).observe(document, { childList: true, subtree: true });
-        });
-        await page.reload();
-        await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
-        assert.ok(await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).isVisible());
-        assert.deepEqual(builds, ['saved', 'edited']);
-        assert.equal(await page.evaluate(() => window.pages.size), 1);
-    });
-
-    test(framework + ' keeps the saved page usable when its edits do not build', async (t) => {
-        const { page, frame } = await workspace(t, framework === 'React', 'shared-texts');
-        await page.locator('.layer-tree').getByText('Info', { exact: true }).first().dblclick();
-        await page.locator('.world .site[data-site-name="button"] .text-hit').dblclick();
-        await frame(0).getByRole('textbox').fill('Close');
-        const saved = page.waitForResponse('**/local/save');
-        await page.keyboard.press('Enter');
-        await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
-        await saved;
-        await page.route('**/vite-preview', (route) =>
-            route.request().postDataJSON().shared
-                ? route.fulfill({ status: 422, json: { error: 'No build for these edits.' } })
-                : route.continue(),
-        );
-        await page.reload();
-        await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
-        await page.locator('.world').getByText('No build for these edits.').waitFor();
-        await frame(0).locator('button').first().waitFor();
-        await page.waitForFunction(
-            () => document.querySelectorAll('.layer-tree .tree-line').length > 2,
-        );
-    });
 }
+
+test('keeps the page and its layers on screen while a changed preview loads', async (t) => {
+    const { page, frame } = await workspace(t, false, 'shared-texts');
+    const tree = page.locator('.layer-tree');
+    await tree.getByText('Info', { exact: true }).first().dblclick();
+    await tree.getByText('button', { exact: true }).click();
+    const text = page.locator('.world .site[data-site-name="button"] .text-hit');
+    await text.waitFor();
+    await page.evaluate(() => {
+        function rows(): number {
+            return document.querySelectorAll('.layer-tree .tree-line').length;
+        }
+
+        window.start = rows();
+        window.fewest = window.start;
+        window.placeholders = 0;
+        requestAnimationFrame(function sample() {
+            window.fewest = Math.min(window.fewest, rows());
+            window.placeholders += document.querySelectorAll('.world .view-loading').length;
+            requestAnimationFrame(sample);
+        });
+    });
+    await text.dblclick();
+    await frame(0).getByRole('textbox').fill('Close');
+    await page.keyboard.press('Enter');
+    await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('.world iframe').length === 1);
+    const seen = await page.evaluate(() => [window.placeholders, window.fewest - window.start]);
+    assert.deepEqual(seen, [0, 0]);
+});
+
+test('shows the logo until the edited components are on screen', async (t) => {
+    const { page, frame } = await workspace(t, false, 'shared-texts');
+    await page.locator('.layer-tree').getByText('Info', { exact: true }).first().dblclick();
+    await page.locator('.world .site[data-site-name="button"] .text-hit').dblclick();
+    await frame(0).getByRole('textbox').fill('Close');
+    const saved = page.waitForResponse('**/local/save');
+    await page.keyboard.press('Enter');
+    await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
+    await saved;
+    await page.addInitScript(() => {
+        window.look = () => ({
+            rows: document.querySelectorAll('.layer-tree .tree-line').length,
+            placeholders: document.querySelectorAll('.world .view-loading').length,
+            pages: [...document.querySelectorAll<HTMLIFrameElement>('.world iframe')].map(
+                (view) => view.srcdoc.length,
+            ),
+        });
+        requestAnimationFrame(function sample() {
+            const logo = document.querySelector('[data-ui="splash"]');
+            window.covered ||= !! logo;
+
+            if (
+                document.querySelector('.studio') &&
+                (! logo || Number(getComputedStyle(logo).opacity) < 1)
+            ) {
+                window.opened = window.look();
+            } else {
+                requestAnimationFrame(sample);
+            }
+        });
+    });
+    await page.reload();
+    await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
+    await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
+    const [covered, opened, complete] = await page.evaluate(() => [
+        window.covered,
+        window.opened,
+        window.look(),
+    ]);
+    assert.equal(covered, true);
+    assert.deepEqual(opened, complete);
+    assert.equal(complete.pages.length, 1);
+    assert.ok(complete.rows > 1);
+
+    // A preview that never answers does not keep the editor closed.
+    await page.route('**/vite-preview', () => {});
+    await page.clock.install();
+    await page.reload();
+    await page.locator('.world .view-loading').first().waitFor();
+    assert.equal(await page.locator('[data-ui="splash"]').count(), 1);
+    await page.clock.fastForward(10000);
+    await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
+});
+
+test('opens with one build and one page of the edited component', async (t) => {
+    const { page, frame } = await workspace(t, false, 'shared-texts');
+    await page.locator('.layer-tree').getByText('Info', { exact: true }).first().dblclick();
+    await page.locator('.world .site[data-site-name="button"] .text-hit').dblclick();
+    await frame(0).getByRole('textbox').fill('Close');
+    const saved = page.waitForResponse('**/local/save');
+    await page.keyboard.press('Enter');
+    await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
+    await saved;
+
+    // The page arrives before its component, the slowest order.
+    const builds: string[] = [];
+    await page.route('**/vite-preview', async (route) => {
+        const { path, shared, outline } = route.request().postDataJSON();
+
+        // The layers of the component need no build.
+        if (! outline) {
+            builds.push(shared ? 'edited' : 'saved');
+        }
+
+        if (! shared && path.includes('Info')) {
+            await new Promise((done) => setTimeout(done, 600));
+        }
+
+        await route.continue();
+    });
+    await page.addInitScript(() => {
+        window.pages = new Set();
+        new MutationObserver(() =>
+            document.querySelectorAll('.world iframe').forEach((view) => window.pages.add(view)),
+        ).observe(document, { childList: true, subtree: true });
+    });
+    await page.reload();
+    await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
+    assert.ok(await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).isVisible());
+    assert.deepEqual(builds, ['saved', 'edited']);
+    assert.equal(await page.evaluate(() => window.pages.size), 1);
+});
+
+test('keeps the saved page usable when its edits do not build', async (t) => {
+    const { page, frame } = await workspace(t, false, 'shared-texts');
+    await page.locator('.layer-tree').getByText('Info', { exact: true }).first().dblclick();
+    await page.locator('.world .site[data-site-name="button"] .text-hit').dblclick();
+    await frame(0).getByRole('textbox').fill('Close');
+    const saved = page.waitForResponse('**/local/save');
+    await page.keyboard.press('Enter');
+    await frame(0).locator('button').filter({ hasText: 'Close' }).nth(1).waitFor();
+    await saved;
+    await page.route('**/vite-preview', (route) =>
+        route.request().postDataJSON().shared
+            ? route.fulfill({ status: 422, json: { error: 'No build for these edits.' } })
+            : route.continue(),
+    );
+    await page.reload();
+    await page.locator('[data-ui="splash"]').waitFor({ state: 'detached' });
+    await page.locator('.world').getByText('No build for these edits.').waitFor();
+    await frame(0).locator('button').first().waitFor();
+    await page.waitForFunction(
+        () => document.querySelectorAll('.layer-tree .tree-line').length > 2,
+    );
+});

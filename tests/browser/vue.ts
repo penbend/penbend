@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { type Box, boxOf, createGate, openBrowser } from '../support/browser.ts';
+import { type Box, boxOf, createGate, eventually, openBrowser } from '../support/browser.ts';
 
 import type { EntrySource } from '../../src/frameworks/shared/nested.ts';
 import type { FrameLocator, Locator, Page } from 'playwright-core';
@@ -102,9 +102,6 @@ function scenario(
 ): void {
     test(name, async (t) => {
         const temp = fs.mkdtempSync(path.join(tmpdir(), 'vue-browser-'));
-        t.after(() =>
-            fs.rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }),
-        );
         const root = path.join(temp, 'atlas');
         fs.cpSync('examples/vue/atlas', root, { recursive: true });
         fs.symlinkSync(path.resolve('node_modules'), root + '/node_modules', 'dir');
@@ -132,9 +129,11 @@ function scenario(
             return JSON.parse(output.split('CANVAS_RESULT ').at(-1)!);
         }
 
+        const builds: Promise<Answer>[] = [];
+
         // The browser can send more requests at once. A build must not stop the other ones.
         function answer(input: object): Promise<Answer> {
-            return new Promise((done) => {
+            const build = new Promise<Answer>((done) => {
                 const child = execFile(
                     process.execPath,
                     ['src/server/vite-command.ts', root + '/connection.json'],
@@ -143,12 +142,20 @@ function scenario(
                 );
                 child.stdin!.end(JSON.stringify(input));
             });
+            builds.push(build);
+
+            return build;
         }
 
         // Match Chrome's host scale to the 2x viewport. With only emulation,
         // out-of-process preview frames can report half their CSS width.
         const scale = process.env.CHROMIUM_PATH ? ['--force-device-scale-factor=2'] : [];
         const browser = await openBrowser(t, scale);
+        // A build reads the project until it ends. Without a browser, no new build starts.
+        t.after(async () => {
+            await Promise.all(builds);
+            fs.rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+        });
         const page = await browser.newPage({
             viewport: { width, height: width === 1580 ? 970 : 1000 },
             deviceScaleFactor: 2,
@@ -1440,22 +1447,19 @@ scenario(
         const card = live.locator('article').filter({ hasText: 'Type in motion' }).first();
         await card.locator('h2').waitFor();
 
-        async function checkRadius(): Promise<void> {
-            for (let i = 0; i < 60; i++) {
-                if (
-                    (await card.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)) ===
-                    '43px'
-                ) {
-                    return;
-                }
-
-                await page.waitForTimeout(150);
-            }
-
-            assert.fail('Shared definition did not update the page');
+        function checkCard(
+            style: 'borderTopLeftRadius' | 'paddingTop',
+            value: string,
+        ): Promise<void> {
+            return eventually(async () => {
+                assert.equal(
+                    await card.evaluate((el, key) => getComputedStyle(el)[key], style),
+                    value,
+                );
+            });
         }
 
-        await checkRadius();
+        await checkCard('borderTopLeftRadius', '43px');
         // The classes of a component come after its layers. The review can open before them.
         const styles = createGate();
         let update = Promise.resolve();
@@ -1471,8 +1475,8 @@ scenario(
             await route.fallback();
         });
         await page.reload();
-        await checkRadius();
-        assert.equal(await card.evaluate((el) => getComputedStyle(el).paddingTop), '32px');
+        await checkCard('borderTopLeftRadius', '43px');
+        await checkCard('paddingTop', '32px');
         await btn('Theme').click();
         await btn('--color-shell').click();
         assert.equal(await shell.inputValue(), '#fff6de');
@@ -3060,7 +3064,6 @@ scenario(
 scenario(
     'layers panel renames, nests, reorders, hides and locks drawings',
     async ({ page, btn, shot }) => {
-        page.setDefaultTimeout(2800);
         const { mouse, keyboard } = page;
 
         function edit(name: string, value: string | number): Promise<void> {
@@ -3218,7 +3221,6 @@ scenario(
         await btn('All sizes').click();
         const views = page.locator('.world iframe');
         await views.nth(2).waitFor();
-        page.setDefaultTimeout(4000);
         const row = page.locator('.tree-line .item').first();
         await row.dblclick();
         await page.getByLabel('Rename layer').fill('Programme');
@@ -3455,7 +3457,6 @@ scenario(
 scenario(
     'dropdown menus show the current option, support keyboard and pointer, and follow the theme',
     async ({ page, btn, shot }) => {
-        page.setDefaultTimeout(2800);
         await drawAt(page, 't', 440, 260, 490, 142);
         const area = page.locator('.direct-text');
         await area.fill('Field notes');
@@ -3517,7 +3518,6 @@ scenario(
 scenario(
     'editing pass groups, frames, copies nested layers across canvases and pastes styles',
     async ({ page, btn, shot }) => {
-        page.setDefaultTimeout(3300);
         const { mouse, keyboard } = page;
         const rows = page.locator('.tree-line .item');
         const menu = page.locator('dialog.commands');
@@ -3579,8 +3579,6 @@ scenario(
 scenario(
     'editing pass handles per-edge styles, scrub cancellation, linked dimensions and opacity',
     async ({ page, btn, shot }) => {
-        page.setDefaultTimeout(3300);
-
         function edit(label: string, n: string | number): Promise<void> {
             return editSetting(page, label, n);
         }
@@ -3649,7 +3647,6 @@ scenario(
         await addBoard(page);
         const card = page.locator('.world .site[data-site-name="SessionCard"]').first();
         await card.waitFor();
-        page.setDefaultTimeout(4300);
         const { keyboard } = page;
 
         async function search(term: string): Promise<void> {
@@ -3716,7 +3713,6 @@ scenario(
 scenario(
     'editing pass converts a group into a frame and navigates the light menu with the keyboard',
     async ({ page, btn, shot }) => {
-        page.setDefaultTimeout(3300);
         const { mouse, keyboard } = page;
         await btn('Use light appearance').click();
         await drawAt(page, 'i', 474, 288, 312, 371);
@@ -3751,7 +3747,6 @@ scenario(
 scenario(
     'canvas polish hugs content, formats text, previews fonts and follows breadcrumbs',
     async ({ page, btn, shot }) => {
-        page.setDefaultTimeout(3200);
         await drawAt(page, 'f', 431, 233, 738, 487);
         await editSetting(page, 'Layer name', 'Postcard');
         await editSetting(page, 'Custom fill', 'F6F3E9');
@@ -3811,7 +3806,6 @@ scenario(
 async function atlasCanvas({ page }: Studio): Promise<FrameLocator> {
     await addBoard(page);
     await page.locator('.world .site[data-site-name="SessionCard"]').first().waitFor();
-    page.setDefaultTimeout(4900);
 
     return page.frameLocator('.world iframe').first();
 }
@@ -4177,16 +4171,11 @@ scenario('a font size that goes back over a class and a style leaves no change',
     }
 
     // A new class needs a build of the project.
-    async function expectSize(value: string): Promise<void> {
-        for (let i = 0; i < 200; i++) {
-            if ((await title.evaluate((el) => getComputedStyle(el).fontSize)) === value) {
-                return;
-            }
-
-            await page.waitForTimeout(50);
-        }
-
-        assert.fail('The title is not ' + value + ': ' + (await markup()));
+    function expectSize(value: string): Promise<void> {
+        return eventually(async () => {
+            const size = await title.evaluate((el) => getComputedStyle(el).fontSize);
+            assert.equal(size, value, await markup());
+        });
     }
 
     // The page shows a new class after a short time. The field does not go back in that time.

@@ -113,3 +113,21 @@ export async function boxOf(target: Locator): Promise<Box> {
 
     return box;
 }
+
+// Repeat a check until it passes. The last error shows after the time limit. A new build replaces
+// the frame of a preview, so a check in the old frame can fail.
+export async function eventually(check: () => Promise<void>): Promise<void> {
+    const end = Date.now() + 12000;
+
+    for (;;) {
+        try {
+            return await check();
+        } catch (error) {
+            if (Date.now() > end) {
+                throw error;
+            }
+
+            await new Promise((done) => setTimeout(done, 100));
+        }
+    }
+}

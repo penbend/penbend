@@ -12,7 +12,7 @@ import { render } from '../../src/mcp/render.ts';
 import { type Connected, connections } from '../../src/server/connections.ts';
 import { createLibrary } from '../../src/server/library.ts';
 import { launch } from '../../src/server/server.ts';
-import { boxOf, openBrowser } from '../support/browser.ts';
+import { boxOf, eventually, openBrowser } from '../support/browser.ts';
 
 import type { ElementHandle, Locator, Page } from 'playwright-core';
 
@@ -815,23 +815,6 @@ async function look(locator: Locator): Promise<Record<string, string>> {
 
         return Object.fromEntries(keys.map((key) => [key, style[key as keyof typeof drawn]]));
     }, Object.keys(drawn));
-}
-
-// Repeat a check until it passes. The last error shows after the time limit.
-async function eventually(check: () => Promise<void>): Promise<void> {
-    const end = Date.now() + 9000;
-
-    for (;;) {
-        try {
-            return await check();
-        } catch (error) {
-            if (Date.now() > end) {
-                throw error;
-            }
-
-            await new Promise((done) => setTimeout(done, 100));
-        }
-    }
 }
 
 test('use an image of another website from the Assets tab', async (t) => {

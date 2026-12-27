@@ -117,7 +117,6 @@ scenario(
 scenario('wrap shortcuts edit a Vue layer in the draft only', async (ctx) => {
     const { page, board, initial } = ctx;
     const live = await atlasCanvas(ctx);
-    page.setDefaultTimeout(12000);
     await labRow(page, 'h1').click();
     await page.keyboard.press('Shift+a');
     await live.locator('div[class="flex"] > h1').waitFor();

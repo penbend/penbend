@@ -49,7 +49,6 @@ async function studio(t: TestContext, options: object = {}): Promise<Studio> {
         await fs.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
     });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ...options });
-    page.setDefaultTimeout(9000);
 
     return {
         page,

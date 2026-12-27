@@ -174,6 +174,10 @@ test('a color token stays after a slow click', async (t) => {
     await picker.getByRole('button', { name: 'Tokens', exact: true }).click();
     const name = '--color-black';
     const token = picker.locator(`.token-list [data-tooltip="${name}"]`);
+    // Tailwind has this color, and not the project, so only a search finds it.
+    await picker.locator('.token-list button').first().waitFor();
+    assert.equal(await token.count(), 0);
+    await picker.getByRole('searchbox').fill('black');
     await token.hover();
     const root = frame(0).locator(`section[style*="var(${name})"]`);
     await root.waitFor();

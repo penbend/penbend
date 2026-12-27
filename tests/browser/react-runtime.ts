@@ -52,7 +52,6 @@ test('React preview reports live text, nested props, styles and projected childr
     const paragraph = entry!.elements.find((s) => s.name === 'p')!.id;
     const browser = await openBrowser(t);
     const page = await browser.newPage();
-    page.setDefaultTimeout(5000);
     await page.evaluate(
         (doc) => {
             window.messages = [];

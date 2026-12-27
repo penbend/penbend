@@ -64,7 +64,6 @@ for (const framework of ['vue', 'react']) {
             }
 
             page.on('pageerror', (error) => console.log(error.message));
-            page.setDefaultTimeout(7500);
 
             function button(name: string): Locator {
                 return page.getByRole('button', { name, exact: true }).first();

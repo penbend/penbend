@@ -39,7 +39,6 @@ async function openProject(
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    page.setDefaultTimeout(8000);
     page.on('pageerror', (error) => console.log(error.message));
     await page.goto(server.url);
 

@@ -110,7 +110,6 @@ export function scenario(
         });
         const errors: string[] = [];
         page.on('pageerror', (err) => errors.push(err.message.slice(0, 200)));
-        page.setDefaultTimeout(12000);
         page.on('response', (response) => {
             if (response.status() === 404) {
                 errors.push('Unexpected route ' + response.url());

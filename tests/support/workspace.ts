@@ -467,7 +467,6 @@ export async function workspace(
     });
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
-    page.setDefaultTimeout(16000);
 
     function frame(index: number): Locator {
         return page.locator('.world iframe').nth(index).contentFrame().locator('#preview');

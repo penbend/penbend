@@ -100,7 +100,6 @@ for (const framework of ['vue', 'react'] as const) {
         assert.ok(entry);
         const browser = await openBrowser(t);
         const page = await browser.newPage();
-        page.setDefaultTimeout(5000);
         await page.evaluate(
             (doc) => {
                 window.messages = [];

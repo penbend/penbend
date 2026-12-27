@@ -29,7 +29,6 @@ test('offline start, recovery, save, autosave, reload and reopen', async (t) => 
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    page.setDefaultTimeout(7500);
     page.on('pageerror', (err) => console.log(err.message));
     page.on('console', (m) => {
         if (m.type() === 'error') {
@@ -126,7 +125,6 @@ test('inspector drags preview size limits, grid gaps and numeric component props
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 980 } });
-    page.setDefaultTimeout(5000);
 
     function button(name: string): Locator {
         return page.getByRole('button', { name, exact: true });
@@ -238,7 +236,6 @@ test('the rail shows how to connect an agent to the designs', async (t) => {
         permissions: ['clipboard-read', 'clipboard-write'],
     });
     const page = await context.newPage();
-    page.setDefaultTimeout(5000);
     await page.goto(server.url);
     await page.getByRole('button', { name: 'New file', exact: true }).click();
 
@@ -296,7 +293,6 @@ test('Connect folder opens the folder window of the system', async (t) => {
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    page.setDefaultTimeout(5000);
     await page.goto(server.url);
     await page.getByRole('button', { name: 'Connect folder', exact: true }).click();
     const dialog = page.getByRole('dialog');

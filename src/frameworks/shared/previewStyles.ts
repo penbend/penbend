@@ -16,6 +16,8 @@ interface StyleInputs {
     project: Project;
     style?: string;
     styleText?: string;
+    // The names of the tokens that the project itself declares.
+    tokens: Set<string>;
     virtual?: ReadonlyMap<string, string>;
     sourceOf: (file: string) => string | Promise<string>;
     // An earlier build compiled this file, and it has no styles of its own.
@@ -100,7 +102,7 @@ export function previewStyles(inputs: StyleInputs): PreviewStyles {
             }
         }
 
-        return previewTheme(compiled, files, project.css, styleText);
+        return previewTheme(compiled, files, inputs.tokens, project.css, styleText);
     }
 
     return { plugin, references, sources: styleSources, analyze, markSheet };

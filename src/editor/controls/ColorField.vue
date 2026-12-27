@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { Blocks, Check, Pipette, Plus, Unlink, X } from '@lucide/vue';
-import { computed, ref, watch } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 
 import { fromChannels, hexColor, toChannels } from '../../core/color';
 import ColorPicker from './_ColorPicker.vue';
+import TokenMenu from './_TokenMenu.vue';
 import ColorSwatch from './ColorSwatch.vue';
 import ControlGroup from './ControlGroup.vue';
 import DecimalInput from './DecimalInput.vue';
 import { InputControl } from './inputs';
 import Popover from './Popover.vue';
+import { tailwindColors, type TokenChoice } from './tokens';
 import ToolButton from './ToolButton.vue';
 
 const p = defineProps<{
@@ -34,7 +36,6 @@ const eyeDropper = (
 const anchor = ref<HTMLElement>();
 const open = ref(false);
 const tab = ref<'color' | 'tokens'>('color');
-const query = ref('');
 const adding = ref(false);
 const name = ref('');
 const temporary = ref('');
@@ -49,13 +50,19 @@ const color = computed(() => {
 const live = computed(() => temporary.value || color.value);
 const shown = computed(() => live.value?.slice(0, 7) || (link.value && p.resolved) || p.value);
 const opacity = computed(() => (live.value ? Math.round(toChannels(live.value)[3] * 100) : 100));
-const tokens = computed(() =>
-    Object.entries(p.tokens).filter(
-        ([token, value]) =>
-            !! hexColor(value) &&
-            (token + ' ' + value).toLowerCase().includes(query.value.toLowerCase()),
-    ),
-);
+const palettes = inject(tailwindColors, undefined);
+
+function choices(colors: Record<string, string> = {}): TokenChoice[] {
+    return Object.entries(colors)
+        .filter(([, value]) => hexColor(value))
+        .map(([token, color]) => ({
+            name: token.slice(2),
+            value: 'var(' + token + ')',
+            shown: color,
+            color,
+        }));
+}
+
 const invalid = computed(
     () => ! /^([a-z][\w-]{0,80})$/i.test(name.value) || '--' + name.value in p.tokens,
 );
@@ -67,7 +74,6 @@ watch(open, (visible) => {
 
 function toggle(next: typeof tab.value): void {
     if (! open.value) {
-        query.value = '';
         adding.value = false;
         name.value = '';
     }
@@ -94,8 +100,8 @@ function pick(value: string): void {
     }
 }
 
-function chooseToken(token: string): void {
-    pick('var(' + token + ')');
+function chooseToken(value: string): void {
+    pick(value);
     open.value = false;
 }
 
@@ -162,7 +168,6 @@ function create(): void {
     emit('create', name.value, color.value.slice(0, 7));
     adding.value = false;
     name.value = '';
-    query.value = '';
 }
 </script>
 <template>
@@ -329,34 +334,14 @@ function create(): void {
             <Check />
           </ToolButton>
         </div>
-        <InputControl
-          v-if="! (adding) && (Object.keys(p.tokens).length > 5)"
-          v-model.trim="query"
-          :aria-label="$t('searchColorTokens')"
-          :placeholder="$t('searchTokens')"
-          type="search"
+        <TokenMenu
+          v-if="!adding"
+          :link="p.value"
+          :more="choices(palettes)"
+          :tokens="choices(p.tokens)"
+          @choose="chooseToken"
+          @preview="preview"
         />
-        <div class="token-list">
-          <ToolButton
-            v-for="[token, hex] in tokens"
-            :key="token"
-            :aria-pressed="link === token"
-            :tooltip="token"
-            @click="chooseToken(token)"
-            @pointerenter="preview('var(' + token + ')')"
-            @pointerleave="preview()"
-          >
-            <ColorSwatch :color="hex" /><span class="truncate">{{
-              token.slice(2)
-            }}</span><small>{{ hex }}</small><Check v-if="link === token" />
-          </ToolButton>
-          <p
-            v-if="!tokens.length"
-            class="muted"
-          >
-            {{ $t(query ? 'noMatches' : 'noColorTokens') }}
-          </p>
-        </div>
       </template>
     </Popover>
   </div>
@@ -433,24 +418,5 @@ function create(): void {
     display: flex;
     gap: 7px;
     flex-wrap: wrap;
-}
-.token-list {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    max-height: 220px;
-    overflow: auto;
-    scrollbar-width: thin;
-}
-.token-list button {
-    justify-content: start;
-    padding: 0 4px;
-}
-.token-list small {
-    margin-left: auto;
-    color: var(--subtle-ui);
-    font-variant-numeric: tabular-nums;
-}
-.token-list button[aria-pressed='true'] {
-    background: var(--surface);
 }
 </style>

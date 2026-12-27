@@ -32,6 +32,7 @@ export { default as Toolbar } from './Toolbar.vue';
 export { default as TreeRow } from './TreeRow.vue';
 export { default as Wordmark } from './Wordmark.vue';
 export { type MenuAction, shortcut } from './commands';
+export { tailwindColors, type TokenChoice } from './tokens';
 export { useFormat } from './useFormat';
 export { hexColor } from '../../core/color';
 export { useInspectorDrag } from './useInspectorDrag';

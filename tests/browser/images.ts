@@ -103,7 +103,6 @@ async function start(
     const context = await browser.newContext({ viewport: { width: 1440, height: 940 } });
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: host.url });
     const page = await context.newPage();
-    page.setDefaultTimeout(9000);
     page.on('pageerror', (error) => console.log(error.message));
     await page.goto(host.url + '#file=Sketch.penbend');
     await page.locator('.world [data-layer]').first().waitFor();

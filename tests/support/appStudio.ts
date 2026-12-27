@@ -113,7 +113,6 @@ export async function studio(
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    page.setDefaultTimeout(9000);
     await page.goto(server.url);
     await page.getByRole('button', { name: 'Browse components', exact: true }).click();
 

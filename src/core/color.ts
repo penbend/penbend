@@ -162,6 +162,64 @@ function amount(text: string, whole: number): number {
     return text.endsWith('%') ? (parseFloat(text) / 100) * whole : parseFloat(text);
 }
 
+// The places in a CSS value where a comma does not belong to a function.
+function parts(value: string): string[] {
+    return value.split(/,(?![^(]*\))/).map((part) => part.trim());
+}
+
+// Mix two colors as the browser does: each one counts for its share and its opacity.
+function mixColors(space: string, first: string, second: string): string | undefined {
+    const [one, two] = [first, second].map((part) => {
+        const [, color, share] = /^(.*?)(?:\s+([\d.]+)%)?$/.exec(part)!;
+
+        return { color: cssColor(color), share: share === undefined ? undefined : +share / 100 };
+    });
+
+    if (! one.color || ! two.color) {
+        return;
+    }
+
+    const own = one.share ?? 1 - (two.share ?? 0.5);
+    const other = two.share ?? 1 - own;
+    const total = own + other;
+
+    if (! total) {
+        return;
+    }
+
+    const [red, green, blue, alpha] = toChannels(one.color);
+    const [otherRed, otherGreen, otherBlue, otherAlpha] = toChannels(two.color);
+    const weights = [(own / total) * alpha, (other / total) * otherAlpha];
+    const sum = weights[0] + weights[1];
+
+    if (! sum) {
+        return '#00000000';
+    }
+
+    const [read, write] = {
+        srgb: [(rgb: Triple) => rgb, (rgb: Triple) => rgb],
+        oklab: [toOklab, fromOklab],
+        oklch: [toOklch, fromOklch],
+    }[space]!;
+    const from = read([red, green, blue]);
+    const to = read([otherRed, otherGreen, otherBlue]);
+
+    if (space === 'oklch') {
+        // A color without a hue takes the hue of the other one. The hue turns the shortest way.
+        from[2] = from[1] && alpha ? from[2] : to[2];
+        to[2] = to[1] && otherAlpha ? to[2] : from[2];
+        to[2] += Math.round((from[2] - to[2]) / 360) * 360;
+        const angle = (from[2] * own + to[2] * other) / total;
+        const mixed = [0, 1].map((at) => (from[at] * weights[0] + to[at] * weights[1]) / sum);
+
+        return fromChannels([...write([mixed[0], mixed[1], angle]), sum * Math.min(1, total)]);
+    }
+
+    const mixed = from.map((value, at) => (value * weights[0] + to[at] * weights[1]) / sum);
+
+    return fromChannels([...write(mixed as Triple), sum * Math.min(1, total)]);
+}
+
 // Browsers report a color in the form of its source, so the fields need one form for all.
 export function cssColor(value: string): string | undefined {
     if (value.startsWith('#')) {
@@ -172,20 +230,28 @@ export function cssColor(value: string): string | undefined {
         return '#00000000';
     }
 
-    const call = /^(rgba?|oklch|oklab|color)\(([\w\s.,%/+-]+)\)$/.exec(value);
+    const mix = /^color-mix\(\s*in (srgb|oklab|oklch)\s*,(.+)\)$/.exec(value);
+
+    if (mix) {
+        const [first, second, ...rest] = parts(mix[2]);
+
+        return second && ! rest.length ? mixColors(mix[1], first, second) : undefined;
+    }
+
+    const call = /^(rgba?|hsla?|oklch|oklab|color)\(([\w\s.,%/+-]+)\)$/.exec(value);
 
     if (! call) {
         return;
     }
 
     const [, name] = call;
-    const parts = call[2].split(/[\s,/]+/);
+    const channels = call[2].trim().split(/[\s,/]+/);
 
-    if (name === 'color' && parts.shift() !== 'srgb') {
+    if (name === 'color' && channels.shift() !== 'srgb') {
         return;
     }
 
-    const [first, second, third, opacity = '1'] = parts;
+    const [first, second, third, opacity = '1'] = channels;
     const alpha = clamp(amount(opacity, 1));
     let rgb: Triple;
 
@@ -193,6 +259,8 @@ export function cssColor(value: string): string | undefined {
         rgb = [first, second, third].map((part) => amount(part, 255) / 255) as Triple;
     } else if (name === 'color') {
         rgb = [first, second, third].map((part) => amount(part, 1)) as Triple;
+    } else if (name.startsWith('hsl')) {
+        rgb = fromHsl([amount(first, 360), amount(second, 1), amount(third, 1)]);
     } else if (name === 'oklch') {
         rgb = fromOklch([amount(first, 1), amount(second, 0.4), amount(third, 360)]);
     } else {

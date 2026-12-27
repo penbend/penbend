@@ -47,7 +47,6 @@ async function render(t: TestContext, dir: string, file: string): Promise<Page> 
 
     const browser = await openBrowser(t);
     const page = await browser.newPage();
-    page.setDefaultTimeout(5000);
     await page.evaluate(
         (doc) => {
             const frame = document.createElement('iframe');
@@ -187,7 +186,6 @@ for (const framework of ['vue', 'react']) {
         t.after(() => server.close());
         const browser = await openBrowser(t);
         const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
-        page.setDefaultTimeout(15000);
 
         function button(name: string): Locator {
             return page.getByRole('button', { name, exact: true });
@@ -278,7 +276,6 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 980 } });
-    page.setDefaultTimeout(15000);
 
     function button(name: string): Locator {
         return page.getByRole('button', { name, exact: true });

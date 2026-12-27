@@ -34,7 +34,6 @@ test('connect a React project, edit an instance, save and reopen the preview', a
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
-    page.setDefaultTimeout(15000);
 
     function button(name: string): Locator {
         return page.getByRole('button', { name, exact: true });
@@ -158,7 +157,6 @@ async function editNestedTitle(t: TestContext, { compiler }: { compiler: boolean
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    page.setDefaultTimeout(12000);
 
     function button(name: string): Locator {
         return page.getByRole('button', { name, exact: true });
@@ -264,7 +262,6 @@ test('browser-only React folder import renders TSX children in a sandbox without
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    page.setDefaultTimeout(7500);
     page.on('pageerror', (err) => console.log(err.message));
 
     function button(name: string): Locator {

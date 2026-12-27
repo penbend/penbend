@@ -49,7 +49,6 @@ test('common actions preserve the selection and match the rendered result', asyn
     async function open(t: TestContext, component = false): Promise<OpenEditor> {
         const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
         t.after(() => page.close());
-        page.setDefaultTimeout(5000);
 
         function button(name: string): Locator {
             return page.getByRole('button', { name, exact: true }).first();

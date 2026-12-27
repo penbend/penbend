@@ -29,6 +29,7 @@ import { loadConfig } from './config.ts';
 import { frameFiles } from './creation.ts';
 import { editableFiles, exactly } from './filters.ts';
 import { guardMissing } from './guards.ts';
+import { declaredTokens, importedCss, keepTokens } from './importedCss.ts';
 import { type EntrySource, type NestedValues, patchEntry, targets } from './nested.ts';
 import { previewBundle } from './previewBundle.ts';
 import { previewGraph } from './previewGraph.ts';
@@ -106,6 +107,8 @@ export interface CompiledPreview {
     js: string;
     css: string;
     colors: Record<string, string>;
+    // The colors that Tailwind adds to those of the project.
+    palette: Record<string, string>;
     entry?: EntrySource;
     // The file that starts the application around this component.
     start?: string;
@@ -609,7 +612,10 @@ async function compilePreview(
                     plugin.name.startsWith('@tailwindcss/vite:generate'),
             );
     const classSource = tailwind ? await sourceOf(component) : '';
-    const families = tailwind ? utilityFamilies(styleText!, classSource) : [];
+    const allStyles = style ? await importedCss(style, styleText!) : '';
+    const tokens = declaredTokens(allStyles);
+    const families = tailwind ? utilityFamilies(allStyles, classSource) : [];
+    const tailwindText = styleText + keepTokens(tokens);
     let compiled: CompiledClasses | undefined;
     let choices: ReturnType<typeof compiledFamilies> = [];
     const utilities = tailwind
@@ -636,7 +642,7 @@ async function compilePreview(
     }
 
     const buildStyle = tailwind
-        ? styleText + '\n@source inline("' + candidates.join(' ') + '");\n'
+        ? tailwindText + '\n@source inline("' + candidates.join(' ') + '");\n'
         : stylesheet;
     let ready: string | undefined;
     const entry = join(root, '__canvas_preview__.js');
@@ -693,13 +699,14 @@ async function compilePreview(
         project,
         style,
         styleText,
+        tokens,
         virtual,
         sourceOf,
         stored: (id) => !! stored.find(id) || (!! ready && id === style),
     });
     const marked =
         tailwind && style && buildStyle && ! outline && ! part && ! project.links?.length
-            ? styles.markSheet(styleText + '\n')
+            ? styles.markSheet(tailwindText + '\n')
             : undefined;
     const sheetReady =
         marked &&
@@ -1336,7 +1343,7 @@ async function compilePreview(
         }
     });
     const { script, sheet } = built ? previewBundle(built, entry) : { script: '', sheet: '' };
-    const { colors, theme } = styles.analyze(sheet);
+    const { colors, palette, theme } = styles.analyze(sheet);
     const answers = await readAnswers(root);
     const sheets = await iconSheets(root, publicPath, script);
 
@@ -1398,6 +1405,7 @@ async function compilePreview(
             : {}),
         css: sheet,
         colors,
+        palette,
         entry: original,
         ...(answers ? { answers } : {}),
         ...((project.setup ?? start) ? { start: project.setup ?? start?.path } : {}),

@@ -139,7 +139,6 @@ async function render(
     const browser = await openBrowser(t, [`--host-resolver-rules=MAP ${host} 127.0.0.1`]);
     t.after(() => server.close());
     const page = await browser.newPage();
-    page.setDefaultTimeout(6000);
     const origin = `http://${host}:` + (server.address() as AddressInfo).port;
     await page.goto(origin);
     await page.evaluate(
@@ -579,7 +578,6 @@ test('the canvas saves sample data for a component of the app, and applies an ed
     const browser = await openBrowser(t);
     t.after(() => host.close());
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
-    page.setDefaultTimeout(9000);
     await page.goto(host.url + '#file=App.penbend');
     const app = page.frameLocator('.world [data-layer] iframe').first();
     await app.getByText('City unknown').waitFor();

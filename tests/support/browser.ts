@@ -179,6 +179,8 @@ export async function openBrowser(t: TestContext, args: string[] = []): Promise<
         // The animations of the editor need much time, and few tests look at them.
         const context = await browser.newContext({ reducedMotion: 'reduce', ...options });
         contexts.push(context);
+        // A machine of GitHub can need many seconds for the first build of a file.
+        context.setDefaultTimeout(20_000);
         await context.addInitScript(checkOften);
 
         return context;

@@ -53,7 +53,6 @@ async function openDesign(t: TestContext): Promise<OpenDesign> {
     t.after(() => host.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    page.setDefaultTimeout(7500);
 
     function button(name: string): Locator {
         return page.getByRole('button', { name, exact: true }).first();

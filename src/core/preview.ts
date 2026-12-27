@@ -41,6 +41,8 @@ export interface Preview {
     parts?: string[];
     source: Instance;
     colors?: Record<string, string>;
+    // The colors that Tailwind adds to those of the project.
+    palette?: Record<string, string>;
 }
 
 export interface Picture {

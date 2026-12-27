@@ -60,7 +60,6 @@ test('Weekend with a provider and plain CSS matches the app before and after gro
     );
     const browser = await openBrowser(t);
     const page = await browser.newPage();
-    page.setDefaultTimeout(6000);
     let doc = '';
     await page.route('**/*', (r) => {
         const u = new URL(r.request().url());

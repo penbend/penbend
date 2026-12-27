@@ -4,6 +4,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
+import postcss from 'postcss';
+
+import { cssColor } from '../src/core/color.ts';
+import { declaredTokens } from '../src/frameworks/shared/importedCss.ts';
+import { previewTheme } from '../src/frameworks/shared/previewTheme.ts';
 import { patchTheme, readTheme } from '../src/frameworks/shared/theme.ts';
 import {
     applyTheme,
@@ -193,4 +198,71 @@ test('color review shows exact declarations and requires consistent writable pre
     assert.equal(brand.reason, '');
     assert.equal(other.reason, 'Unchanged');
     assert.equal(alias.reason, 'Export only');
+});
+
+test('a color token is known in each form that a project writes', () => {
+    const css = `@layer theme {
+        :root, :host {
+            --color-gray-300: oklch(0.872 0.01 258.338);
+            --color-border: var(--color-gray-300);
+            --ink: 222 47% 11%;
+            --color-ink: hsl(var(--ink));
+            --color-soft: #d1d5dc80;
+            --color-line: var(--missing, #aabbcc);
+            --color-one: var(--color-two);
+            --color-two: var(--color-one);
+            --radius-tile: 12px;
+        }
+    }
+    @supports (color: color-mix(in lab, red, red)) {
+        :root { --color-soft: color-mix(in oklab, var(--color-gray-300) 25%, transparent) }
+    }
+    @media (prefers-color-scheme: dark) {
+        :root { --color-border: #000000 }
+    }`;
+    const { colors, palette } = previewTheme(
+        postcss.parse(css),
+        new Map(),
+        declaredTokens(css.replace(/--color-gray-300: .*/, '')),
+        'app.css',
+        css,
+    );
+    assert.deepEqual(colors, {
+        '--color-border': '#d1d5dc',
+        '--color-ink': '#0f1729',
+        '--color-soft': '#d1d5dc40',
+        '--color-line': '#aabbcc',
+    });
+    // Tailwind adds this one.
+    assert.deepEqual(palette, { '--color-gray-300': '#d1d5dc' });
+});
+
+test('a mix of two colors is the one that the browser shows', () => {
+    // The values come from Chromium.
+    assert.equal(cssColor('color-mix(in srgb, #ff0000 25%, #0000ff)'), '#4000bf');
+    assert.equal(cssColor('color-mix(in oklab, #ff0000, #0000ff)'), '#8c53a2');
+    assert.equal(cssColor('color-mix(in oklch, #ff0000, #0000ff)'), '#ba00c2');
+    assert.equal(cssColor('color-mix(in oklch, #cc3344 40%, #3355aa)'), '#8244a7');
+    assert.equal(cssColor('color-mix(in oklab, #112233 30%, transparent)'), '#1122334d');
+    assert.equal(cssColor('color-mix(in srgb, #ff0000 20%, #0000ff 30%)'), '#66009980');
+    assert.equal(cssColor('hsl(222 47% 11% / 50%)'), '#0f172980');
+    assert.equal(cssColor('url(//example.com)'), undefined);
+});
+
+test('a token from an imported file is known, also when no component uses it', async (context) => {
+    const root = join(await mkdtemp(join(tmpdir(), 'penbend-tokens-')), 'atlas');
+    context.after(() => rm(join(root, '..'), { recursive: true, force: true }));
+    await cp(resolve('examples/vue/atlas'), root, { recursive: true });
+    await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+    const style = join(root, 'src/style.css');
+    await writeFile(style, '@import \'./tokens.css\';\n' + (await readFile(style, 'utf8')));
+    await writeFile(
+        join(root, 'src/tokens.css'),
+        '@theme { --color-harbor: oklch(0.872 0.01 258.338); --color-quay: var(--color-harbor); --radius-tile: 9px }',
+    );
+    const preview = await buildPreview(await viteProject(root), 'src/components/SessionCard.vue');
+    const { colors, theme, css } = preview;
+    assert.equal(colors['--color-quay'], '#d1d5dc');
+    assert.equal(theme!.design!['--radius-tile'].value, '9px');
+    assert.ok(css.includes('.bg-quay'), 'a person can choose it as a class');
 });

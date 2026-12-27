@@ -52,7 +52,6 @@ for (const [extension, source] of Object.entries(fixtures)) {
             const template = entry!.sites.find((site) => site.name === 'Button')!.id;
             const browser = await openBrowser(t);
             const page = await browser.newPage();
-            page.setDefaultTimeout(5000);
             await page.evaluate(
                 (doc) => {
                     window.messages = [];

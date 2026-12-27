@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RotateCcw } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 
 import { themeKey } from '../../core/model';
 import {
@@ -41,8 +41,6 @@ function editHex(project: string, name: string, previous: string, event: Event):
         emit('color', project, name, input.value);
     }
 }
-
-const showDefaults = ref(false);
 
 function update(event: Event, project: string, key: string, token: DesignToken): void {
     const input = event.target as HTMLInputElement;
@@ -128,19 +126,6 @@ const themes = computed(() => {
     }
 
     const term = props.filter?.trim().toLowerCase();
-
-    if (! term && ! showDefaults.value) {
-        for (const [project, group] of groups) {
-            group.design = Object.fromEntries(
-                Object.entries(group.design).filter(
-                    ([key]) =>
-                        group.editable.has(key) ||
-                        group.usage[key]?.length ||
-                        props.page.viteTokens?.[project]?.[key],
-                ),
-            );
-        }
-    }
 
     if (term) {
         for (const group of groups.values()) {
@@ -289,16 +274,6 @@ function rows(project: string, theme: Theme): ThemeRow[] {
       </template>
     </TokenList>
   </template>
-  <label
-    v-if="!filter && themes.size"
-    class="row muted px-2"
-  >
-    <InputControl
-      v-model="showDefaults"
-      variant="bare"
-      type="checkbox"
-    />{{ $t('showUnusedDefaults') }}
-  </label>
 </template>
 <style scoped>
 .refs {

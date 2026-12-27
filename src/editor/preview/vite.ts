@@ -141,6 +141,7 @@ type ViteResult = Pick<
     | 'styleSources'
     | 'entry'
     | 'colors'
+    | 'palette'
     | 'version'
     | 'theme'
     | 'dependencies'
@@ -229,7 +230,7 @@ export async function writeDeclaration(
 }
 
 function makePreview(source: Instance, result: ViteResult, writable: boolean): Preview {
-    const { colors, entry, version, theme } = result;
+    const { colors, palette, entry, version, theme } = result;
 
     return {
         styleSources: result.styleSources,
@@ -242,6 +243,7 @@ function makePreview(source: Instance, result: ViteResult, writable: boolean): P
         document: previewDocument(result),
         fontStyles: result.css,
         colors,
+        palette,
         entry,
         version,
         theme,
@@ -451,9 +453,9 @@ export async function openOutline(
 }
 
 export function withStyles(preview: Preview, page: Preview | undefined): Preview {
-    const { colors, theme, diagnostics, fontStyles } = page ?? {};
+    const { colors, palette, theme, diagnostics, fontStyles } = page ?? {};
 
-    return { ...preview, colors, theme, diagnostics, fontStyles };
+    return { ...preview, colors, palette, theme, diagnostics, fontStyles };
 }
 
 // Build the previews of one application again, after its styles or its page changed.

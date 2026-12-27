@@ -127,7 +127,6 @@ async function workspace(
     t.after(() => host.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
-    page.setDefaultTimeout(18000);
 
     function button(name: string): Locator {
         return page.getByRole('button', { name, exact: true }).first();

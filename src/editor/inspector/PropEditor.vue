@@ -10,7 +10,7 @@ import {
     Wind,
     X,
 } from '@lucide/vue';
-import { computed, nextTick, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { editText, textName, textTarget, type TextTarget } from '../../core/directText';
@@ -25,6 +25,7 @@ import {
     InputControl,
     MetricField,
     SelectControl,
+    tailwindColors,
     ToolButton,
 } from '../controls';
 import {
@@ -70,6 +71,10 @@ const emit = defineEmits<{
     browse: [];
 }>();
 const key = computed(() => keyFor(props.source));
+provide(
+    tailwindColors,
+    computed(() => previews.get(key.value)?.palette ?? {}),
+);
 const definitions = computed(() => props.child?.fields ?? fields.get(key.value));
 const values = computed(() =>
     props.child ? (props.source.nested?.[templateId(props.child.id)] ?? {}) : props.source.values,

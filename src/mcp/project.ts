@@ -19,6 +19,8 @@ import type { Entry, Token } from '../frameworks/shared/scan.ts';
 type ProjectResult =
     | {
           project: string;
+          // The names of all projects, if the host has more of them.
+          projects?: string[];
           stack: string[];
           apps?: Pick<App, 'name' | 'folder'>[];
           entries: Pick<Entry, 'path' | 'type' | 'uses'>[];
@@ -39,6 +41,9 @@ type ProjectResult =
 export interface Connection {
     root: string;
     css?: string;
+    // The editor keeps these when a folder moves, and the layers in a design use them.
+    id?: string;
+    name?: string;
 }
 
 export async function catalog(source: Connection): Promise<{
@@ -46,6 +51,8 @@ export async function catalog(source: Connection): Promise<{
     index: Awaited<ReturnType<typeof indexProject>> & { apps: App[] };
 }> {
     const project = await viteProject(source.root, source.css);
+    project.id = source.id ?? project.id;
+    project.name = source.name ?? project.name;
     const [index, apps] = await Promise.all([indexProject(project), viteApps(project)]);
 
     return { project, index: { ...index, apps } };
@@ -71,6 +78,7 @@ export async function projectTool(
         token: string;
         value?: string;
         path: string;
+        project?: string;
         app?: string;
         values?: Input;
         x?: number;
@@ -82,6 +90,10 @@ export async function projectTool(
     page?: Page,
 ): Promise<ProjectResult> {
     const { project, index } = await catalog(connection);
+    check(
+        ! input.project || input.project === project.name,
+        'This server only has the project ' + project.name + '.',
+    );
     const apps = appsOf(index);
     const named = namedApp(apps, input.app);
 

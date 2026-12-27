@@ -287,6 +287,34 @@ test('A button is as wide as its label, and takes the width in a flex column', a
     );
 });
 
+test('A flex column with another alignment does not stretch its layers', async () => {
+    const { page, run } = fixture();
+
+    for (const items of ['flex-start', 'center']) {
+        await run('write_html', {
+            html:
+                `<div style="display:flex;flex-direction:column;align-items:${items};width:300px;padding:20px">` +
+                '<h2>Short</h2><p>A long text that needs more than one line, so it takes the complete width</p>' +
+                '<p style="white-space:nowrap">A long text that stays on one line, also when it does not fit here</p>' +
+                '<button style="padding:8px">Save</button></div>',
+        });
+    }
+
+    const inside = page.nodes.filter(
+        (layer) => page.nodes.find((item) => item.id === layer.parent)?.w === 300,
+    );
+    assert.deepEqual(
+        inside.map((layer) => layer.widthMode),
+        ['hug', 'fill', 'hug', 'hug', 'hug', 'fill', 'hug', 'hug'],
+    );
+
+    // In a normal element, the text takes the width, also when its lines are in the center.
+    await run('write_html', {
+        html: '<div style="width:300px;text-align:center"><p>One</p></div>',
+    });
+    assert.equal(page.nodes.at(-1)!.widthMode, 'fill');
+});
+
 test('A drawn button, link and label are real elements in the code', async () => {
     const { page, doc: document, run } = fixture();
     await run('write_html', {

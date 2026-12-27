@@ -23,6 +23,7 @@ interface LocalRequest {
     folder?: string;
     path?: string | null;
     tab?: string;
+    project?: string;
     used?: boolean;
     document?: unknown;
     name?: string;
@@ -114,7 +115,16 @@ export async function launch({
     const webFolder = webImageFolder(home);
     const builder = createBuilder();
     const tabs = openTabs(root, home);
-    const mcp = await agentServer();
+    const agents = agentServer(
+        root,
+        () => ({
+            project: tabs.project(),
+            projects: projects
+                .filter((connected) => connected.root)
+                .map(({ id, name, root, css }) => ({ id, name, root, css })),
+        }),
+        home,
+    );
     const token = randomBytes(32).toString('hex');
     const page = (await readFile(join(dist, 'index.html'), 'utf8')).replace('__TOKEN__', token);
     // The images of a project have an address that only this editor knows.
@@ -151,11 +161,54 @@ export async function launch({
                 return response.end();
             }
 
+            const isAgent = pathname === '/mcp';
+            const origins = [url, ...(isAgent ? [url.replace('127.0.0.1', 'localhost')] : [])];
+
             if (
-                'http://' + request.headers.host !== url ||
+                ! origins.includes('http://' + request.headers.host) ||
                 (request.headers.origin && request.headers.origin !== url)
             ) {
                 return reply(403);
+            }
+
+            // An agent has no token. A website cannot come here, because its origin is another one.
+            if (isAgent) {
+                const session = [request.headers['mcp-session-id']].flat()[0];
+
+                if (request.method === 'DELETE') {
+                    agents.end(session ?? '');
+
+                    return reply(200);
+                }
+
+                if (request.method !== 'POST') {
+                    response.setHeader('Allow', 'POST, DELETE');
+
+                    return reply(405);
+                }
+
+                if (! request.headers['content-type']?.startsWith('application/json')) {
+                    return reply(415);
+                }
+
+                const message = await body(request).catch(() => undefined);
+
+                if (message === undefined) {
+                    const error = { code: -32700, message: 'Invalid JSON.' };
+
+                    return reply(400, { jsonrpc: '2.0', id: null, error });
+                }
+
+                const answer = await agents.answer(message, session);
+                response.setHeader('Mcp-Session-Id', answer.session);
+
+                if (! answer.reply) {
+                    response.writeHead(202);
+
+                    return response.end();
+                }
+
+                return reply(answer.reply.id === null ? 400 : 200, answer.reply);
             }
 
             if (request.method === 'GET' && searchParams.has('penbend-frame')) {
@@ -240,7 +293,6 @@ export async function launch({
                 return reply(200, {
                     root,
                     cloud,
-                    mcp,
                     missing: folders?.missing(),
                     projects: projects.map(
                         ({ id, name, writable, root, css, stack, example, aliases }) => ({
@@ -266,7 +318,12 @@ export async function launch({
 
             // Each tab tells which design it has, and hears where the agents work.
             if (! get && pathname === '/local/live') {
-                await tabs.show(String(data.tab), data.path ?? null, data.used === true);
+                await tabs.show(
+                    String(data.tab),
+                    data.path ?? null,
+                    data.used === true,
+                    data.project,
+                );
 
                 return reply(200, { agents: await agentsIn(root, home) });
             }
@@ -430,6 +487,7 @@ export async function launch({
             server.close();
             builder.close();
             tabs.close();
+            agents.close();
             folders?.cleanup();
         },
     };

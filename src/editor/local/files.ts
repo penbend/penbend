@@ -5,12 +5,10 @@ import { createDocument, type DesignDoc, reconnectProject } from '../../core/doc
 import { history, type Page } from '../../core/model';
 
 import type { ImageStore } from '../host';
-import type { AgentServer } from './agent';
 
 export interface Info {
     root: string;
     cloud?: string;
-    mcp: AgentServer;
     projects: {
         id: string;
         name: string;

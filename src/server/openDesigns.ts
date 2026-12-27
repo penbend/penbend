@@ -5,6 +5,8 @@ import { sharedRecords } from './sharedRecords.ts';
 interface Tab {
     // The path in the design folder. A design that was never saved has none.
     path: string;
+    // The ID of the project next to the design.
+    project?: string;
     used: number;
     seen: number;
 }
@@ -20,7 +22,9 @@ const longestSilence = 180_000;
 const refreshTime = 30_000;
 
 export interface TabList {
-    show: (tab: string, path: string | null, used: boolean) => Promise<void>;
+    show: (tab: string, path: string | null, used: boolean, project?: string) => Promise<void>;
+    // The project in the tab that the person used last.
+    project: () => string | undefined;
     close: () => void;
 }
 
@@ -32,7 +36,9 @@ export function openTabs(root: string, home?: string): TabList {
     let lastUsed = 0;
 
     return {
-        async show(id, path, used) {
+        project: () =>
+            Array.from(tabs.values()).sort((first, second) => second.used - first.used)[0]?.project,
+        async show(id, path, used, project) {
             const now = Date.now();
             const tab = tabs.get(id);
             const isNew = tab?.path !== (path ?? undefined) || used;
@@ -42,7 +48,12 @@ export function openTabs(root: string, home?: string): TabList {
             } else {
                 // Two tabs never have the same time, so there is always a last one.
                 lastUsed = tab && ! used ? lastUsed : Math.max(now, lastUsed + 1);
-                tabs.set(id, { path, used: tab && ! used ? tab.used : lastUsed, seen: now });
+                tabs.set(id, {
+                    path,
+                    project,
+                    used: tab && ! used ? tab.used : lastUsed,
+                    seen: now,
+                });
             }
 
             if (isNew || now - written > refreshTime) {

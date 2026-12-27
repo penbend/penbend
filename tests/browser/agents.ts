@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
+
+import { chromium, type Locator, type Page } from 'playwright-core';
 
 import { session } from '../../src/mcp/local.ts';
 import { createLibrary } from '../../src/server/library.ts';
 import { launch } from '../../src/server/server.ts';
 import { boxOf, eventually, openBrowser } from '../support/browser.ts';
-
-import type { Locator, Page } from 'playwright-core';
 
 const empty = {
     format: 'penbend',
@@ -197,20 +198,135 @@ test('the home page shows each design in the folder, with the last changed one o
     await shot('home-designs');
 });
 
-test('a person connects an agent to the folder, or to one design', async (t) => {
-    const { page, dir, url, button, shot } = await studio(t);
+test('a person connects an agent with one address, and it can work at once', async (t) => {
+    const { page, url, button, shot } = await studio(t);
     await page.goto(url + '/#file=Login.penbend');
+    const panel = page.getByRole('dialog', { name: 'Connect an agent' });
     await button('Connect an agent').click();
-    const config = page.locator('pre');
+    assert.deepEqual(await panel.locator('code').allInnerTexts(), [
+        'claude mcp add --scope user --transport http penbend ' + url + '/mcp',
+        url + '/mcp',
+    ]);
+    // A good server works without a choice of the person.
+    assert.equal(await panel.getByRole('checkbox').count(), 0);
+    await shot('agent-panel');
 
-    async function args(): Promise<string[]> {
-        return JSON.parse(await config.innerText()).mcpServers.penbend.args.slice(1);
+    async function call(name: string, input: object): Promise<string> {
+        const response = await fetch(url + '/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: 1,
+                method: 'tools/call',
+                params: { name, arguments: input },
+            }),
+        });
+
+        return (await response.json()).result.content[0].text;
     }
 
-    assert.deepEqual(await args(), [dir]);
-    await page.getByLabel('Let the agent change designs').check();
-    assert.deepEqual(await args(), [dir, '--edit']);
-    await shot('agent-panel');
-    await page.getByLabel('Only this design').check();
-    assert.deepEqual(await args(), [join(dir, 'Login.penbend'), '--edit']);
+    const { version, file } = JSON.parse(await call('get_basic_info', {}));
+    assert.equal(file, 'Login.penbend');
+    const frame = { file, version, canvas: 'playground', kind: 'frame' };
+    assert.match(await call('add_layer', frame), /layer1/);
+    // The change also shows while the panel is open.
+    await page.locator('.world [data-layer="layer1"]').first().waitFor();
+});
+
+test('an agent gets a picture with components from two projects', async (t) => {
+    // The program of the agent has another home folder, so it cannot find the browser itself.
+    const known = process.env.CHROMIUM_PATH;
+    process.env.CHROMIUM_PATH = known ?? chromium.executablePath();
+    t.after(() => {
+        if (known === undefined) {
+            delete process.env.CHROMIUM_PATH;
+        }
+    });
+    const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'penbend-agents-')));
+    const dir = join(home, 'Designs');
+    await fs.mkdir(dir);
+    await createLibrary(dir).save('Login.penbend', empty, null);
+    const projects = [];
+
+    for (const [name, color] of [
+        ['bakery', '#ff0000'],
+        ['florist', '#0000ff'],
+    ]) {
+        const root = join(home, name);
+        await fs.mkdir(join(root, 'src'), { recursive: true });
+        await fs.symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+        await fs.writeFile(join(root, 'package.json'), '{ "dependencies": { "vue": "*" } }');
+        await fs.writeFile(
+            join(root, 'vite.config.ts'),
+            'import vue from "@vitejs/plugin-vue"; export default { plugins: [vue()] };',
+        );
+        await fs.writeFile(
+            join(root, 'src/Tile.vue'),
+            `<template><div style="width: 100px; height: 100px; background: ${color}" /></template>`,
+        );
+        // The editor can know a project by another ID than the one of its folder, after a move.
+        const id = createHash('sha256').update(name).digest('hex').slice(0, 24);
+        projects.push({ id, name, root, writable: false, config: '' });
+    }
+
+    const host = await launch({ dir, dist: 'dist', port: 0, projects, home });
+    t.after(async () => {
+        host.close();
+        await fs.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+    });
+
+    async function call(name: string, input: object): Promise<{ text: string; data?: string }[]> {
+        const response = await fetch(host.url + '/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': 'one' },
+            body: JSON.stringify({
+                id: 1,
+                method: 'tools/call',
+                params: { name, arguments: input },
+            }),
+        });
+
+        return (await response.json()).result.content;
+    }
+
+    const target = { file: 'Login.penbend', canvas: 'playground' };
+
+    for (const [index, { name }] of projects.entries()) {
+        const { version } = JSON.parse(
+            (await call('get_basic_info', { file: target.file }))[0].text,
+        );
+        const place = { x: index * 100, y: 0, w: 100, h: 100 };
+        await call('insert_component', {
+            ...target,
+            ...place,
+            version,
+            path: name + '/src/Tile.vue',
+        });
+    }
+
+    const saved = await createLibrary(dir).open(target.file);
+    assert.deepEqual(
+        saved.document.canvases[0].page.nodes.map((layer) => layer.source!.vite),
+        projects.map(({ id }) => id),
+    );
+    const [picture, report] = await call('get_screenshot', target);
+    assert.deepEqual(JSON.parse(report.text).warnings, []);
+    const browser = await openBrowser(t);
+    const page = await browser.newPage();
+    const colors = await page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + data;
+        await image.decode();
+        const context = Object.assign(document.createElement('canvas'), {
+            width: image.width,
+            height: image.height,
+        }).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+
+        return [50, 150].map((x) => Array.from(context.getImageData(x, 50, 1, 1).data.slice(0, 3)));
+    }, picture.data!);
+    assert.deepEqual(colors, [
+        [255, 0, 0],
+        [0, 0, 255],
+    ]);
 });

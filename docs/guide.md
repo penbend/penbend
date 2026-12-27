@@ -89,13 +89,21 @@ For a new Google font in a connected component, review the stylesheet import alo
 
 ## Connect an agent
 
-Choose **Connect an agent** in the rail. Copy the configuration and add it to the MCP servers of your agent. You do this once for your design folder. The agent works in the design that you have open. Name another design in the folder if you want that one. The agent cannot change designs until you allow that. You can also let it read the source of the open project.
+Choose **Connect an agent** in the rail. Copy the command and run it once in a terminal to connect Claude Code:
 
-Select **Only this design** to give access to one design. The agent then cannot open the other ones.
+```sh
+claude mcp add --scope user --transport http penbend http://127.0.0.1:4321/mcp
+```
 
-A badge shows that an agent works, and where. A purple light shows each layer that it changes. Your view and your selection stay where they are. Save a new design first, because an agent can only open a file.
+Another agent only needs the address `http://127.0.0.1:4321/mcp`. The editor itself is the MCP server, so this works while Penbend runs. If you start Penbend with another `--port`, the address has that port.
 
-To start the same stdio server yourself, run `npm run --silent mcp -- /absolute/path/to/designs`. Use the path to one `.penbend` file for access to that design only. Add `--edit` to allow changes, or `--project /trusted/checkout` to allow reading that project's supported sources. Call `get_basic_info` before editing. The editor shows its changes after your own edits are saved. Screenshot tools require a built editor, `PLAYWRIGHT_CORE` and a compatible Chromium installation.
+The agent works in the design that you have open. Name another design in the folder if you want that one. Save a new design first, because an agent can only open a file.
+
+An agent can also use the components of your connected projects. It takes the project that you have open, or another one that you name. It never changes the files of a project.
+
+A badge shows that an agent works, and where. A purple light shows each layer that it changes. Your view and your selection stay where they are.
+
+An agent can also work without an editor. Run `npm run --silent mcp -- /absolute/path/to/designs` as a stdio server. Use the path to one `.penbend` file for access to that design only. Add `--edit` to allow changes, or `--project /trusted/checkout` to allow reading that project's supported sources. Screenshot tools need a built editor, Playwright Core and a compatible Chromium installation. Set `PLAYWRIGHT_CORE` if Playwright Core is in another folder.
 
 ## Link to a separate workspace
 

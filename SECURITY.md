@@ -6,7 +6,7 @@ Run the development build on a trusted workstation. The editor binds to loopback
 - Choose a dedicated design folder. Keep designs, recovery data and connection records private. Back up files before testing migrations.
 - Source edits require an explicit write grant. Review the proposed diff before applying changes. A normal restart restores remembered projects as read-only.
 - A preview has no network. Penbend downloads the images that a project names by a public `https` address, without cookies. The code in a preview cannot choose another address.
-- An MCP client gets access to your design folder. Select **Only this design** to give it one design. Add a project only if the client needs its source, and enable editing only for trusted clients.
+- While Penbend runs, a program on your computer can use its MCP address. It can read and change the designs in your folder, and read the source of the connected projects. It cannot change project files. A website cannot use the address, because Penbend refuses requests from another origin.
 
 ## Reporting a concern
 

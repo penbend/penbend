@@ -87,3 +87,14 @@ function control<T extends { class?: unknown }>(
 export const InputControl = control<InputHTMLAttributes>('input');
 export const SelectControl = control<SelectHTMLAttributes>('select');
 export const TextareaControl = control<TextareaHTMLAttributes>('textarea');
+
+// New contents from outside must not replace the text that a person types. A checkbox keeps the
+// focus after a click, but nobody types in it.
+export function typingField(): Element | undefined {
+    const active = document.activeElement;
+    const isText = active?.matches(
+        'input:not([type=checkbox], [type=radio], [type=range]), textarea, [contenteditable="true"]',
+    );
+
+    return isText ? active! : undefined;
+}

@@ -128,6 +128,11 @@ const app = {
     ...stringRule(100),
     description: 'Name of an app from list_project_entries, if the project has more of them.',
 };
+const project = {
+    ...stringRule(100),
+    description:
+        'Name of a connected project from list_project_entries. Without it, the project that the person has open.',
+};
 const props = {
     values: { ...map, description: 'Map of plain prop names to string, boolean or number values.' },
 };
@@ -391,13 +396,14 @@ update(
 tool(
     'project',
     'list_project_entries',
-    'List indexed Vue and React components and stylesheets from the connected local project, and its apps if it has more than one.',
-    { kind: choice('component', 'css'), query: stringRule(100) },
+    'List indexed Vue and React components and stylesheets of a connected project, its apps if it has more than one, and the names of the other projects.',
+    { kind: choice('component', 'css'), query: stringRule(100), project },
 );
 tool(
     'project',
     'get_project_tokens',
-    'Read declared CSS variables and their source locations in the connected project.',
+    'Read declared CSS variables and their source locations in a connected project.',
+    { project },
 );
 tool(
     'project',
@@ -406,18 +412,14 @@ tool(
     { path },
     ['path'],
 );
-tool(
-    'project',
-    'get_project_source',
-    'Read one indexed Vue, JSX, TSX or CSS file. Requires explicit project permission.',
-    { path },
-    ['path'],
-);
+tool('project', 'get_project_source', 'Read one indexed Vue, JSX, TSX or CSS file.', { path }, [
+    'path',
+]);
 tool(
     'projectEdit',
     'set_project_token',
     'Override a unique project stylesheet variable on this canvas only. Use its full --name and a hex color or compatible literal. Omit value to reset.',
-    { canvas, token: stringRule(150), value: stringRule(240), app },
+    { canvas, token: stringRule(150), value: stringRule(240), app, project },
     ['canvas', 'token'],
 );
 tool(

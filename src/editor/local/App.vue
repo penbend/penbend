@@ -12,7 +12,7 @@ import {
 import { useI18n } from 'vue-i18n';
 
 import { add } from '../../core/model';
-import { Splash } from '../controls';
+import { Splash, typingField } from '../controls';
 import { fileKey } from '../host';
 import { clearProject, selectedRoot, selectProject } from '../project';
 import AgentPanel from './_AgentPanel.vue';
@@ -56,17 +56,14 @@ function switchSource(id: string): void {
 }
 
 // The home page has no design. A design without a file has an empty path.
-const agents = useAgents(() => (holder.value ? holder.value.path.value : null));
+const agents = useAgents(
+    () => (holder.value ? holder.value.path.value : null),
+    () => selectedRoot.value,
+);
 
 function agentPanel(): VNode {
-    const { root, mcp, projects } = info.value!;
-    const path = host().path.value;
-
     return h(AgentPanel, {
-        server: mcp,
-        folder: root,
-        design: path && root + '/' + path,
-        project: projects.find((project) => project.id === selectedRoot.value),
+        isSaved: host().path.value !== '',
         onSave: () => void host().save(),
     });
 }
@@ -217,7 +214,7 @@ function refreshFile(): void {
             file !== holder.value ||
             document.hidden ||
             document.querySelector(':active') !== null ||
-            !! document.activeElement?.matches('input, textarea, [contenteditable="true"]')
+            !! typingField()
         );
     }
 

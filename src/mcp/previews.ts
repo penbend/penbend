@@ -59,8 +59,23 @@ interface Area {
     h: number;
 }
 
+// Show only this area of the canvas. The first element in the view holds the layers. The editor and
+// the viewer place that element again when the window changes, so an inline style does not stay.
+export async function placeArea(view: Locator, area: Area): Promise<void> {
+    await view.evaluate((container, { x, y, w, h }) => {
+        const rule =
+            document.querySelector('style[data-picture]') ??
+            document.head.appendChild(document.createElement('style'));
+        rule.setAttribute('data-picture', '');
+        container.setAttribute('data-picture-area', '');
+        rule.textContent =
+            `[data-picture-area] { width: ${w}px !important; height: ${h}px !important; }` +
+            `[data-picture-area] > :first-child { transform: translate(${-x}px, ${-y}px) !important; }`;
+    }, area);
+}
+
 // The saved size of a layer that follows its content is an estimate. Measure the layers, and make
-// the picture as large as they are. The first element in the view holds the layers.
+// the picture as large as they are.
 export async function fitArea(tab: Page, view: Locator, saved: Area): Promise<Area> {
     const area = await view.evaluate((container, saved) => {
         const origin = container.getBoundingClientRect();
@@ -87,16 +102,7 @@ export async function fitArea(tab: Page, view: Locator, saved: Area): Promise<Ar
         width: Math.max(size.width, area.w + 120),
         height: Math.max(size.height, area.h + 200),
     });
-    await view.evaluate((container, area) => {
-        const element = container as HTMLElement;
-        element.style.width = area.w + 'px';
-        element.style.height = area.h + 'px';
-        (element.firstElementChild as HTMLElement).style.setProperty(
-            'transform',
-            'translate(' + -area.x + 'px,' + -area.y + 'px)',
-            'important',
-        );
-    }, area);
+    await placeArea(view, area);
 
     return area;
 }

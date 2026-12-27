@@ -13,7 +13,7 @@ export function designName(path: string): string {
 
 // Tell the local server which design this tab has, so an agent can work in it. The answer says
 // where the agents work. This continues while the person types, because it changes no design.
-export function useAgents(design: () => string | null): Ref<AgentWork[]> {
+export function useAgents(design: () => string | null, project: () => string): Ref<AgentWork[]> {
     const tab = crypto.randomUUID();
     const agents = shallowRef<AgentWork[]>([]);
     let told: string | null = null;
@@ -52,6 +52,7 @@ export function useAgents(design: () => string | null): Ref<AgentWork[]> {
             const answer = await request<{ agents: LocalAgent[] }>('live', {
                 tab,
                 path,
+                project: project(),
                 used: isUsed,
             });
             told = path;
@@ -77,7 +78,7 @@ export function useAgents(design: () => string | null): Ref<AgentWork[]> {
     }
 
     // An agent can ask for the open design immediately after the person opens it.
-    watch(design, () => void tell());
+    watch([design, project], () => void tell());
     const timer = window.setInterval(tell, 1000);
     window.addEventListener('focus', use);
     window.addEventListener('pagehide', leave);

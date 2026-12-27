@@ -90,6 +90,8 @@ export function writeHtml(
 ): Written {
     const ids: string[] = [];
     const reports = new Map<string, string[]>();
+    // These texts never get more lines, also when they do not fit.
+    const oneLine = new Set<Layer>();
 
     function report(text: string, id?: string): void {
         const layers = reports.get(text) ?? [];
@@ -357,10 +359,8 @@ export function writeHtml(
 
             if (built) {
                 // In a flex or grid element, every child is a block.
-                fit(
-                    { ...built, block: built.block || !! css.display?.match(/row|column|grid/) },
-                    layer,
-                );
+                const isFlex = ['row', 'column', 'grid'].includes(css.display ?? '');
+                fit({ ...built, block: built.block || isFlex }, layer, isFlex);
             }
         }
     }
@@ -385,7 +385,7 @@ export function writeHtml(
     }
 
     // Without a size of its own, a layer follows its content or its parent.
-    function fit({ layer, block, css }: Built, owner?: Layer): void {
+    function fit({ layer, block, css }: Built, owner?: Layer, isFlex = false): void {
         const isImage = layer.kind === 'image';
         const isRow = owner?.layout === 'row';
         const isGrid = owner?.layout === 'grid';
@@ -393,14 +393,20 @@ export function writeHtml(
         // A parent that follows this layer cannot give it a size. It can only stretch it.
         const ownWidth = owner?.widthMode === 'fixed' || owner?.widthMode === 'fill';
         const stretches = inFlow && owner.items === 'stretch';
-        const takesWidth = isGrid || (inFlow && ! isRow && block && (ownWidth || ! stretches));
+        // A normal element gives its width to each block. A flex column only does that if it stretches.
+        const fills = stretches ? ownWidth : ! isFlex;
+        const takesWidth = isGrid || (inFlow && ! isRow && block && fills);
 
         if (! layer.widthMode && ! isImage) {
             if (css.nowrap || ! inFlow) {
                 layer.widthMode = 'hug';
+
+                if (css.nowrap) {
+                    oneLine.add(layer);
+                }
             } else if (takesWidth || (isRow && css.grows)) {
                 layer.widthMode = 'fill';
-            } else if (isRow || ! block) {
+            } else if (isRow || ! block || ! stretches) {
                 layer.widthMode = 'hug';
             }
         }
@@ -435,7 +441,7 @@ export function writeHtml(
         }
 
         fit(built, owner);
-        arrange(page, built.layer, owner);
+        arrange(page, built.layer, owner, oneLine);
         Object.assign(built.layer, { x, y: y + offset });
         offset += built.layer.h + 16;
     }

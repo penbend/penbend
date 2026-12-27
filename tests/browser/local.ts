@@ -208,10 +208,29 @@ test('a picture of a canvas shows the complete layers, not their saved size', as
     assert.deepEqual([styles![0].x, styles![0].y], [24, 40]);
 });
 
+test('a picture of a tall canvas has each layer at its own place and size', async () => {
+    const page = empty();
+    const cards = [240, 478, 716, 954].map((y) => {
+        const card = add(page, 'frame', 300, y);
+        Object.assign(card, { layout: 'column', w: 360, h: 196, padding: 24, heightMode: 'hug' });
+        Object.assign(add(page, 'rect', 0, 0, card.id), { w: 312, h: 150 });
+
+        return card;
+    });
+    // The last card is lower than its saved size, so the window for the picture becomes larger.
+    const { styles } = await render(page, { ids: cards.map((card) => card.id) });
+    assert.deepEqual(
+        styles!.map(({ x, y, w, h }) => [x, y, w, h]),
+        cards.map((card) => [300, card.y, 360, 198]),
+    );
+    const picture = Buffer.from((await render(page, {})).png!, 'base64');
+    assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], [360, 912]);
+});
+
 test('the rail shows how to connect an agent to the designs', async (t) => {
     const dir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'penbend-agent-')));
     t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
-    const server = await launch({ dir, dist: 'dist', port: 0, projects: [] });
+    const server = await launch({ dir, dist: 'dist', port: 0, projects: [], home: dir });
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const context = await browser.newContext({
@@ -226,26 +245,25 @@ test('the rail shows how to connect an agent to the designs', async (t) => {
     const trigger = page.locator('.rail').getByRole('button', { name: 'Connect an agent' });
     const panel = page.getByRole('dialog', { name: 'Connect an agent' });
     await trigger.click();
-    // An agent connects to the folder, but it can only open a design with a file.
-    await panel.locator('pre').waitFor();
-    assert.equal(await panel.getByLabel('Only this design').count(), 0);
+    // An agent can only open a design with a file.
+    await panel.locator('code').first().waitFor();
     await panel.getByRole('button', { name: 'Save design' }).click();
     await page.getByLabel('File name').fill('Sketch');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.waitForURL(/#file=Sketch.penbend/);
 
     await trigger.click();
-    await panel.locator('pre').waitFor();
+    await panel.locator('code').first().waitFor();
     const bounds = await boxOf(panel);
     const rail = await boxOf(page.locator('.rail'));
     assert.ok(bounds.x >= rail.x + rail.width - 8, 'The panel covers the rail');
     assert.equal(await panel.getByRole('button', { name: 'Save design' }).count(), 0);
-    await panel.getByLabel('Let the agent change designs').check();
-    await panel.getByRole('button', { name: 'Copy' }).click();
+    await panel.getByRole('button', { name: 'Copy the command' }).click();
     await panel.getByRole('button', { name: 'Copied' }).waitFor();
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    const { args } = JSON.parse(copied).mcpServers.penbend;
-    assert.deepEqual(args.slice(1), [dir, '--edit']);
+    assert.equal(
+        await page.evaluate(() => navigator.clipboard.readText()),
+        'claude mcp add --scope user --transport http penbend ' + server.url + '/mcp',
+    );
 
     // The button also closes the panel, and typing in it does not reach the canvas.
     await trigger.click();

@@ -34,8 +34,15 @@ export function estimateText(layer: Layer): void {
     }
 }
 
+interface Estimate {
+    page: Page;
+    // These texts keep one line, also when they do not fit.
+    oneLine: Set<Layer>;
+}
+
 // Give a layer and its contents an estimated size. The width comes from the parent, if it has one.
-function place(page: Page, layer: Layer, width?: number): void {
+function place(estimate: Estimate, layer: Layer, width?: number): void {
+    const { page, oneLine } = estimate;
     const own = isFixed(layer, 'widthMode') ? layer.w : width;
 
     if (layer.kind !== 'frame') {
@@ -55,8 +62,8 @@ function place(page: Page, layer: Layer, width?: number): void {
     let content: { w: number; h: number };
 
     if (layer.layout === 'row') {
-        items.forEach((item) => place(page, item));
-        fillRow(page, items, inside === undefined ? undefined : inside - gaps, !! layer.wrap);
+        items.forEach((item) => place(estimate, item));
+        fillRow(estimate, items, inside === undefined ? undefined : inside - gaps, !! layer.wrap);
         content = {
             w: items.reduce((sum, item) => sum + item.w, gaps),
             h: Math.max(0, ...items.map((item) => item.h)),
@@ -65,7 +72,7 @@ function place(page: Page, layer: Layer, width?: number): void {
         const columns = layer.columns ?? 2;
         const space = (columns - 1) * layer.gap;
         const column = inside && Math.max(1, Math.floor((inside - space) / columns));
-        items.forEach((item) => place(page, item, column));
+        items.forEach((item) => place(estimate, item, column));
         const rows = Math.ceil(items.length / columns);
         const tallest = Math.max(0, ...items.map((item) => item.h));
         content = {
@@ -73,7 +80,16 @@ function place(page: Page, layer: Layer, width?: number): void {
             h: rows * tallest + Math.max(0, rows - 1) * (layer.rowGap ?? layer.gap),
         };
     } else {
-        items.forEach((item) => place(page, item, item.widthMode === 'hug' ? undefined : inside));
+        for (const item of items) {
+            place(estimate, item, item.widthMode === 'hug' ? undefined : inside);
+
+            // A text that does not fit takes the complete width and gets more lines, as in a browser.
+            if (item.widthMode === 'hug' && inside && item.w > inside && ! oneLine.has(item)) {
+                item.widthMode = 'fill';
+                place(estimate, item, inside);
+            }
+        }
+
         content = {
             w: Math.max(0, ...items.map((item) => item.w)),
             h: items.reduce((sum, item) => sum + item.h, gaps),
@@ -85,7 +101,12 @@ function place(page: Page, layer: Layer, width?: number): void {
 }
 
 // A browser makes a text smaller when a row is too narrow. Here, the longest one takes the rest.
-function fillRow(page: Page, items: Layer[], width: number | undefined, wraps: boolean): void {
+function fillRow(
+    estimate: Estimate,
+    items: Layer[],
+    width: number | undefined,
+    wraps: boolean,
+): void {
     if (width === undefined) {
         return;
     }
@@ -94,7 +115,9 @@ function fillRow(page: Page, items: Layer[], width: number | undefined, wraps: b
     const total = items.reduce((sum, item) => sum + item.w, 0);
 
     if (! growing.length && ! wraps && total > width) {
-        const candidates = items.filter((item) => ! isFixed(item, 'widthMode'));
+        const candidates = items.filter(
+            (item) => ! isFixed(item, 'widthMode') && ! estimate.oneLine.has(item),
+        );
         const longest = candidates.sort((first, second) => second.w - first.w)[0];
 
         if (longest) {
@@ -107,14 +130,14 @@ function fillRow(page: Page, items: Layer[], width: number | undefined, wraps: b
     const rest = width - others.reduce((sum, item) => sum + item.w, 0);
 
     for (const item of growing) {
-        place(page, item, Math.max(1, Math.floor(rest / growing.length)));
+        place(estimate, item, Math.max(1, Math.floor(rest / growing.length)));
     }
 }
 
-export function arrange(page: Page, layer: Layer, owner?: Layer): void {
+export function arrange(page: Page, layer: Layer, owner?: Layer, oneLine = new Set<Layer>()): void {
     const [, right, , left] = owner?.insets ?? Array(4).fill(owner?.padding ?? 0);
     const follows = ! owner || owner.layout === 'free' || layer.widthMode === 'hug';
-    place(page, layer, follows ? undefined : Math.max(1, owner.w - left - right));
+    place({ page, oneLine }, layer, follows ? undefined : Math.max(1, owner.w - left - right));
     settle(page, layer);
 }
 

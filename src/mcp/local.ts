@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 import { imageFolder } from '../core/images.ts';
 import { agentDesk } from '../server/agentWork.ts';
-import { storageOf } from '../server/connections.ts';
-import { createLibrary } from '../server/library.ts';
+import { createLibrary, RevisionConflict } from '../server/library.ts';
 import { openDesign } from '../server/openDesigns.ts';
 import {
     changedLayers,
@@ -34,9 +34,11 @@ interface ToolResponse {
 interface LocalSession {
     tools: Tool[];
     call(name: string, input: Input): Promise<ToolResponse>;
+    close(): Promise<void>;
 }
 
 const mostDesigns = 200;
+const changedMessage = 'File changed. Call get_basic_info.';
 
 function versionOf(digest: string): number {
     return Number.parseInt(digest.slice(0, 13), 16) + 1;
@@ -57,6 +59,51 @@ function imagesOf(file: string): string | undefined {
     return join(folder, imageFolder);
 }
 
+// What the agent works with now. The editor sends this with each message, because the person can
+// connect or open another project.
+interface Context {
+    projects: Connection[];
+    // The ID of the project that the person has open.
+    project?: string;
+}
+
+interface Limits {
+    readOnly?: boolean;
+    // The path of the only design that the agent can open.
+    only?: string;
+}
+
+const instructions =
+    'Penbend is a design tool. The person sees each change in the editor. Call get_basic_info first: it returns the design that the person has open. Pass its file to every other tool. Call finish_working after the last edit.';
+
+// A path starts with the name of its project. Without a name, use the project that is open.
+function projectFor({ path, project }: Input, { projects, project: open }: Context): Connection {
+    const current = projects.find((item) => item.id === open) ?? projects[0];
+    const name = typeof path === 'string' ? path.split('/')[0] : project;
+    const found =
+        projects.length === 1 || name === undefined || current?.name === name
+            ? current
+            : projects.find((item) => item.name === name);
+    check(
+        found,
+        projects.length
+            ? 'Use one of the projects: ' + projects.map((item) => item.name).join(', ') + '.'
+            : 'No project is connected. Ask the person to connect a folder in Penbend.',
+    );
+
+    return found;
+}
+
+function hasRender(): boolean {
+    try {
+        createRequire(import.meta.url).resolve(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 // The target is one design, or a folder with designs. A server for one design never reads another.
 export function session(
     target: string,
@@ -65,17 +112,38 @@ export function session(
     home?: string,
 ): LocalSession {
     const only = target.endsWith('.penbend') ? basename(target) : undefined;
-    const folder = realpathSync(only ? dirname(resolve(target)) : target);
+    const projects = connection ? [connection] : [];
+    const { call, tools, close } = agentSession(
+        only ? dirname(resolve(target)) : target,
+        () => ({ projects }),
+        { readOnly: ! writable, only },
+        home,
+    );
+
+    return {
+        call,
+        close,
+        tools: tools
+            .filter(
+                (tool) =>
+                    (writable || ! ['edit', 'projectEdit'].includes(tool.mode)) &&
+                    (connection || ! ['project', 'projectEdit'].includes(tool.mode)),
+            )
+            .map((tool) => withFile(tool, ! only)),
+    };
+}
+
+// An agent reads the list of tools only once, so it has all of them.
+function agentSession(
+    target: string,
+    contextNow: () => Context,
+    { readOnly, only }: Limits = {},
+    home?: string,
+): LocalSession {
+    const folder = realpathSync(target);
     const library = createLibrary(folder);
     const desk = agentDesk(randomUUID(), home);
-    const tools = registry
-        .filter(
-            (tool) =>
-                (writable || ! ['edit', 'projectEdit'].includes(tool.mode)) &&
-                (connection || ! ['project', 'projectEdit'].includes(tool.mode)) &&
-                (process.env.PLAYWRIGHT_CORE || tool.mode !== 'render'),
-        )
-        .map((tool) => withFile(tool, ! only));
+    const tools = registry.filter((tool) => tool.mode !== 'render' || hasRender());
 
     async function names(): Promise<string> {
         const designs = await library.designs();
@@ -139,9 +207,13 @@ export function session(
     return {
         tools,
         async call(name: string, args: Input): Promise<ToolResponse> {
+            const context = contextNow();
             const spec = tools.find((tool) => tool.name === name);
-            check(spec, 'Tool unavailable for this file.');
-            validate(spec.inputSchema, args);
+            check(
+                spec && ! (readOnly && ['edit', 'projectEdit'].includes(spec.mode)),
+                'Tool unavailable for this file.',
+            );
+            validate(withFile(spec, ! only).inputSchema, args);
 
             if (name === 'list_designs') {
                 const designs = only
@@ -170,7 +242,7 @@ export function session(
             const updating = ['edit', 'projectEdit'].includes(spec.mode);
 
             if (updating) {
-                check(version === input.version, 'File changed. Call get_basic_info.');
+                check(version === input.version, changedMessage);
             }
 
             function canvas(): Page {
@@ -203,29 +275,42 @@ export function session(
                 const { render } = await import('./render.ts');
                 const images = imagesOf(join(folder, path));
 
-                return { ...(await render(canvas(), input, connection, images)), version };
+                return { ...(await render(canvas(), input, context.projects, images)), version };
             }
 
             const result =
                 spec.mode === 'edit'
                     ? await edit(document, name, input)
                     : await projectTool(
-                          connection!,
+                          projectFor(input, context),
                           name,
                           input as Parameters<typeof projectTool>[2],
                           input.canvas ? canvas() : undefined,
                       );
+
+            if (name === 'list_project_entries' && context.projects.length > 1) {
+                Object.assign(result, { projects: context.projects.map((item) => item.name) });
+            }
 
             if (! updating) {
                 return { ...result, version };
             }
 
             finalize(document);
-            const saved = await library.save(path, document, revision);
+            const saved = await library.save(path, document, revision).catch((error) => {
+                // The person or another agent saves at the same moment.
+                check(
+                    ! (error instanceof RevisionConflict) && error.code !== 'EEXIST',
+                    changedMessage,
+                );
+
+                throw error;
+            });
             await show(changedLayers(result as EditResult));
 
             return { ...result, version: versionOf(saved.revision) };
         },
+        close: () => desk.finish(),
     };
 }
 
@@ -236,9 +321,14 @@ async function start(): Promise<void> {
         'Provide the path to a folder with designs, or to one .penbend file.',
     );
     const project = flags.indexOf('--project');
-    const connection =
-        project < 0 ? undefined : { root: resolve(flags[project + 1]), pages: storageOf };
-    const host = session(target, flags.includes('--edit'), connection);
+    const connection = project < 0 ? undefined : { root: resolve(flags[project + 1]) };
+    let context: Context = { projects: [] };
+    // The editor starts this program for each agent that uses its address.
+    const isHosted = flags.includes('--hosted');
+    const host = isHosted
+        ? agentSession(target, () => context)
+        : session(target, flags.includes('--edit'), connection);
+    const tools = isHosted ? host.tools.map((tool) => withFile(tool, true)) : host.tools;
     const lines = createInterface({ input: process.stdin });
 
     function output(data: object): boolean {
@@ -256,6 +346,7 @@ async function start(): Promise<void> {
             }
 
             id = currentMessage.id;
+            context = currentMessage.context ?? context;
 
             if (currentMessage.method === 'initialize') {
                 output({
@@ -264,6 +355,7 @@ async function start(): Promise<void> {
                         protocolVersion: '2025-06-18',
                         capabilities: { tools: {} },
                         serverInfo: { name: 'penbend', version: '1.0.0' },
+                        instructions,
                     },
                 });
             } else if (currentMessage.method === 'ping') {
@@ -272,14 +364,12 @@ async function start(): Promise<void> {
                 output({
                     id,
                     result: {
-                        tools: host.tools.map(
-                            ({ name, description, inputSchema, annotations }) => ({
-                                name,
-                                description,
-                                inputSchema,
-                                annotations,
-                            }),
-                        ),
+                        tools: tools.map(({ name, description, inputSchema, annotations }) => ({
+                            name,
+                            description,
+                            inputSchema,
+                            annotations,
+                        })),
                     },
                 });
             } else if (currentMessage.method === 'tools/call') {
@@ -288,10 +378,11 @@ async function start(): Promise<void> {
                         currentMessage.params.name,
                         currentMessage.params.arguments ?? {},
                     );
-                    const content =
-                        'png' in value
-                            ? [{ type: 'image', data: value.png, mimeType: 'image/png' }]
-                            : [{ type: 'text', text: JSON.stringify(value) }];
+                    const { png, ...others } = value;
+                    const text = { type: 'text', text: JSON.stringify(png ? others : value) };
+                    const content = png
+                        ? [{ type: 'image', data: png, mimeType: 'image/png' }, text]
+                        : [text];
                     output({ id, result: { content } });
                 } catch (currentError) {
                     output({
@@ -309,6 +400,10 @@ async function start(): Promise<void> {
             output({ id, error: { code: -32700, message: 'Invalid message' } });
         }
     }
+
+    await host.close();
+    // The configuration of a project can keep the program open.
+    process.exit();
 }
 
 if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {

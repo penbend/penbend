@@ -1128,7 +1128,7 @@ test('an agent gets a picture with the state of the app, and hears about an empt
     const { page } = createDocument().canvases[0];
     const path = name + '/web/Orders.vue';
     await projectTool({ root }, 'insert_component', { path, token: '' }, page);
-    const { png, warnings } = await render(page, {}, { root });
+    const { png, warnings } = await render(page, {}, [{ root }]);
     assert.ok(png);
     assert.deepEqual(warnings, ['The preview does not have these parts, so they do nothing: user']);
 

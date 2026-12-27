@@ -106,7 +106,11 @@ Use Vite with Vue, TypeScript and Tailwind CSS for the source entries. Deduplica
 
 ### Agents
 
-The editor and each MCP server are separate programs. They share small files in `~/.penbend/agents`, one for each program (`src/server/sharedRecords.ts`). The local editor writes which design each tab has (`openDesigns.ts`). `src/mcp/local.ts` reads the last used one when an agent asks for a design without a name. After that, each tool names its design, so the agent stays there when the person opens another one. A `version` cannot replace that name, because two designs with the same contents have the same version.
+The local editor is an MCP server at `/mcp`. `src/server/agentServer.ts` starts one program with the tools for each agent (`src/mcp/local.ts`) and passes the messages on. The tools can run the configuration of a project, so they never run in the editor itself. The program ends when the agent is quiet for ten minutes, and the next message starts a new one. An agent keeps its session when the editor starts again.
+
+The editor sends the connected projects and the open one with each message. An agent can read the list of tools only once, so this list never changes.
+
+The editor and these programs also share small files in `~/.penbend/agents`, one for each program (`sharedRecords.ts`). The editor writes which design each tab has (`openDesigns.ts`). A tool without a design takes the last used one. After that, each tool names its design, so the agent stays there when the person opens another one. A `version` cannot replace that name, because two designs with the same contents have the same version.
 
 The other direction works in the same way. Each tool writes where the agent works, and each edit writes the layers that it changed (`agentWork.ts`). The tab asks for this each second. A host gives it to the editor in `agents`. The editor shows it above the canvas (`src/editor/canvas/_AgentLayers.vue`), so the design, the undo history and the selection do not change.
 

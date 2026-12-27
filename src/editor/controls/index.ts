@@ -1,6 +1,6 @@
 export { default as DecimalInput } from './DecimalInput.vue';
 export { DialogSurface } from './DialogSurface';
-export { InputControl, SelectControl, TextareaControl } from './inputs';
+export { InputControl, SelectControl, TextareaControl, typingField } from './inputs';
 export { default as Alert } from './Alert.vue';
 export { default as AlignmentGrid } from './AlignmentGrid.vue';
 export { default as Button } from './Button.vue';

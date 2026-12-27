@@ -11,7 +11,7 @@ import { frame } from '../server/frame.ts';
 import { readImage } from '../server/images.ts';
 import { webImageFolder, webImages } from '../server/webImages.ts';
 import { check, getLayer } from './canvas.ts';
-import { finishPreviews, fitArea, watchPreviews } from './previews.ts';
+import { finishPreviews, fitArea, placeArea, watchPreviews } from './previews.ts';
 import { catalog, type Connection } from './project.ts';
 
 interface RenderedLayer {
@@ -30,7 +30,7 @@ type RenderResult = { warnings: string[] } & (
 export async function render(
     page: Page,
     currentInput: { scale?: number; ids?: string[]; id?: string },
-    connection?: Connection,
+    projects: Connection[] = [],
     images?: string,
 ): Promise<RenderResult> {
     const require = createRequire(import.meta.url);
@@ -58,13 +58,15 @@ export async function render(
     );
     const visible = page.nodes.filter((layer) => ! blockedLayer(page, layer.id, true));
     const instances = visible.filter((layer) => layer.source);
-    const local =
-        connection && instances.some((layer) => layer.source?.vite)
-            ? await catalog(connection)
-            : undefined;
+    const used = new Set(instances.map((layer) => layer.source?.vite));
+    // A canvas can have components of more projects.
+    const known = await Promise.all(
+        projects.filter(({ id }) => used.has(id) || (! id && used.size)).map(catalog),
+    );
+    const locals = new Map(known.map((local) => [local.project.id, local]));
 
-    if (local) {
-        local.project.images = images;
+    for (const { project } of known) {
+        project.images = images;
     }
 
     const warnings = new Set<string>();
@@ -152,12 +154,19 @@ export async function render(
                     }
 
                     if (path === '/local/info') {
-                        return route.fulfill({ json: { root: 'Preview', projects: [] } });
+                        const list = known.map(({ project: { id, name } }) => ({ id, name }));
+
+                        return route.fulfill({ json: { root: 'Preview', projects: list } });
                     }
 
                     if (path === '/local/open') {
                         return route.fulfill({ json: file });
                     }
+
+                    const wanted =
+                        url.searchParams.get('id') ??
+                        (path === '/vite-preview' ? currentRequest.postDataJSON().id : undefined);
+                    const local = wanted ? locals.get(wanted) : known[0];
 
                     if (path === '/vite-project' && local) {
                         return route.fulfill({ json: { ...local.index, writable: false } });
@@ -166,12 +175,11 @@ export async function render(
                     if (path === '/vite-preview' && local) {
                         const input = currentRequest.postDataJSON();
                         check(
-                            input.id === local.project.id &&
-                                local.index.entries.some(
-                                    (entry) =>
-                                        entry.type !== 'css' &&
-                                        entry.path === local.project.name + '/' + input.path,
-                                ),
+                            local.index.entries.some(
+                                (entry) =>
+                                    entry.type !== 'css' &&
+                                    entry.path === local.project.name + '/' + input.path,
+                            ),
                             'Missing component.',
                         );
                         const preview = await renderShared(
@@ -200,27 +208,21 @@ export async function render(
         await tab.goto('https://penbend.invalid/#file=Preview.penbend');
         const world = tab.locator('.free-canvas .world').first();
         await world.waitFor({ state: 'attached' });
-        await world.evaluate((element: HTMLElement, box: ReturnType<typeof bounds>) => {
+        await world.evaluate((element: HTMLElement) => {
             const container = document.createElement('div');
             container.style.cssText =
                 'position:fixed;inset:0;overflow:hidden;background:white;z-index:9999';
-            container.style.width = box.w + 'px';
-            container.style.height = box.h + 'px';
             container.className = 'free-canvas';
             document.body.append(container);
             container.append(element);
-            element.style.setProperty(
-                'transform',
-                'translate(' + -box.x + 'px,' + -box.y + 'px)',
-                'important',
-            );
             element.querySelectorAll('.board-name').forEach((node) => node.remove());
-        }, region);
+        });
         const view = tab.locator('body > .free-canvas');
+        await placeArea(view, region);
 
         if (instances.length) {
             const expected = instances.filter(
-                (layer) => layer.source?.sample || (local && layer.source?.vite === local.index.id),
+                ({ source }) => source?.sample || (source?.vite && locals.has(source.vite)),
             );
 
             if (expected.length) {

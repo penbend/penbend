@@ -250,7 +250,7 @@ test('each layer of an opened component has a row or a reason, and one name', as
     );
 });
 
-test('Review shows a shared component with its values, on the background of the canvas', async (t) => {
+test('Review shows a shared component with its values, on the background that it has on the canvas', async (t) => {
     const { page, shot } = await workspace(t, false, 'wrapper');
     const rows = page.locator('.layer-tree .tree-line');
     await rows.filter({ hasText: 'Info' }).dblclick();
@@ -275,7 +275,7 @@ test('Review shows a shared component with its values, on the background of the 
 
     assert.equal(
         await frame.locator('..').evaluate(background),
-        await page.locator('.studio').evaluate(background),
+        await page.locator('.world iframe').first().evaluate(background),
     );
 });
 

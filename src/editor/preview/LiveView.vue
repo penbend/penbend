@@ -4,6 +4,7 @@ import { computed, inject, nextTick, onUnmounted, ref, shallowRef, watch } from 
 import { useI18n } from 'vue-i18n';
 
 import { readTextHits, type TextHit, textTarget } from '../../core/directText';
+import { computedColor } from '../../core/elementStyle';
 import { errorMessage, previewEdits } from '../../core/utilities';
 import { hexColor, Skeleton } from '../controls';
 import { chosenFonts, usePreviewFonts } from '../fonts/preview';
@@ -178,6 +179,8 @@ const isPage = computed(() =>
         ({ type, path }) => type === 'page' && path === props.source.path,
     ),
 );
+// The colors of the outer element of the component.
+const root = shallowRef<{ color: string; background: string }>();
 // The iframe backdrop is editor chrome. Do not change project styles, nested
 // components, rounded opaque roots, or the placeholder while a view loads.
 const backdrop = computed(() => {
@@ -190,9 +193,7 @@ const backdrop = computed(() => {
         return 'var(--preview-backdrop, #ffffff)';
     }
 
-    const style = childViews.get(props.layerId)?.[0]?.element?.style;
-
-    if (style?.['background-color'] !== 'transparent') {
+    if (root.value?.background !== 'transparent') {
         return;
     }
 
@@ -202,7 +203,7 @@ const backdrop = computed(() => {
         colors['--color-background'] ??
         colors['--surface'] ??
         colors['--background'];
-    const ink = hexColor(style.color ?? '');
+    const ink = hexColor(root.value.color);
     const fallback = ink && isDark(ink) ? '#f7f7f8' : '#242528';
 
     return 'var(--preview-backdrop, ' + (hexColor(surface ?? '') ?? fallback) + ')';
@@ -345,7 +346,6 @@ function send(): void {
             fillWidth: props.fillWidth,
             fillHeight: props.fillHeight,
             measureComponent: true,
-            measureSlots: !! preview.value?.entry?.slots,
             slots: { ...props.source.slots },
             slotLayers: props.slotLayers?.map((slotLayer) => ({ ...slotLayer })),
             colors: { ...props.colors },
@@ -498,9 +498,20 @@ function receive(event: MessageEvent): void {
             slotPositions.delete(props.layerId);
         }
 
+        const colors = Object.fromEntries(
+            ['color', 'background'].map((name) => [
+                name,
+                computedColor(String(event.data.root?.[name] ?? '')),
+            ]),
+        ) as { color: string; background: string };
+
+        if (JSON.stringify(colors) !== JSON.stringify(root.value)) {
+            root.value = colors;
+        }
+
         const width = event.data.inlineWidth;
 
-        if (entry.slots && Number.isInteger(width) && width > 0 && width <= 9999) {
+        if (Number.isInteger(width) && width > 0 && width <= 9999) {
             inlineWidths.set(props.layerId, width);
         } else {
             inlineWidths.delete(props.layerId);

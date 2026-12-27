@@ -18,7 +18,7 @@ import {
     textParts,
 } from '../shared/textPlaces.ts';
 import { addText, reserveTexts, textPlace } from '../shared/texts.ts';
-import { slotOutlets } from './slotOutlets.ts';
+import { needsText, slotOutlets } from './slotOutlets.ts';
 
 import type { ClassList, ElementClasses } from '../../core/utilities.ts';
 import type { Expression, Node } from '@babel/types';
@@ -245,6 +245,10 @@ export function instrumentEntry(
 
     if (Object.keys(slots).length) {
         entry.slots = slots;
+    }
+
+    if (needsText(template.ast.children)) {
+        entry.needsText = true;
     }
 
     let ast;

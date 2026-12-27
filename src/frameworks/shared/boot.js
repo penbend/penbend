@@ -546,7 +546,6 @@ window.startCanvas = function startCanvas(createRenderer) {
         const projected = new Map()
         // The sandbox lays out a measured box for each canvas layer. The editor
         // draws the live, editable subtree at the resulting location.
-        let measureSlots = false
         let measureComponent = false
         // Keep preview sizing outside the observed subtree. Natural size
         // measurements must not trigger another mutation and measurement.
@@ -586,7 +585,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             return { componentHeight: height }
         }
         function inlineSize() {
-            if (!measureSlots || compare) return {}
+            if (compare) return {}
             const roots = document.getElementById('preview').children
             const el = roots.length === 1 && roots[0]
             if (!el || !getComputedStyle(el).display.startsWith('inline')) return {}
@@ -596,6 +595,15 @@ window.startCanvas = function startCanvas(createRenderer) {
             naturalSizing.disabled = true
             sizing.disabled = false
             return { inlineWidth: Math.ceil(natural.width) }
+        }
+        // The canvas gives a component without a background one that fits its text.
+        function rootColors() {
+            if (compare) return {}
+            const preview = document.getElementById('preview')
+            // Some components only have a text.
+            const root = preview.children.length === 1 ? preview.children[0] : preview
+            const { color, backgroundColor: background } = getComputedStyle(root)
+            return { root: { color, background } }
         }
         function slotBoxes() {
             return Array.from(projected).flatMap(([name, vnode]) => {
@@ -1122,6 +1130,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                         slotBoxes: layerBoxes(),
                         ...componentSize(),
                         ...inlineSize(),
+                        ...rootColors(),
                         media: Object.fromEntries(
                             queries.map((query) => [query, matchMedia(query).matches]),
                         ),
@@ -1212,7 +1221,6 @@ window.startCanvas = function startCanvas(createRenderer) {
                 (e.data.fillWidth ? 'width:100%;' : '') +
                 (e.data.fillHeight ? 'height:100vh;' : '') +
                 '}'
-            measureSlots = e.data.measureSlots
             measureComponent = e.data.measureComponent
             if (measureComponent) observer.observe(document.getElementById('preview'))
             const root = document.documentElement.style

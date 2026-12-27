@@ -60,6 +60,32 @@ export function moveItemLabels(source: Instance, newId: (id: string) => string |
     );
 }
 
+export function componentName({ path, exportName }: Pick<Instance, 'path' | 'exportName'>): string {
+    const [name, folder] = path
+        .replace(/\.\w+$/, '')
+        .split('/')
+        .reverse();
+
+    if (exportName && exportName !== 'default') {
+        return exportName;
+    }
+
+    return name === 'index' ? folder : name;
+}
+
+// A button without a text is an empty box. Start with the name of the component, as a person can
+// then see it, select it and type another text.
+export function startSource(
+    source: Omit<Instance, 'values'>,
+    entry?: { needsText?: boolean },
+): Instance {
+    return {
+        ...source,
+        values: {},
+        ...(entry?.needsText ? { slots: { default: componentName(source) } } : {}),
+    };
+}
+
 export function editSlot(source: Instance, name: string, value: string, initial: string): Instance {
     const slots = { ...source.slots };
     const text = value.trim();

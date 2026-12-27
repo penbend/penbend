@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { componentName, startSource } from '../src/core/instanceChanges.ts';
+import { instrumentReact } from '../src/frameworks/react/instrument.ts';
 import { patchEntry } from '../src/frameworks/shared/nested.ts';
 import { markupText } from '../src/frameworks/shared/texts.ts';
 import { restructure } from '../src/frameworks/shared/transform.ts';
@@ -93,4 +95,47 @@ test('page slot edits and component props patch their original ranges together',
         source.replace('Star', 'Moon').replace('Old', 'New').replace('Send', 'Save &amp; close'),
     );
     assert.throws(() => patchEntry(entry, { [button.id]: { '$slot-other': 'Other' } }));
+});
+
+test('a component without contents of its own starts with its name', () => {
+    function start(template: string): Record<string, string> | undefined {
+        const { entry } = instrumentEntry('<template>' + template + '</template>');
+
+        return startSource({ path: 'shop/ui/Button.vue' }, entry).slots;
+    }
+
+    assert.deepEqual(start('<button><slot /></button>'), { default: 'Button' });
+    assert.deepEqual(start('<label><slot name="hint" /><slot /></label>'), { default: 'Button' });
+    // The component already has something to show in that place.
+    assert.equal(start('<button><slot>Save</slot></button>'), undefined);
+    assert.equal(start('<button><slot><i class="icon" /></slot></button>'), undefined);
+    assert.equal(start('<button><slot name="icon" /></button>'), undefined);
+    assert.equal(start('<input>'), undefined);
+
+    const { entry } = instrumentReact(
+        'export function Button({ children }) { return <button>{children}</button> }',
+    );
+    const react = { path: 'shop/ui/button.tsx', exportName: 'Button' };
+    assert.deepEqual(startSource(react, entry).slots, { default: 'Button' });
+    assert.equal(componentName({ path: 'shop/Card/index.vue' }), 'Card');
+    assert.equal(componentName({ path: 'shop/Card.jsx', exportName: 'default' }), 'Card');
+});
+
+test('a component in the code of another one also starts with its name', () => {
+    const source = `<script setup>import Card from './Card.vue'</script>
+<template><main><Card /></main></template>`;
+    const { entry } = instrumentEntry(source);
+    const step = { kind: 'component', id: entry.sites[0].id, path: 'Card.vue' } as const;
+    const imports = {
+        names: new Map([['Card.vue', 'Card']]),
+        images: new Map<string, string>(),
+        sync: (code: string) => code,
+    };
+    const after = { ...step, placement: 'after', text: 'Card' } as const;
+    assert.match(
+        restructure(source, [after], undefined, imports).entry.source,
+        /<Card \/><Card>Card<\/Card>/,
+    );
+    const markup = { ...after, text: '<b>{{ x }}</b>' };
+    assert.doesNotMatch(restructure(source, [markup], undefined, imports).entry.source, /<b>|\{\{/);
 });

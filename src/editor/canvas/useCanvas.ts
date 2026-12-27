@@ -70,7 +70,7 @@ interface StylePreview {
 
 export interface Canvas
     extends
-        Omit<CanvasSession, 'live' | 'working' | 'saveEdit'>,
+        Omit<CanvasSession, 'live' | 'working' | 'saveEdit' | 'complete'>,
         Omit<CanvasSelection, 'free' | 'rect' | 'nudge'>,
         Omit<CanvasTools, 'space'>,
         CanvasStorage,
@@ -237,6 +237,7 @@ export function useCanvas(
         breakpoint,
         change,
         saveEdit,
+        complete,
         toast,
     };
     const tools: CanvasTools = {
@@ -480,6 +481,25 @@ export function useCanvas(
 
         if (previous !== current && ! matches(before)) {
             bookmarks.set(current, { before, after: bookmark() });
+        }
+    }
+
+    // Change the last step instead of adding one, so that Undo removes all of it. Do nothing after
+    // another step.
+    function complete(step: Page, edit: (draft: Page) => void): void {
+        const history = canvasHistory.value;
+
+        if (history.current !== step || focus.value) {
+            return;
+        }
+
+        const saved = bookmarks.get(step);
+        const draft = copy(step);
+        edit(draft);
+        history.current = draft;
+
+        if (saved) {
+            bookmarks.set(history.current, saved);
         }
     }
 

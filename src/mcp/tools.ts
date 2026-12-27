@@ -425,7 +425,7 @@ tool(
 tool(
     'projectEdit',
     'insert_component',
-    'Insert a connected Vue or React component or page by indexed path. A page uses its own app. Name the app for a shared component.',
+    'Insert a connected Vue or React component or page by indexed path. A page uses its own app. Name the app for a shared component. A component without contents of its own starts with its name as the text of its default slot.',
     { canvas, path, app, ...position, ...props },
     ['canvas', 'path'],
 );

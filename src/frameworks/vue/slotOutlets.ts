@@ -14,6 +14,16 @@ export function outletAt(names: string[], fraction: number): string | undefined 
     return names[Math.max(0, Math.min(names.length - 1, Math.floor(fraction * names.length)))];
 }
 
+// A default slot without contents of its own leaves an empty place.
+export function needsText(nodes: TemplateChildNode[]): boolean {
+    return nodes.some(
+        (node) =>
+            node.type === 1 &&
+            ((node.tag === 'slot' && ! node.props.length && ! node.children.length) ||
+                needsText(node.children)),
+    );
+}
+
 // Only expose outlets whose caller can supply ordinary, unscoped content.
 export function slotOutlets(nodes: TemplateChildNode[]): Record<string, string> {
     const slots: Record<string, string> = {};

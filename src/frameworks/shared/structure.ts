@@ -20,6 +20,8 @@ export type Step = { id: string } & (
           kind: 'component';
           path: string;
           frame?: Page;
+          // The first text of a component that shows nothing without one.
+          text?: string;
           slotKey?: string;
           beforeLabel?: boolean;
           placement: 'inside' | 'before' | 'after';

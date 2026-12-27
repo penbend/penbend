@@ -1,14 +1,36 @@
+import { componentName, startSource } from '../../core/instanceChanges';
 import { errorMessage } from '../../core/utilities';
 import { showDocument } from './frame';
 import { openPages } from './vite';
 
+import type { Instance } from '../../core/model';
 import type { Preview } from './session';
+
+export interface StartingComponent {
+    source: Instance;
+    name: string;
+    w: number;
+    h: number;
+}
+
+// What a person sees first: a component with something in it, in its own size.
+export async function startComponent(
+    component: Instance,
+    preview: Preview,
+    maxWidth: number,
+): Promise<StartingComponent> {
+    const source = startSource(component, preview.entry);
+    const size = await measureComponent(preview, maxWidth, source.slots);
+
+    return { source, name: componentName(component), ...size };
+}
 
 // Resolve size before committing the new layer, so Undo removes the entire drop.
 // Use the same isolated document and initial props as the live canvas.
-export function measureComponent(
+function measureComponent(
     preview: Preview,
     maxWidth: number,
+    slots: Instance['slots'],
 ): Promise<{ w: number; h: number }> {
     return new Promise<{ w: number; h: number }>((resolve, reject) => {
         const frame = document.createElement('iframe');
@@ -60,7 +82,7 @@ export function measureComponent(
                 finish(event.data.w, event.data.h);
             } else if (Array.isArray(event.data.fields)) {
                 frame.contentWindow?.postMessage(
-                    { action: 'props', values: {}, measureOnly: true },
+                    { action: 'props', values: {}, slots, measureOnly: true },
                     '*',
                 );
             }

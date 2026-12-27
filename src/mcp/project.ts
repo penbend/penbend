@@ -4,6 +4,7 @@ import { parse } from '@vue/compiler-dom';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 
 import { type App, appOf, appsOf, largestApp } from '../core/apps.ts';
+import { startSource } from '../core/instanceChanges.ts';
 import { add, type Page, themeKey } from '../core/model.ts';
 import { tokenLiteral } from '../core/theme.ts';
 import { isReact } from '../frameworks/adapter.ts';
@@ -11,7 +12,7 @@ import { reactComponent } from '../frameworks/react/inspect.ts';
 import { viteApps } from '../frameworks/shared/apps.ts';
 import { indexProject, previewFile, viteProject } from '../frameworks/shared/vite.ts';
 import { declaredProps } from '../frameworks/vue/props.ts';
-import { slotOutlets } from '../frameworks/vue/slotOutlets.ts';
+import { needsText, slotOutlets } from '../frameworks/vue/slotOutlets.ts';
 import { check, type Input, parentId, primitives } from './canvas.ts';
 
 import type { Entry, Token } from '../frameworks/shared/scan.ts';
@@ -170,9 +171,9 @@ export async function projectTool(
     let props: Record<string, string> = {};
     let warning: string | undefined;
     const react = isReact(file.path);
-    const slots = react
-        ? ({} as Record<string, string>)
-        : slotOutlets(parse(parseSfc(source).descriptor.template?.content ?? '').children);
+    const template = react ? '' : (parseSfc(source).descriptor.template?.content ?? '');
+    const nodes = parse(template).children;
+    const slots = slotOutlets(nodes);
 
     if (react) {
         const component = reactComponent(source);
@@ -210,14 +211,15 @@ export async function projectTool(
     const layer = add(page, 'vue', input.x ?? 0, input.y ?? 0, parentId(page, input.parent));
     layer.name = file.name.replace(/\.(vue|tsx|jsx)$/i, '');
     const app = appOf(index, file.path) ?? named ?? largestApp(index);
-    layer.source = {
+    const instance = {
         path: file.path,
         exportName: file.exportName,
         vite: project.id,
         stylesheet: app ? app.css : project.css,
         ...(app && { app: app.start }),
-        values,
     };
+    const isEmpty = react ? 'default' in slots : needsText(nodes);
+    layer.source = { ...startSource(instance, { needsText: isEmpty }), values };
     layer.w = input.w ?? 360;
     layer.h = input.h ?? 240;
 

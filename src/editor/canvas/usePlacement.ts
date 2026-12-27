@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue';
+import { ref, type Ref, shallowRef, watch } from 'vue';
 
 import { type Cell, type Flow, flowSlot, insertAtSlot } from '../../core/directLayout';
 import { type Destination, editRow, moveRows, type RowEdit } from '../../core/layerActions';
@@ -12,12 +12,13 @@ import {
     type Kind,
     type Layer,
     node,
+    type Page,
     placePreview,
     type Point,
     removeTree,
 } from '../../core/model';
 import { outletAt } from '../../frameworks/vue/slotOutlets';
-import { inlineWidths, previewFor } from '../preview/session';
+import { componentHeights, inlineWidths, previewFor } from '../preview/session';
 
 import type { CanvasSelection, CanvasSession, CanvasTools } from './session';
 import type { CanvasInsertion, CanvasMeasurements, CanvasViewport } from './useViewport';
@@ -89,12 +90,47 @@ export interface CanvasPlacement {
 }
 
 export function usePlacement(
-    { stage, page, basePage, focus, working, breakpoint, change, saveEdit }: CanvasSession,
+    {
+        stage,
+        page,
+        basePage,
+        focus,
+        working,
+        breakpoint,
+        change,
+        complete,
+        saveEdit,
+    }: CanvasSession,
     { layer, selected, pick, pickMany, free, rect }: CanvasSelection,
     { tool, tab }: CanvasTools,
     { position, fitViewport }: CanvasViewport,
     { frameUnder, positionOf, measure }: CanvasMeasurements,
 ): CanvasPlacement {
+    // The last component that came on the canvas, until its first picture gives its size.
+    const arriving = shallowRef<{ id: string; step: Page; isAside: boolean }>();
+    watch(
+        () => componentHeights.get(arriving.value?.id ?? ''),
+        (height) => {
+            if (! arriving.value || ! height) {
+                return;
+            }
+
+            const { id, step, isAside } = arriving.value;
+            const width = inlineWidths.get(id);
+            arriving.value = undefined;
+            complete(step, (draft) => {
+                const item = node(draft, id)!;
+                const { w, h } = item;
+                Object.assign(item, { w: width ?? w, h: height });
+                item.y += Math.round((h - item.h) / 2);
+
+                // A component beside another one starts at the same place in each size.
+                if (! isAside) {
+                    item.x += Math.round((w - item.w) / 2);
+                }
+            });
+        },
+    );
     const slotDrop = ref<SlotDrop>();
     const activeSlot = ref('');
 
@@ -370,12 +406,16 @@ export function usePlacement(
             item.y = Math.round((! event && frame ? frame.h / 2 : center.y - origin.y) - item.h / 2);
 
             if (! event && kind === 'vue') {
-                shifted = placePreview(draft, item);
+                shifted = placePreview(draft, item, rect);
             }
 
             pick(item.id);
         });
         tool();
+
+        if (kind === 'vue') {
+            arriving.value = { id: selected.value, step: basePage.value, isAside: shifted };
+        }
 
         return shifted;
     }

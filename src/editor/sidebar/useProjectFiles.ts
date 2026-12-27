@@ -1,9 +1,10 @@
 import { computed, type ComputedRef, nextTick, type Ref, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import { componentName, startSource } from '../../core/instanceChanges';
 import { add, type Instance, placePreview } from '../../core/model';
 import { errorMessage } from '../../core/utilities';
-import { activate, previews } from '../preview/session';
+import { activate, previewFor, previews } from '../preview/session';
 import {
     type Catalog,
     loadCatalog,
@@ -200,8 +201,8 @@ export function useProjectFiles(
         }
 
         const shifted = addCentered('vue', event, {
-            source: { ...source, values: {} },
-            name: source.path.split('/').at(-1)!.slice(0, -4),
+            source: startSource(source, previewFor(source)?.entry),
+            name: componentName(source),
         });
 
         if (shifted) {

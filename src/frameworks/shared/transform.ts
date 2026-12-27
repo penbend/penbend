@@ -13,6 +13,15 @@ import type { PropSchema } from '../../core/propShape.ts';
 import type { ComponentImports } from './componentImports.ts';
 import type { Instrumented } from './textPlaces.ts';
 
+function plainText(text: string): string {
+    if (typeof text !== 'string' || ! text.trim() || text.length > 500 || /[\0\r\n]/.test(text)) {
+        throw new Error('Choose a container and enter a single line of text.');
+    }
+
+    // Vue decodes entities as literal text after it identifies interpolations.
+    return encode(text).replaceAll('{', '&#123;').replaceAll('}', '&#125;');
+}
+
 // A photo is often wider than its place in the page. Tailwind already limits its width.
 function imageTag(attribute: string, react: boolean, tailwind: boolean): string {
     const style = react ? 'style={{ maxWidth: "100%" }} ' : 'style="max-width: 100%" ';
@@ -180,7 +189,9 @@ function transform(
             throw new Error('Choose a component from the connected project.');
         }
 
-        const tag = picture ? imageTag(picture, react, tailwind) : '<' + name + ' />';
+        const text = step.kind === 'component' && step.text ? plainText(step.text) : '';
+        const component = '<' + name + (text ? '>' + text + '</' + name + '>' : ' />');
+        const tag = picture ? imageTag(picture, react, tailwind) : component;
 
         if (step.placement === 'inside') {
             if (typeof step.slotKey === 'string' && step.slotKey.startsWith('$empty-')) {
@@ -320,19 +331,11 @@ function transform(
     }
 
     if (step.kind === 'insert') {
-        if (
-            tree.close === undefined ||
-            ! tags.includes(step.tag) ||
-            typeof step.text !== 'string' ||
-            ! step.text.trim() ||
-            step.text.length > 500 ||
-            /[\0\r\n]/.test(step.text)
-        ) {
+        if (tree.close === undefined || ! tags.includes(step.tag)) {
             throw new Error('Choose a container and enter a single line of text.');
         }
 
-        // Vue decodes entities as literal text after it identifies interpolations.
-        const text = encode(step.text).replaceAll('{', '&#123;').replaceAll('}', '&#125;');
+        const text = plainText(step.text);
         const { insertion, content } = append(
             selected,
             '<' + step.tag + '>' + text + '</' + step.tag + '>',

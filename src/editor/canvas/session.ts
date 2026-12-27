@@ -27,6 +27,7 @@ export interface CanvasSession {
     focus: Ref<ComponentFocus | undefined>;
     breakpoint: Ref<'base' | Breakpoint>;
     change: (edit: (draft: Page) => void) => void;
+    complete: (step: Page, edit: (draft: Page) => void) => void;
     saveEdit: (draft: Page) => void;
     toast: (text: string) => void;
 }

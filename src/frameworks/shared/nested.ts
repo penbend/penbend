@@ -93,6 +93,8 @@ export interface EntrySource {
     schema?: PropSchema;
     framework?: 'react' | 'vue';
     slots?: Record<string, string>;
+    // The component shows what its caller puts in it, and has nothing of its own in that place.
+    needsText?: boolean;
     // Other project files that hold a text of this component.
     files?: Record<string, string>;
     source: string;

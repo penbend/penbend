@@ -353,7 +353,12 @@ export function add(
     return currentLayer;
 }
 
-export function placePreview(page: Page, layer: Layer): boolean {
+// A component follows its text, so its size on the screen can differ from the saved one.
+export function placePreview(
+    page: Page,
+    layer: Layer,
+    sizeOf: (layer: Layer) => { w: number; h: number } = (item) => item,
+): boolean {
     if (layer.parent) {
         return false;
     }
@@ -361,12 +366,18 @@ export function placePreview(page: Page, layer: Layer): boolean {
     const start = layer.x;
 
     for (const other of children(page, null).sort((first, second) => first.x - second.x)) {
-        if (other.id === layer.id || other.y >= layer.y + layer.h || other.y + other.h <= layer.y) {
+        if (other.id === layer.id) {
             continue;
         }
 
-        if (other.x < layer.x + layer.w && layer.x < other.x + other.w) {
-            layer.x = other.x + other.w + 36;
+        const { w, h } = sizeOf(other);
+
+        if (other.y >= layer.y + layer.h || other.y + h <= layer.y) {
+            continue;
+        }
+
+        if (other.x < layer.x + layer.w && layer.x < other.x + w) {
+            layer.x = other.x + w + 36;
         }
     }
 

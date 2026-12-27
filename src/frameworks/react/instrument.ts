@@ -254,6 +254,7 @@ function scan(
 
     if (component.children) {
         entry.slots = { default: '' };
+        entry.needsText = true;
     }
 
     for (const declaration of component.body) {

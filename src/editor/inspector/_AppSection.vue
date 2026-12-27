@@ -3,7 +3,7 @@ import { ChevronRight } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 import { TextareaControl, ToolButton } from '../controls';
-import { applications, previewFor } from '../preview/session';
+import { applications, componentHeights, previewFor } from '../preview/session';
 import { saveAnswer } from '../preview/vite';
 
 import type { Instance } from '../../core/model';
@@ -11,6 +11,14 @@ import type { Instance } from '../../core/model';
 const props = defineProps<{ layerId: string; source: Instance }>();
 const preview = computed(() => previewFor(props.source));
 const application = computed(() => applications.get(props.layerId));
+// Without the app, most components still look as they should. The reason only helps a person when a
+// part or the whole component does not show.
+const problem = computed(() => {
+    const { failures, imitated, problem } = application.value ?? {};
+    const isComplete = componentHeights.get(props.layerId) && ! failures?.length;
+
+    return isComplete || imitated?.length ? undefined : problem;
+});
 const opened = ref('');
 const draft = ref('');
 const failure = ref('');
@@ -40,7 +48,7 @@ async function save(name: string, text?: string): Promise<void> {
 <template>
   <section
     v-if="
-      application?.problem ||
+      problem ||
         application?.imitated?.length ||
         application?.failures?.length ||
         application?.requests.length
@@ -56,11 +64,11 @@ async function save(name: string, text?: string): Promise<void> {
       {{ $t('imitated', { names: application.imitated.join(', ') }) }}
     </p>
     <p
-      v-if="application?.problem && !application.imitated?.length"
+      v-if="problem"
       class="notice"
       role="status"
     >
-      {{ $t('applicationProblem', { problem: application.problem }) }}
+      {{ $t('applicationProblem', { problem }) }}
     </p>
     <div
       v-if="application?.failures?.length"

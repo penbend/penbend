@@ -518,3 +518,99 @@ test('an agent gets a picture with the state of the app, and hears about an empt
         await writeFile(join(process.env.SHOTS, 'agent.png'), Buffer.from(png, 'base64'));
     }
 });
+
+// A person who adds a button expects a button, and not an empty box in a wide frame.
+for (const framework of ['vue', 'react'] as const) {
+    test(framework + ' shows an empty component with its name and in its own size', async (t) => {
+        const style = 'display:inline-block;padding:10px 16px;background:#0a7;color:#fff';
+        const files: Record<string, string> =
+            framework === 'vue'
+                ? {
+                      'web/Button.vue': `<template><button style="${style}"><slot /></button></template>`,
+                      'web/Bar.vue': '<template><div style="padding:8px"><slot /></div></template>',
+                      'web/Hint.vue': `<script setup>import { h } from 'vue'; const Root = (_, { slots }) => h('p', slots.default())</script>
+                          <template><Root><slot /></Root></template>`,
+                      // The app needs an element that is not on the canvas, so it does not start.
+                      'web/main.js': `import { createApp } from 'vue'; import './site.css';
+                          const words = JSON.parse(document.querySelector('#other').textContent);
+                          createApp({ render: () => words.title }).mount('#app');`,
+                  }
+                : {
+                      'web/Button.jsx':
+                          'export default function Button({ children }) { return <button style={{ display: \'inline-block\', padding: \'10px 16px\', background: \'#0a7\', color: \'#fff\' }}>{children}</button> }',
+                      'web/Bar.jsx':
+                          'export default function Bar({ children }) { return <div style={{ padding: 8 }}>{children}</div> }',
+                      'web/Hint.jsx': `import { createElement } from 'react'; const Root = ({ children }) => createElement('p', {}, children);
+                          export default function Hint({ children }) { return <Root>{children}</Root> }`,
+                      'web/main.jsx': `import { createRoot } from 'react-dom/client'; import './site.css';
+                          const words = JSON.parse(document.querySelector('#other').textContent);
+                          createRoot(document.getElementById('app')).render(<p>{words.title}</p>);`,
+                  };
+        const { page, frame, inspector, add } = await studio(t, framework, files);
+        await add('Button');
+        const button = frame.locator('#preview button');
+        await button.getByText('Button', { exact: true }).waitFor();
+        const box = (await page.locator('.world iframe').first().boundingBox())!;
+        const own = (await button.boundingBox())!;
+        assert.ok(Math.abs(box.width - own.width) < 3, `${box.width} is not ${own.width}`);
+        assert.ok(box.width < 140);
+        const text = inspector
+            .locator('label.prop')
+            .filter({ hasText: 'Default' })
+            .locator('input');
+        await text.waitFor();
+        await page.waitForTimeout(300);
+        assert.equal(await inspector.getByText(/Your app did not start/).count(), 0);
+
+        // The size is a part of the same step.
+        await page.keyboard.press('ControlOrMeta+z');
+        await button.waitFor({ state: 'detached' });
+        await page.keyboard.press('ControlOrMeta+Shift+z');
+        await button.getByText('Button', { exact: true }).waitFor();
+        assert.equal((await page.locator('.world iframe').first().boundingBox())!.width, box.width);
+        await page.locator('.layer-tree').getByText('Button', { exact: true }).first().click();
+
+        // The text is a normal text of the component, and the box follows it.
+        await text.fill('Save the changes');
+        await text.press('Enter');
+        await button.getByText('Save the changes', { exact: true }).waitFor();
+        await page.waitForFunction(
+            (width) => document.querySelector('.world iframe')!.clientWidth > width + 20,
+            box.width,
+        );
+        await add('Bar');
+        await frame.locator('#preview').getByText('Bar', { exact: true }).waitFor();
+        const [first, second] = await page
+            .locator('.world iframe')
+            .evaluateAll((views) => views.map((view) => view.getBoundingClientRect().toJSON()));
+        assert.ok(second.left > first.right, 'the next component stands beside the longer button');
+
+        // Dark text on the dark canvas is not readable. This root is a component of a package.
+        await add('Hint');
+        await frame.locator('#preview').getByText('Hint', { exact: true }).waitFor();
+        const surface = page.locator('.world iframe').last();
+        await page.waitForTimeout(200);
+        assert.equal(
+            await surface.evaluate((element) => getComputedStyle(element).backgroundColor),
+            'rgb(247, 247, 248)',
+        );
+        await shot(page, 'first-' + framework);
+    });
+}
+
+test('an empty component also starts with its name in the code of another one', async (t) => {
+    const { page, frame, sidebar, add } = await studio(t, 'vue', {
+        'web/Home.vue': '<template><main style="padding:20px"><p>Intro</p></main></template>',
+        'web/Button.vue': '<template><button><slot /></button></template>',
+    });
+    await add('Home');
+    await frame.locator('#preview').getByText('Intro').waitFor();
+    await page.locator('.layer-tree').getByText('main', { exact: true }).click();
+    await sidebar.getByRole('button', { name: 'Components', exact: true }).click();
+    await sidebar.locator('.component-grip').filter({ hasText: 'Button' }).first().click();
+    await frame.locator('#preview button').getByText('Button', { exact: true }).waitFor();
+    await page.getByRole('button', { name: /^Review \d+$/ }).click();
+    const review = page.locator('dialog.project-changes');
+    await review.getByRole('button', { name: 'Show patch' }).click();
+    assert.match(await review.locator('pre').innerText(), /<Button>Button<\/Button>/);
+});

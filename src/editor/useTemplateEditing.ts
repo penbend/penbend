@@ -1,7 +1,7 @@
 import { computed, type ComputedRef, type Ref, ref, type ShallowRef, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { templateId } from '../core/instanceChanges';
+import { componentName, startSource, templateId } from '../core/instanceChanges';
 import {
     absolute,
     blockedLayer,
@@ -23,7 +23,6 @@ import {
 } from '../frameworks/shared/structure';
 import { type DropItem, dropTarget, type DropTarget } from './canvas/templateDrag';
 import { mounted } from './componentFocus';
-import { measureComponent } from './preview/measureComponent';
 import {
     activate,
     builtPreview,
@@ -32,6 +31,7 @@ import {
     previewFor,
     previews,
 } from './preview/session';
+import { startComponent } from './preview/startComponent';
 import { buildVariant, renderVite } from './preview/vite';
 
 import type { Canvas } from './canvas/useCanvas';
@@ -293,24 +293,36 @@ export function useTemplateEditing(
         }
 
         const path = component.path.split('/').slice(1).join('/');
-        const name = path.split('/').at(-1)!.slice(0, -4);
+        const name = componentName(component);
 
-        function add(layerId: string, steps: Step[]): void {
+        // The preview tells if the component needs a text. Without it, the component still goes in.
+        async function firstText(): Promise<string | undefined> {
+            const preview = builtPreview(component) ?? (await renderVite(component));
+
+            return startSource(component, preview.entry).slots?.default;
+        }
+
+        async function add(layerId: string, steps: Step[]): Promise<void> {
             canvas.library.value = false;
             canvas.tool();
             canvas.pick(layerId);
             canvas.tab.value = 'Design';
-            void run(
-                frame
-                    ? steps.map((step) => (step.kind === 'component' ? { ...step, frame } : step))
-                    : steps,
-            );
+            const child = childId.value;
+            const content = frame ? { frame } : { text: await firstText().catch(() => undefined) };
+
+            // The person can choose another layer in the meantime.
+            if (selected.value === layerId && childId.value === child) {
+                await run(
+                    steps.map((step) =>
+                        step.kind === 'component' ? { ...step, ...content } : step,
+                    ),
+                );
+            }
         }
 
         async function placeInFrame(destination: ComponentFrame): Promise<void> {
             const original = canvas.basePage.value;
             const stage = canvas.stage.value;
-            const source = { ...component, values: {} };
 
             function current(): boolean | undefined {
                 return (
@@ -325,23 +337,23 @@ export function useTemplateEditing(
             failure.value = '';
 
             try {
-                const preview = builtPreview(source) ?? (await renderVite(source));
+                const preview = builtPreview(component) ?? (await renderVite(component));
 
                 if (! current()) {
                     return;
                 }
 
-                const size = await measureComponent(preview, destination.box.w);
+                const initial = await startComponent(component, preview, destination.box.w);
 
                 if (! current()) {
                     return;
                 }
 
-                if (! builtPreview(source)) {
+                if (! builtPreview(component)) {
                     activate(preview);
                 }
 
-                canvas.addToFrame(destination, { source, name, ...size });
+                canvas.addToFrame(destination, initial);
             } catch (error) {
                 if (current()) {
                     toast(errorMessage(error).slice(0, 160));
@@ -383,7 +395,7 @@ export function useTemplateEditing(
                 return;
             }
 
-            add(selected.value, [
+            void add(selected.value, [
                 { kind: 'component', id: anchor.site.id, path, placement: anchor.placement },
             ]);
         }
@@ -431,7 +443,7 @@ export function useTemplateEditing(
                 }
 
                 if (active.layerId && active.target) {
-                    add(active.layerId, active.target.steps);
+                    void add(active.layerId, active.target.steps);
                 } else if (active.frame) {
                     void placeInFrame(active.frame);
                 }

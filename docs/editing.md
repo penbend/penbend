@@ -11,7 +11,7 @@ Every edit stays in the design until you apply it. **Undo** reverses one complet
 Use the sun or moon near the bottom of the toolbar for a dark or light editor. The browser remembers this choice. It does not change the colors of your canvas.
 
 - **Design** shows the canvases and the layers. Hover a row to outline it on the canvas. Click the chevron to fold a branch. Selecting a layer on the canvas shows it in the tree.
-- **Components** lists the components of your project. Search by name or path. The best match comes first, and components with the same name show their folder. Click a component to add it, or drag it onto a frame or another component. The blue highlight shows where it goes.
+- **Components** lists the components of your project. Search by name or path. The best match comes first, and components with the same name show their folder. Click a component to add it, or drag it onto a frame or another component. The blue highlight shows where it goes. A component without contents of its own starts with its name as text, so that you can see it and type another text.
 - **Theme** groups the tokens of your project and searches them by name or value. A change applies to all previews of that project on the current canvas.
 - The inspector on the right shows the properties of the selection. Its button reads **Review** with a count when there are changes for your code, and **Export** otherwise.
 - The logo menu holds **Project library**, **Project changes**, a new component, saved conflicts and recovery.

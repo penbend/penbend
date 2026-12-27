@@ -59,16 +59,26 @@ test('the configuration for an agent starts a server for the open design', async
         { method: 'tools/call', params: { name: 'get_basic_info' } },
     ];
 
-    const [reading, basics] = ask(agentConfig(mcp, { design: file, edit: false }), requests);
+    const [reading, basics] = ask(agentConfig(mcp, { target: file, edit: false }), requests);
     assert.equal(JSON.parse(basics.content[0].text).file, 'My draft.penbend');
     const names = reading.tools.map((tool) => tool.name);
     assert.ok(! names.includes('add_layer'));
 
-    const [editing] = ask(agentConfig(mcp, { design: file, edit: true }), requests);
+    const [editing] = ask(agentConfig(mcp, { target: file, edit: true }), requests);
     assert.ok(editing.tools.some((tool) => tool.name === 'add_layer'));
     assert.ok(editing.tools.length > names.length);
 
-    const project = { design: file, edit: false, project: directory };
+    // Without a design, the agent can use each design in the folder.
+    const inFolder = [
+        {
+            method: 'tools/call',
+            params: { name: 'get_basic_info', arguments: { file: 'My draft.penbend' } },
+        },
+    ];
+    const [named] = ask(agentConfig(mcp, { target: root, edit: false }), inFolder);
+    assert.equal(JSON.parse(named.content[0].text).file, 'My draft.penbend');
+
+    const project = { target: file, edit: false, project: directory };
     const [connected] = ask(agentConfig(mcp, project), requests);
     assert.ok(connected.tools.length > names.length);
 });

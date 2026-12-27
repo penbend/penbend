@@ -21,6 +21,7 @@ import {
     imageTag,
     isolate,
     px,
+    startTag,
     styleFor,
     textProps,
     variables,
@@ -414,9 +415,9 @@ export function exportVue(
         const tag = frameTag(layer);
 
         if (! nodes.length) {
-            lines.push(space + '<' + tag + ' ' + currentClassName + ' />');
+            lines.push(space + startTag(tag) + ' ' + currentClassName + ' />');
         } else {
-            lines.push(space + '<' + tag + ' ' + currentClassName + '>');
+            lines.push(space + startTag(tag) + ' ' + currentClassName + '>');
 
             for (const child of nodes) {
                 render(child, depth + 1);

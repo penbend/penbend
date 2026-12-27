@@ -7,10 +7,12 @@ import { imageFolder, validImage } from '../core/images.ts';
 import { type SourceLink, viteProject } from '../frameworks/shared/project.ts';
 import { projectImage } from '../frameworks/shared/projectImages.ts';
 import { agentServer } from './agentServer.ts';
+import { agentsIn } from './agentWork.ts';
 import { chooseFolder } from './folders.ts';
 import { frame } from './frame.ts';
 import { listImages, readImage, saveImage } from './images.ts';
 import { createLibrary, limit, RevisionConflict } from './library.ts';
+import { openTabs } from './openDesigns.ts';
 import { command, createBuilder } from './projectCommand.ts';
 import { sourceStatus } from './sourceStatus.ts';
 import { namedWebImages, webImageFile, webImageFolder, webImages } from './webImages.ts';
@@ -19,7 +21,9 @@ import type { Connected, connections } from './connections.ts';
 
 interface LocalRequest {
     folder?: string;
-    path?: string;
+    path?: string | null;
+    tab?: string;
+    used?: boolean;
     document?: unknown;
     name?: string;
     data?: string;
@@ -109,6 +113,7 @@ export async function launch({
     const images = join(root, imageFolder);
     const webFolder = webImageFolder(home);
     const builder = createBuilder();
+    const tabs = openTabs(root, home);
     const mcp = await agentServer();
     const token = randomBytes(32).toString('hex');
     const page = (await readFile(join(dist, 'index.html'), 'utf8')).replace('__TOKEN__', token);
@@ -228,7 +233,7 @@ export async function launch({
             const update = ! get && pathname === '/local/connect' && folders;
 
             if (update) {
-                await update.update(data);
+                await update.update({ ...data, path: data.path ?? undefined });
             }
 
             if (pathname === '/local/info' || update) {
@@ -257,6 +262,13 @@ export async function launch({
                 response.on('close', () => controller.abort());
 
                 return reply(200, { path: await chooseFolder({ signal: controller.signal }) });
+            }
+
+            // Each tab tells which design it has, and hears where the agents work.
+            if (! get && pathname === '/local/live') {
+                await tabs.show(String(data.tab), data.path ?? null, data.used === true);
+
+                return reply(200, { agents: await agentsIn(root, home) });
             }
 
             if (pathname === '/local/list') {
@@ -417,6 +429,7 @@ export async function launch({
         close: () => {
             server.close();
             builder.close();
+            tabs.close();
             folders?.cleanup();
         },
     };

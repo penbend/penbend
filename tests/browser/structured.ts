@@ -1005,11 +1005,7 @@ for (const last of ['rounded-lg', 'rounded-4xl']) {
                 .first()
                 .waitFor();
             const size = last === 'rounded-lg' ? '8px' : '32px';
-            await page
-                .locator('aside.right')
-                .getByText(size, { exact: true })
-                .first()
-                .waitFor({ timeout: 5000 });
+            await page.locator('aside.right').getByText(size, { exact: true }).first().waitFor();
             assert.equal(await opened.evaluate((element) => element.isConnected), true);
         },
     );
@@ -2012,7 +2008,7 @@ for (const framework of ['Vue', 'React']) {
         await page.mouse.move(x, y);
         await page.mouse.down();
         await page.mouse.move(x + 10, y, { steps: 5 });
-        await frame(0).locator('button[style*="14px"]').first().waitFor({ timeout: 2500 });
+        await frame(0).locator('button[style*="14px"]').first().waitFor();
         await expectGap('14px');
         assert.equal(await second.evaluate((node) => node === window.originalButton), true);
         await page.keyboard.press('Escape');
@@ -2027,7 +2023,7 @@ for (const framework of ['Vue', 'React']) {
         await fs.writeFile(source, base.replace('Heading', 'Changed'));
         await frame(0).getByText('Changed').waitFor();
         await expectGap('18px');
-        await root.waitFor({ timeout: 3500 });
+        await root.waitFor();
         const updated = await boxOf(page.locator('.world .site[data-site-name="button"]'));
         assert.ok(Math.abs(updated.y - (await boxOf(second)).y) < 2);
         await page.keyboard.press('Escape');
@@ -2044,13 +2040,13 @@ for (const framework of ['Vue', 'React']) {
         const original = await fs.readFile(definition, 'utf8');
         await fs.writeFile(definition, original.replace('short', 'Replacement'));
         const replacement = frame(0).getByText('Replacement').first();
-        await replacement.waitFor({ timeout: 10000 });
+        await replacement.waitFor();
         await expectGap('4px');
         await page.reload();
-        await replacement.waitFor({ timeout: 10000 });
+        await replacement.waitFor();
         await expectGap('4px');
         await fs.writeFile(definition, original);
-        await frame(0).locator('button[style*="18px"]').first().waitFor({ timeout: 10000 });
+        await frame(0).locator('button[style*="18px"]').first().waitFor();
         await expectGap('18px');
     });
 

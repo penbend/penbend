@@ -9,6 +9,8 @@ import { imageFolder, validImage } from '../core/images.ts';
 import type { DesignDoc } from '../core/document.ts';
 
 export const limit = 32 * 1024 * 1024;
+// A person can choose a large folder, for example the one with all documents.
+const deepestFolder = 3;
 
 type Portable = DesignDoc & { format: 'penbend'; version: 1 };
 
@@ -102,8 +104,17 @@ function valid(name: string): boolean {
 
 export class RevisionConflict extends Error {}
 
+export interface LibraryEntry {
+    name: string;
+    folder: boolean;
+    // The time of the last change of a design, in milliseconds.
+    changed?: number;
+}
+
 export interface DesignLibrary {
-    list(path?: string): Promise<{ name: string; folder: boolean }[]>;
+    list(path?: string): Promise<LibraryEntry[]>;
+    // The designs in the folder and its subfolders, with the last changed design first.
+    designs(): Promise<{ file: string; changed: number }[]>;
     stamp(path: string): Promise<string>;
     open(path: string): Promise<{ path: string; revision: string; document: Portable }>;
     save(
@@ -162,24 +173,55 @@ export function createLibrary(root: string): DesignLibrary {
         }
     }
 
-    return {
-        async list(path = ''): Promise<{ name: string; folder: boolean }[]> {
-            const entries = await readdir(await folder(path), { withFileTypes: true });
+    async function list(path = ''): Promise<LibraryEntry[]> {
+        const directory = await folder(path);
+        const entries = (await readdir(directory, { withFileTypes: true })).filter(
+            (entry) =>
+                valid(entry.name) &&
+                entry.name !== imageFolder &&
+                (entry.isDirectory() || (entry.isFile() && entry.name.endsWith('.penbend'))),
+        );
+        const listed = entries.map(async (entry): Promise<LibraryEntry> => {
+            if (entry.isDirectory()) {
+                return { name: entry.name, folder: true };
+            }
 
-            return entries
-                .filter(
-                    (entry) =>
-                        valid(entry.name) &&
-                        entry.name !== imageFolder &&
-                        (entry.isDirectory() ||
-                            (entry.isFile() && entry.name.endsWith('.penbend'))),
-                )
-                .map((entry) => ({ name: entry.name, folder: entry.isDirectory() }))
-                .sort(
-                    (first, second) =>
-                        Number(second.folder) - Number(first.folder) ||
-                        first.name.localeCompare(second.name),
-                );
+            const { mtimeMs } = await lstat(join(directory, entry.name));
+
+            return { name: entry.name, folder: false, changed: mtimeMs };
+        });
+
+        return (await Promise.all(listed)).sort(
+            (first, second) =>
+                Number(second.folder) - Number(first.folder) ||
+                first.name.localeCompare(second.name),
+        );
+    }
+
+    async function designsIn(
+        path: string,
+        depth: number,
+    ): Promise<{ file: string; changed: number }[]> {
+        const entries = await list(path).catch(() => []);
+        const found = entries.map(async ({ name, changed }) => {
+            const file = [path, name].filter(Boolean).join('/');
+
+            if (changed !== undefined) {
+                return [{ file, changed }];
+            }
+
+            return depth && name !== 'node_modules' ? designsIn(file, depth - 1) : [];
+        });
+
+        return (await Promise.all(found)).flat();
+    }
+
+    return {
+        list,
+        async designs() {
+            const found = await designsIn('', deepestFolder);
+
+            return found.sort((first, second) => second.changed - first.changed);
         },
         async stamp(path: string): Promise<string> {
             const stat = await lstat(await file(path), { bigint: true });

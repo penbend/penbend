@@ -1,3 +1,4 @@
+import type { AgentWork } from '../core/agentWork';
 import type { Instance } from '../core/model';
 import type { Entry } from '../frameworks/shared/scan';
 import type { DropdownItem } from './controls';
@@ -78,6 +79,9 @@ export interface EditorHost {
     slots?: Partial<Record<SlotName, Component>>;
     remote?: RemoteProject;
     actions?: () => DropdownItem[];
+    // The agents that work in the designs of this person.
+    agents?: Ref<AgentWork[]>;
+    openDesign?: (file: string) => void;
     retry: () => void;
     saveCopy: () => void;
     leave: () => void;
@@ -87,3 +91,6 @@ export const fileKey: InjectionKey<EditorHost> = Symbol('editorHost');
 
 // A page that only shows a design has no editor, but its layers need the images.
 export const imagesKey: InjectionKey<ImageStore> = Symbol('images');
+
+// The same page can also show the agents.
+export const agentsKey: InjectionKey<Ref<AgentWork[]>> = Symbol('agents');

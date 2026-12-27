@@ -1,4 +1,4 @@
-import { computed, type ComputedRef, inject, type Ref, ref, watch } from 'vue';
+import { computed, type ComputedRef, inject, nextTick, type Ref, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import {
@@ -90,6 +90,7 @@ export function useStorage({
     if (file) {
         watch(file.revision, () => {
             const before = canvases.value.active;
+            const wasEmpty = ! canvasHistory.value.current.nodes.length;
             canvases.value = readIndex(file.store);
             const state = readCanvas(file.store, canvases.value.active);
             lastSaved = state.raw;
@@ -103,6 +104,11 @@ export function useStorage({
 
                 if (! node(canvasHistory.value.current, selected.value)) {
                     pick('');
+                }
+
+                // The view of a person stays, but an empty canvas has no view to keep.
+                if (wasEmpty && before === canvases.value.active) {
+                    void nextTick(fit);
                 }
             }
         });

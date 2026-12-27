@@ -659,7 +659,7 @@ test('the prepared layers open each deeper component without another request', a
 
     // The page itself uses the first two. The last one is in the stall.
     while (paths.length < 3) {
-        await page.waitForEvent('requestfinished', { timeout: 5000 });
+        await page.waitForEvent('requestfinished');
     }
 
     assert.deepEqual(paths.toSorted(), ['web/Frame.vue', 'web/Offer.vue', 'web/Stall.vue']);

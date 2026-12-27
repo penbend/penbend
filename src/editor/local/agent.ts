@@ -5,14 +5,15 @@ export interface AgentServer {
 }
 
 export interface AgentAccess {
-    design: string;
+    // The folder with the designs, or one design.
+    target: string;
     edit: boolean;
     project?: string;
 }
 
 // Most agents read this format. The paths are absolute, because an agent starts in its own folder.
-export function agentConfig(server: AgentServer, { design, edit, project }: AgentAccess): string {
-    const args = [server.script, design];
+export function agentConfig(server: AgentServer, { target, edit, project }: AgentAccess): string {
+    const args = [server.script, target];
 
     if (edit) {
         args.push('--edit');

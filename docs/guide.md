@@ -6,7 +6,7 @@ Start with the [quick start](../README.md#quick-start). This guide describes fil
 
 Choose **New file**, draw a frame and press **Cmd/Ctrl+S**. Pick a folder and name the file. The default library is `~/Penbend`. Use **Save as** in the logo menu for a copy. Changes autosave after the first save. Files contain versioned JSON with the canvases, layers, tokens, component references and draft edits. Review them before sharing. They may contain source snippets, imagery or private design content.
 
-The home screen shows recent files and unsaved recovery drafts for this browser, address and library. Clearing browser storage removes those drafts. While the tab is visible, the editor picks up external saves (including MCP edits) automatically when your design is saved and you finish interacting. Undo history is local to the session and resets for canvases changed externally. If you both edit at once, use **Save a copy** to keep your draft alongside the version on disk. A stale `.penbend.lock` file from an interrupted save should only be removed after checking that no writer is active.
+The home screen shows the designs in your folder, with the last changed one on top. Use **Open file** for a design in a subfolder. It also shows unsaved recovery drafts for this browser, address and library. Clearing browser storage removes those drafts. While the tab is visible, the editor picks up external saves (including MCP edits) automatically when your design is saved and you finish interacting. Undo history is local to the session and resets for canvases changed externally. If you both edit at once, use **Save a copy** to keep your draft alongside the version on disk. A stale `.penbend.lock` file from an interrupted save should only be removed after checking that no writer is active.
 
 ## Connect projects
 
@@ -89,9 +89,13 @@ For a new Google font in a connected component, review the stylesheet import alo
 
 ## Connect an agent
 
-Save your design and choose **Connect an agent** in the rail. Copy the configuration and add it to the MCP servers of your agent. It gives access to this design only, and the agent cannot change it until you allow that. You can also let the agent read the source of the open project.
+Choose **Connect an agent** in the rail. Copy the configuration and add it to the MCP servers of your agent. You do this once for your design folder. The agent works in the design that you have open. Name another design in the folder if you want that one. The agent cannot change designs until you allow that. You can also let it read the source of the open project.
 
-To start the same stdio server yourself, run `npm run --silent mcp -- /absolute/path/design.penbend`. Add `--edit` to allow changes to that design, or `--project /trusted/checkout` to allow reading that project's supported sources. Call `get_basic_info` before editing. The editor shows its changes after your own edits are saved. Screenshot tools require a built editor, `PLAYWRIGHT_CORE` and a compatible Chromium installation.
+Select **Only this design** to give access to one design. The agent then cannot open the other ones.
+
+A badge shows that an agent works, and where. A purple light shows each layer that it changes. Your view and your selection stay where they are. Save a new design first, because an agent can only open a file.
+
+To start the same stdio server yourself, run `npm run --silent mcp -- /absolute/path/to/designs`. Use the path to one `.penbend` file for access to that design only. Add `--edit` to allow changes, or `--project /trusted/checkout` to allow reading that project's supported sources. Call `get_basic_info` before editing. The editor shows its changes after your own edits are saved. Screenshot tools require a built editor, `PLAYWRIGHT_CORE` and a compatible Chromium installation.
 
 ## Link to a separate workspace
 

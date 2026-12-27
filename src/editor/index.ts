@@ -1,5 +1,6 @@
 export { default as Editor } from './Editor.vue';
 export {
+    agentsKey,
     type EditorHost,
     fileKey,
     imagesKey,
@@ -12,6 +13,9 @@ export {
 } from './host';
 export type { EditorSession } from './useEditor';
 export { default as en } from './locales/en';
+export type { AgentWork } from '../core/agentWork';
+export { useFileAgents } from './useFileAgents';
+export { default as AgentBadge } from './canvas/AgentBadge.vue';
 export { default as CanvasLayer } from './canvas/CanvasLayer.vue';
 export { default as PreviewFrame } from './review/PreviewFrame.vue';
 export { usePreviewRestore } from './preview/usePreviewRestore';

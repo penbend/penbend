@@ -28,6 +28,7 @@ import { isReact } from '../frameworks/adapter.ts';
 import { exportReact } from '../frameworks/react/export.ts';
 import { styleFor, variables } from '../frameworks/shared/export.ts';
 import { exportVue } from '../frameworks/vue/export.ts';
+import { estimateText } from './estimate.ts';
 import { registry, validate } from './tools.ts';
 
 import type { DesignDoc } from '../core/document.ts';
@@ -77,8 +78,17 @@ type EditArgs = Input & {
 export interface EditResult {
     id?: string;
     ids?: string[];
+    // What is different from the HTML that the agent wrote.
+    changed?: string[];
     token?: string;
     results?: EditResult[];
+}
+
+// The layers that an edit made or changed. The tokens of a canvas have no place on it.
+export function changedLayers({ id, ids, results }: EditResult): string[] {
+    const nested = (results ?? []).flatMap(changedLayers);
+
+    return [...new Set([...(id ? [id] : []), ...(ids ?? []), ...nested])];
 }
 
 export function check(value: unknown, message: string): asserts value {
@@ -501,6 +511,13 @@ export async function edit(document: DesignDoc, tool: string, input: Input): Pro
             style(page, currentLayer, fields);
         }
 
+        // A text without a size follows its content, as in a browser.
+        if (kind === 'text') {
+            currentLayer.widthMode ??= fields.w === undefined ? 'hug' : undefined;
+            currentLayer.heightMode ??= fields.h === undefined ? 'hug' : undefined;
+            estimateText(currentLayer);
+        }
+
         return { id: currentLayer.id };
     }
 
@@ -595,6 +612,11 @@ export async function edit(document: DesignDoc, tool: string, input: Input): Pro
             }
 
             style(page, n, fields);
+
+            if (n.kind === 'text') {
+                estimateText(n);
+            }
+
             break;
         case 'set_breakpoint': {
             style(page, copy(n), currentInput.style);

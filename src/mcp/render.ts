@@ -11,7 +11,7 @@ import { frame } from '../server/frame.ts';
 import { readImage } from '../server/images.ts';
 import { webImageFolder, webImages } from '../server/webImages.ts';
 import { check, getLayer } from './canvas.ts';
-import { finishPreviews, watchPreviews } from './previews.ts';
+import { finishPreviews, fitArea, watchPreviews } from './previews.ts';
 import { catalog, type Connection } from './project.ts';
 
 interface RenderedLayer {
@@ -48,7 +48,7 @@ export async function render(
         path: 'Preview.penbend',
         document: { active: 'playground', canvases: [{ id: 'playground', name: 'Preview', page }] },
     };
-    const region = bounds(page);
+    let region = bounds(page);
     check(
         page.nodes.length &&
             region.w <= 7200 &&
@@ -249,6 +249,8 @@ export async function render(
                 await tab.waitForTimeout(200);
             }
         }
+
+        region = await fitArea(tab, view, region);
 
         function layer(id: string): ReturnType<typeof view.locator> {
             getLayer(page, id);

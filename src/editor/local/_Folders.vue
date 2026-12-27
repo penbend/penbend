@@ -26,7 +26,7 @@ function show(id = ''): void {
 }
 
 async function choose(signal: AbortSignal): Promise<string> {
-    return (await request<{ path: string }>('folder', {}, signal)).path;
+    return (await request<{ path: string }>('folder', {}, { signal })).path;
 }
 
 async function update(forget?: string): Promise<void> {

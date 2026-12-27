@@ -105,23 +105,205 @@ test('An agent can give a layer the same CSS as the inspector, and only that', a
         await assert.rejects(run('edit_layer', { id, styles }));
     }
 });
-test('Static HTML imports native layers and excludes executable markup and remote URLs', async () => {
-    const { page, run } = fixture();
+test('Static HTML becomes layers, and executable markup and remote addresses stay out', async () => {
+    const { page, doc, run } = fixture();
     const result = await run('write_html', {
-        html: '<section style="display:flex;gap:12px"><span style="color:#124056">Studio</span></section>',
+        html:
+            '<section style="display:flex;gap:12px" onclick="steal()"><span style="color:#124056">Studio</span>' +
+            '<script>steal()</script><a href="javascript:steal()">Go</a>' +
+            '<img src="https://example.com/x.png" alt="Room">' +
+            '<div style="background:url(https://example.com/y.png)" class="box">{{ steal() }}</div></section>',
     });
-    assert.equal(page.nodes[0].layout, 'row');
-    assert.equal(page.nodes[1].parent, result.id);
-    assert.equal(page.nodes[1].text, 'Studio');
-    assert.equal(page.nodes[1].fill, '#124056');
+    finalize(doc);
+    const [section, studio, link, , image] = page.nodes;
+    assert.equal(section.layout, 'row');
+    assert.equal(studio.parent, result.id);
+    assert.equal(studio.text, 'Studio');
+    assert.equal(studio.fill, '#124056');
+    assert.equal(link.tag, 'a');
+    assert.deepEqual([image.kind, image.alt], ['image', 'Room']);
+    // The text of a page is not code.
+    assert.equal(page.nodes.at(-1)!.text, '{{ steal() }}');
+    assert.doesNotMatch(
+        JSON.stringify(page).replace('{{ steal() }}', ''),
+        /steal|example\.com|onclick|javascript|script/,
+    );
+    const report = result.changed!.join('\n');
 
-    for (const html of [
-        '<script>x()</script>',
-        '<div onclick="x()"></div>',
-        '<p>{{prop}}</p>',
-        '<div style="background:url(https://example.com)"></div>',
-    ]) {
-        await assert.rejects(run('write_html', { html }));
+    for (const part of ['onclick', 'script', 'href', 'src', 'background', 'class']) {
+        assert.match(
+            report,
+            new RegExp(part + '.* was left out on ' + '|' + part + '.* was left out'),
+        );
+    }
+
+    assert.match(report, new RegExp('onclick was left out on ' + section.id));
+});
+
+test('HTML keeps every style that a layer can store', async () => {
+    const { page, doc, run } = fixture();
+    const { changed } = await run('write_html', {
+        html:
+            '<div data-name="Card" style="box-sizing:border-box;margin:0;width:200px;padding:12px 16px;' +
+            'border:1px solid #ddd;border-radius:0.5rem;box-shadow:0 2px 6px rgba(0,0,0,.2);' +
+            'background:white;font-family:Inter, sans-serif">' +
+            '<div data-name="Line" style="width:100%;border-bottom:2px dashed hsl(0 100% 50%);filter:blur(2px)"></div>' +
+            '<div data-name="Sky" style="height:40px;background:linear-gradient(90deg, #ff0000 0%, #0000ff 100%)"></div>' +
+            '<p style="line-height:1.5;font-weight:bold;text-decoration:underline">Hi <strong>you</strong></p></div>',
+    });
+    finalize(doc);
+    const named = Object.fromEntries(page.nodes.map((layer) => [layer.name, layer]));
+    const { Card: card, Line: line, Sky: sky, p: text } = named;
+    assert.equal(card.w, 200);
+    assert.deepEqual(card.insets, [12, 16, 12, 16]);
+    assert.deepEqual([card.stroke, card.border, card.radius], [1, '#dddddd', 8]);
+    assert.equal(card.fill, '#ffffff');
+    assert.match(card.styles!['box-shadow'], /^0px 2px 6px 0px #00000033$/);
+    assert.equal(line.widthMode, 'fill');
+    assert.deepEqual(line.styles, {
+        'border-width': '0px 0px 2px 0px',
+        'border-style': 'dashed',
+        filter: 'blur(2px)',
+    });
+    assert.equal(line.border, '#ff0000');
+    assert.match(sky.styles!['background-image'], /^linear-gradient\(/);
+    assert.deepEqual(
+        [text.text, text.font, text.weight, text.lineHeight, text.decoration],
+        ['Hi you', 'Inter, sans-serif', 700, 24, 'underline'],
+    );
+    // Only the bold word lost something.
+    assert.deepEqual(changed, ['strong became plain text on ' + text.id]);
+});
+
+test('HTML that a layer cannot store becomes the closest layer, with one report', async () => {
+    const { page, doc, run } = fixture();
+    const { changed } = await run('write_html', {
+        html:
+            '<ul style="position:fixed;top:0;grid-template-columns:200px 1fr"><li>One</li><li>Two</li></ul>' +
+            '<input placeholder="Search" style="border:1px solid #000"><p style="color:nocolor;width:50%">Text',
+    });
+    finalize(doc);
+    assert.deepEqual(
+        page.nodes.map(({ kind, text }) => (kind === 'text' ? text : kind)),
+        ['frame', 'One', 'Two', 'frame', 'Search', 'Text'],
+    );
+    const [list, one, two, field, , text] = page.nodes.map((layer) => layer.id);
+    assert.deepEqual(changed, [
+        'ul became div on ' + list,
+        'position: fixed was left out on ' + list,
+        'top: 0 was left out on ' + list,
+        'grid-template-columns: 200px 1fr was left out on ' + list,
+        'li became div on ' + one + ', ' + two,
+        'input became div on ' + field,
+        'color: nocolor was left out on ' + text,
+        'width: 50% became fill on ' + text,
+    ]);
+});
+
+test('A hidden element becomes a hidden layer', async () => {
+    const { page, run } = fixture();
+    await run('write_html', {
+        html: '<p hidden>One</p><p style="display:none">Two</p><div hidden style="padding:4px">Three</div><p>Four</p>',
+    });
+    assert.deepEqual(
+        page.nodes.filter((layer) => ! layer.parent).map((layer) => !! layer.hidden),
+        [true, true, true, false],
+    );
+});
+
+test('Only HTML without any layer, or with too many, gives an error', async () => {
+    const { page, run } = fixture();
+    await assert.rejects(run('write_html', { html: '<script>x()</script>' }), /script/);
+    await assert.rejects(run('write_html', { html: ' <!-- Nothing --> ' }), /HTML/);
+    await assert.rejects(
+        run('write_html', { html: '<div>'.repeat(31) + '</div>'.repeat(31) }),
+        /30/,
+    );
+    await assert.rejects(run('write_html', { html: '<p>x</p>'.repeat(301) }), /300/);
+    assert.ok(page);
+});
+
+test('A text without a size follows its content or its parent', async () => {
+    const { page, run } = fixture();
+    const long = 'A paragraph with more words than fit on one line of this small card';
+    const { id } = await run('write_html', {
+        html: `<div style="width:200px;padding:16px"><h2>Title</h2><p>${long}</p><button style="padding:8px 12px;background:#111">Continue</button></div>`,
+    });
+    const [card, title, text, button, label] = page.nodes;
+    assert.equal(card.id, id);
+    assert.deepEqual([card.widthMode, card.heightMode], ['fixed', 'hug']);
+
+    for (const layer of [title, text]) {
+        assert.deepEqual([layer.widthMode, layer.heightMode], ['fill', 'hug']);
+        assert.equal(layer.w, 168);
+    }
+
+    // The saved size is an estimate, but it knows about the lines.
+    assert.ok(text.h > title.h * 2);
+    assert.deepEqual([button.widthMode, button.heightMode], ['hug', 'hug']);
+    assert.deepEqual([button.items, button.justify], ['center', 'center']);
+    assert.deepEqual([label.widthMode, label.heightMode], ['hug', 'hug']);
+
+    const added = await run('add_layer', { kind: 'text', text: long });
+    const layer = page.nodes.find((item) => item.id === added.id)!;
+    assert.deepEqual([layer.widthMode, layer.heightMode], ['hug', 'hug']);
+    const before = layer.w;
+    await run('set_text_content', { id: layer.id, text: 'Short' });
+    assert.ok(layer.w < before / 4);
+
+    const wide = await run('add_layer', { kind: 'text', text: long, w: 120 });
+    const fixed = page.nodes.find((item) => item.id === wide.id)!;
+    assert.deepEqual([fixed.w, fixed.widthMode, fixed.heightMode], [120, undefined, 'hug']);
+    const box = await run('add_layer', { kind: 'text', text: long, w: 120, h: 20 });
+    assert.equal(page.nodes.find((item) => item.id === box.id)!.heightMode, undefined);
+});
+
+test('A row that is too narrow gives the rest of its width to the longest text', async () => {
+    const { page, run } = fixture();
+    await run('write_html', {
+        html:
+            '<div style="display:flex;gap:12px;width:320px"><img width="48" height="48">' +
+            '<div data-name="Texts" style="display:flex;flex-direction:column"><span>Name</span><p>A long description that does not fit next to the picture</p></div></div>',
+    });
+    const texts = page.nodes.find((layer) => layer.name === 'Texts')!;
+    assert.deepEqual([texts.widthMode, texts.w], ['fill', 260]);
+
+    // The texts in it are as wide as their parent, also a text that is in a line elsewhere.
+    for (const text of page.nodes.filter((layer) => layer.parent === texts.id)) {
+        assert.deepEqual([text.widthMode, text.w], ['fill', 260]);
+    }
+});
+
+test('A button is as wide as its label, and takes the width in a flex column', async () => {
+    const button = '<button style="padding:8px">Save</button>';
+    const { page, run } = fixture();
+    await run('write_html', { html: `<div style="width:300px">${button}</div>` });
+    await run('write_html', {
+        html: `<div style="width:300px;display:flex;flex-direction:column">${button}</div>`,
+    });
+    assert.deepEqual(
+        page.nodes.filter((layer) => layer.tag === 'button').map((layer) => layer.widthMode),
+        ['hug', 'fill'],
+    );
+});
+
+test('A drawn button, link and label are real elements in the code', async () => {
+    const { page, doc: document, run } = fixture();
+    await run('write_html', {
+        html: '<div><button style="padding:8px">Save</button><a>Back</a><label>Name</label></div>',
+    });
+    const canvas = document.active;
+    const { vue } = read(document, 'export_vue', { canvas, id: page.nodes[0].id });
+    const { react } = read(document, 'export_react', { canvas, id: page.nodes[0].id });
+
+    for (const code of [vue!, react!]) {
+        assert.match(code, /<button type="button" class(?:Name)?="[^"]+">[^]*?<\/button>/);
+        assert.match(code, /<a class(?:Name)?="[^"]+">[^]*?<\/a>/);
+        assert.match(code, /<label class(?:Name)?="[^"]+">[^]*?<\/label>/);
+        // The browser gives these elements a look of their own.
+        assert.match(code, /appearance: none/);
+        assert.match(code, /border: 0/);
+        assert.match(code, /text-decoration: none/);
     }
 });
 test('Vue instance edits support primitive props, slot text, child layers and viewport changes', async () => {

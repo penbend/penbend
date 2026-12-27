@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Ellipsis, Files, Layers, Plus, Trash2, X } from '@lucide/vue';
-import { nextTick, onMounted, ref } from 'vue';
+import { Bot, Ellipsis, Files, Layers, Plus, Trash2, X } from '@lucide/vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 
 import { DialogSurface, InputControl, ToolButton } from '../controls';
+import { useFileAgents } from '../useFileAgents';
 
 import type { CanvasAction, CanvasIndex } from '../../core/canvasFiles';
 
@@ -16,6 +17,11 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ import: [] }>();
 const list = ref<HTMLElement>();
+const { agents } = useFileAgents();
+// A mark shows where an agent works. The view of the person stays where it is.
+const busyCanvases = computed(
+    () => new Set(agents.value.filter(({ design }) => ! design).map(({ canvas }) => canvas)),
+);
 onMounted(() => {
     const current = list.value?.querySelector<HTMLElement>('[aria-current=page]');
 
@@ -127,6 +133,12 @@ function submit(): void {
         @click="run({ type: 'open', id: item.id })"
       >
         <Layers /><span class="truncate">{{ item.name }}</span>
+        <Bot
+          v-if="busyCanvases.has(item.id)"
+          class="agent-mark"
+          role="img"
+          :aria-label="$t('agentWorks')"
+        />
       </ToolButton>
       <ToolButton
         v-if="item.id === current?.id"
@@ -246,6 +258,13 @@ function submit(): void {
 }
 .canvas-row .item {
     min-width: 0;
+}
+.canvas-row .agent-mark {
+    margin-left: auto;
+    border-radius: 4px;
+    background: var(--color-agent);
+    color: white;
+    padding: 1px;
 }
 .canvas-dialog {
     padding: 20px;

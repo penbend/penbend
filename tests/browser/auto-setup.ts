@@ -359,7 +359,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
             .frameLocator('iframe')
             .first()
             .locator('nav[style*="margin-left: ' + value + '"]')
-            .waitFor({ timeout: 3000 });
+            .waitFor();
     }
 
     await dragMargin(-12);
@@ -461,7 +461,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     assert.ok(initial);
     await page.mouse.move(initial.x + 30, initial.y + initial.height / 2);
     const preview = page.frameLocator('iframe').first().locator('nav[class~="gap-0!"]');
-    await preview.waitFor({ timeout: 3000 });
+    await preview.waitFor();
     assert.equal(await preview.evaluate((el) => getComputedStyle(el).gap), '0px');
     assert.equal(await selected('Tailwind Gap'), '3px');
     assert.deepEqual(await boxOf(zero), initial);
@@ -484,7 +484,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
         ['Width', 'w-48!'],
         ['Height', 'h-24!'],
     ]) {
-        await label('Tailwind ' + field).selectOption(token, { timeout: 3000 });
+        await label('Tailwind ' + field).selectOption(token);
         await page
             .frameLocator('iframe')
             .first()

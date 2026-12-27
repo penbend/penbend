@@ -10,11 +10,13 @@ import { ToolButton } from '../controls';
 import HostSlot from '../HostSlot.vue';
 import { childViews, horizontalOverflow, layerName, pendingViews } from '../preview/session';
 import { icons, viewportIcon } from '../toolbar/tools';
+import AgentLayers from './_AgentLayers.vue';
 import Controls from './_Controls.vue';
 import Guides from './_Guides.vue';
 import Handles from './_Handles.vue';
 import Resize from './_Resize.vue';
 import Spacing from './_Spacing.vue';
+import AgentBadge from './AgentBadge.vue';
 import CanvasLayer from './CanvasLayer.vue';
 import CanvasTools from './CanvasTools.vue';
 import FramePresets from './FramePresets.vue';
@@ -342,6 +344,11 @@ const trail = computed(() =>
     >
       {{ hoverHint.label }}
     </div>
+    <AgentLayers
+      :canvas="canvas.activeCanvas.value?.id"
+      :parent-of="(id) => node(page, id)?.parent"
+      :measure="measure"
+    />
     <Guides
       :guides="guides"
       :gaps="spacing.length ? spacing : gaps"
@@ -470,6 +477,11 @@ const trail = computed(() =>
     "
     :path="trail"
     @pick="pick"
+  />
+  <AgentBadge
+    :canvases="canvas.canvases.value.items"
+    :current="canvas.activeCanvas.value?.id"
+    @canvas="canvas.manageCanvas({ type: 'open', id: $event })"
   />
   <Controls
     :can-undo="!!history.past.length"

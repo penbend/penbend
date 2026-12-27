@@ -18,6 +18,7 @@ import {
     fontImports,
     imageTag,
     isolate,
+    startTag,
     styleFor,
     textProps,
     variables,
@@ -233,7 +234,7 @@ export function exportReact(page: Page, frameId?: string, options: Options = {})
         }
 
         const tag = frameTag(layer);
-        const start = indent + '<' + tag + ' ' + currentClassName;
+        const start = indent + startTag(tag) + ' ' + currentClassName;
 
         if (! items.length) {
             return start + ' />';

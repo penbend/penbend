@@ -17,8 +17,9 @@ import { fileKey } from '../host';
 import { clearProject, selectedRoot, selectProject } from '../project';
 import AgentPanel from './_AgentPanel.vue';
 import FilePicker from './_FilePicker.vue';
-import { blank, images, type Info, localFile, type Opened, records, request } from './files';
+import { blank, images, type Info, localFile, type Opened, request } from './files';
 import Home from './Home.vue';
+import { useAgents } from './useAgents';
 
 const Editor = defineAsyncComponent({
     loader: () => import('../index').then(({ Editor }) => Editor),
@@ -54,12 +55,16 @@ function switchSource(id: string): void {
     selectProject(id);
 }
 
+// The home page has no design. A design without a file has an empty path.
+const agents = useAgents(() => (holder.value ? holder.value.path.value : null));
+
 function agentPanel(): VNode {
     const { root, mcp, projects } = info.value!;
     const path = host().path.value;
 
     return h(AgentPanel, {
         server: mcp,
+        folder: root,
         design: path && root + '/' + path,
         project: projects.find((project) => project.id === selectedRoot.value),
         onSave: () => void host().save(),
@@ -87,6 +92,8 @@ provide(fileKey, {
     },
     images,
     slots: { rail: agentPanel },
+    agents,
+    openDesign: (path) => void openInstead(path),
     leave: () => void host().leave(),
     retry: () => host().retry(),
     saveCopy: choose,
@@ -141,7 +148,6 @@ function edit(file: Opened, key?: string): void {
     const root = info.value!.root;
 
     if (file.path) {
-        records(root).touch(file.path);
         history.replaceState(null, '', '#file=' + encodeURIComponent(file.path));
     }
 
@@ -154,6 +160,18 @@ async function open(path: string): Promise<void> {
     } catch (error) {
         issue.value = (error as Error).message;
     }
+}
+
+// The person goes to the design where the agent works.
+async function openInstead(path: string): Promise<void> {
+    const file = host();
+
+    if (file.path.value && ! (await file.save())) {
+        return;
+    }
+
+    await open(path);
+    session.value++;
 }
 
 function recover(key: string): void {

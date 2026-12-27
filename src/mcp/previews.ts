@@ -1,4 +1,4 @@
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 
 // Remember which previews left a part empty, or have no real value for it. Each preview reports
 // its own lists.
@@ -50,4 +50,53 @@ export async function finishPreviews(tab: Page): Promise<string[]> {
             ? ['The preview does not have these parts, so they do nothing: ' + imitated.join(', ')]
             : []),
     ];
+}
+
+interface Area {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+// The saved size of a layer that follows its content is an estimate. Measure the layers, and make
+// the picture as large as they are. The first element in the view holds the layers.
+export async function fitArea(tab: Page, view: Locator, saved: Area): Promise<Area> {
+    const area = await view.evaluate((container, saved) => {
+        const origin = container.getBoundingClientRect();
+        const boxes = Array.from(container.querySelectorAll('[data-layer]'), (layer) =>
+            layer.getBoundingClientRect(),
+        ).filter((box) => box.width && box.height);
+        const left = Math.min(...boxes.map((box) => box.left)) - origin.left;
+        const top = Math.min(...boxes.map((box) => box.top)) - origin.top;
+
+        return {
+            x: Math.floor(saved.x + left),
+            y: Math.floor(saved.y + top),
+            w: Math.ceil(Math.max(...boxes.map((box) => box.right)) - origin.left - left),
+            h: Math.ceil(Math.max(...boxes.map((box) => box.bottom)) - origin.top - top),
+        };
+    }, saved);
+
+    if (! [area.w, area.h].every((size) => size >= 1 && size <= 7200)) {
+        return saved;
+    }
+
+    const size = tab.viewportSize()!;
+    await tab.setViewportSize({
+        width: Math.max(size.width, area.w + 120),
+        height: Math.max(size.height, area.h + 200),
+    });
+    await view.evaluate((container, area) => {
+        const element = container as HTMLElement;
+        element.style.width = area.w + 'px';
+        element.style.height = area.h + 'px';
+        (element.firstElementChild as HTMLElement).style.setProperty(
+            'transform',
+            'translate(' + -area.x + 'px,' + -area.y + 'px)',
+            'important',
+        );
+    }, area);
+
+    return area;
 }

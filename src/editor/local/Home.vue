@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ArrowUpRight, File, FilePlus2, FolderOpen, History, Laptop } from '@lucide/vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 
 import { Button, useFormat, Wordmark } from '../controls';
 import Folders from './_Folders.vue';
-import { type Info, records } from './files';
+import { type Entry, type Info, records, request } from './files';
 
 const props = defineProps<{ info: Info; error: string }>();
 const emit = defineEmits<{
@@ -15,11 +16,29 @@ const emit = defineEmits<{
     recover: [key: string];
 }>();
 const data = records(props.info.root);
-const recent = data.list();
 const drafts = data
     .drafts()
     .map((key) => ({ key, path: JSON.parse(localStorage.getItem(key)!).path }));
 const format = useFormat();
+const entries = ref<Entry[]>([]);
+const designs = computed(() =>
+    entries.value
+        .filter((entry) => ! entry.folder)
+        .sort((first, second) => (second.changed ?? 0) - (first.changed ?? 0)),
+);
+
+// An agent or another person can add a design to the folder while this page is open.
+async function refresh(): Promise<void> {
+    entries.value = await request<Entry[]>('list').catch(() => entries.value);
+}
+
+void refresh();
+window.addEventListener('focus', refresh);
+document.addEventListener('visibilitychange', refresh);
+onBeforeUnmount(() => {
+    window.removeEventListener('focus', refresh);
+    document.removeEventListener('visibilitychange', refresh);
+});
 </script>
 <template>
   <main class="h-full w-full overflow-y-auto bg-canvas text-ui text-ink">
@@ -86,25 +105,25 @@ const format = useFormat();
         </Button>
       </div>
       <h2
-        v-if="recent.length"
+        v-if="designs.length"
         class="mb-3 text-body font-semibold"
       >
-        {{ $t('localRecent') }}
+        {{ $t('localDesigns') }}
       </h2>
       <div
-        v-if="recent.length"
+        v-if="designs.length"
         class="grid divide-y divide-divider rounded-xl border border-divider bg-surface"
       >
         <Button
-          v-for="item in recent"
-          :key="item.path"
+          v-for="item in designs"
+          :key="item.name"
           class="min-h-16"
           align="start"
           variant="ghost"
-          @click="emit('open', item.path)"
+          @click="emit('open', item.name)"
         >
-          <File class="text-accent" /><span class="text-ink">{{ item.path }}</span>
-          <span class="text-caption">{{ format.date(new Date(item.time), { dateStyle: 'medium' }) }}</span>
+          <File class="text-accent" /><span class="text-ink">{{ item.name }}</span>
+          <span class="text-caption">{{ format.date(new Date(item.changed ?? 0), { dateStyle: 'medium', timeStyle: 'short' }) }}</span>
         </Button>
       </div>
       <Folders

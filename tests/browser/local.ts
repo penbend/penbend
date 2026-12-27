@@ -186,7 +186,29 @@ test('inspector drags preview size limits, grid gaps and numeric component props
     await card.getByText('45 min').waitFor();
 });
 
-test('the rail shows how to connect an agent to the open design', async (t) => {
+test('a picture of a canvas shows the complete layers, not their saved size', async () => {
+    const page = empty();
+    const card = add(page, 'frame', 24, 40);
+    Object.assign(card, { layout: 'column', w: 200, h: 60, padding: 16, heightMode: 'hug' });
+    const text = add(page, 'text', 0, 0, card.id);
+    Object.assign(text, {
+        text: 'A paragraph with more words than fit on one line of this small card',
+        size: 16,
+        lineHeight: 20,
+        widthMode: 'fill',
+        heightMode: 'hug',
+    });
+    const { styles } = await render(page, { ids: [card.id] });
+    const { png } = await render(page, {});
+    const picture = Buffer.from(png!, 'base64');
+    // The header of a PNG file holds its width and height.
+    const size = [picture.readUInt32BE(16), picture.readUInt32BE(20)];
+    assert.deepEqual(size, [200, styles![0].h]);
+    assert.ok(styles![0].h > 60);
+    assert.deepEqual([styles![0].x, styles![0].y], [24, 40]);
+});
+
+test('the rail shows how to connect an agent to the designs', async (t) => {
     const dir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'penbend-agent-')));
     t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
     const server = await launch({ dir, dist: 'dist', port: 0, projects: [] });
@@ -204,8 +226,9 @@ test('the rail shows how to connect an agent to the open design', async (t) => {
     const trigger = page.locator('.rail').getByRole('button', { name: 'Connect an agent' });
     const panel = page.getByRole('dialog', { name: 'Connect an agent' });
     await trigger.click();
-    // The server of an agent opens a file, so a new design needs a name first.
-    assert.equal(await panel.locator('pre').count(), 0);
+    // An agent connects to the folder, but it can only open a design with a file.
+    await panel.locator('pre').waitFor();
+    assert.equal(await panel.getByLabel('Only this design').count(), 0);
     await panel.getByRole('button', { name: 'Save design' }).click();
     await page.getByLabel('File name').fill('Sketch');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -216,12 +239,13 @@ test('the rail shows how to connect an agent to the open design', async (t) => {
     const bounds = await boxOf(panel);
     const rail = await boxOf(page.locator('.rail'));
     assert.ok(bounds.x >= rail.x + rail.width - 8, 'The panel covers the rail');
-    await panel.getByLabel('Let the agent change this design').check();
+    assert.equal(await panel.getByRole('button', { name: 'Save design' }).count(), 0);
+    await panel.getByLabel('Let the agent change designs').check();
     await panel.getByRole('button', { name: 'Copy' }).click();
     await panel.getByRole('button', { name: 'Copied' }).waitFor();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     const { args } = JSON.parse(copied).mcpServers.penbend;
-    assert.deepEqual(args.slice(1), [join(dir, 'Sketch.penbend'), '--edit']);
+    assert.deepEqual(args.slice(1), [dir, '--edit']);
 
     // The button also closes the panel, and typing in it does not reach the canvas.
     await trigger.click();

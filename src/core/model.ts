@@ -58,6 +58,9 @@ export const frameTags = [
     'main',
     'nav',
     'aside',
+    'button',
+    'a',
+    'label',
 ] as const;
 export const limits = ['minWidth', 'maxWidth', 'minHeight', 'maxHeight'] as const;
 
@@ -65,9 +68,7 @@ export function constrained(layoutValues: LayoutValues): boolean {
     return limits.some((property) => layoutValues[property] != null);
 }
 
-export function frameTag(
-    layer: Layer,
-): 'div' | 'section' | 'article' | 'header' | 'footer' | 'main' | 'nav' | 'aside' {
+export function frameTag(layer: Layer): (typeof frameTags)[number] {
     return layer.kind === 'frame' && layer.tag && frameTags.includes(layer.tag) ? layer.tag : 'div';
 }
 

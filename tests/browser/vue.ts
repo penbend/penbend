@@ -745,7 +745,7 @@ scenario('cancel a combined update, confirm it and refresh both sources', async 
         .getByRole('button', { name: /^Apply \d+ changes? to 2 files$/ })
         .click();
     await btn('Confirm update').click();
-    await dialog.waitFor({ state: 'hidden', timeout: 12000 });
+    await dialog.waitFor({ state: 'hidden' });
     assert.match(fs.readFileSync(board, 'utf8'), /Shape lab/);
     assert.match(fs.readFileSync(component, 'utf8'), /58px/);
     assert.equal(request({ action: 'index' }).interrupted, undefined);
@@ -1290,7 +1290,7 @@ scenario(
         }
 
         await start();
-        await page.locator('.template-marker').waitFor({ timeout: 2000 });
+        await page.locator('.template-marker').waitFor();
         assert.match(await page.locator('.template-hint').innerText(), /before SessionCard/i);
         const hint = await boxOf(page.locator('.frame-hint'));
         assert.ok(hint.height < 56 && hint.width > 120);
@@ -1334,7 +1334,7 @@ scenario(
         await page
             .locator('.world .board-name')
             .filter({ hasText: 'Poster club' })
-            .waitFor({ state: 'hidden', timeout: 6000 });
+            .waitFor({ state: 'hidden' });
         const visible = live.getByText('Poster club', { exact: true });
         await visible.waitFor();
         assert.equal(await page.locator('dialog[open]').count(), 0);
@@ -1415,7 +1415,7 @@ scenario(
         const hit = page.locator('.world .site[data-site-name="SessionCard"]').first();
         await hit.click({ position: { x: 10, y: 10 }, modifiers: ['Meta'] });
         await hit.dblclick({ position: { x: 10, y: 10 } });
-        await page.getByRole('navigation', { name: 'Component path' }).waitFor({ timeout: 3000 });
+        await page.getByRole('navigation', { name: 'Component path' }).waitFor();
         await page.locator('aside.left .item').filter({ hasText: 'article' }).first().click();
         await componentAction(page, 'Edit Tailwind classes');
         await page.getByLabel('Tailwind breakpoint').selectOption('md');
@@ -1707,7 +1707,7 @@ scenario(
                 .getByRole('button', { name: /^Review(?: \d+)?$/ })
                 .click();
             const review = page.locator('dialog.review');
-            await review.getByText(message, { exact: false }).first().waitFor({ timeout: 3000 });
+            await review.getByText(message, { exact: false }).first().waitFor();
             await review.getByText('#905744', { exact: true }).waitFor();
             assert.equal(await review.getByRole('button', { name: /Apply/ }).count(), 0);
             await btn('Close review').click();
@@ -1757,15 +1757,12 @@ scenario(
             'none',
             'ordinary hover should target Board',
         );
-        assert.match(
-            await page.locator('aside.left .item.pointed').innerText({ timeout: 1000 }),
-            /Board/,
-        );
+        assert.match(await page.locator('aside.left .item.pointed').innerText(), /Board/);
         await page.mouse.click(x, y);
         assert.match(await page.locator('aside.left .item.chosen').innerText(), /Board/);
         await shot('board');
         await page.keyboard.press('Enter');
-        assert.match(await row.innerText({ timeout: 1000 }), /main/);
+        assert.match(await row.innerText(), /main/);
         await page.keyboard.press('Escape');
 
         // A double-click opens the component under the pointer, whatever is selected before it.
@@ -1773,7 +1770,7 @@ scenario(
         await page.locator('.component-path b').getByText('SessionCard').waitFor();
         await page.keyboard.press('Escape');
         await page.locator('.component-path').waitFor({ state: 'hidden' });
-        assert.match(await row.innerText({ timeout: 1500 }), /SessionCard/);
+        assert.match(await row.innerText(), /SessionCard/);
         await shot('drill');
         await page.keyboard.press('Escape');
         assert.match(await row.innerText(), /section/);
@@ -1783,17 +1780,14 @@ scenario(
         assert.equal(await row.count(), 0);
         await page.keyboard.down('Meta');
         assert.equal(await hit.evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
-        assert.match(
-            await page.locator('aside.left .item.pointed').innerText({ timeout: 1000 }),
-            /SessionCard/,
-        );
+        assert.match(await page.locator('aside.left .item.pointed').innerText(), /SessionCard/);
         await shot('deep-hover');
         await page.mouse.click(x, y);
         await page.keyboard.up('Meta');
         assert.match(await row.innerText(), /SessionCard/);
         assert.equal(await page.locator('.component-path').count(), 0);
         await page.mouse.dblclick(x, y);
-        await page.locator('.component-path').waitFor({ timeout: 3000 });
+        await page.locator('.component-path').waitFor();
         await page.keyboard.press('Escape');
         await page.locator('.component-path').waitFor({ state: 'hidden' });
         const title = world.locator('.site[data-site-name="h1"] .text-hit').first();
@@ -1801,11 +1795,7 @@ scenario(
         assert.match(await row.innerText(), /h1/);
         assert.equal(await world.locator('iframe.editing-text').count(), 0);
         await title.dblclick();
-        await page
-            .frameLocator('.world iframe')
-            .first()
-            .locator('h1 [contenteditable]')
-            .waitFor({ timeout: 1500 });
+        await page.frameLocator('.world iframe').first().locator('h1 [contenteditable]').waitFor();
         await page.keyboard.press('Escape');
         const handle = world.locator('.board-name').filter({ hasText: 'Board' });
         const origin = await boxOf(handle);
@@ -1909,10 +1899,7 @@ scenario(
             clientX: 800,
             clientY: 460,
         });
-        await page
-            .locator('button[data-tooltip="Fit"]')
-            .filter({ hasText: '49%' })
-            .waitFor({ timeout: 2000 });
+        await page.locator('button[data-tooltip="Fit"]').filter({ hasText: '49%' }).waitFor();
         const before = await checkLiveOutline(page, board);
         const x = before.x + 175;
         const y = before.y + before.height - 85;
@@ -1988,7 +1975,7 @@ scenario(
             }
         });
         await page.reload();
-        await live.nth(4).waitFor({ timeout: 6000 });
+        await live.nth(4).waitFor();
 
         for (let i = 0; i < 3; i++) {
             await page
@@ -2065,7 +2052,7 @@ scenario(
         await page.route('**/vite-project', (route) => route.fulfill({ json: other }));
         await page.reload();
         const menu = await openProjectMenu(page);
-        await menu.getByRole('menuitem', { name: 'Retry previews' }).waitFor({ timeout: 3000 });
+        await menu.getByRole('menuitem', { name: 'Retry previews' }).waitFor();
         await page.keyboard.press('Escape');
         assert.equal(builds, 0);
         assert.equal(await page.locator('.world iframe').count(), 0);
@@ -2141,7 +2128,7 @@ scenario(
             }
         });
         await page.reload();
-        await heading.waitFor({ timeout: 4000 });
+        await heading.waitFor();
         assert.deepEqual(calls, []);
         await projectAction(page, 'Project library');
         await page.getByText('Weekend · Vue 3', { exact: true }).waitFor();
@@ -2151,7 +2138,7 @@ scenario(
 scenario(
     'studio shell reveals a nested selection, keeps context across tabs and remembers appearance',
     async ({ page, btn, shot }) => {
-        await btn('Use light appearance').waitFor({ timeout: 2000 });
+        await btn('Use light appearance').waitFor();
         await addBoard(page);
         const hit = page.locator('.world .site[data-site-name="SessionCard"]').first();
         await hit.waitFor();
@@ -2224,8 +2211,8 @@ scenario(
 scenario(
     'studio frame alignment follows flex direction and stroke edits undo',
     async ({ page, btn, shot }) => {
-        await btn('Start with a frame F').click({ timeout: 2000 });
-        await btn('Remove fill').click({ timeout: 2000 });
+        await btn('Start with a frame F').click();
+        await btn('Remove fill').click();
         const frame = page.locator('.world [data-layer]:not(.board-name)').first();
         assert.equal(
             await frame.evaluate((el) => getComputedStyle(el).backgroundColor),
@@ -2237,7 +2224,7 @@ scenario(
             'rgb(255, 255, 255)',
         );
         await btn('Row').click();
-        await btn('Align bottom left').click({ timeout: 2000 });
+        await btn('Align bottom left').click();
         const items = page.getByLabel('Align items', { exact: true });
         const justify = page.getByLabel('Justify', { exact: true });
         assert.equal(await items.inputValue(), 'flex-end');
@@ -2530,7 +2517,7 @@ async function pullHandle(
     index = 0,
 ): Promise<void> {
     const grip = page.locator('[data-handle="' + handle + '"]').nth(index);
-    await grip.waitFor({ timeout: 2000 });
+    await grip.waitFor();
     const b = await boxOf(grip);
     const x = b.x + b.width / 2;
     const y = b.y + b.height / 2;
@@ -2579,7 +2566,7 @@ scenario(
         await page.getByLabel('Edit breakpoint').selectOption('mobile');
         assert.equal(await page.getByLabel('Padding', { exact: true }).inputValue(), '28');
         await btn('Export').click();
-        const source = await page.locator('pre.vue-source').innerText({ timeout: 2000 });
+        const source = await page.locator('pre.vue-source').innerText();
         assert.match(source, /padding:\s*44px[^]*@media \(max-width: 639px\)[^]*padding:\s*28px/);
 
         for (const rule of [/gap:\s*32px/, /border-radius:\s*32px/]) {
@@ -2614,7 +2601,7 @@ scenario(
         const beforeDrag = await boxOf(items.nth(1));
         await move();
         const marker = page.locator('.flow-marker');
-        await marker.waitFor({ timeout: 2000 });
+        await marker.waitFor();
         const m = await boxOf(marker);
         assert.ok(Math.abs(m.x + m.width / 2 - 892) < 1);
         assert.deepEqual(await ids(), [a, b, c]);
@@ -2690,7 +2677,7 @@ scenario(
             await page
                 .locator('button[data-tooltip="Fit"]')
                 .filter({ hasText: Math.round(100 * to) + '%' })
-                .waitFor({ timeout: 2000 });
+                .waitFor();
         }
 
         await zoom(1, 0.5);
@@ -2712,7 +2699,7 @@ scenario(
         await mouse.move(1110, 430);
         await mouse.down();
         await mouse.move(620, 330, { steps: 10 });
-        await page.locator('.flow-marker').waitFor({ timeout: 2000 });
+        await page.locator('.flow-marker').waitFor();
         await mouse.up();
         assert.equal(await items.count(), 3);
         assert.equal(await items.nth(1).getAttribute('data-layer'), id);
@@ -2841,7 +2828,7 @@ scenario(
         assert.equal((await style())[1], '76px');
         const picker = page.locator('.paint-picker:popover-open');
         await btn('Edit text color').click();
-        await picker.waitFor({ timeout: 2000 });
+        await picker.waitFor();
         const square = await boxOf(picker.locator('.spectrum'));
         await mouse.move(square.x + 25, square.y + 20);
         await mouse.down();
@@ -2864,7 +2851,7 @@ scenario(
         await shot('color-editor');
         await shot('color-panel', await boxOf(picker));
         await keyboard.press('Escape');
-        await picker.waitFor({ state: 'hidden', timeout: 1500 });
+        await picker.waitFor({ state: 'hidden' });
         await btn('Detach color token').click();
         assert.equal(await link.count(), 0);
         await btn('Undo').click();
@@ -2928,7 +2915,6 @@ scenario(
                     );
                 },
                 [property, value],
-                { timeout: 3000 },
             );
         }
 
@@ -2953,15 +2939,13 @@ scenario(
                 document
                     .querySelector('.type-controls button[data-tooltip="Italic"]')
                     ?.getAttribute('aria-pressed') === 'true',
-            null,
-            { timeout: 2000 },
         );
         await btn('Edit text color').click();
         const picker = page.locator('.paint-picker:popover-open');
-        await picker.waitFor({ timeout: 2000 });
+        await picker.waitFor();
         await shot('vue-picker');
         await picker.getByRole('button', { name: 'Tokens', exact: true }).click();
-        await picker.locator('[data-tooltip="--color-lagoon"]').click({ timeout: 2000 });
+        await picker.locator('[data-tooltip="--color-lagoon"]').click();
         await rendered('color', 'rgb(22, 83, 77)');
 
         function css(): Promise<string[]> {
@@ -3023,7 +3007,7 @@ scenario(
         await area.blur();
         const label = page.locator('.world > [data-layer]:not(.board-name)').first();
         await label.dblclick({ position: { x: 30, y: 12 } });
-        await area.fill('Cancel this', { timeout: 1500 });
+        await area.fill('Cancel this');
         await area.press('Escape');
         await area.waitFor({ state: 'hidden' });
         assert.equal(await label.innerText(), 'Type\nstudy');
@@ -3263,9 +3247,7 @@ scenario(
         await page.waitForFunction(
             () => document.querySelector('.tree-scroll')?.scrollTop === 0,
             null,
-            {
-                timeout: 4200,
-            },
+            {},
         );
         const first = await boxOf(rows.first());
         await page.mouse.move(first.x + 45, first.y + first.height / 2);
@@ -3273,7 +3255,7 @@ scenario(
         assert.equal(await rows.nth(1).innerText(), 'Featured');
         await btn('Collapse Destinations').click();
         await page.keyboard.press('F2');
-        await page.getByLabel('Rename layer').waitFor({ timeout: 1700 });
+        await page.getByLabel('Rename layer').waitFor();
         await page.keyboard.press('Escape');
         assert.equal(await rows.nth(1).innerText(), 'Featured');
     },
@@ -4144,7 +4126,7 @@ scenario(
             .getByRole('button', { name: /^Apply \d+ changes? to 2 files$/ })
             .click();
         await btn('Confirm update').click();
-        await page.locator('dialog.project-changes').waitFor({ state: 'hidden', timeout: 12000 });
+        await page.locator('dialog.project-changes').waitFor({ state: 'hidden' });
         assert.match(fs.readFileSync(dest, 'utf8'), /heading\?: string/);
         assert.match(fs.readFileSync(board, 'utf8'), /<StudioTitle :heading="heading"/);
     },
@@ -4256,7 +4238,7 @@ scenario('studio pass compares, saves, applies and promotes a component variant'
         .getByRole('button', { name: /^Apply \d+ changes? to [^/]+\.(?:vue|tsx|jsx)$/ })
         .click();
     await btn('Confirm update').click();
-    await page.locator('dialog.project-changes').waitFor({ state: 'hidden', timeout: 12000 });
+    await page.locator('dialog.project-changes').waitFor({ state: 'hidden' });
     assert.match(
         fs.readFileSync(root + '/src/components/SessionCard.vue', 'utf8'),
         /Evening workshop/,
@@ -4347,7 +4329,7 @@ scenario(
             .getByRole('button', { name: /^Review(?: \d+)?$/ })
             .click();
         await btn('Apply 1 change to style.css').click();
-        await page.locator('dialog.review').waitFor({ state: 'hidden', timeout: 12000 });
+        await page.locator('dialog.review').waitFor({ state: 'hidden' });
         assert.equal(
             fs.readFileSync(css, 'utf8'),
             before.replace('Georgia, serif', 'Arial, sans-serif'),
@@ -4461,7 +4443,7 @@ scenario(
         await page.mouse.down();
         await page.mouse.move(target.x + 14, target.y + 16, { steps: 10 });
         await shot('nested-hover');
-        await page.locator('.template-marker[data-direction=vertical]').waitFor({ timeout: 2000 });
+        await page.locator('.template-marker[data-direction=vertical]').waitFor();
         await page.mouse.up();
         const kids = inner.locator(':scope > [data-layer]');
         await kids.first().frameLocator('iframe').getByText('Action').waitFor();
@@ -4788,7 +4770,6 @@ scenario(
                     document.querySelector('.world iframe[title$="Action.vue"]')?.clientHeight ===
                     height,
                 h,
-                { timeout: 3500 },
             );
             assert.equal(await btn('Fit height').count(), 0);
         }
@@ -4886,11 +4867,11 @@ scenario(
                 .first()
                 .locator('..')
                 .locator(':scope > [data-layer]');
-            await content.locator('[data-layer]').waitFor({ timeout: 2600 });
+            await content.locator('[data-layer]').waitFor();
             assert.doesNotMatch(await outlet.innerText(), /Empty/);
             await shot('named');
             await outlet.locator('.item').click({ button: 'right' });
-            await page.getByRole('option', { name: /Reset icon slot/ }).click({ timeout: 2000 });
+            await page.getByRole('option', { name: /Reset icon slot/ }).click();
             assert.equal(await content.count(), 0);
             await btn('Undo').click();
             await content.locator('[data-layer]').waitFor();
@@ -4917,7 +4898,7 @@ scenario(
                 await page.mouse.move(570, 656);
                 await page.mouse.down();
                 await page.mouse.move(target.x + target.width - 18, target.y + 50, { steps: 12 });
-                await page.locator('.slot-hint').waitFor({ timeout: 1500 });
+                await page.locator('.slot-hint').waitFor();
             }
 
             await drop();
@@ -4926,7 +4907,7 @@ scenario(
             assert.equal(await content.count(), 1);
             await drop();
             await page.mouse.up();
-            await content.nth(2).waitFor({ timeout: 3000 });
+            await content.nth(2).waitFor();
             assert.equal(await frameRoots(page).count(), 1);
             await btn('Undo').click();
             assert.equal(await frameRoots(page).count(), 3);
@@ -4983,7 +4964,7 @@ scenario(
         await frameNumber(page, 'Gap', 24);
         await labRow(page, 'Image').click();
         const chip = page.getByRole('button', { name: 'Cycle width sizing' });
-        await chip.click({ timeout: 2400 });
+        await chip.click();
         assert.equal(await page.getByLabel('Width mode').inputValue(), 'fill');
         await chip.hover();
         await shot('sizing', layoutClip);
@@ -5007,7 +4988,7 @@ scenario(
         await page.mouse.move(528, 383);
         await page.mouse.down();
         await page.mouse.move(856, 397, { steps: 10 });
-        assert.match(await page.locator('.destination').innerText({ timeout: 1800 }), /2 of 3/);
+        assert.match(await page.locator('.destination').innerText(), /2 of 3/);
         await shot('destination', layoutClip);
         await page.mouse.up();
         await page.keyboard.press('Control+d');

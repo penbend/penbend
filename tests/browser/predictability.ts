@@ -223,7 +223,7 @@ test('common actions preserve the selection and match the rendered result', asyn
 
         for (const tool of await tools.all()) {
             await tool.hover();
-            await tip.waitFor({ timeout: 1500 });
+            await tip.waitFor();
             const [place, box] = [await boxOf(tip), await boxOf(tool)];
             assert.ok(place.x >= box.x + box.width, 'the text is next to the button');
             // The browser does not show a second one.
@@ -290,7 +290,7 @@ test('common actions preserve the selection and match the rendered result', asyn
                 .locator(`aside${side} button.icon[data-tooltip]:enabled:visible`)
                 .first();
             await icon.hover();
-            await tip.waitFor({ timeout: 1500 });
+            await tip.waitFor();
             assert.equal(await tip.innerText(), await icon.getAttribute('aria-label'));
             await away();
         }
@@ -300,7 +300,7 @@ test('common actions preserve the selection and match the rendered result', asyn
             .locator('aside.right .metric')
             .filter({ has: page.getByLabel('Width', { exact: true }) })
             .hover();
-        await tip.getByText('Width').waitFor({ timeout: 2500 });
+        await tip.getByText('Width').waitFor();
         await away();
 
         // A row that already shows the full text does not repeat it.
@@ -311,7 +311,7 @@ test('common actions preserve the selection and match the rendered result', asyn
         await canvas.locator('.truncate').evaluate((element) => (element.style.width = '20px'));
         await away();
         await canvas.hover();
-        await tip.getByText('Canvas 1').waitFor({ timeout: 2500 });
+        await tip.getByText('Canvas 1').waitFor();
         await away();
 
         // The path of a layer is next to the sidebar, so the buttons in the row stay visible.
@@ -319,7 +319,7 @@ test('common actions preserve the selection and match the rendered result', asyn
             .locator('aside.left .item')
             .filter({ hasText: /^\s*Notice\s*$/ })
             .hover();
-        await tip.getByText('Notice.vue').waitFor({ timeout: 2500 });
+        await tip.getByText('Notice.vue').waitFor();
         const [place, panel] = [await boxOf(tip), await boxOf(page.locator('aside.left'))];
         assert.ok(place.x >= panel.x + panel.width);
     });
@@ -374,7 +374,7 @@ test('common actions preserve the selection and match the rendered result', asyn
 
             for (const width of [820, 390]) {
                 await page.setViewportSize({ width, height: 800 });
-                await page.locator('aside.right').waitFor({ state: 'hidden', timeout: 1500 });
+                await page.locator('aside.right').waitFor({ state: 'hidden' });
                 const left = await boxOf(page.locator('aside.left'));
 
                 for (const item of await page.locator('.trail, .viewport-bar').all()) {

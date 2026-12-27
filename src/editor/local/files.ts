@@ -40,11 +40,8 @@ class RevisionConflict extends Error {}
 export interface Entry {
     name: string;
     folder: boolean;
-}
-
-export interface Recent {
-    path: string;
-    time: number;
+    // The time of the last change of a design.
+    changed?: number;
 }
 
 export function blank(): Opened {
@@ -58,7 +55,7 @@ export function blank(): Opened {
 export async function request<T>(
     action: string,
     data: object = {},
-    signal?: AbortSignal,
+    options: Pick<RequestInit, 'signal' | 'keepalive'> = {},
 ): Promise<T> {
     const response = await fetch('/local/' + action, {
         method: 'POST',
@@ -68,7 +65,7 @@ export async function request<T>(
                 document.querySelector<HTMLMetaElement>('meta[name=csrf-token]')!.content,
         },
         body: JSON.stringify(data),
-        signal,
+        ...options,
     });
     const result = await response.json();
 
@@ -136,28 +133,13 @@ export const images: ImageStore = {
     },
 };
 
-export function records(root: string): {
-    list: () => Recent[];
-    recovery: string;
-    drafts: () => string[];
-    touch(path: string): void;
-} {
-    const prefix = 'penbend.files.' + JSON.stringify(root) + '.';
-    const recent = prefix + 'recent';
-    const recovery = prefix + 'recovery.';
-
-    function list(): Recent[] {
-        return JSON.parse(localStorage.getItem(recent) ?? '[]');
-    }
+// The drafts in this browser that have no file yet, or that could not be saved.
+export function records(root: string): { recovery: string; drafts: () => string[] } {
+    const recovery = 'penbend.files.' + JSON.stringify(root) + '.recovery.';
 
     return {
-        list,
         recovery,
         drafts: () => Object.keys(localStorage).filter((key) => key.startsWith(recovery)),
-        touch(path: string): void {
-            const next = [{ path, time: Date.now() }, ...list().filter((row) => row.path !== path)];
-            localStorage.setItem(recent, JSON.stringify(next.slice(0, 20)));
-        },
     };
 }
 
@@ -184,8 +166,7 @@ export function localFile(
     projects: Info['projects'],
     recovered?: string,
 ): LocalFileSession {
-    const recent = records(root);
-    const key = recovered ?? recent.recovery + crypto.randomUUID();
+    const key = recovered ?? records(root).recovery + crypto.randomUUID();
     let cache = new Map<string, string>();
     const refreshed = ref(0);
     const conflict = ref(false);
@@ -370,8 +351,6 @@ export function localFile(
                 if (sequence === saved) {
                     localStorage.removeItem(key);
                 }
-
-                recent.touch(result.path);
             })
             .catch((currentError) => {
                 if (currentError instanceof RevisionConflict) {

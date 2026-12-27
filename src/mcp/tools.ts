@@ -132,9 +132,10 @@ const props = {
     values: { ...map, description: 'Map of plain prop names to string, boolean or number values.' },
 };
 
-export type Mode = 'read' | 'edit' | 'project' | 'projectEdit' | 'render';
+// A host tool needs something outside the design, so each host has its own.
+export type Mode = 'read' | 'edit' | 'project' | 'projectEdit' | 'render' | 'host';
 
-interface Tool {
+export interface Tool {
     name: string;
     description: string;
     inputSchema: Rule;
@@ -197,7 +198,24 @@ function update(
 tool(
     'read',
     'get_basic_info',
-    'Start here. Get file name, version, canvas IDs, layer totals, bounds and connection state.',
+    'Start here. Without file, it describes the design that the person has open, or the only design of this server. Get the file, version, canvas IDs, layer totals, bounds and connection state. Pass the returned file to every other tool, also when the person opens another design.',
+);
+tool(
+    'host',
+    'list_designs',
+    'List the designs that this server can open, and the one that the person has open. Use it when the person names a design.',
+);
+tool(
+    'host',
+    'set_agent_focus',
+    'Show the person which layer you work on. The editor already shows each layer that you change.',
+    { canvas, id },
+    ['canvas', 'id'],
+);
+tool(
+    'host',
+    'finish_working',
+    'Tell the person that you are ready. Call this after your last edit.',
 );
 tool(
     'read',
@@ -411,7 +429,7 @@ tool(
 );
 edit(
     'write_html',
-    'Insert a static HTML fragment as native layers. Supports basic HTML tags, inline flex, grid, pixel sizes, colors and text styles. Scripts and unsupported markup are rejected.',
+    'Insert an HTML fragment as native layers. Style it with inline CSS only: flex, grid with equal columns, gap, padding, width and height (px, rem, 100%, fit-content), min and max sizes, background, gradient, border per side, border-radius, box-shadow, filter, opacity and text styles. button, a and label become real elements. Every text starts at 16px and weight 400, also a heading. A text without a size follows its content or its parent. There are no margins, class names, scripts, links or image addresses. The result lists under "changed" what was left out or became something else.',
     { html: stringRule(50000), parent, x: coordinate, y: coordinate },
     ['html'],
 );
@@ -422,6 +440,30 @@ edit(
     ['operations'],
     true,
 );
+
+const file = {
+    ...stringRule(1000),
+    description: 'The design, as get_basic_info or list_designs returns it.',
+};
+
+// Each tool works in one design. A server for one design knows which one, so an agent can leave it out.
+export function withFile(tool: Tool, hasMore: boolean): Tool {
+    if (tool.name === 'list_designs') {
+        return tool;
+    }
+
+    const { properties, required = [], ...rule } = tool.inputSchema;
+    const needsFile = hasMore && tool.name !== 'get_basic_info';
+
+    return {
+        ...tool,
+        inputSchema: {
+            ...rule,
+            properties: { file, ...properties },
+            required: needsFile ? ['file', ...required] : required,
+        },
+    };
+}
 
 export function validate(rule: Rule, value: unknown, path = 'arguments'): void {
     function invalid(): never {

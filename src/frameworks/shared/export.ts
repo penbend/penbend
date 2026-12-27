@@ -6,6 +6,7 @@ import { applyMetrics, metricVars } from '../../core/metrics.ts';
 import {
     copy,
     descendants,
+    frameTag,
     type Layer,
     limits,
     node,
@@ -66,6 +67,17 @@ export function imageTag(
     return '<img ' + className + ' ' + attribute + ' alt="' + encode(layer.alt ?? '') + '" />';
 }
 
+// The start of an element. A button without a type sends the form around it.
+export function startTag(tag: string): string {
+    return '<' + (tag === 'button' ? 'button type="button"' : tag);
+}
+
+// A browser gives these elements a look of their own. A drawing has only the look of its layers.
+const resets: Partial<Record<ReturnType<typeof frameTag>, Record<string, string>>> = {
+    button: { appearance: 'none', margin: '0', border: '0', padding: '0' },
+    a: { color: 'inherit', 'text-decoration': 'none' },
+};
+
 export function px(pixels: number): string {
     return pixels + 'px';
 }
@@ -78,6 +90,7 @@ export function styleFor(
     const parent = node(page, layer.parent);
     const flow = parent && parent.layout !== 'free';
     const style: Record<string, string> = {
+        ...resets[frameTag(layer)],
         position: flow ? 'relative' : 'absolute',
         width: px(layer.w),
         height: px(layer.h),

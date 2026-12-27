@@ -1,9 +1,10 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
+import { extname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+
+import { compileCache } from './environment.ts';
 
 type Message = Record<string, unknown>;
 
@@ -54,7 +55,7 @@ function start(folder: string, context: () => AgentContext, home?: string): Prog
         env: {
             ...Object.fromEntries(names.map((name) => [name, env[name]])),
             ...(home ? { HOME: home } : {}),
-            NODE_COMPILE_CACHE: join(tmpdir(), 'penbend-compile-cache'),
+            NODE_COMPILE_CACHE: compileCache(home),
         },
     });
     const waiting = new Map<number, (reply: Message) => void>();

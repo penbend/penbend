@@ -1,10 +1,8 @@
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-import { engineEnvironment } from './environment.ts';
+import { compileCache, engineEnvironment } from './environment.ts';
 import { packageStamp } from './packages.ts';
 import { engineStamp } from './resultCache.ts';
 
@@ -47,7 +45,7 @@ export function startProgram(...args: string[]): Engine {
         stdio: ['pipe', 'pipe', 'ignore'],
         env: {
             ...engineEnvironment(),
-            NODE_COMPILE_CACHE: join(tmpdir(), 'penbend-compile-cache'),
+            NODE_COMPILE_CACHE: compileCache(),
         },
     });
     // The process answers its commands in the order of arrival.

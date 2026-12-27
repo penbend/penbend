@@ -9,7 +9,7 @@ import { projectImage } from '../frameworks/shared/projectImages.ts';
 import { agentServer } from './agentServer.ts';
 import { agentsIn } from './agentWork.ts';
 import { chooseFolder } from './folders.ts';
-import { frame } from './frame.ts';
+import { frame, pagePolicy } from './frame.ts';
 import { listImages, readImage, saveImage } from './images.ts';
 import { createLibrary, limit, RevisionConflict } from './library.ts';
 import { openTabs } from './openDesigns.ts';
@@ -210,7 +210,10 @@ export async function launch({
             }
 
             if (request.method === 'GET' && pathname === '/') {
-                response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                response.writeHead(200, {
+                    'Content-Type': 'text/html; charset=utf-8',
+                    'Content-Security-Policy': pagePolicy,
+                });
 
                 return response.end(page);
             }

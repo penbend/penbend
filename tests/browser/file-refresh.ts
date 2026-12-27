@@ -10,6 +10,7 @@ import { session } from '../../src/mcp/local.ts';
 import { createLibrary } from '../../src/server/library.ts';
 import { launch } from '../../src/server/server.ts';
 import { openBrowser } from '../support/browser.ts';
+import { builder } from '../support/engine.ts';
 
 import type { Locator, Page } from 'playwright-core';
 
@@ -48,7 +49,7 @@ async function openDesign(t: TestContext): Promise<OpenDesign> {
     const library = createLibrary(dir);
     await library.save('Draft.penbend', { format: 'penbend', version: 1, ...doc }, null);
     const writer = session(join(dir, 'Draft.penbend'), true);
-    const host = await launch({ dir, dist: 'dist', port: 0, projects: [] });
+    const host = await launch({ builder, dir, dist: 'dist', port: 0, projects: [] });
     t.after(() => host.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

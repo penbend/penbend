@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { packageStamp } from './packages.ts';
 import { engineStamp } from './resultCache.ts';
 
-type Result = Record<string, unknown>;
+export type Result = Record<string, unknown>;
 
 interface Job {
     resolve: (result: Result) => void;
     reject: (error: Error) => void;
 }
 
-interface Engine {
+export interface Engine {
     run: (input: object) => Promise<Result>;
     waiting: () => number;
     ended: () => boolean;
@@ -23,6 +23,8 @@ interface Engine {
 
 export interface Builder {
     build: (input: object, config: string, root: string) => Promise<Result>;
+    // Run a command in a program of its own.
+    command: (input: object, config: string) => Promise<Result>;
     close: () => void;
 }
 
@@ -34,9 +36,14 @@ const extraIdle = 1000;
 function start(config: string): Engine {
     const script = './vite-command.ts';
     const entry = import.meta.url.endsWith('.js') ? script.replace(/\.ts$/, '.js') : script;
-    const file = fileURLToPath(new URL(entry, import.meta.url));
+
+    return startProgram(fileURLToPath(new URL(entry, import.meta.url)), config);
+}
+
+// Start a program that answers one line for each command.
+export function startProgram(...args: string[]): Engine {
     const { PATH, HOME, TMPDIR, USERPROFILE, SystemRoot, PENBEND_RESULTS } = process.env;
-    const child = spawn(process.execPath, [file, config], {
+    const child = spawn(process.execPath, args, {
         stdio: ['pipe', 'pipe', 'ignore'],
         env: {
             PATH,
@@ -96,6 +103,23 @@ function start(config: string): Engine {
     }
 
     return { run, waiting: () => jobs.length, ended, stop };
+}
+
+// These commands only read the project, so they can share a program that stays open. A write gets a
+// program of its own, so that an interrupted one never stops another command.
+const readings = new Set([
+    'index',
+    'preview',
+    'outlines',
+    'parts',
+    'review',
+    'changes',
+    'plan',
+    'rule',
+]);
+
+export function isReading(action?: string): boolean {
+    return readings.has(action ?? '');
 }
 
 export async function command(input: object, config: string): Promise<Result> {
@@ -168,5 +192,5 @@ export function createBuilder(): Builder {
         engines.forEach(retire);
     }
 
-    return { build, close };
+    return { build, command, close };
 }

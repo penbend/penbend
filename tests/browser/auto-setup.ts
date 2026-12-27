@@ -11,6 +11,7 @@ import { buildPreview, viteProject } from '../../src/frameworks/shared/vite.ts';
 import { connections } from '../../src/server/connections.ts';
 import { launch } from '../../src/server/server.ts';
 import { boxOf, openBrowser } from '../support/browser.ts';
+import { builder } from '../support/engine.ts';
 
 import type { FrameLocator, Locator, Page } from 'playwright-core';
 
@@ -176,6 +177,7 @@ for (const framework of ['vue', 'react']) {
         t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
         const folders = await connections(dir, [], dir, dir);
         const server = await launch({
+            builder,
             dir,
             dist: 'dist',
             port: 0,
@@ -266,6 +268,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     );
     const folders = await connections(dir, [{ dir: root, writable: false }], dir, dir);
     const server = await launch({
+        builder,
         dir,
         dist: 'dist',
         port: 0,

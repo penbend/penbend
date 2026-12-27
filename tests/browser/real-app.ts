@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { chromium, type Locator, type Page } from 'playwright-core';
+import { type Locator, type Page } from 'playwright-core';
 
 import { createDocument } from '../../src/core/document.ts';
 import { add } from '../../src/core/model.ts';
@@ -16,6 +16,7 @@ import { frame as shell } from '../../src/server/frame.ts';
 import { createLibrary } from '../../src/server/library.ts';
 import { launch } from '../../src/server/server.ts';
 import { type FrameRequest, openBrowser } from '../support/browser.ts';
+import { builder } from '../support/engine.ts';
 
 import type { AddressInfo } from 'node:net';
 
@@ -567,12 +568,16 @@ test('the canvas saves sample data for a component of the app, and applies an ed
     }
 
     await createLibrary(dir).save('App.penbend', { format: 'penbend', version: 1, ...doc }, null);
-    const host = await launch({ dir, dist: 'dist', port: 0, projects: folders.projects, folders });
-    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-    t.after(async () => {
-        await browser.close();
-        host.close();
+    const host = await launch({
+        builder,
+        dir,
+        dist: 'dist',
+        port: 0,
+        projects: folders.projects,
+        folders,
     });
+    const browser = await openBrowser(t);
+    t.after(() => host.close());
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
     page.setDefaultTimeout(9000);
     await page.goto(host.url + '#file=App.penbend');
@@ -607,7 +612,8 @@ test('the canvas saves sample data for a component of the app, and applies an ed
     await page.locator('.layer-tree').getByText('Strict title').first().click();
     const text = inspector.getByLabel('Text', { exact: true }).first();
     await text.fill('New title');
-    await text.press('Enter');
+    // The component stops at once with this title, and its field can already be gone.
+    await page.keyboard.press('Enter');
     await page
         .locator('aside.right header')
         .getByRole('button', { name: /^Review/ })

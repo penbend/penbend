@@ -1,4 +1,4 @@
-import { parentPort, workerData } from 'node:worker_threads';
+import { parentPort } from 'node:worker_threads';
 
 import { loadConfig } from './config.ts';
 import { type TailwindInput } from './tailwindThread.ts';
@@ -57,4 +57,9 @@ async function compile({
     return compiled;
 }
 
-parentPort!.postMessage(await compile(workerData));
+// One answer for each question, in the same order.
+let last: Promise<unknown> = Promise.resolve();
+
+parentPort!.on('message', (input: TailwindInput) => {
+    last = last.then(async () => parentPort!.postMessage(await compile(input)));
+});

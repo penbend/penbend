@@ -13,6 +13,7 @@ import { type Connected, connections } from '../../src/server/connections.ts';
 import { createLibrary } from '../../src/server/library.ts';
 import { launch } from '../../src/server/server.ts';
 import { boxOf, eventually, openBrowser } from '../support/browser.ts';
+import { builder } from '../support/engine.ts';
 
 import type { ElementHandle, Locator, Page } from 'playwright-core';
 
@@ -89,6 +90,7 @@ async function start(
         null,
     );
     const host = await launch({
+        builder,
         dir,
         dist: 'dist',
         port: 0,
@@ -225,10 +227,13 @@ test('drop, paste and choose pictures on the canvas', async (t) => {
     assert.deepEqual([nodes.length, nodes[1].id, nodes[1].w, nodes[1].h], [2, inside.id, 400, 100]);
 
     // Files that are not pictures change nothing.
+    await page.clock.install();
+
     for (const name of ['notes.txt', 'broken.png']) {
         await editor.drop([name], outside);
         const toast = page.getByText('Use a PNG, JPG, WebP, AVIF, GIF or SVG image').first();
         await toast.waitFor();
+        await page.clock.fastForward(3000);
         await toast.waitFor({ state: 'detached' });
     }
 

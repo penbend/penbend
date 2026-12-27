@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 
-import { chromium, type Locator } from 'playwright-core';
+import { type Locator } from 'playwright-core';
 
 import { connections } from '../../src/server/connections.ts';
 import { launch } from '../../src/server/server.ts';
-import { failed } from '../support/browser.ts';
+import { openBrowser } from '../support/browser.ts';
+import { builder } from '../support/engine.ts';
 
 for (const framework of ['vue', 'react']) {
     test(
@@ -43,6 +44,7 @@ for (const framework of ['vue', 'react']) {
             await fs.writeFile(css, sheet);
             const folders = await connections(dir, [{ dir: root, writable: true }], dir, dir);
             const server = await launch({
+                builder,
                 dir,
                 dist: 'dist',
                 port: 0,
@@ -50,7 +52,7 @@ for (const framework of ['vue', 'react']) {
                 folders,
             });
             t.after(() => server.close());
-            const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+            const browser = await openBrowser(t);
             const page = await browser.newPage({ viewport: { width: 1440, height: 980 } });
 
             async function shot(name: string): Promise<void> {
@@ -61,14 +63,6 @@ for (const framework of ['vue', 'react']) {
                 }
             }
 
-            t.after(async () => {
-                if (failed(t)) {
-                    console.log((await page.locator('body').innerText()).slice(-800));
-                    await shot('failed');
-                }
-
-                await browser.close();
-            });
             page.on('pageerror', (error) => console.log(error.message));
             page.setDefaultTimeout(7500);
 

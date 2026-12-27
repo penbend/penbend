@@ -18,8 +18,8 @@ Read the [TypeScript and Vue coding standards](docs/coding-standards.md). Run `n
 
 1. Reproduce the issue with a small test or a project in `examples/`. Exclude personal designs, credentials and generated files.
 2. Keep changes focused. Use the existing controls and tokens in `src/editor/controls`. Keep file and project access in the host or server. See [Architecture](docs/architecture.md).
-3. Run `npm run check`. It checks formatting, lint rules, TypeScript, the production build and the Node tests.
-4. For changes to the editor or project connection, run `npm run test:browser` after building. Run `npx playwright-core install chromium` once before the first run, or set `CHROMIUM_PATH` to another Chromium executable. Tests use disposable designs.
+3. Run `npm run check`. It checks formatting, lint rules, TypeScript, the production build and the Node tests, all at the same time. A failed check shows its output.
+4. For changes to the editor or project connection, run `npm run test:browser`, which also makes the build. To run one file, use `npm run build` and then `node --test tests/browser/images.ts`. Run `npx playwright-core install chromium` once before the first run, or set `CHROMIUM_PATH` to another Chromium executable. Tests use disposable designs.
 5. For package changes, stage new files first. The package uses the Git file list. [Test the package](#test-the-package) in a project outside this folder.
 
 Describe what changed, how you tested it and any effect on saved documents or source writes. Include a small screenshot for visible changes. Keep security reports private as described in [Security](SECURITY.md).

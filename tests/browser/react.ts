@@ -7,6 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { connections } from '../../src/server/connections.ts';
 import { launch } from '../../src/server/server.ts';
 import { boxOf, openBrowser } from '../support/browser.ts';
+import { builder } from '../support/engine.ts';
 
 import type { Locator } from 'playwright-core';
 
@@ -23,6 +24,7 @@ test('connect a React project, edit an instance, save and reopen the preview', a
     const code = await fs.readFile(component, 'utf8');
     const folders = await connections(dir, [], dir, dir);
     const server = await launch({
+        builder,
         dir,
         dist: 'dist',
         port: 0,
@@ -146,6 +148,7 @@ async function editNestedTitle(t: TestContext, { compiler }: { compiler: boolean
     const originalConfig = await fs.readFile(config, 'utf8');
     const folders = await connections(dir, [{ dir: project, writable: ! compiler }], dir, dir);
     const server = await launch({
+        builder,
         dir,
         dist: 'dist',
         port: 0,
@@ -257,7 +260,7 @@ test('browser-only React folder import renders TSX children in a sandbox without
     const project = join(dir, 'Studio');
     await fs.cp('examples/react/studio/src', join(project, 'src'), { recursive: true });
     await fs.writeFile(join(project, 'vite.config.ts'), 'throw Error("do not run")');
-    const server = await launch({ dir, dist: 'dist', port: 0, projects: [] });
+    const server = await launch({ builder, dir, dist: 'dist', port: 0, projects: [] });
     t.after(() => server.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

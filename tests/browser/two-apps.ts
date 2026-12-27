@@ -6,6 +6,7 @@ import test, { type TestContext } from 'node:test';
 import { viteProject } from '../../src/frameworks/shared/vite.ts';
 import { launch } from '../../src/server/server.ts';
 import { openBrowser } from '../support/browser.ts';
+import { builder } from '../support/engine.ts';
 import { twoApps } from '../support/twoApps.ts';
 
 import type { DesignDoc } from '../../src/core/document.ts';
@@ -29,6 +30,7 @@ async function openProject(
     await mkdir(dir);
     const { id, name } = await viteProject(root);
     const server = await launch({
+        builder,
         dir,
         dist: 'dist',
         port: 0,

@@ -7,6 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { connections } from '../../src/server/connections.ts';
 import { launch } from '../../src/server/server.ts';
 import { boxOf, openBrowser } from '../support/browser.ts';
+import { builder } from '../support/engine.ts';
 
 import type { Locator, Page } from 'playwright-core';
 
@@ -35,6 +36,7 @@ test('common actions preserve the selection and match the rendered result', asyn
     );
     const folders = await connections(dir, [{ dir: root, writable: false }], dir, dir);
     const server = await launch({
+        builder,
         dir,
         dist: 'dist',
         port: 0,

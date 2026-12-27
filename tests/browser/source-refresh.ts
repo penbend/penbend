@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
@@ -8,9 +7,10 @@ import { createDocument } from '../../src/core/document.ts';
 import { add, setViewport } from '../../src/core/model.ts';
 import { connections } from '../../src/server/connections.ts';
 import { createLibrary } from '../../src/server/library.ts';
-import { command } from '../../src/server/projectCommand.ts';
 import { launch } from '../../src/server/server.ts';
 import { openBrowser } from '../support/browser.ts';
+import { builder } from '../support/engine.ts';
+import { sameTimes, testFolder } from '../support/folder.ts';
 
 import type { CompiledPreview } from '../../src/frameworks/shared/vite.ts';
 import type { Locator, Page } from 'playwright-core';
@@ -33,8 +33,7 @@ async function workspace(
     framework: string,
     draft?: 'button' | 'heading',
 ): Promise<Workspace> {
-    const dir = await fs.mkdtemp(join(tmpdir(), 'penbend-sources-'));
-    t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
+    const dir = await testFolder();
     const root = join(dir, 'Demo');
     const react = framework === 'React';
     const ext = react ? 'jsx' : 'vue';
@@ -80,6 +79,7 @@ async function workspace(
             ? 'export default function Other(){return <footer>Independent</footer>}'
             : '<template><footer>Independent</footer></template>',
     );
+    await sameTimes(root);
     const folders = await connections(dir, [{ dir: root, writable: true }], dir, dir);
     const [{ id, config }] = folders.projects;
     const doc = createDocument();
@@ -94,7 +94,7 @@ async function workspace(
 
     if (draft) {
         const styleButton = draft === 'button';
-        const preview = (await command(
+        const preview = (await builder.command(
             { action: 'preview', id, path: sourcePath },
             config,
         )) as Pick<CompiledPreview, 'entry'> & { error?: string };
@@ -116,7 +116,14 @@ async function workspace(
 
     const library = createLibrary(dir);
     await library.save('Demo.penbend', { format: 'penbend', version: 1, ...doc }, null);
-    const host = await launch({ dir, dist: 'dist', port: 0, projects: folders.projects, folders });
+    const host = await launch({
+        builder,
+        dir,
+        dist: 'dist',
+        port: 0,
+        projects: folders.projects,
+        folders,
+    });
     t.after(() => host.close());
     const browser = await openBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
@@ -250,7 +257,7 @@ for (const framework of ['Vue', 'React']) {
                 }
             });
             await fs.writeFile(child, stamp('Reconnected'));
-            await page.waitForTimeout(1700);
+            await page.waitForTimeout(600);
             assert.equal(polls, 0);
             await page.getByRole('button', { name: 'Local Vite', exact: true }).first().click();
             await page.getByRole('button', { name: 'Run & insert' }).first().click();

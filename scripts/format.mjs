@@ -1,8 +1,10 @@
 import console from 'node:console';
-import { globSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 import { parse } from '@vue/compiler-sfc';
 import { ESLint } from 'eslint';
@@ -17,6 +19,21 @@ const patterns = [
 
 const selected = targets.length ? new Set(globSync(targets)) : undefined;
 const eslint = new ESLint({ fix: true });
+
+function hash(...parts) {
+    return createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 24);
+}
+
+// Remember which contents are correct. Another version of a tool or a rule starts again.
+const rules = [
+    fileURLToPath(import.meta.url),
+    ...globSync(['{package-lock,.prettierrc}.json', 'eslint.config.js', '{scripts,tools}/**/*.{js,mjs}']).sort(),
+];
+const version = hash(process.version, ...rules.map((path) => readFileSync(path, 'utf8')));
+const memory = 'node_modules/.cache/penbend/format.json';
+const saved = existsSync(memory) ? JSON.parse(readFileSync(memory, 'utf8')) : {};
+const known = new Set(saved.version === version ? saved.contents : []);
+const correct = new Set(selected ? known : []);
 
 async function formatTypeScript(source, path) {
     const options = await resolveConfig(resolve(path));
@@ -56,12 +73,20 @@ for (const path of globSync(patterns)) {
     }
 
     const source = await readFile(path, 'utf8');
+    const key = hash(path, source);
+
+    if (known.has(key)) {
+        correct.add(key);
+        continue;
+    }
+
     const [initial] = await eslint.lintText(source, { filePath: path });
     const formatted = await formatScripts(initial.output ?? source, path);
     const [result] = await eslint.lintText(formatted, { filePath: path });
     const output = result.output ?? formatted;
 
     if (source === output) {
+        correct.add(key);
         continue;
     }
 
@@ -70,5 +95,9 @@ for (const path of globSync(patterns)) {
         process.exitCode = 1;
     } else {
         await writeFile(path, output);
+        correct.add(hash(path, output));
     }
 }
+
+await mkdir(dirname(memory), { recursive: true });
+await writeFile(memory, JSON.stringify({ version, contents: [...correct] }));

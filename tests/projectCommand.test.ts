@@ -4,10 +4,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { type Builder, createBuilder } from '../src/server/projectCommand.ts';
+import { type Builder, command, createBuilder, isReading } from '../src/server/projectCommand.ts';
 
 interface Demo {
     builder: Builder;
+    config: string;
+    id: string;
+    root: string;
     write: (path: string, text: string) => Promise<void>;
     index: () => Promise<Record<string, unknown>>;
     preview: (path?: string) => Promise<Record<string, unknown>>;
@@ -43,7 +46,7 @@ async function demo(context: TestContext): Promise<Demo> {
         appendFileSync(${JSON.stringify(log)}, process.pid + '\\n');
         export default { plugins: [vue()] };`,
     );
-    await writeFile(config, JSON.stringify({ root }));
+    await writeFile(config, JSON.stringify({ root, write: true }));
 
     function index(): Promise<Record<string, unknown>> {
         return builder.build({ action: 'index' }, config, root);
@@ -53,6 +56,9 @@ async function demo(context: TestContext): Promise<Demo> {
 
     return {
         builder,
+        config,
+        id: String(id),
+        root,
         write,
         index,
         preview: (path = 'src/Card.vue') =>
@@ -78,6 +84,25 @@ test('one process builds changed sources again', async (context) => {
     // Each preview and each list of the files runs the configuration.
     assert.equal(used.length, 5);
     assert.equal(new Set(used).size, 1);
+});
+
+test('a review uses the open process, and a write gets its own', async (context) => {
+    const { builder, config, id, root, preview, processes } = await demo(context);
+    const { version, entry } = (await preview()) as {
+        version: string;
+        entry: { elements: { id: string }[] };
+    };
+    const edits = { [entry.elements[0].id]: { color: '#ff0000' } };
+    const files = [{ path: 'src/Card.vue', version, edits }];
+    assert.ok(isReading('changes') && ! isReading('batch') && ! isReading());
+    const review = await builder.build({ id, action: 'changes', files }, config, root);
+    assert.ok(review.fingerprint, String(review.error));
+    assert.equal(new Set(await processes()).size, 1);
+    const { fingerprint } = review;
+    const saved = await command({ id, action: 'batch', files, fingerprint }, config);
+    assert.equal(saved.error, undefined);
+    assert.equal(new Set(await processes()).size, 2);
+    assert.match(await readFile(join(root, 'src/Card.vue'), 'utf8'), /#ff0000/);
 });
 
 test('a package change, a failed build and a closed host end the process', async (context) => {

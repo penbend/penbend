@@ -12,24 +12,51 @@ export interface TailwindInput {
     mode: string;
 }
 
-// Tailwind reads all files of a project, and nothing else can run in that time. Let it work in a
-// thread of its own.
-function compileTailwind(input: TailwindInput): Promise<string | undefined> {
-    const file = import.meta.url.endsWith('.js') ? './tailwindWorker.js' : './tailwindWorker.ts';
+interface Thread {
+    worker: Worker;
+    jobs: ((sheet?: string) => void)[];
+}
 
-    return new Promise((resolve) => {
-        const worker = new Worker(fileURLToPath(new URL(file, import.meta.url)), {
-            workerData: input,
-            stdout: true,
-            stderr: true,
-        });
-        worker.once('message', (text) => {
-            resolve(text);
-            void worker.terminate();
-        });
-        worker.once('error', () => resolve(undefined));
-        worker.once('exit', () => resolve(undefined));
+let thread: Thread | undefined;
+
+function startThread(): Thread {
+    const file = import.meta.url.endsWith('.js') ? './tailwindWorker.js' : './tailwindWorker.ts';
+    const worker = new Worker(fileURLToPath(new URL(file, import.meta.url)), {
+        stdout: true,
+        stderr: true,
     });
+    const started: Thread = { worker, jobs: [] };
+
+    function fail(): void {
+        thread = thread === started ? undefined : thread;
+        started.jobs.splice(0).forEach((done) => done());
+    }
+
+    worker.on('message', (sheet?: string) => started.jobs.shift()?.(sheet));
+    worker.once('error', fail);
+    worker.once('exit', fail);
+
+    return started;
+}
+
+// Tailwind reads all files of a project, and nothing else can run in that time. Let it work in a
+// thread of its own. The thread stays, because it needs more time to load Vite than to compile.
+async function compileTailwind(input: TailwindInput): Promise<string | undefined> {
+    thread ??= startThread();
+    const current = thread;
+    current.worker.ref();
+
+    try {
+        return await new Promise<string | undefined>((done) => {
+            current.jobs.push(done);
+            current.worker.postMessage(input);
+        });
+    } finally {
+        // A program without other work can end.
+        if (! current.jobs.length) {
+            current.worker.unref();
+        }
+    }
 }
 
 // Use the stylesheet of an earlier build if it has all classes for this component. Otherwise add

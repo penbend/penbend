@@ -13,7 +13,7 @@ import { frame } from './frame.ts';
 import { listImages, readImage, saveImage } from './images.ts';
 import { createLibrary, limit, RevisionConflict } from './library.ts';
 import { openTabs } from './openDesigns.ts';
-import { command, createBuilder } from './projectCommand.ts';
+import { type Builder, createBuilder, isReading } from './projectCommand.ts';
 import { sourceStatus } from './sourceStatus.ts';
 import { namedWebImages, webImageFile, webImageFolder, webImages } from './webImages.ts';
 
@@ -44,6 +44,7 @@ interface Options {
     cloud?: string;
     // The home folder of the person, with the private files of Penbend.
     home?: string;
+    builder?: Builder;
 }
 
 const allowed = new Set([
@@ -108,12 +109,12 @@ export async function launch({
     port,
     cloud,
     home,
+    builder = createBuilder(),
 }: Options): Promise<{ url: string; close: () => void }> {
     const root = await realpath(currentDirectory);
     const library = createLibrary(root);
     const images = join(root, imageFolder);
     const webFolder = webImageFolder(home);
-    const builder = createBuilder();
     const tabs = openTabs(root, home);
     const agents = agentServer(
         root,
@@ -434,10 +435,9 @@ export async function launch({
 
             // Only a host names its folders, never the browser.
             const input = { ...data, action, host: undefined };
-            // Reviews and writes always run in a new process.
-            const result = ['index', 'preview', 'outlines', 'parts'].includes(action)
+            const result = isReading(action)
                 ? await builder.build(input, project.config, project.root ?? root)
-                : await command(input, project.config);
+                : await builder.command(input, project.config);
 
             if (result.conflict) {
                 return reply(409, result);

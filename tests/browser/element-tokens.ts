@@ -119,6 +119,13 @@ test('a token is a class in a project with Tailwind, and a search finds its step
     await frame.locator('p.p-gutter:not(.p-2)').waitFor();
     await chooseToken(page, 'padding', 'p-4');
     await frame.locator('p.p-4:not(.p-gutter)').waitFor();
+
+    // The tooltip shows what a person can write in the code, for a variable and for a class.
+    await page.getByRole('button', { name: 'Choose padding token', exact: true }).click();
+    const menu = page.locator('.token-picker:popover-open');
+    await menu.locator('[data-tooltip="--spacing-gutter"]').waitFor();
+    await menu.getByRole('searchbox').fill('p-4');
+    await menu.locator('[data-tooltip="p-4"]').waitFor();
     await page.locator('.layer-tree').getByText('main', { exact: true }).click();
     await chooseToken(page, 'radius', 'radius-card');
     await frame.locator('main.rounded-card').waitFor();

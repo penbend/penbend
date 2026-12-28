@@ -26,6 +26,10 @@ const shown = computed(() => {
         (name + ' ' + shown).toLowerCase().includes(words),
     );
 });
+
+function variableOf(token: TokenChoice): string | undefined {
+    return /^var\((.+)\)$/.exec(token.value)?.[1];
+}
 </script>
 <template>
   <InputControl
@@ -40,7 +44,7 @@ const shown = computed(() => {
       v-for="token in shown"
       :key="token.value"
       :aria-pressed="link === token.value"
-      :tooltip="token.value.replace(/^var\((.+)\)$/, '$1')"
+      :tooltip="variableOf(token) ?? token.name"
       @click="emit('choose', token.value)"
       @pointerenter="emit('preview', token.value)"
       @pointerleave="emit('preview')"

@@ -6,17 +6,13 @@ Design with real Vue and React components on an infinite canvas. Change the text
 
 ## Quick start
 
-You need Node.js 24 or 26, npm and Git, on macOS or Linux.
+You need Node.js 24 or 26, on macOS or Linux. Run this in the folder of your Vue or React project, or in an empty folder to try the example.
 
 ```sh
-git clone https://github.com/penbend/penbend.git
-cd penbend
-npm ci
-npm run build
-npm start
+npx @penbend/penbend
 ```
 
-Open [the editor](http://127.0.0.1:4321) and choose **Try the example project** to see working Vue components. You need no account and no database. Penbend is not on npm yet, so it starts from this folder.
+Then open [the editor](http://127.0.0.1:4321). You need no account and no database. To work on Penbend itself, see [Contributing](CONTRIBUTING.md).
 
 ## Edit your own project
 
@@ -24,7 +20,7 @@ Open [the editor](http://127.0.0.1:4321) and choose **Try the example project** 
 
 Install the dependencies of your project first.
 
-1. Choose **Connect your project**, or **Connect folder** if you already have one, and select its folder. Penbend remembers it.
+1. Start Penbend in the folder of your project, or choose **Connect folder** in the editor. Penbend remembers it.
 2. Choose the pages to import, or click a component to add it to the canvas.
 3. Double-click a text until you can type. Each double-click goes one layer deeper. Press Enter when you are done.
 4. Select a layer to change its spacing, layout, colors and other styles in the right sidebar.

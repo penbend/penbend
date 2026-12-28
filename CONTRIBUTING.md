@@ -36,7 +36,7 @@ To try the bundled React project, run `npm start -- --project examples/react/stu
 
 ```sh
 npm run pack:local
-package="$PWD"/penbend-penbend-0.1.0.tgz
+package="$PWD"/penbend-penbend-0.1.1.tgz
 cd ~/Code/my-app
 npx --yes --package "$package" penbend
 ```

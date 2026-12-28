@@ -18,7 +18,7 @@ withDefaults(defineProps<{ heading?: string; date?: string; showAfternoon?: bool
             <span class="text-xs font-medium uppercase tracking-[.18em]">Design sessions</span>
         </header>
         <div class="my-7 flex flex-wrap items-center justify-between gap-2">
-            <h1 class="font-display text-[54px] leading-none tracking-[-.05em]" style="padding-top: 10px; padding-right: 10px; padding-bottom: 1px; padding-left: 1px;">{{ heading }}</h1>
+            <h1 class="font-display text-[54px] leading-none tracking-[-.05em]">{{ heading }}</h1>
             <span class="flex items-center gap-2 text-sm"><CalendarDays :size="16" />{{ date }}</span>
         </div>
         <section class="grid gap-4 sm:grid-cols-2">

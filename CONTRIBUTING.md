@@ -32,11 +32,11 @@ To try the bundled React project, run `npm start -- --project examples/react/stu
 
 ## Test the package
 
-`npm run pack:local` makes `penbend-0.0.0-local.tgz`. Run it from a trusted project with an installed Vite setup. This does not change the dependencies of that project.
+`npm run pack:local` makes the package for npm, with the version in `package.json`. Run it from a trusted project with an installed Vite setup. This does not change the dependencies of that project.
 
 ```sh
 npm run pack:local
-package="$PWD/penbend-0.0.0-local.tgz"
+package="$PWD"/penbend-penbend-0.1.0.tgz
 cd ~/Code/my-app
 npx --yes --package "$package" penbend
 ```

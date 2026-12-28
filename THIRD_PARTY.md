@@ -6,7 +6,7 @@ The [Penbend license](LICENSE) applies to Penbend's own work. Third-party compon
 
 [package-lock.json](package-lock.json) identifies dependency versions, sources and declared licenses. The source distribution excludes vendor directories, installed npm packages and compiled bundles. Preserve the applicable upstream notices when distributing builds.
 
-The editor uses Lucide and the examples use the earlier Vue package. Their notices are included below. The travel scenes in `public/photos` are original SVG illustrations drawn for the Penbend examples. Their editable source is included in this repository under the project license.
+The editor and the examples use Lucide. Its notice is included below. The travel scenes in `public/photos` are original SVG illustrations drawn for the Penbend examples. Their editable source is included in this repository under the project license.
 
 ## Google Fonts
 
@@ -64,26 +64,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-```
-
-### lucide-vue-next
-
-```text
-ISC License
-
-Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ```

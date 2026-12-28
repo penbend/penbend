@@ -77,7 +77,7 @@ jobs:
           PLAYWRIGHT_CORE: ${{ github.workspace }}/node_modules/playwright-core
         run: |
           npm run pack:local
-          npm install --prefix "$RUNNER_TEMP/installed" --no-audit --no-fund "$PWD/penbend-0.0.0-local.tgz"
+          npm install --prefix "$RUNNER_TEMP/installed" --no-audit --no-fund "penbend@file:$(echo "$PWD"/penbend-penbend-*.tgz)"
           cp tests/installed/* "$RUNNER_TEMP/installed/"
           cd "$RUNNER_TEMP/installed"
           node_modules/.bin/penbend --help

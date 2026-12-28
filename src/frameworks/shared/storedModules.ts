@@ -1,6 +1,6 @@
 import { isAbsolute, relative } from 'node:path';
 
-import { packages } from './filters.ts';
+import { packagesOf } from './filters.ts';
 import { inProject } from './projectPaths.ts';
 
 import type { Modules, StoredModule } from './project.ts';
@@ -79,7 +79,7 @@ export function storedModules(
             enforce: 'pre',
             configResolved: skipStored,
             load: {
-                filter: { id: { exclude: packages } },
+                filter: { id: { exclude: packagesOf(root) } },
                 handler(id) {
                     const stored = find(id);
 

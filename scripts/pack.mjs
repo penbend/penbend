@@ -23,7 +23,9 @@ for (const framework of ['vue', 'react', 'shared']) {
 }
 for (const file of ['frameworks/shared/browser.js', 'frameworks/shared/frameImages.js', 'frameworks/shared/runProject.js', 'frameworks/shared/missing.js', 'server/frame.html']) cpSync('src/' + file, join(stage, 'runtime', file));
 cpSync('dist', join(stage, 'dist'), { recursive: true });
-const { name, license, engines, dependencies, devDependencies, exports } = JSON.parse(readFileSync('package.json', 'utf8'));
+const { version, description, keywords, homepage, bugs, repository, license, author, engines, dependencies, devDependencies, exports } = JSON.parse(
+    readFileSync('package.json', 'utf8'),
+);
 for (const key of ['@babel/parser', '@babel/types', '@tailwindcss/oxide', '@tailwindcss/vite', '@vitejs/plugin-vue', '@vue/compiler-dom',
     '@vue/compiler-sfc', 'postcss', 'react', 'react-dom', '@vitejs/plugin-react', 'sucrase', 'tailwindcss', 'typescript', 'vite']) dependencies[key] = devDependencies[key];
 const bin = { penbend: 'runtime/cli/index.js', 'penbend-mcp': 'runtime/mcp/local.js' };
@@ -31,7 +33,9 @@ for (const path of Object.values(bin)) chmodSync(join(stage, path), 0o755);
 exports['./core'] = { types: exports['./core'], default: './runtime/core/index.js' };
 exports['./react-sandbox'] = { types: exports['./react-sandbox'], default: './runtime/frameworks/react/sandboxPlugin.js' };
 writeFileSync(join(stage, 'package.json'), JSON.stringify({
-    name, private: true, version: '0.0.0-local', type: 'module', exports, bin, license, engines, dependencies,
+    // The checkout keeps the short name, because the hosts import it. Only this package can go to npm.
+    name: '@penbend/penbend', version, description, keywords, homepage, bugs, repository, license, author, type: 'module', exports, bin, engines, dependencies,
+    publishConfig: { access: 'public' },
 }, null, 2));
 execFileSync(process.execPath, [process.env.npm_execpath, 'pack', '--ignore-scripts', '--cache', mkdtempSync(join(tmpdir(), 'penbend-cache-')),
     '--pack-destination', process.cwd()], { cwd: stage, stdio: 'inherit' });

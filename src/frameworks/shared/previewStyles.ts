@@ -2,7 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import postcss from 'postcss';
 
-import { packages } from './filters.ts';
+import { packagesOf } from './filters.ts';
 import { declaredTokens } from './importedCss.ts';
 import { previewTheme } from './previewTheme.ts';
 import { fileAt, linkedSource, type Project, sourcePath } from './project.ts';
@@ -47,7 +47,7 @@ export function previewStyles(inputs: StyleInputs): PreviewStyles {
         name: 'penbend-style-sources',
         enforce: 'pre',
         transform: {
-            filter: { id: { include: /\.(css|vue)$/, exclude: packages } },
+            filter: { id: { include: /\.(css|vue)$/, exclude: packagesOf(project.root) } },
             async handler(code, id): Promise<string | undefined> {
                 if (! isAbsolute(id) || ! /\.(css|vue)$/.test(id) || inputs.stored(id)) {
                     return;

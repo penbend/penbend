@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import WelcomeCard from "./WelcomeCard.vue"
-import { CalendarDays } from 'lucide-vue-next'
+import { CalendarDays } from '@lucide/vue'
 import SessionCard from '@/components/SessionCard.vue'
 import mark from '@/mark.svg'
 withDefaults(defineProps<{ heading?: string; date?: string; showAfternoon?: boolean }>(), {

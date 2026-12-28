@@ -5,7 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parse } from '@babel/parser';
 import { traverseFast } from '@babel/types';
 
-import { packages } from './filters.ts';
+import { packagesOf } from './filters.ts';
 import { optionalFile, type Project } from './project.ts';
 import { designImage } from './projectImages.ts';
 
@@ -93,6 +93,7 @@ export function publicImages(
 ): Plugin {
     const { root } = project;
     const folder = directory && join(root, directory);
+    const packages = packagesOf(root);
 
     async function planned(file: string): Promise<string | undefined> {
         const image = await designImage(project, basename(file));
@@ -129,11 +130,7 @@ export function publicImages(
         transform: {
             filter: { id: { include: /\.[jt]sx$/, exclude: packages } },
             async handler(code, id) {
-                if (
-                    ! /\.[jt]sx$/.test(id) ||
-                    id.includes('/node_modules/') ||
-                    ! code.includes('<img')
-                ) {
+                if (! /\.[jt]sx$/.test(id) || packages.test(id) || ! code.includes('<img')) {
                     return;
                 }
 

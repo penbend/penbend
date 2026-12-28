@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpRight, Waves, Sun } from 'lucide-vue-next'
+import { ArrowUpRight, Waves, Sun } from '@lucide/vue'
 withDefaults(
     defineProps<{
         title?: string

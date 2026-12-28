@@ -10,20 +10,26 @@ import { preview } from 'vite';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
 
-test('the installed CLI serves the local editor', { timeout: 15000 }, async (t) => {
+test('the installed CLI opens the example project', { timeout: 60000 }, async (t) => {
     const cli = spawn('node_modules/.bin/penbend', ['--files', 'designs', '--port', '0'], {
         stdio: ['ignore', 'pipe', 'inherit'],
-        timeout: 15000,
+        timeout: 60000,
     });
 
     t.after(() => cli.kill());
 
     for await (const line of createInterface({ input: cli.stdout })) {
         if (line.startsWith('Penbend · ')) {
-            const response = await globalThis.fetch(line.slice('Penbend · '.length));
+            const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+            t.after(() => browser.close());
+            const page = await browser.newPage();
+            await page.goto(line.slice('Penbend · '.length));
+            await page
+                .getByRole('button', { name: /^(?:Try the example project|Explore Atlas)$/ })
+                .click();
+            // The example is in a folder with packages here.
+            await page.frameLocator('iframe').first().getByText('Studio day').waitFor();
 
-            assert.equal(response.status, 200);
-            assert.match(await response.text(), /id="editor"/);
             return;
         }
     }

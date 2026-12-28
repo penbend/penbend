@@ -82,6 +82,7 @@ export function previewGraph(
                 }
 
                 const files = componentGraph({
+                    root: project.root,
                     read: async (file) => sourceOf(file),
                     resolve: async (specifier, importer) =>
                         (await this.resolve(specifier, importer))?.id,
@@ -92,6 +93,7 @@ export function previewGraph(
                 if (generated) {
                     const known = existsSync(component)
                         ? await componentGraph({
+                              root: project.root,
                               read: async (file) => readFile(file, 'utf8'),
                               resolve: async (specifier, importer) =>
                                   (await this.resolve(specifier, importer))?.id,

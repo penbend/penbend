@@ -2,10 +2,13 @@ import { parse } from '@vue/compiler-sfc';
 
 import { exportedBinding } from '../vue/componentSources.ts';
 import { bindings, statements } from './bindings.ts';
+import { packagesOf } from './filters.ts';
 
 import type { Statement } from '@babel/types';
 
 interface Files {
+    // The folder of the project.
+    root: string;
     read: (file: string) => string | Promise<string>;
     resolve: (specifier: string, importer: string) => Promise<string | undefined>;
 }
@@ -47,12 +50,14 @@ export interface Origin {
 
 // The components that a component file shows. An index file lists components that have nothing to do
 // with each other, so follow each name in it to the file of that component.
-export function componentGraph({ read: readFile, resolve }: Files): {
+export function componentGraph({ root, read: readFile, resolve }: Files): {
     // The components that a file imports, by the names in that file.
     imports: (file: string) => Promise<Map<string, Origin>>;
     uses: (file: string) => Promise<Set<string>>;
     reaches: (starts: Iterable<string>, target: string) => Promise<boolean>;
 } {
+    const packages = packagesOf(root);
+
     // A plugin can add a file that is not on disk.
     async function read(file: string): Promise<string> {
         try {
@@ -65,7 +70,7 @@ export function componentGraph({ read: readFile, resolve }: Files): {
     async function locate(specifier: string, importer: string): Promise<string | undefined> {
         const file = (await resolve(specifier, importer))?.split('?')[0];
 
-        return file && /\.(?:vue|[cm]?[jt]sx?)$/.test(file) && ! file.includes('/node_modules/')
+        return file && /\.(?:vue|[cm]?[jt]sx?)$/.test(file) && ! packages.test(file)
             ? file
             : undefined;
     }

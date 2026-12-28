@@ -2,7 +2,7 @@ import { lstat } from 'node:fs/promises';
 import { isAbsolute, join, posix } from 'node:path';
 
 import { capabilities, isReact } from '../adapter.ts';
-import { exactly } from './filters.ts';
+import { exactly, packagesOf } from './filters.ts';
 import { optionalFile, sourcePath } from './project.ts';
 import { canPreview, indexable, isPage } from './scan.ts';
 
@@ -82,7 +82,9 @@ const captured = '\0penbend-start:';
 
 // Give the project's own code a mount function that hands its application to the preview.
 // This is the only place that decides how an application starts, for every router and store.
-export function captureStart(entry: string): Plugin {
+export function captureStart(entry: string, root: string): Plugin {
+    const packages = packagesOf(root);
+
     return {
         name: 'penbend-start',
         enforce: 'pre',
@@ -94,7 +96,8 @@ export function captureStart(entry: string): Plugin {
                     importer &&
                     importer !== entry &&
                     isAbsolute(importer) &&
-                    ! /[\\/]node_modules[\\/]|\.vue(\?|$)/.test(importer)
+                    ! packages.test(importer) &&
+                    ! /\.vue(\?|$)/.test(importer)
                 ) {
                     return captured + id;
                 }

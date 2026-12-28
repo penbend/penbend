@@ -747,7 +747,7 @@ async function compilePreview(
         publicDir: false,
         plugins: [
             stored.plugin,
-            ...(start ? [captureStart(entry)] : []),
+            ...(start ? [captureStart(entry, root)] : []),
             ...(start ? [leaveOutPages(project, component, start.path, pages)] : []),
             {
                 name: 'canvas-entry',
@@ -1008,6 +1008,7 @@ async function compilePreview(
                                     publicPath,
                                 ),
                                 await componentGraph({
+                                    root,
                                     read: async (file) => sourceOf(file),
                                     resolve: resolveModule,
                                 }).imports(id),

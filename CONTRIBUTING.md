@@ -42,3 +42,7 @@ npx --yes --package "$package" penbend
 ```
 
 The command finds the Vite config in the current folder, checks the package manifest for Vue, React and Tailwind CSS, and looks for a stylesheet import in `src/main` before it tries conventional CSS paths. Use `--project . --css src/theme.css` to choose another stylesheet.
+
+## Make a release
+
+Set the version in `package.json`, run `npm install --package-lock-only` and push to `main`. After the checks pass, publish a release on GitHub with the tag `v` and that version, for example `v0.1.1`. The workflow `publish.yml` then makes the package and publishes it to npm. npm trusts that workflow, so there is no key.

@@ -19,11 +19,13 @@ test('the installed CLI opens the example project', { timeout: 60000 }, async (t
     t.after(() => cli.kill());
 
     for await (const line of createInterface({ input: cli.stdout })) {
-        if (line.startsWith('Penbend · ')) {
+        const [, address] = /^Penbend \S+ · (\S+)$/.exec(line) ?? [];
+
+        if (address) {
             const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
             t.after(() => browser.close());
             const page = await browser.newPage();
-            await page.goto(line.slice('Penbend · '.length));
+            await page.goto(address);
             await page
                 .getByRole('button', { name: /^(?:Try the example project|Explore Atlas)$/ })
                 .click();

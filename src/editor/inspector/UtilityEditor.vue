@@ -358,6 +358,7 @@ function emptyLabel(field: Utility): string {
     min-width: 55px;
     max-width: 94px;
     white-space: normal;
+    overflow-wrap: anywhere;
     text-align: end;
     font-variant-numeric: tabular-nums;
 }

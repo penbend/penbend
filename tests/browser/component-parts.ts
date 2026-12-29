@@ -8,7 +8,7 @@ import { viteProject } from '../../src/frameworks/shared/vite.ts';
 import { projectTool } from '../../src/mcp/project.ts';
 import { render } from '../../src/mcp/render.ts';
 import { shot, studio } from '../support/appStudio.ts';
-import { createGate } from '../support/browser.ts';
+import { createGate, eventually } from '../support/browser.ts';
 import { testFont } from '../support/font.ts';
 
 test('the canvas shows that it waits, and builds a component only once', async (t) => {
@@ -550,10 +550,15 @@ for (const framework of ['vue', 'react'] as const) {
         await add('Button');
         const button = frame.locator('#preview button');
         await button.getByText('Button', { exact: true }).waitFor();
-        const box = (await page.locator('.world iframe').first().boundingBox())!;
-        const own = (await button.boundingBox())!;
-        assert.ok(Math.abs(box.width - own.width) < 3, `${box.width} is not ${own.width}`);
-        assert.ok(box.width < 140);
+        // The frame gets the size of the component after its first measurement.
+        const box = await eventually(async () => {
+            const box = (await page.locator('.world iframe').first().boundingBox())!;
+            const own = (await button.boundingBox())!;
+            assert.ok(Math.abs(box.width - own.width) < 3, `${box.width} is not ${own.width}`);
+            assert.ok(box.width < 140);
+
+            return box;
+        });
         const text = inspector
             .locator('label.prop')
             .filter({ hasText: 'Default' })

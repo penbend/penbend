@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -101,6 +101,32 @@ test('React reviews child props and CSS, applies only the reviewed version, and 
         () => true,
     );
     assert.match(await read(theme.path), /--accent: #bbbbbb/);
+});
+
+test('React opens a component that comes from an index file', async (context) => {
+    const { project } = await fixture(
+        context,
+        `import { Notice, Action as Save } from './parts';
+        export default function Overview() {
+            return <Notice title="Read this"><Save label="Save" /></Notice>;
+        }`,
+    );
+    const parts = join(project.root, 'src/components/parts');
+    await mkdir(parts);
+    await writeFile(
+        join(parts, 'index.ts'),
+        'export * from \'../../Notice\'; export { Button as Action } from \'./buttons\';',
+    );
+    await writeFile(join(parts, 'buttons.ts'), 'export { default as Button } from \'../Button\';');
+    const { entry } = await buildPreview(project, page);
+    assert.deepEqual(
+        entry!.sites.map(({ name, componentPath }) => [name, componentPath]),
+        [
+            ['Notice', notice],
+            ['Save', button],
+        ],
+    );
+    assert.equal(entry!.sites[0].props?.title, 'string');
 });
 
 test('React inserts, wraps, reorders, swaps and removes component imports without losing directives', async (context) => {

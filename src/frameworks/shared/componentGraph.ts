@@ -51,6 +51,8 @@ export interface Origin {
 // The components that a component file shows. An index file lists components that have nothing to do
 // with each other, so follow each name in it to the file of that component.
 export function componentGraph({ root, read: readFile, resolve }: Files): {
+    // The file that declares an imported component. An index file can only pass it on.
+    find: (specifier: string, name: string, importer: string) => Promise<Origin | undefined>;
     // The components that a file imports, by the names in that file.
     imports: (file: string) => Promise<Map<string, Origin>>;
     uses: (file: string) => Promise<Set<string>>;
@@ -116,6 +118,16 @@ export function componentGraph({ root, read: readFile, resolve }: Files): {
         }
     }
 
+    async function find(
+        specifier: string,
+        name: string,
+        importer: string,
+    ): Promise<Origin | undefined> {
+        const file = await locate(specifier, importer);
+
+        return file ? origin(file, name, new Set()) : undefined;
+    }
+
     async function partsOf(file: string): Promise<{ markup: string; script: string }> {
         const source = await read(file);
 
@@ -143,8 +155,7 @@ export function componentGraph({ root, read: readFile, resolve }: Files): {
                 continue;
             }
 
-            const next = await locate(binding.source, file);
-            const target = next && (await origin(next, binding.name, new Set()));
+            const target = await find(binding.source, binding.name, file);
 
             if (target) {
                 found.set(name, target);
@@ -190,5 +201,5 @@ export function componentGraph({ root, read: readFile, resolve }: Files): {
         return false;
     }
 
-    return { imports, uses, reaches };
+    return { find, imports, uses, reaches };
 }

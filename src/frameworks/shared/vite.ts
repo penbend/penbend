@@ -984,6 +984,11 @@ async function compilePreview(
                         const resolvedVue = react
                             ? undefined
                             : await vueImports(project, text, id, resolveModule);
+                        const components = componentGraph({
+                            root,
+                            read: async (file) => sourceOf(file),
+                            resolve: resolveModule,
+                        });
                         const imports =
                             structure &&
                             (await (react ? planReactImports : planImports)(
@@ -1007,11 +1012,7 @@ async function compilePreview(
                                     path,
                                     publicPath,
                                 ),
-                                await componentGraph({
-                                    root,
-                                    read: async (file) => sourceOf(file),
-                                    resolve: resolveModule,
-                                }).imports(id),
+                                await components.imports(id),
                             ));
                         const openText = textFiles(project, resolveModule, async (file, local) => {
                             const source = await sourceOf(file);
@@ -1129,15 +1130,18 @@ async function compilePreview(
                                                   skipSelf: false,
                                               });
 
-                                    if (react && resolved && isReact(resolved.id)) {
-                                        const file = await locate(relative(root, resolved.id));
+                                    const source =
+                                        react && site.importName
+                                            ? await components.find(specifier, site.importName, id)
+                                            : undefined;
+                                    const target = source?.file ?? resolved?.id;
+
+                                    if (react && target && isReact(target)) {
+                                        const name = source?.name ?? site.importName;
+                                        const file = await locate(relative(root, target));
                                         const childSource = await sourceOf(file);
-                                        childSchema = await parameters(
-                                            childSource,
-                                            file,
-                                            site.importName,
-                                        );
-                                        const child = inspectReact(childSource, site.importName);
+                                        childSchema = await parameters(childSource, file, name);
+                                        const child = inspectReact(childSource, name);
 
                                         if (child) {
                                             if (selectable(childSource, child)) {

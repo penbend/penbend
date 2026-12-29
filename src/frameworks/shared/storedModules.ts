@@ -32,7 +32,7 @@ export function storedModules(
             isAbsolute(file) &&
             inProject(path) &&
             ! own(file) &&
-            /\.(vue|[cm]?[jt]s)$/.test(file) &&
+            /\.(vue|[cm]?[jt]sx?)$/.test(file) &&
             (query === undefined || /^vue&type=script&/.test(query))
         ) {
             return relative(root, id);

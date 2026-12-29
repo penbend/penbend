@@ -125,6 +125,46 @@ test('Vite projects with custom build inputs build the selected component indepe
     }
 });
 
+test('large images of the application stay out of the preview of a component without them', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'penbend-weight-'));
+    t.after(() => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
+    await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+    await mkdir(join(root, 'src'));
+    const files = {
+        'vite.config.js':
+            'import vue from \'@vitejs/plugin-vue\'; export default { plugins: [vue()] };',
+        'src/main.js': `import { createApp, h } from 'vue'; import logo from './logo.png';
+            import first from './first.png'; import second from './second.jpg';
+            createApp({ render: () => [logo, first, second].map((src) => h('img', { src })) }).mount('#app');`,
+        'src/Text.vue': '<template><p>Read this</p></template>',
+        'src/Photo.vue': '<template><img src="./second.jpg"></template>',
+    };
+
+    for (const [path, text] of Object.entries(files)) {
+        await writeFile(join(root, path), text);
+    }
+
+    // Each file has other contents, so that it can be found in the result.
+    const [logo, first, second] = [30_000, 1_000_000, 1_800_000].map((size, index) =>
+        Buffer.alloc(size, 'image' + index),
+    );
+    await writeFile(join(root, 'src/logo.png'), logo);
+    await writeFile(join(root, 'src/first.png'), first);
+    await writeFile(join(root, 'src/second.jpg'), second);
+    const project = await viteProject(root);
+
+    async function shown(path: string): Promise<boolean[]> {
+        const { js } = await buildPreview(project, path);
+
+        return [logo, first, second].map((image) => js.includes(image.toString('base64')));
+    }
+
+    // The small ones of the application stay, up to 2 MB together.
+    assert.deepEqual(await shown('src/Text.vue'), [true, true, false]);
+    // The images of the component itself always stay, and do not count.
+    assert.deepEqual(await shown('src/Photo.vue'), [true, true, true]);
+});
+
 test('a preview does not run the steps that a plugin does after a build', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'penbend-finish-'));
     t.after(() => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
@@ -138,6 +178,7 @@ test('a preview does not run the steps that a plugin does after a build', async 
         export default { plugins: [vue(), [
             { name: 'report', writeBundle: write('written'), closeBundle: { order: 'post', handler: write('closed') } },
             { name: 'worker', generateBundle() { this.error('This needs the built index.html') } },
+            { name: 'old', renderChunk() { this.plugins.old.transform() } },
             { name: 'extra', buildStart() { this.emitFile({ type: 'chunk', id: './worker.js', fileName: 'sw.js' }) } },
             { name: 'styles', generateBundle: { order: 'post', handler(_, files) {
                 for (const file of Object.values(files)) {
@@ -148,9 +189,11 @@ test('a preview does not run the steps that a plugin does after a build', async 
     );
     await writeFile(join(root, 'worker.js'), 'self.onfetch = () => \'WORKER\';');
     await writeFile(join(root, 'Page.vue'), '<template><p>MARK</p></template>');
-    const { js } = await buildPreview(await viteProject(root), 'Page.vue');
+    const { js, diagnostics } = await buildPreview(await viteProject(root), 'Page.vue');
     assert.match(js, /Read this/);
     assert.doesNotMatch(js, /WORKER/);
+    // Only the plugin that could not change the code can be missed.
+    assert.deepEqual(diagnostics.failed, ['old']);
     assert.deepEqual((await readdir(root)).sort(), [
         'Page.vue',
         'node_modules',

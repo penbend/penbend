@@ -2,9 +2,10 @@ import { lstat, readdir } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, posix } from 'node:path';
 
 import { capabilities, isReact } from '../adapter.ts';
+import { statements } from './bindings.ts';
 import { exactly, packagesOf } from './filters.ts';
 import { optionalFile, sourcePath } from './project.ts';
-import { canPreview, indexable, isPage } from './scan.ts';
+import { canPreview, holdsText, indexable, isPage, isRoot } from './scan.ts';
 
 import type { Project } from './project.ts';
 import type { Plugin } from 'vite';
@@ -225,6 +226,7 @@ export function showInApp(component: string, entry: string): Plugin {
 }
 
 const later = '\0penbend-later:';
+const listed = '\0penbend-listed:';
 const eager = '?penbend-page';
 const list =
     /import\.meta\.glob\s*(?:<[^()]*>)?\(\s*(\[[^\]]*\]|'[^']*'|"[^"]*")\s*,\s*\{([^}]*)\}/g;
@@ -241,6 +243,49 @@ function markPages(code: string): string {
     );
 }
 
+function scriptOf(path: string, code: string): string {
+    return path.endsWith('.vue')
+        ? Array.from(
+              code.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g),
+              ([, text]) => text,
+          ).join('\n')
+        : code;
+}
+
+// The names that a file imports from another one, if each of them can be a component. A page can also
+// export other values, and then the file that imports them needs the page itself.
+function componentNames(code: string, source: string): string[] | undefined {
+    const names: string[] = [];
+
+    for (const statement of statements(code)) {
+        if (! ('source' in statement) || statement.source?.value !== source) {
+            continue;
+        }
+
+        const items = 'specifiers' in statement ? statement.specifiers : undefined;
+
+        if (! items?.length) {
+            return;
+        }
+
+        for (const item of items) {
+            if (item.type === 'ImportDefaultSpecifier') {
+                names.push('default');
+            } else if (item.type === 'ImportSpecifier') {
+                names.push(item.imported.type === 'Identifier' ? item.imported.name : '');
+            } else if (item.type === 'ExportSpecifier') {
+                names.push(item.local.name);
+            } else {
+                return;
+            }
+        }
+    }
+
+    const areComponents = names.every((name) => /^(default|[A-Z]\w*[a-z]\w*)$/.test(name));
+
+    return names.length && areComponents ? [...new Set(names)] : undefined;
+}
+
 // An application can have hundreds of pages, and a component needs none of them. Leave them out of
 // the build. A component can load a part later, and then the frame asks for it. Only a canvas
 // can ask again, so another build has all the parts that the application loads later. Parts that
@@ -252,6 +297,32 @@ export function leaveOutPages(
     pages?: string[],
 ): Plugin {
     const opened = pages ?? project.app?.pages;
+    const isAlone = !! pages && ! isPage(sourcePath(project, component));
+
+    // A router can import all pages at once. It is a script, or the root component of the app.
+    async function listedPage(
+        id: string,
+        importer: string,
+        locate: () => Promise<string | undefined>,
+    ): Promise<string | undefined> {
+        const from = isAbsolute(importer) ? sourcePath(project, importer) : '';
+        const isList = from === start || isRoot(from) || ! capabilities(from);
+
+        if (! isAlone || ! isList || ! holdsText(from.replace(/\.vue$/, '.js'))) {
+            return;
+        }
+
+        const file = await locate();
+
+        if (! file || ! isAbsolute(file) || ! omits(file, true)) {
+            return;
+        }
+
+        const code = await optionalFile(project.root, from);
+        const names = code && componentNames(scriptOf(from, code), id);
+
+        return names && listed + names.join(',') + ':' + sourcePath(project, file);
+    }
 
     function omits(file: string, now: boolean): boolean {
         const path = sourcePath(project, file);
@@ -277,6 +348,14 @@ export function leaveOutPages(
         async resolveId(id, importer, { kind }): Promise<string | undefined> {
             const now = id.endsWith(eager);
 
+            if (importer && kind === 'import-statement' && ! now) {
+                return listedPage(
+                    id,
+                    importer,
+                    async () => (await this.resolve(id, importer, { skipSelf: true }))?.id,
+                );
+            }
+
             if (! importer || (! now && (kind !== 'dynamic-import' || ! pages))) {
                 return;
             }
@@ -293,6 +372,20 @@ export function leaveOutPages(
         load: {
             filter: { id: /^\0/ },
             handler(id): string | undefined {
+                if (id.startsWith(listed)) {
+                    const [names, path] = id.slice(listed.length).split(/:(.*)/s);
+                    const empty = isReact(path) ? '() => null' : '{ render: () => null }';
+
+                    return names
+                        .split(',')
+                        .map((name) =>
+                            name === 'default'
+                                ? 'export default ' + empty
+                                : 'export const ' + name + ' = ' + empty,
+                        )
+                        .join('\n');
+                }
+
                 if (! id.startsWith(later)) {
                     return;
                 }

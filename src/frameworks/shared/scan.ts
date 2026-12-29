@@ -58,6 +58,11 @@ export function holdsText(path: string): boolean {
     return /\.([jt]sx?|json)$/i.test(path) && inProject(path);
 }
 
+// The root component of an application, such as src/App.vue, holds its pages.
+export function isRoot(path: string): boolean {
+    return /(^|\/)src\/app\.(vue|tsx|jsx)$/i.test(path);
+}
+
 // A page is a component too, but it is not a part to use in another place.
 export function isPage(path: string): boolean {
     const sections = path.toLowerCase().split('/');
@@ -72,8 +77,7 @@ export function isPage(path: string): boolean {
     }
 
     return (
-        // The root component of an application, such as src/App.vue, holds its pages.
-        /(^|\/)src\/app\.(vue|tsx|jsx)$/.test(sections.join('/')) ||
+        isRoot(path) ||
         /^page\.(vue|tsx|jsx)$/.test(sections.at(-1)!) ||
         sections.some((section) => section === 'pages' || section === 'views')
     );

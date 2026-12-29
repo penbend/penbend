@@ -111,6 +111,46 @@ test('a second page compiles only its own files, and is the same as a complete b
     assert.equal((await stat(join(storage, name, saved))).mode & 0o777, 0o600);
 });
 
+test('a second React page also compiles only its own files', async (t) => {
+    const { build, write } = await project(t);
+    await write(
+        'vite.config.js',
+        `import react from '@vitejs/plugin-react';
+        const count = { name: 'count', enforce: 'pre', transform(code, id) { if (/web.*\\.[jt]sx?$/.test(id)) (globalThis.compiled ??= []).push(id.split('/').at(-1)); } };
+        export default { plugins: [count, react()], build: { rollupOptions: { input: 'web/main.ts' } } };`,
+    );
+    await write(
+        'web/main.ts',
+        `import { createElement } from 'react'; import { createRoot } from 'react-dom/client';
+        import './site.css'; import { Layout } from './Layout';
+        createRoot(document.getElementById('app')!).render(createElement(Layout));`,
+    );
+    await write(
+        'web/Layout.tsx',
+        `import { label } from './label';
+        export function Layout({ children }: { children?: React.ReactNode }) {
+            return <header title={label}>{children}</header>;
+        }`,
+    );
+
+    for (const name of ['Home', 'Cart']) {
+        await write(
+            `web/${name}.tsx`,
+            `import { Layout } from './Layout';
+            export function ${name}() { return <Layout><p>${name}</p></Layout>; }`,
+        );
+    }
+
+    const first = await build('web/Home.tsx');
+    assert.deepEqual(first.compiled, ['Home.tsx', 'Layout.tsx', 'label.ts', 'main.ts']);
+    const second = await build('web/Cart.tsx');
+    assert.deepEqual(second.compiled, ['Cart.tsx', 'main.ts']);
+    assertSame(second.preview, (await build('web/Cart.tsx', false)).preview);
+    assertSame((await build('web/Home.tsx')).preview, first.preview);
+    await write('web/Layout.tsx', 'export function Layout() { return <b>Another layout</b>; }');
+    assert.match((await build('web/Cart.tsx')).preview.js, /Another layout/);
+});
+
 test('a changed file never comes from the store', async (t) => {
     const { build, write } = await project(t);
     await build('web/Home.vue');

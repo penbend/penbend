@@ -24,6 +24,7 @@ import { importName, instrumentEntry } from '../vue/instrument.ts';
 import { fitsPage, partCode, registeredParts, registerParts } from '../vue/parts.ts';
 import { vuePreview } from '../vue/preview.ts';
 import { declaredProps } from '../vue/props.ts';
+import { appImages } from './appImages.ts';
 import { type CompiledClasses, readClasses } from './compiledClasses.ts';
 import { componentGraph } from './componentGraph.ts';
 import { loadConfig } from './config.ts';
@@ -75,6 +76,7 @@ import { applyEdits, type FileEdit } from './texts.ts';
 import { patchTheme } from './theme.ts';
 import { restructure } from './transform.ts';
 
+import type { Diagnostics } from '../../core/preview.ts';
 import type { StyleSource } from '../../core/styleSource.ts';
 import type { Proposal as SharedProposal } from '../../server/changeSet.ts';
 import type { Structure } from './structure.ts';
@@ -101,7 +103,7 @@ export interface CompiledPreview {
     inputs: Inputs;
     watched?: Inputs;
     dependencies: string[];
-    diagnostics: { aliases: string[]; plugins: string[]; tailwind: boolean };
+    diagnostics: Diagnostics;
     js: string;
     css: string;
     colors: Record<string, string>;
@@ -690,7 +692,7 @@ async function compilePreview(
     const starts = [start?.path, project.setup].map((file) => file && join(root, file));
     const stored = storedModules(
         root,
-        outline || part || react ? undefined : project.modules,
+        outline || part ? undefined : project.modules,
         (file) => file === component || !! virtual?.has(file) || starts.includes(file),
         // The thread already compiled this stylesheet.
         (id, plugin) => !! ready && id === style && plugin.startsWith('@tailwindcss/'),
@@ -717,6 +719,8 @@ async function compilePreview(
             candidates,
             mode: adapter.mode,
         });
+    const imported = appImages();
+    const failed = new Set<string>();
     const diagnostics = { aliases: [] as string[], plugins: [] as string[], tailwind: !! tailwind };
     // Rolldown wraps plugin exceptions. Retain the typed cause for HTTP 409.
     let conflict: SourceConflict | undefined;
@@ -1314,7 +1318,8 @@ async function compilePreview(
             styles.plugin,
             publicImages(project, publicPath, images),
             ...(loaded.config.plugins || []),
-            leaveOutFinish(),
+            leaveOutFinish(failed),
+            imported.plugin,
             ...(outline ? [] : [guardMissing(project)]),
             ...(react || outline || part ? [] : [registerParts(project, parts)]),
             part && {
@@ -1369,7 +1374,10 @@ async function compilePreview(
             throw conflict ?? error;
         }
     });
-    const { script, sheet } = built ? previewBundle(built, entry) : { script: '', sheet: '' };
+    const { script: bundled, sheet } = built
+        ? previewBundle(built, entry)
+        : { script: '', sheet: '' };
+    const script = imported.restore(bundled, (id) => graph.reached.has(id));
     const { colors, palette, measures, theme } = styles.analyze(sheet);
     const answers = await readAnswers(root);
     const sheets = await iconSheets(root, publicPath, script);
@@ -1426,7 +1434,7 @@ async function compilePreview(
         watched: [...watched.entries()],
         inputs: [...inputs.entries()].sort(([first], [second]) => first.localeCompare(second)),
         dependencies: [...graph.dependencies].sort(),
-        diagnostics,
+        diagnostics: { ...diagnostics, ...(failed.size ? { failed: [...failed] } : {}) },
         js: outline || part ? '' : code,
         ...(parts.size ? { parts: registeredParts(script, parts, graph.ready) } : {}),
         ...(part

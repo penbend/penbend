@@ -853,6 +853,8 @@ export default {
     chooseStyles: 'Choose styles',
     noStylesFound: 'Penbend did not find the styles of this app. The previews have none.',
     application: 'App',
+    pluginsFailed:
+        'These plugins do not work with the Vite version of a preview, so styles can be missing: {names}. A newer version of the plugin often helps.',
     applicationProblem: 'Your app did not start here: {problem}',
     sampleData: 'Sample data',
     sample: 'Sample',

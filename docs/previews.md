@@ -10,7 +10,9 @@ Your app starts out of sight, in the same sandbox. The preview then takes over i
 - Root-relative image paths in Vue templates and literal JSX image sources use the project's public directory.
 - An icon from a file with many icons, such as `<use href="/icons.svg#search">`, works for a public file and for an import.
 - An image from [another website](#images-from-other-websites) shows when your project names its address.
-- If a server chooses the page of your app, a page shows inside the layout that the app gives it. The other pages of the app are not part of a preview. A part that a component loads later is.
+- If a server chooses the page of your app, a page shows inside the layout that the app gives it.
+- The other pages of the app are not part of a preview, and neither are large images that the component does not use. A part that a component loads later is.
+- If a plugin of your project fails at the end of a build, the preview goes on without it. **App** in the inspector names the plugin.
 
 If the start file breaks or mounts no app, the component still shows, without the app around it. The **App** section of the inspector gives the reason.
 

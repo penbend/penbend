@@ -19,6 +19,7 @@ const problem = computed(() => {
 
     return isComplete || imitated?.length ? undefined : problem;
 });
+const failed = computed(() => preview.value?.diagnostics?.failed?.join(', '));
 const opened = ref('');
 const draft = ref('');
 const failure = ref('');
@@ -49,6 +50,7 @@ async function save(name: string, text?: string): Promise<void> {
   <section
     v-if="
       problem ||
+        failed ||
         application?.imitated?.length ||
         application?.failures?.length ||
         application?.requests.length
@@ -62,6 +64,13 @@ async function save(name: string, text?: string): Promise<void> {
       role="status"
     >
       {{ $t('imitated', { names: application.imitated.join(', ') }) }}
+    </p>
+    <p
+      v-if="failed"
+      class="notice break-words"
+      role="status"
+    >
+      {{ $t('pluginsFailed', { names: failed }) }}
     </p>
     <p
       v-if="problem"

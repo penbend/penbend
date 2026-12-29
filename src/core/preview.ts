@@ -18,6 +18,15 @@ export interface Field {
     isDefault?: boolean;
 }
 
+// What the build of a preview found in the project.
+export interface Diagnostics {
+    aliases: string[];
+    plugins: string[];
+    tailwind: boolean;
+    // The plugins that failed, for example because they need another version of Vite.
+    failed?: string[];
+}
+
 export interface Preview {
     fontStyles?: string;
     styleSources?: StyleSource[];
@@ -27,7 +36,7 @@ export interface Preview {
     start?: string;
     // The sample answers of the project, by the name of their request.
     answers?: Record<string, unknown>;
-    diagnostics?: { aliases: string[]; plugins: string[]; tailwind: boolean };
+    diagnostics?: Diagnostics;
     theme?: Theme;
     // This source has no folder of the person, so a change is only a patch.
     patchOnly?: boolean;

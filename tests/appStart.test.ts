@@ -61,6 +61,48 @@ test('a component stays in its app when a compiler only fails the first time', a
     assert.match(js, /price part/);
 });
 
+test('a component does not get the pages that a router imports at once', async (t) => {
+    const project = await demo(t, {
+        'web/main.js': `import { createApp, h } from 'vue';
+            import { routes, title } from './routes';
+            import Price from './components/Price.vue';
+            createApp({ render: () => h(routes[0]) }).component('Price', Price).provide('title', title).mount('#app');`,
+        'web/routes.js': `import Home from './pages/Home.vue'; import { Help } from './pages/help/index.js';
+            import { title } from './pages/title.js'; import Row, { size } from './pages/Row.vue';
+            export const routes = [Home, Help, Row, size]; export { title };`,
+        'web/pages/help/index.js': 'export { default as Help } from \'../Help.vue\';',
+        'web/pages/title.js': 'export const title = \'The title\';',
+        'web/pages/Row.vue':
+            '<script>export const size = 1; export default {}</script><template><p>The row</p></template>',
+        'web/pages/List.vue':
+            '<script setup>import Row from \'./Row.vue\'</script><template><Row /></template>',
+    });
+
+    async function build(path: string): Promise<string[]> {
+        const app = await forApp(project, { start: 'web/main.js', pages: [] });
+        const { js } = await buildPreview(app, path, undefined, undefined, []);
+
+        return [
+            'total part',
+            'price part',
+            'The title',
+            'home page',
+            'help page',
+            'The row',
+        ].filter((text) => js.includes(text));
+    }
+
+    // The router also uses another value of the last file, so that one stays.
+    assert.deepEqual(await build('web/components/Total.vue'), [
+        'total part',
+        'price part',
+        'The title',
+        'The row',
+    ]);
+    // A page can show the others, for example the root component of the app.
+    assert.ok((await build('web/pages/List.vue')).includes('home page'));
+});
+
 test('a component has the parts that its app shares, and no pages of the app', async (t) => {
     const project = await demo(t);
 

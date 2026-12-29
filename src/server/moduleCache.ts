@@ -14,7 +14,7 @@ import {
 
 import type { Modules, Project, StoredModule, StoredSheet } from '../frameworks/shared/project.ts';
 
-const component = /\.vue$/;
+const component = /\.(vue|[jt]sx)$/;
 const typeImport = /\bimport\s+(?:type\b|\{[^}]*\btype\s)[^'"]*['"]([^'"]+)['"]/g;
 
 function fileOf(id: string): string {

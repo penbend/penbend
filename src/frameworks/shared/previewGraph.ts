@@ -12,6 +12,8 @@ interface PreviewGraph {
     // The files that are there when the preview starts. The others load later.
     ready: Set<string>;
     inserted: Set<string>;
+    // Each module that the component can reach, by the name in the build.
+    reached: Set<string>;
     // The start file imports this component, which then holds all pages.
     root: boolean;
     plugin: Plugin;
@@ -28,6 +30,7 @@ export function previewGraph(
         dependencies: new Set(),
         ready: new Set(),
         inserted: new Set(),
+        reached: new Set(),
         root: false,
         plugin: {
             name: 'penbend-preview-graph',
@@ -41,7 +44,6 @@ export function previewGraph(
                     !! start && !! this.getModuleInfo(start)?.importedIds.includes(component);
 
                 // Walk from the component only. A preview provider may import unrelated components.
-                const visited = new Set<string>();
                 const first = [component];
 
                 while (first.length) {
@@ -59,11 +61,11 @@ export function previewGraph(
                 while (stack.length) {
                     const id = stack.pop()!;
 
-                    if (visited.has(id)) {
+                    if (graph.reached.has(id)) {
                         continue;
                     }
 
-                    visited.add(id);
+                    graph.reached.add(id);
                     const rel = sourcePath(project, id);
 
                     if (

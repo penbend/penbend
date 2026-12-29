@@ -262,6 +262,31 @@ function wholeClasses(
     });
 }
 
+function exportNames(body: Statement[]): string[] {
+    return body.flatMap((statement) => {
+        if (statement.type === 'ExportDefaultDeclaration') {
+            return ['default'];
+        }
+
+        if (statement.type !== 'ExportNamedDeclaration') {
+            return [];
+        }
+
+        const { declaration, specifiers } = statement;
+        const names = specifiers.map((item) => memberName(item.exported));
+
+        if (declaration?.type === 'VariableDeclaration') {
+            names.push(
+                ...declaration.declarations.map(({ id }) =>
+                    id.type === 'Identifier' ? id.name : undefined,
+                ),
+            );
+        }
+
+        return names.filter((name) => name !== undefined);
+    });
+}
+
 // Follow each expression to the fixed texts that it can show. This never runs
 // project code, so a text without a fixed place gets no places.
 export async function findPlaces(
@@ -330,18 +355,28 @@ export async function findPlaces(
         const languages = (await files?.languages()) ?? [];
         const found = await Promise.all(
             languages.map(async (file) => {
-                const messages = await exported('default', file);
+                const messages = await Promise.all(
+                    exportNames(file.body).map((name) => exported(name, file)),
+                );
 
-                return messages
-                    ? [
-                          ...(await read(messages.node, keys, messages.file, depth)),
-                          ...(await read(messages.node, ['*', ...keys], messages.file, depth)),
-                      ]
-                    : [];
+                // The texts can stand below the name of a language or of a group.
+                return Promise.all(
+                    messages.flatMap((item) =>
+                        item
+                            ? [keys, ['*', ...keys]].map((path) =>
+                                  read(item.node, path, item.file, depth),
+                              )
+                            : [],
+                    ),
+                );
             }),
         );
+        // Two names can export the same texts.
+        const places = new Map(
+            found.flat(2).map((place) => [[place.path, place.start].join(':'), place]),
+        );
 
-        return found.flat().map((place) => ({ ...place, translation: true }));
+        return Array.from(places.values(), (place) => ({ ...place, translation: true }));
     }
 
     async function read(

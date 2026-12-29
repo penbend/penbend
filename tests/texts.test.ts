@@ -12,6 +12,8 @@ const files: Record<string, string> = {
     'src/words.ts': 'export const imported = \'Save\';\nexport const words = { go: \'Go\' };\n',
     'src/locales/en.ts':
         'export default {\n    save: \'Save\',\n    menu: { open: \'Open\' },\n    items: \'{count} items\',\n};\n',
+    'src/locales/de.js':
+        'const de = { name: \'German\', translation: { cart: { empty: \'Nothing yet\' } } };\nexport const code = \'de\';\nexport { de, de as german };\n',
     'src/locales/nl.json': '{\n  "save": "Opslaan",\n  "menu": { "open": "Openen" }\n}\n',
 };
 
@@ -315,6 +317,15 @@ const react: Case[] = [
         next: ['Keep'],
         file: 'src/locales/en.ts',
         after: 'save: \'Keep\'',
+    },
+    {
+        // This language file has named exports, and its texts are one level deeper.
+        script: 'const { t } = ask();',
+        markup: '<p>{t(\'cart.empty\')}</p>',
+        shown: ['Nothing yet'],
+        next: ['Empty'],
+        file: 'src/locales/de.js',
+        after: 'empty: \'Empty\'',
     },
     { markup: '<Box><i /> Save</Box>', shown: ['Save'], next: ['Keep'], after: '<i /> Keep</Box>' },
     {

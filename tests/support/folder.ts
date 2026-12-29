@@ -21,11 +21,14 @@ async function clear(directory: string): Promise<void> {
             continue;
         }
 
-        if ((await lstat(path)).isDirectory()) {
+        // The server of an earlier test can still remove its lock.
+        const info = await lstat(path).catch(() => undefined);
+
+        if (info?.isDirectory()) {
             await clear(path);
             await rmdir(path).catch(() => undefined);
         } else {
-            await rm(path);
+            await rm(path, { force: true });
         }
     }
 }

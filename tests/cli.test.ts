@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 import { buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
@@ -61,4 +61,38 @@ test('a project without its packages says what to do', async (t) => {
         message:
             'Install the packages of this project, for example with npm install. It cannot find @vitejs/plugin-vue.',
     });
+});
+
+test('the config of a project loads as Vite itself loads it', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'penbend-config-'));
+    t.after(() => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
+    await mkdir(join(root, 'src'));
+    await symlink(resolve('node_modules'), join(root, 'node_modules'));
+    // Vite gives a config these names, also in a project that uses ES modules.
+    await writeFile(join(root, 'package.json'), '{ "type": "module" }');
+    await writeFile(join(root, 'paths.ts'), 'export const source: string = __dirname + \'/src\';');
+    await writeFile(
+        join(root, 'vite.config.ts'),
+        `import { resolve } from 'node:path';
+        import vue from '@vitejs/plugin-vue';
+        import { source } from './paths';
+        if (! __filename.endsWith('vite.config.ts')) throw Error(__filename);
+        export default { plugins: [vue()], resolve: { alias: { '@': source, '~': resolve(__dirname, 'src') } } };`,
+    );
+    await writeFile(join(root, 'src/text.js'), 'export const text = \'Read this\';');
+    await writeFile(
+        join(root, 'src/Page.vue'),
+        `<script setup>import { text } from '@/text'; import { text as same } from '~/text';</script>
+        <template><p>{{ text }} {{ same }}</p></template>`,
+    );
+    const { js } = await buildPreview(await viteProject(root), 'src/Page.vue');
+    assert.match(js, /Read this/);
+    // Vite writes the config to a file for a moment. Nothing of it stays in the project.
+    assert.deepEqual((await readdir(root)).sort(), [
+        'node_modules',
+        'package.json',
+        'paths.ts',
+        'src',
+        'vite.config.ts',
+    ]);
 });

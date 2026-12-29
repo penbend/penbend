@@ -8,7 +8,10 @@ import {
     styleKeys,
     tokenLinks,
 } from '../../core/elementStyle.ts';
+import { elementClasses, previewClasses, withoutDrafts } from '../../core/utilities.ts';
 import {
+    componentIn,
+    type ComponentInputs,
     type EntrySource,
     type NestedValues,
     type Site,
@@ -44,11 +47,11 @@ export function fileKey(source: Instance): string {
 
 // A slot with child layers replaces the Vue fallback.
 export function slotInitial(
-    entry: EntrySource | undefined,
+    inputs: ComponentInputs | undefined,
     name: string,
     filled: boolean,
 ): string | undefined {
-    const initial = entry?.slots?.[name];
+    const initial = inputs?.slots?.[name];
 
     if (initial === undefined) {
         return;
@@ -95,17 +98,22 @@ const utilityPrefixes = new Set(
 
 // Keep source tag names intact for editing. Prefer a descriptive class over a
 // generic wrapper name, excluding utility classes and generated scope tokens.
-function layerTitle(classes: unknown, tag: string | undefined, site: Site): string | undefined {
+function layerTitle(
+    classes: unknown,
+    tag: string | undefined,
+    site: Site,
+    utilities?: string[],
+): string | undefined {
+    const isVariable = /^[A-Z]/.test(site.name) && site.element && ! site.element.forwarded;
+
     // The code chooses the element of a dynamic tag.
-    if (site.name === 'component') {
+    if (site.name === 'component' || isVariable) {
         return tag;
     }
 
     if (site.name !== 'div' || typeof classes !== 'string') {
         return;
     }
-
-    const utilities = site.element?.classes?.names;
 
     return classes
         .slice(0, 512)
@@ -174,7 +182,9 @@ function hasStyles(site: Site, isMeasured: boolean, edits: NestedValues): boolea
         return isMeasured;
     }
 
-    return !! (element.style?.value || element.classes?.value || edits[id]);
+    const { places = [], isDynamic } = element.classes ?? {};
+
+    return !! (element.style?.value || isDynamic || places[0]?.value || edits[id]);
 }
 
 // A spread can set each prop that the tag does not write itself. The props of a wrapper have no
@@ -237,6 +247,7 @@ export function readChildren(
         }
     }
 
+    const drafts = previewClasses(entry, edits);
     const visibleParent = new Map<string, ChildView | undefined>();
 
     const ordered = targets(entry);
@@ -289,6 +300,15 @@ export function readChildren(
             typeof hit.tag === 'string' && /^[a-z][a-z0-9-]{0,62}$/.test(hit.tag)
                 ? hit.tag
                 : undefined;
+        const classes =
+            element &&
+            elementClasses(
+                entry.utilities,
+                element,
+                typeof hit.classes === 'string'
+                    ? withoutDrafts(hit.classes.slice(0, 4000), drafts[site.id])
+                    : undefined,
+            );
         const view: ChildView = {
             ...(site.repeated ? { repeated: true } : {}),
             ...(! site.element && typeof hit.label === 'string' && hit.label
@@ -304,7 +324,7 @@ export function readChildren(
             h: height,
             id,
             name: site.name,
-            title: layerTitle(hit.classes, tag, site),
+            title: layerTitle(hit.classes, tag, site, classes?.names),
             ...(isUnknown ? { origin: element.origin } : {}),
             line: site.line,
             fields: known.filter((field) => ! locked.includes(field.key)),
@@ -338,18 +358,17 @@ export function readChildren(
                     hit.spacing && Number.isFinite(hit.spacing) && hit.spacing > 0
                         ? hit.spacing
                         : undefined,
-                utilities: site.element.classes?.fields.map((field) => {
+                utilities: classes?.fields.map((field) => {
                     const matches = field.media && media?.[field.media];
 
                     return {
                         ...field,
-                        compiled: entry.compiled,
-                        tokens: entry.tokens,
                         rootSize: hit.rootSize,
                         matches: typeof matches === 'boolean' ? matches : undefined,
                     };
                 }),
-                classStyles: site.element.classes?.classStyles,
+                classStyles: classes?.classStyles,
+                unplaced: classes?.unplaced,
                 style,
                 picture: hit.tag === 'img' ? readPicture(site, hit.picture) : undefined,
                 links: tokenLinks(site.element.style?.value ?? ''),
@@ -394,10 +413,21 @@ export interface Application {
     imitated?: string[];
     // The reasons that parts of the preview are empty.
     failures?: string[];
+    // The reason that the layer shows an error.
+    error?: string;
     requests: { name: string; answered: boolean }[];
 }
 
 export const applications = shallowReactive(new Map<string, Application>());
+
+// Everything that went wrong in the previews of this page.
+export function previewErrors(): string[] {
+    const reported = Array.from(applications.values()).flatMap(
+        ({ error, failures = [], problem }) => [error, ...failures, problem],
+    );
+
+    return [...restoreFailures.values(), ...reported].filter((reason) => reason !== undefined);
+}
 
 export function readRequests(items: unknown): Application['requests'] {
     return (Array.isArray(items) ? items : [])
@@ -432,6 +462,11 @@ function pauseRestore(paused: boolean): void {
     }
 }
 
+// The props of one component. A file can hold more components.
+export function fieldsKey(source: Instance): string {
+    return keyFor(source) + '#' + (source.exportName ?? '');
+}
+
 export function activate(preview: Preview): void {
     const key = keyFor(preview.source);
     const previous = previews.get(key);
@@ -442,7 +477,11 @@ export function activate(preview: Preview): void {
     }
 
     if (previous?.document !== preview.document) {
-        fields.delete(key);
+        for (const name of fields.keys()) {
+            if (name.startsWith(key + '#')) {
+                fields.delete(name);
+            }
+        }
     }
 
     sourceChanges.delete(key);
@@ -575,6 +614,12 @@ export function previewFor(source: Instance): Preview | undefined {
     return base && source.structure
         ? variantsFor(base).get(JSON.stringify(source.structure))
         : base;
+}
+
+export function inputsOf(source: Instance): ComponentInputs | undefined {
+    const entry = previewFor(source)?.entry;
+
+    return entry && componentIn(entry, source.exportName);
 }
 
 // Use the complete preview, if the file did not change in the meantime.

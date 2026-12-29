@@ -6,12 +6,13 @@ import postcss from 'postcss';
 
 import { accepts, type PropSchema } from '../../core/propShape.ts';
 import { type DesignToken, normalizedToken, type Theme } from '../../core/theme.ts';
+import { classEdits, splitEdits } from '../../core/utilities.ts';
 import { capabilities, isReact, sandboxBoot } from '../adapter.ts';
 import { planReactImports } from '../react/imports.ts';
 import {
     inspectReact,
     neededProps,
-    reactComponent,
+    reactComponents,
     selectable,
     usageFields,
 } from '../react/inspect.ts';
@@ -31,7 +32,7 @@ import { editableFiles, exactly } from './filters.ts';
 import { leaveOutFinish } from './finish.ts';
 import { guardMissing } from './guards.ts';
 import { declaredTokens, importedCss, keepTokens } from './importedCss.ts';
-import { type EntrySource, type NestedValues, patchEntry, targets } from './nested.ts';
+import { componentIn, type EntrySource, type NestedValues, patchEntry, targets } from './nested.ts';
 import { previewBundle } from './previewBundle.ts';
 import { previewGraph } from './previewGraph.ts';
 import { previewStyles } from './previewStyles.ts';
@@ -55,7 +56,10 @@ import {
     answersPath,
     captureStart,
     leaveOutPages,
+    pageName,
     readAnswers,
+    showInApp,
+    shownIn,
     type Start,
     startCode,
     startFile,
@@ -63,21 +67,14 @@ import {
 import { storedModules } from './storedModules.ts';
 import { createdComponents, insertedImages } from './structure.ts';
 import { patchDeclaration } from './styleSources.ts';
-import {
-    classFields,
-    classValues,
-    compiledFamilies,
-    utilityFamilies,
-    verifyUtilities,
-} from './tailwind.ts';
+import { classTable, compiledFamilies, utilityFamilies, verifyUtilities } from './tailwind.ts';
 import { compileSheet } from './tailwindThread.ts';
-import { textFiles } from './textFiles.ts';
+import { scriptsBeside, textFiles } from './textFiles.ts';
 import { findPlaces, type Instrumented } from './textPlaces.ts';
 import { applyEdits, type FileEdit } from './texts.ts';
 import { patchTheme } from './theme.ts';
 import { restructure } from './transform.ts';
 
-import type { StaticStyle } from '../../core/elementStyle.ts';
 import type { StyleSource } from '../../core/styleSource.ts';
 import type { Proposal as SharedProposal } from '../../server/changeSet.ts';
 import type { Structure } from './structure.ts';
@@ -139,7 +136,7 @@ interface Proposal {
 function proposedEntry(
     entry: EntrySource,
     { before, edits, structure }: Proposal,
-    utilities: Parameters<typeof instrumentEntry>[1],
+    hasUtilities: boolean,
     requested: Map<string, string>,
     resolved?: ReadonlyMap<string, string>,
 ): Instrumented & { files: FileEdit[] } {
@@ -153,21 +150,15 @@ function proposedEntry(
         }
 
         if (site.element) {
-            for (const field of site.element.classes?.fields ?? []) {
-                const value = values[field.key];
+            const { utilities } = splitEdits(values);
 
-                if (typeof value === 'string') {
-                    if (field.current) {
-                        requested.set(field.current, field.property);
-                    }
-
-                    if (value) {
-                        requested.set(value, field.property);
-                    }
+            for (const { from, to, property } of classEdits(entry, site, utilities)) {
+                for (const name of [from, to].filter(Boolean)) {
+                    requested.set(name, property);
                 }
             }
 
-            continue; // patchEntry validates the utility, CSS property and value.
+            continue; // patchEntry checks each style and its value.
         }
 
         for (const [key, value] of Object.entries(values)) {
@@ -197,7 +188,7 @@ function proposedEntry(
 
     const next = (entry.framework === 'react' ? instrumentReact : instrumentEntry)(
         patched.code,
-        utilities,
+        hasUtilities,
         undefined,
         resolved,
     );
@@ -295,7 +286,9 @@ export async function patchTexts(
         const previous = edits.find((item) => item.start === edit.start);
 
         if (previous && previous.text !== edit.text) {
-            throw new Error('Two drafts change the same text in ' + path + '. Choose one.');
+            throw new Error(
+                'Two drafts change the same text or class in ' + path + '. Choose one.',
+            );
         }
 
         files.set(path!, previous ? edits : [...edits, edit]);
@@ -517,7 +510,15 @@ export async function buildPreview(
     const start = known ? undefined : await startFile(project);
 
     try {
-        return await compilePreview(project, start, ...request);
+        // A compiler can fail because it reads the files of the application in another order. It
+        // keeps the types that it found, so the next build passes.
+        return await compilePreview(project, start, ...request).catch((error) => {
+            if (! start || error instanceof SourceConflict) {
+                throw error;
+            }
+
+            return compilePreview(project, start, ...request);
+        });
     } catch (error) {
         if (! start || error instanceof SourceConflict) {
             throw error;
@@ -614,19 +615,15 @@ async function compilePreview(
                     'name' in plugin &&
                     plugin.name.startsWith('@tailwindcss/vite:generate'),
             );
-    const classSource = tailwind ? await sourceOf(component) : '';
+    const componentSource = tailwind ? await sourceOf(component) : '';
+    const classSource =
+        componentSource + (await scriptsBeside(component, componentSource, sourceOf));
     const allStyles = style ? await importedCss(style, styleText!) : '';
     const tokens = declaredTokens(allStyles);
     const families = tailwind ? utilityFamilies(allStyles, classSource) : [];
     const tailwindText = styleText + keepTokens(tokens);
     let compiled: CompiledClasses | undefined;
     let choices: ReturnType<typeof compiledFamilies> = [];
-    const utilities = tailwind
-        ? (value: string, style?: StaticStyle, container?: boolean, root?: boolean) =>
-              compiled
-                  ? classFields(value, style, choices, compiled, container, root)
-                  : { fields: [], classStyles: [] }
-        : undefined;
     const requested = new Map<string, string>();
     // Scan unpublished files too. Otherwise the first published component can
     // change the generated CSS while a project is recovering its second file.
@@ -650,6 +647,7 @@ async function compilePreview(
     let ready: string | undefined;
     const entry = join(root, '__canvas_preview__.js');
     const reactSource = react ? await sourceOf(component) : '';
+    const components = react ? reactComponents(reactSource) : [];
     const boot = sandboxBoot(
         await readFile(new URL('./boot.js', import.meta.url), 'utf8'),
         await readFile(
@@ -669,7 +667,7 @@ async function compilePreview(
         boot: [starter, boot].join('\n'),
         path,
         setup: project.setup && join(root, project.setup),
-        start: start && startCode(root, start),
+        start: start && startCode(root, start, await shownIn(root, start, path)),
         source: reactSource,
     });
     let original: EntrySource | undefined;
@@ -683,7 +681,6 @@ async function compilePreview(
         sourceOf,
         start && join(root, start.path),
     );
-    const reactChildren = new Map<string, Set<string>>();
     const canvasFields = new Map<string, ReturnType<typeof usageFields>>();
     const childBindings = new Map<
         string,
@@ -749,6 +746,7 @@ async function compilePreview(
         plugins: [
             stored.plugin,
             ...(start ? [captureStart(entry, root)] : []),
+            ...(start && pageName(path) ? [showInApp(component, entry)] : []),
             ...(start ? [leaveOutPages(project, component, start.path, pages)] : []),
             {
                 name: 'canvas-entry',
@@ -879,12 +877,7 @@ async function compilePreview(
 
                             try {
                                 if (react && isReact(id)) {
-                                    const names = reactChildren.get(id) ?? [];
-
-                                    return markReactPropText(
-                                        source,
-                                        new Set(['default', ...names]),
-                                    );
+                                    return markReactPropText(source);
                                 }
 
                                 if (! react && id.endsWith('.vue')) {
@@ -981,7 +974,16 @@ async function compilePreview(
                             }
                         }
 
-                        const schema = await parameters(text, id);
+                        // The props of a page and its parts can differ, so read them by component.
+                        async function readInputs(entry: EntrySource): Promise<void> {
+                            entry.schema = await parameters(entry.source, id);
+
+                            for (const [name, inputs] of Object.entries(entry.components ?? {})) {
+                                inputs.schema = await parameters(entry.source, id, name);
+                            }
+                        }
+
+                        const defaults = structure?.steps.find(({ kind }) => kind === 'defaults');
                         const resolvedVue = react
                             ? undefined
                             : await vueImports(project, text, id, resolveModule);
@@ -1028,13 +1030,30 @@ async function compilePreview(
                             return source;
                         });
 
-                        // Give each text its places in the code, and keep only the files with a text.
-                        async function locateTexts(result: Instrumented): Promise<void> {
-                            const { entry, expressions } = result;
-                            await findPlaces(result, id, openText);
-                            const paths = expressions.flatMap(({ text }) =>
-                                text.places.flatMap((place) => place.path ?? []),
+                        // Give each text and class its places in the code, and keep only the files
+                        // with such a place.
+                        async function findCode(result: Instrumented): Promise<void> {
+                            const { entry, expressions, classes } = result;
+                            await findPlaces(
+                                result,
+                                id,
+                                openText,
+                                (name) => !! compiled?.classes.has(name),
                             );
+                            const places = [
+                                ...expressions.flatMap(({ text }) => text.places),
+                                ...classes.flatMap(({ list }) => list.places),
+                            ];
+                            const paths = places.flatMap(({ path }) => path ?? []);
+
+                            if (compiled) {
+                                const used = places.map(({ value }) => value);
+                                entry.utilities = classTable(
+                                    choices,
+                                    compiled,
+                                    [entry.source, ...used].join(' '),
+                                );
+                            }
 
                             if (paths.length) {
                                 entry.files = Object.fromEntries(
@@ -1047,7 +1066,7 @@ async function compilePreview(
                             ? restructure(
                                   text,
                                   structure.steps,
-                                  utilities,
+                                  !! tailwind,
                                   imports,
                                   (name, code) => {
                                       const file = join(root, name);
@@ -1062,11 +1081,18 @@ async function compilePreview(
                                   },
                                   react,
                                   resolvedVue,
-                                  schema,
+                                  defaults &&
+                                      (await parameters(
+                                          text,
+                                          id,
+                                          'exportName' in defaults
+                                              ? defaults.exportName
+                                              : undefined,
+                                      )),
                               )
                             : (react ? instrumentReact : instrumentEntry)(
                                   text,
-                                  utilities,
+                                  !! tailwind,
                                   undefined,
                                   resolvedVue,
                               );
@@ -1149,10 +1175,6 @@ async function compilePreview(
                                                 componentPath = relative(root, file);
                                             }
 
-                                            const names =
-                                                reactChildren.get(file) ?? new Set<string>();
-                                            names.add(child.name);
-                                            reactChildren.set(file, names);
                                             childBindings.set(tag, { child, file });
 
                                             if (child.children) {
@@ -1220,18 +1242,18 @@ async function compilePreview(
                             }
                         }
 
-                        await locateTexts(parsed);
+                        await findCode(parsed);
                         let result = parsed;
 
                         if (proposal && 'edits' in proposal) {
                             const next = proposedEntry(
                                 parsed.entry,
                                 proposal,
-                                utilities,
+                                !! tailwind,
                                 requested,
                                 resolvedVue,
                             );
-                            await locateTexts(next);
+                            await findCode(next);
                             files = next.files;
                             result = next;
                         }
@@ -1247,16 +1269,12 @@ async function compilePreview(
                             }
                         }
 
-                        result.entry.schema =
-                            result.entry.source === text
-                                ? schema
-                                : await parameters(result.entry.source, id);
+                        await readInputs(result.entry);
                         styles.references.set(path, result.entry.source);
                         original = result.entry;
 
                         if (compiled) {
                             verifyUtilities(compiled, requested);
-                            Object.assign(original, classValues(choices, compiled));
                         }
 
                         if (outline || (proposal && 'edits' in proposal && proposal.sourceOnly)) {
@@ -1386,7 +1404,17 @@ async function compilePreview(
             ? 'window.$canvasFields=' +
               JSON.stringify(Object.fromEntries(canvasFields)) +
               ';\nwindow.$canvasNeeded=' +
-              JSON.stringify(neededProps(reactSource, original?.schema)) +
+              JSON.stringify(
+                  Object.fromEntries(
+                      components.map((component) => [
+                          component.name,
+                          neededProps(
+                              component,
+                              original && componentIn(original, component.name).schema,
+                          ),
+                      ]),
+                  ),
+              ) +
               ';\n'
             : '') +
         script;
@@ -1394,7 +1422,7 @@ async function compilePreview(
     return {
         theme,
         styleSources: styles.sources,
-        exportName: react ? reactComponent(reactSource)?.name : undefined,
+        exportName: components[0]?.name,
         watched: [...watched.entries()],
         inputs: [...inputs.entries()].sort(([first], [second]) => first.localeCompare(second)),
         dependencies: [...graph.dependencies].sort(),
@@ -1494,7 +1522,9 @@ export async function applyPreview(
         const preview = await buildPreview(project, path, { before, edits, structure });
 
         if (preview.files) {
-            throw new Error('Review the component together with the file that holds its text.');
+            throw new Error(
+                'Review the component together with the file that holds its text or classes.',
+            );
         }
 
         if (preview.images) {

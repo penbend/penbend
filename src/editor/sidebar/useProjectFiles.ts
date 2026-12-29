@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { componentName, startSource } from '../../core/instanceChanges';
 import { add, type Instance, placePreview } from '../../core/model';
 import { errorMessage } from '../../core/utilities';
-import { activate, previewFor, previews } from '../preview/session';
+import { activate, inputsOf, previews } from '../preview/session';
 import {
     type Catalog,
     loadCatalog,
@@ -201,7 +201,7 @@ export function useProjectFiles(
         }
 
         const shifted = addCentered('vue', event, {
-            source: startSource(source, previewFor(source)?.entry),
+            source: startSource(source, inputsOf(source)),
             name: componentName(source),
         });
 

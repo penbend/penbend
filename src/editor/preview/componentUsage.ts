@@ -5,6 +5,7 @@ function opening(source: string, site: Site): string {
         site.name,
         site.componentPath,
         site.importName,
+        site.part,
         site.element?.depth,
         source.slice(site.start, site.insert),
     ]);

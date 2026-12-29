@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 import { forApp } from '../src/frameworks/shared/apps.ts';
-import { buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
+import { buildPreview, type Project, viteProject } from '../src/frameworks/shared/vite.ts';
 
 const files = {
     'package.json': '{"type":"module","dependencies":{"vue":"*"}}',
@@ -26,17 +26,43 @@ const files = {
     'web/pages/Help.vue': '<template><p>The help page</p></template>',
 };
 
-test('a component has the parts that its app shares, and no pages of the app', async (t) => {
+async function demo(t: TestContext, changed: Record<string, string> = {}): Promise<Project> {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'penbend-start-')));
     t.after(() => rm(root, { recursive: true, force: true }));
 
-    for (const [path, text] of Object.entries(files)) {
+    for (const [path, text] of Object.entries({ ...files, ...changed })) {
         await mkdir(dirname(join(root, path)), { recursive: true });
         await writeFile(join(root, path), text);
     }
 
     await symlink(resolve('node_modules'), join(root, 'node_modules'));
-    const project = await viteProject(root);
+
+    return viteProject(root);
+}
+
+test('a component stays in its app when a compiler only fails the first time', async (t) => {
+    const project = await demo(t, {
+        'vite.config.js': `import vue from '@vitejs/plugin-vue';
+            const known = new Set();
+            const types = { name: 'types', transform(code, id) {
+                if (id.endsWith('Price.vue') && ! known.has(id)) {
+                    known.add(id);
+                    throw new Error('A type is not known yet');
+                }
+            } };
+            globalThis.typesOfTest ??= types;
+            export default { plugins: [globalThis.typesOfTest, vue()],
+                build: { rollupOptions: { input: 'web/main.js' } } };`,
+    });
+    t.after(() => Reflect.deleteProperty(globalThis, 'typesOfTest'));
+    const app = await forApp(project, { start: 'web/main.js', pages: [] });
+    const { js } = await buildPreview(app, 'web/components/Total.vue', undefined, undefined, []);
+    assert.doesNotMatch(js, /A type is not known yet/);
+    assert.match(js, /price part/);
+});
+
+test('a component has the parts that its app shares, and no pages of the app', async (t) => {
+    const project = await demo(t);
 
     async function build(pages?: string[]): Promise<{ texts: string[]; asks: string[] }> {
         const app = await forApp(project, { start: 'web/main.js', pages });

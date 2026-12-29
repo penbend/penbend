@@ -3,6 +3,7 @@ import { ArrowUpRight, FolderOpen, Laptop } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref } from 'vue';
 
 import { Alert, Button, Wordmark } from '../controls';
+import About from './_About.vue';
 import ConnectForm from './_ConnectForm.vue';
 import WelcomeStage from './_WelcomeStage.vue';
 import { chooseFolder, connectFolder, type Info } from './files';
@@ -14,7 +15,7 @@ const example = computed(() => props.info.projects.find((project) => project.exa
 const isTyping = ref(false);
 const isChoosing = ref(false);
 const isConnecting = ref(false);
-const problem = ref('');
+const problem = ref(props.info.problem ?? '');
 const controller = new AbortController();
 
 async function connect(): Promise<void> {
@@ -135,6 +136,10 @@ onBeforeUnmount(() => controller.abort());
         >
           {{ $t('welcomeEmpty') }}
         </Button>
+        <About
+          :info="info"
+          :error="problem"
+        />
       </footer>
     </div>
     <WelcomeStage />

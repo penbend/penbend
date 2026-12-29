@@ -10,7 +10,7 @@ Your app starts out of sight, in the same sandbox. The preview then takes over i
 - Root-relative image paths in Vue templates and literal JSX image sources use the project's public directory.
 - An icon from a file with many icons, such as `<use href="/icons.svg#search">`, works for a public file and for an import.
 - An image from [another website](#images-from-other-websites) shows when your project names its address.
-- The pages of the app are not part of a preview. A part that a component loads later is.
+- If a server chooses the page of your app, a page shows inside the layout that the app gives it. The other pages of the app are not part of a preview. A part that a component loads later is.
 
 If the start file breaks or mounts no app, the component still shows, without the app around it. The **App** section of the inspector gives the reason.
 
@@ -41,6 +41,8 @@ Penbend keeps the answers in `penbend.data.json` in the project folder, so your 
     "GET https://api.example.com/rates": { "EUR": 1 }
 }
 ```
+
+The data that a server gives to a page is in the same list, for example `GET /dashboard`. Its answer holds the props of the page, such as `{ "auth": { "user": { "name": "Sam" } } }`.
 
 A name holds the method and the path. Add the origin for another server. A name with a query answers only that query, and a name without a query answers all other requests to that path. Penbend gives each answer as JSON with status 200, to `fetch` and to `XMLHttpRequest`.
 

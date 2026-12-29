@@ -3,6 +3,7 @@ import { ArrowUpRight, File, FilePlus2, FolderOpen, History, Laptop } from '@luc
 import { computed, onBeforeUnmount, ref } from 'vue';
 
 import { Button, Splash, useFormat, Wordmark } from '../controls';
+import About from './_About.vue';
 import Folders from './_Folders.vue';
 import Welcome from './_Welcome.vue';
 import { type Entry, type Info, records, request } from './files';
@@ -154,6 +155,11 @@ onBeforeUnmount(() => {
         :info="info"
         @update="emit('update', $event)"
         @start="emit('start', $event)"
+      />
+      <About
+        class="mt-10"
+        :info="info"
+        :error="error"
       />
     </div>
   </main>

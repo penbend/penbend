@@ -33,7 +33,14 @@ import { layerRows, type Page } from '../../core/model';
 import { moveSteps } from '../canvas/templateDrag';
 import { type ComponentFocus, editable } from '../componentFocus';
 import { InputControl, ToolButton, TreeRow, useInspectorDrag } from '../controls';
-import { type ChildView, childViews, layerName, previewFor, slotInitial } from '../preview/session';
+import {
+    type ChildView,
+    childViews,
+    inputsOf,
+    layerName,
+    previewFor,
+    slotInitial,
+} from '../preview/session';
 
 import type { TextHit } from '../../core/directText';
 import type { SelectionTarget } from '../../core/layerSelection';
@@ -191,20 +198,20 @@ const rows = computed(() => {
             hidden: currentLayer.hidden,
             locked: currentLayer.locked,
         });
-        const entry =
+        const inputs =
             currentLayer.source &&
             ! currentLayer.linked &&
             ! currentLayer.id.startsWith('definition-')
-                ? previewFor(currentLayer.source)?.entry
+                ? inputsOf(currentLayer.source)
                 : undefined;
-        const slots = entry?.slots;
+        const slots = inputs?.slots;
 
         for (const outlet of Object.keys(slots ?? {})) {
             const filled = props.page.nodes.some(
                 (child) => child.parent === currentLayer.id && child.slotName === outlet,
             );
             const label =
-                currentLayer.source?.slots?.[outlet] ?? slotInitial(entry, outlet, filled);
+                currentLayer.source?.slots?.[outlet] ?? slotInitial(inputs, outlet, filled);
             append({
                 key: key + '/slot/' + outlet,
                 parent: key,

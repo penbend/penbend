@@ -179,7 +179,7 @@ test('a color token stays after a slow click', async (t) => {
     assert.equal(await token.count(), 0);
     await picker.getByRole('searchbox').fill('black');
     await token.hover();
-    const root = frame(0).locator(`section[style*="var(${name})"]`);
+    const root = frame(0).locator(`section[style*="var(${name}"]`);
     await root.waitFor();
     await token.click();
     await picker.waitFor({ state: 'detached' });

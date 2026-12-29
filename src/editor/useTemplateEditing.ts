@@ -13,7 +13,7 @@ import {
     type Point,
 } from '../core/model';
 import { errorMessage } from '../core/utilities';
-import { type Site, targets } from '../frameworks/shared/nested';
+import { componentIn, type Site, targets } from '../frameworks/shared/nested';
 import {
     type Destinations,
     destinations,
@@ -293,13 +293,16 @@ export function useTemplateEditing(
         }
 
         const path = component.path.split('/').slice(1).join('/');
+        const { exportName } = component;
         const name = componentName(component);
 
         // The preview tells if the component needs a text. Without it, the component still goes in.
         async function firstText(): Promise<string | undefined> {
             const preview = builtPreview(component) ?? (await renderVite(component));
 
-            return startSource(component, preview.entry).slots?.default;
+            const inputs = preview.entry && componentIn(preview.entry, component.exportName);
+
+            return startSource(component, inputs).slots?.default;
         }
 
         async function add(layerId: string, steps: Step[]): Promise<void> {
@@ -396,7 +399,13 @@ export function useTemplateEditing(
             }
 
             void add(selected.value, [
-                { kind: 'component', id: anchor.site.id, path, placement: anchor.placement },
+                {
+                    kind: 'component',
+                    id: anchor.site.id,
+                    path,
+                    exportName,
+                    placement: anchor.placement,
+                },
             ]);
         }
 
@@ -425,7 +434,7 @@ export function useTemplateEditing(
                 aim(
                     ev,
                     name,
-                    { path },
+                    { path, exportName },
                     (source) => source.vite === component.vite && source.path !== component.path,
                     ! frame,
                 );

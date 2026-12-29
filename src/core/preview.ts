@@ -77,6 +77,8 @@ export interface ChildView extends Box {
         spacing?: number;
         utilities?: Utility[];
         classStyles?: string[];
+        // The Tailwind classes without a fixed place in the code.
+        unplaced?: string[];
         style: ElementStyle;
         links: ElementStyle;
         depth: number;

@@ -1,10 +1,20 @@
 import { parse } from '@babel/parser';
 
+import { nodesIn } from '../shared/textPlaces.ts';
 import { editableProp } from './patch.ts';
 
 import type { PropSchema } from '../../core/propShape.ts';
 import type { Site } from '../shared/nested.ts';
-import type { Declaration, Node, Statement, TSType, TSTypeElement } from '@babel/types';
+import type {
+    ArrowFunctionExpression,
+    Declaration,
+    FunctionDeclaration,
+    FunctionExpression,
+    Node,
+    Statement,
+    TSType,
+    TSTypeElement,
+} from '@babel/types';
 
 interface Field {
     key: string;
@@ -47,7 +57,32 @@ export interface ReactInspection {
     prop: (node: Node) => string | undefined;
 }
 
-export function inspectReact(source: string, exportName?: string): ReactInspection | undefined {
+interface ReactModule {
+    body: Statement[];
+    typesByValue: Map<Node, TSType>;
+    reactNamespaces: Set<string>;
+    reactImports: Map<string, string>;
+    locals: Map<string, Node>;
+    types: Map<string, TSTypeElement[]>;
+    // The names of the exports that can be a component, with their local names.
+    named: Map<string, string>;
+    primary: Node | undefined;
+}
+
+// The value that a function gives back at its end.
+export function resultOf({
+    body,
+}: ArrowFunctionExpression | FunctionExpression | FunctionDeclaration): Node | undefined {
+    if (body.type !== 'BlockStatement') {
+        return body;
+    }
+
+    const last = body.body.at(-1);
+
+    return last?.type === 'ReturnStatement' ? (last.argument ?? undefined) : undefined;
+}
+
+function readModule(source: string): ReactModule {
     const { body } = parse(source, {
         sourceType: 'module',
         plugins: ['jsx', 'typescript'],
@@ -151,11 +186,47 @@ export function inspectReact(source: string, exportName?: string): ReactInspecti
         }
     }
 
-    if (! exportName && ! primary && named.size !== 1) {
-        return;
+    return { body, typesByValue, reactNamespaces, reactImports, locals, types, named, primary };
+}
+
+function hasMarkup(node: Node | undefined): boolean {
+    return (
+        !! node &&
+        (node.type === 'JSXElement' || node.type === 'JSXFragment' || nodesIn(node).some(hasMarkup))
+    );
+}
+
+// The components that a file exports, with the main one first. An export with a capital letter can
+// also be a context, a constant or another name for a component of a package. Only a component
+// with markup has something to show and to change. A file with one export keeps that one.
+export function reactComponents(source: string): ReactInspection[] {
+    const module = readModule(source);
+    const names = [...(module.primary ? ['default'] : []), ...module.named.keys()];
+    const found: ReactInspection[] = [];
+
+    for (const name of names) {
+        const component = inspect(module, name);
+        const isMain = name === 'default' || names.length === 1;
+
+        if (
+            component &&
+            (isMain || hasMarkup(component.fn)) &&
+            ! found.some(({ fn }) => fn && fn === component.fn)
+        ) {
+            found.push(component);
+        }
     }
 
-    const name = exportName ?? (primary ? 'default' : [...named.keys()][0]);
+    return found;
+}
+
+export function inspectReact(source: string, exportName?: string): ReactInspection | undefined {
+    return exportName ? inspect(readModule(source), exportName) : reactComponents(source)[0];
+}
+
+function inspect(module: ReactModule, name: string): ReactInspection | undefined {
+    const { body, typesByValue, reactNamespaces, reactImports, locals, types, named, primary } =
+        module;
 
     if (name === 'default' ? ! primary : ! named.has(name)) {
         return;
@@ -354,15 +425,7 @@ export function inspectReact(source: string, exportName?: string): ReactInspecti
             }
         }
 
-        if (currentNode.body.type !== 'BlockStatement') {
-            render = currentNode.body;
-        } else {
-            const last = currentNode.body.body.at(-1);
-
-            if (last?.type === 'ReturnStatement') {
-                render = last.argument ?? undefined;
-            }
-        }
+        render = resultOf(currentNode);
     }
 
     function prop(node: Node): string | undefined {
@@ -424,8 +487,10 @@ export function reactComponent(
 
 // The properties that a component cannot do without, with their kinds. Plain JSX has no types, so
 // there each property without a default can be one.
-export function neededProps(source: string, schema: PropSchema = {}): [string, string][] {
-    const { bindings, defaults } = inspectReact(source) ?? {};
+export function neededProps(
+    { bindings, defaults }: Pick<ReactInspection, 'bindings' | 'defaults'>,
+    schema: PropSchema = {},
+): [string, string][] {
     const needed = new Map<string, string>();
 
     for (const [key, { kind, required }] of Object.entries(schema)) {
@@ -435,8 +500,8 @@ export function neededProps(source: string, schema: PropSchema = {}): [string, s
     }
 
     if (! Object.keys(schema).length) {
-        for (const key of bindings?.values() ?? []) {
-            if (! defaults?.has(key)) {
+        for (const key of bindings.values()) {
+            if (! defaults.has(key)) {
                 needed.set(key, 'unknown');
             }
         }
@@ -481,27 +546,10 @@ export function usageFields(
     return fields;
 }
 
-// Only open a shared file when its default export represents this usage.
-export function selectable(source: string, named: ReactInspection): boolean {
-    if (named.name === 'default') {
-        return true;
-    }
-
-    const primary = inspectReact(source);
-
-    if (primary?.name === named.name) {
-        return true;
-    }
-
-    if (! named.fn || ! primary?.fn || ! named.render || ! primary.render) {
-        return false;
-    }
-
-    return (
-        named.fn.start != null &&
-        named.fn.start === primary.fn.start &&
-        named.fn.end === primary.fn.end &&
-        named.render.start === primary.render.start &&
-        named.render.end === primary.render.end
+// Only a component that a person can choose from the file can open.
+export function selectable(source: string, { name, fn }: ReactInspection): boolean {
+    return reactComponents(source).some(
+        (component) =>
+            component.name === name || (fn?.start != null && component.fn?.start === fn.start),
     );
 }

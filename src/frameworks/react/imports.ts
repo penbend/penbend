@@ -4,6 +4,7 @@ import { pictureFile } from '../../core/images.ts';
 import { isReact } from '../adapter.ts';
 import { unusedName } from '../shared/componentImports.ts';
 import { reactPictures } from '../shared/pictures.ts';
+import { componentKey } from '../shared/structure.ts';
 import { inspectReact, reactComponent } from './inspect.ts';
 
 import type { ComponentImports, ImportPlanner } from '../shared/componentImports.ts';
@@ -18,9 +19,11 @@ export const planReactImports: ImportPlanner = async (
     addresses = new Map(),
     listed = new Map(),
 ) => {
-    const paths = new Set(steps.flatMap((step) => ('path' in step ? [step.path] : [])));
+    const chosen = new Map(
+        steps.flatMap((step) => ('path' in step ? [[componentKey(step), step] as const] : [])),
+    );
 
-    if (! paths.size && ! addresses.size) {
+    if (! chosen.size && ! addresses.size) {
         return;
     }
 
@@ -96,7 +99,9 @@ export const planReactImports: ImportPlanner = async (
     const names = new Map<string, string>();
     const generated = new Map<string, string>();
 
-    for (const path of paths) {
+    for (const [key, step] of chosen) {
+        const { path } = step;
+
         if (typeof path !== 'string' || ! isReact(path)) {
             throw new Error('Choose a React component.');
         }
@@ -111,10 +116,10 @@ export const planReactImports: ImportPlanner = async (
         const child =
             text === '' && steps.some((step) => step.kind === 'extract' && step.path === path)
                 ? { name: 'default', fields: [], children: false }
-                : reactComponent(text);
+                : reactComponent(text, 'exportName' in step ? step.exportName : undefined);
 
         if (! child) {
-            throw new Error('Choose a default export or a single named component.');
+            throw new Error('Choose a component that this file exports.');
         }
 
         const known = [...listed].find(([, origin]) => {
@@ -123,7 +128,7 @@ export const planReactImports: ImportPlanner = async (
         const reuse = existing.get(file)?.get(child.name) ?? known?.[0];
 
         if (reuse) {
-            names.set(path, reuse);
+            names.set(key, reuse);
             continue;
         }
 
@@ -155,7 +160,7 @@ export const planReactImports: ImportPlanner = async (
                 ? name
                 : '{ ' + child.name + (child.name === name ? '' : ' as ' + name) + ' }';
         generated.set(name, 'import ' + binding + ' from ' + JSON.stringify(specifier) + ';');
-        names.set(path, name);
+        names.set(key, name);
         describe(name, child);
     }
 

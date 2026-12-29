@@ -265,10 +265,10 @@ scenario(
         const radius = page.getByLabel('Tailwind Radius', { exact: true });
         await radius.click();
         await radius.locator('option[value="rounded-4xl"]').hover();
-        await article('.rounded-4xl').waitFor();
+        await article('[style*="--radius-4xl"]').waitFor();
         await shot('radius');
         await page.keyboard.press('Escape');
-        await article('.rounded-2xl').waitFor();
+        await article('.rounded-2xl:not([style*="--radius-4xl"])').waitFor();
         await componentAction(page, 'Edit inline CSS');
         await btn('Choose fill token').click();
         const token = page.locator('.paint-picker:popover-open [data-tooltip="--color-peach"]');

@@ -124,6 +124,12 @@ const path = {
     ...stringRule(512),
     description: 'Exact path from list_project_entries, including the project name.',
 };
+
+const component = {
+    ...stringRule(100),
+    description:
+        'Name of a component from list_project_entries, for a file that exports more of them. Without it, the main one.',
+};
 const app = {
     ...stringRule(100),
     description: 'Name of an app from list_project_entries, if the project has more of them.',
@@ -409,7 +415,7 @@ tool(
     'project',
     'inspect_component',
     'Inspect declared primitive props, static slots and component dependencies.',
-    { path },
+    { path, component },
     ['path'],
 );
 tool('project', 'get_project_source', 'Read one indexed Vue, JSX, TSX or CSS file.', { path }, [
@@ -426,7 +432,7 @@ tool(
     'projectEdit',
     'insert_component',
     'Insert a connected Vue or React component or page by indexed path. A page uses its own app. Name the app for a shared component. A component without contents of its own starts with its name as the text of its default slot.',
-    { canvas, path, app, ...position, ...props },
+    { canvas, path, component, app, ...position, ...props },
     ['canvas', 'path'],
 );
 edit(

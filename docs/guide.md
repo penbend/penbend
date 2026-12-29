@@ -70,7 +70,7 @@ Your project does not change until you apply. **Review** lists each new image ne
 
 ## React projects
 
-Use a React Vite project with React 18 or 19 and React DOM installed. Penbend uses the project's JSX transform and runtime. It recognizes `.jsx` and `.tsx` files with a default export or a single named component export. Edit string, number and boolean props inferred from literal destructuring defaults, inline TypeScript props or local prop interfaces and type literals. MCP can also inspect and insert these entries.
+Use a React Vite project with React 18 or 19 and React DOM installed. Penbend uses the project's JSX transform and runtime. It recognizes each component that a `.jsx` or `.tsx` file exports. When a file has more components, such as a card with its title and footer, **Components** shows the one with the name of the file. The others are its parts. Edit string, number and boolean props inferred from literal destructuring defaults, inline TypeScript props or local prop interfaces and type literals. MCP can also inspect and insert these entries.
 
 1. Insert a component. Double-click to step into its layers or Cmd/Ctrl-click a nested component. Change a prop in the inspector to update that usage. Top-level instance overrides stay in the design.
 2. Double-click text to edit it. Penbend saves the change in the component, variable or language file that holds it, and marks text without a fixed place as **Not saved to code**. Change inline CSS or static Tailwind classes, or reorganize supported JSX layers. Use **Edit component** for a shared component. Explicit props on a caller still override shared defaults.

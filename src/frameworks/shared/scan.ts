@@ -32,21 +32,21 @@ export function indexable(path: string): boolean {
     );
 }
 
-export async function inspectFile(path: string, text: string): Promise<Entry | undefined> {
+// A React file can export more components. The main one comes first, and only that one is a page.
+export async function inspectFile(path: string, text: string): Promise<Entry[]> {
     const item = catalogFile(path, text);
 
-    if (/\.[jt]sx$/.test(path)) {
-        const { reactComponent } = await import('../react/inspect.ts');
-        const component = reactComponent(text);
-
-        if (! component) {
-            return;
-        }
-
-        item.exportName = component.name;
+    if (! /\.[jt]sx$/.test(path)) {
+        return [item];
     }
 
-    return item;
+    const { reactComponents } = await import('../react/inspect.ts');
+
+    return reactComponents(text).map(({ name }, index) => ({
+        ...item,
+        ...(index ? { type: 'component' as const } : {}),
+        exportName: name,
+    }));
 }
 
 export function canPreview(path: string): boolean {

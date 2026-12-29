@@ -1,3 +1,4 @@
+import { classField } from '../../core/utilities.ts';
 import {
     type EntrySource,
     type NestedValues,
@@ -33,7 +34,7 @@ function fieldValue(entry: EntrySource, site: Site, key: string): string | undef
         return attr && entry.source.slice(attr.start, attr.end);
     }
 
-    const utility = site.element.classes?.fields.find((field) => field.key === key);
+    const utility = classField(entry, site, key);
 
     if (utility) {
         return utility.current;

@@ -8,6 +8,9 @@ import type { ImageStore } from '../host';
 
 export interface Info {
     root: string;
+    // The version of Penbend, and of the system that it runs on.
+    version: string;
+    system: string;
     cloud?: string;
     projects: {
         id: string;
@@ -19,6 +22,8 @@ export interface Info {
         aliases?: string[];
     }[];
     missing?: { id: string; name: string; root: string }[];
+    // The reason that the folder in which Penbend started is not in the list.
+    problem?: string;
 }
 
 export interface Opened {

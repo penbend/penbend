@@ -5,7 +5,7 @@ import { parse } from '@vue/compiler-sfc';
 import postcss from 'postcss';
 
 import { snap } from '../src/core/geometry.ts';
-import { activeBreakpoint, inheritedUtility, replaceUtilities } from '../src/core/utilities.ts';
+import { activeBreakpoint, inheritedUtility } from '../src/core/utilities.ts';
 import { capturePaint, pastePaint } from '../src/editor/inspector/styleClipboard.ts';
 import { patchTheme, readTheme, tokenUsage } from '../src/frameworks/shared/theme.ts';
 import { restructure } from '../src/frameworks/shared/transform.ts';
@@ -91,15 +91,6 @@ test('breakpoints use compiled widths and removing a saved override preserves ot
     assert.equal(activeBreakpoint(fields), 'wide');
     assert.equal(inheritedUtility(wide, fields, {}), 'tablet:gap-6');
     assert.equal(inheritedUtility(wide, fields, { [small.key]: '' }), 'gap-3');
-    const list = {
-        attrStart: 0,
-        start: 0,
-        end: 0,
-        value: 'gap-3 tablet:gap-6 wide:gap-8 hover:flex',
-        fields,
-    };
-    assert.equal(replaceUtilities(list, { [small.key]: '' }), 'gap-3  wide:gap-8 hover:flex');
-    assert.throws(() => replaceUtilities(list, { [base.key]: '' }));
 });
 test('non-color token writes are restricted to unique project literals of a compatible kind', () => {
     const css =

@@ -155,6 +155,21 @@
         return JSON.stringify(answers[known]);
     }
 
+    // The server also gives a page its data. Only the page on the canvas asks for a sample.
+    window.$canvasPageData = (address, isAsked) => {
+        const name = 'GET ' + address;
+
+        if (!isAsked) {
+            return answers[name];
+        }
+
+        try {
+            return JSON.parse(answer('GET', address));
+        } catch {
+            return undefined;
+        }
+    };
+
     // A page without its data is not a broken page. Libraries keep these words in their own errors.
     window.$canvasUnanswered = (error) => {
         const message = String(error?.message ?? error);

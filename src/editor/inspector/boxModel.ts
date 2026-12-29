@@ -63,6 +63,8 @@ interface Design {
     source: Instance;
     authored?: string;
     tokens?: Record<string, string>;
+    // The page shows a value that the design does not have, so it cannot tell what the code gives.
+    isTrying?: boolean;
 }
 
 function editsOf({ id, element }: ChildView, { source, authored }: Design): Edits {
@@ -215,17 +217,17 @@ export function useBoxModel(
                 measurements.set(toRaw(current), box.value);
             }
 
-            const { source, authored, tokens } = design();
+            const { source, authored, tokens, isTrying } = design();
             const frame = inspectionFrames.get(toRaw(current));
             const state = [current.id, source, tokens, frame, frame?.clientWidth];
             const isKnown = !! code && state.every((item, index) => item === known[index]);
-            const edits = isKnown ? undefined : editsOf(current, { source, authored });
+            const edits = isKnown || isTrying ? undefined : editsOf(current, { source, authored });
 
             onCleanup(
                 inspectBox(current, edits, (measurement) => {
                     if (measurement) {
-                        known = state;
-                        box.value = isKnown ? { ...measurement, code } : measurement;
+                        known = edits ? state : known;
+                        box.value = edits ? measurement : { ...measurement, code };
                         measurements.set(toRaw(current), box.value);
                     } else {
                         box.value = undefined;

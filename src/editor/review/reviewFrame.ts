@@ -3,6 +3,7 @@ import type { Layer, PropValue } from '../../core/model';
 // Canvas inputs are presentation data. Only the compiled proposal supplies
 // template edits and theme changes to the review.
 export interface ReviewFrameData {
+    component?: string;
     values: Record<string, PropValue>;
     slots: Record<string, string> | undefined;
     width: number;
@@ -52,6 +53,7 @@ export function reviewFrame(
     const source = layer.source!;
 
     return {
+        component: source.exportName,
         values: source.values,
         slots: source.slots,
         width: element?.clientWidth || Math.ceil(layer.w),

@@ -1,5 +1,5 @@
-import { lstat } from 'node:fs/promises';
-import { isAbsolute, join, posix } from 'node:path';
+import { lstat, readdir } from 'node:fs/promises';
+import { basename, extname, isAbsolute, join, posix } from 'node:path';
 
 import { capabilities, isReact } from '../adapter.ts';
 import { exactly, packagesOf } from './filters.ts';
@@ -14,6 +14,15 @@ export interface Start {
     page: string;
     // The reason that the previews have to show their components without the application.
     problem?: string;
+}
+
+// What the frame has to know about the component that it shows.
+interface Shown {
+    isPage: boolean;
+    // The page that the application opens, by the name that a server has for it.
+    opens?: string;
+    // The application opens the component itself.
+    isOpened: boolean;
 }
 
 // The first script of a page starts its application.
@@ -44,9 +53,46 @@ export async function startFile(project: Project): Promise<Start | undefined> {
     }
 }
 
+// A server names a page by its place in the folder with all pages.
+export function pageName(path: string): string | undefined {
+    return isPage(path) ? /(?:^|\/)(?:pages|views)\/(.+)\.\w+$/i.exec(path)?.[1] : undefined;
+}
+
+// Without a page of its own, a component gets the first page. The layout of that page can provide
+// what the component needs.
+async function firstPage(root: string, start: string): Promise<string | undefined> {
+    for (const folder of ['pages', 'Pages', 'views', 'Views']) {
+        const files = await readdir(join(root, posix.dirname(start), folder), {
+            recursive: true,
+        }).catch(() => []);
+        const names = files
+            .map((file) => file.replaceAll('\\', '/'))
+            .filter((file) => pageName(folder + '/' + file))
+            .sort((first, second) => {
+                const depth = first.split('/').length - second.split('/').length;
+
+                return depth || first.localeCompare(second);
+            });
+
+        if (names.length) {
+            return pageName(folder + '/' + names[0]);
+        }
+    }
+}
+
+export async function shownIn(root: string, start: Start, path: string): Promise<Shown> {
+    const own = pageName(path);
+
+    return {
+        isPage: isPage(path),
+        opens: own ?? (await firstPage(root, start.path)),
+        isOpened: own !== undefined,
+    };
+}
+
 // Build the start file into the preview. The frame decides when it runs.
-export function startCode(root: string, { path, page, problem }: Start): string {
-    const settings = JSON.stringify({ page, problem }).slice(1);
+export function startCode(root: string, { path, page, problem }: Start, shown: Shown): string {
+    const settings = JSON.stringify({ page, problem, ...shown }).slice(1);
 
     return problem
         ? '{' + settings
@@ -79,8 +125,37 @@ export async function readAnswers(root: string): Promise<Record<string, unknown>
 }
 
 const captured = '\0penbend-start:';
+const inPackage = '?package';
 
-// Give the project's own code a mount function that hands its application to the preview.
+// The functions that start an application, with the preview in the place of the original.
+function mountFunctions(id: string, isPackage: boolean): string {
+    const isVue = id === 'vue';
+    const name = isVue ? 'createApp' : 'createRoot';
+    const preview = 'window.$canvas' + name.charAt(0).toUpperCase() + name.slice(1);
+    // A package can also start an application of its own, such as a message. The one that reads
+    // the page of the server starts the application of the project.
+    const mount = isPackage
+        ? '(window.$canvasStart?.isRead ? ' + preview + ' : original.' + name + ')'
+        : preview;
+
+    return [
+        'import * as original from ' + JSON.stringify(id),
+        'export * from ' + JSON.stringify(id),
+        `export const ${name} = (...given) => ${mount}(...given)`,
+        ...(isVue
+            ? ['export const createSSRApp = createApp']
+            : [
+                  'export const hydrateRoot = (container, tree) => {',
+                  '    const root = createRoot(container)',
+                  '    root.render(tree)',
+                  '    return root',
+                  '}',
+                  'export default { createRoot, hydrateRoot }',
+              ]),
+    ].join('\n');
+}
+
+// Give the project a mount function that hands its application to the preview.
 // This is the only place that decides how an application starts, for every router and store.
 export function captureStart(entry: string, root: string): Plugin {
     const packages = packagesOf(root);
@@ -96,35 +171,54 @@ export function captureStart(entry: string, root: string): Plugin {
                     importer &&
                     importer !== entry &&
                     isAbsolute(importer) &&
-                    ! packages.test(importer) &&
                     ! /\.vue(\?|$)/.test(importer)
                 ) {
-                    return captured + id;
+                    return captured + id + (packages.test(importer) ? inPackage : '');
                 }
             },
         },
         load: {
             filter: { id: /^\0/ },
             handler(id): string | undefined {
-                if (id === captured + 'vue') {
-                    return [
-                        'export * from "vue"',
-                        'export const createApp = (...args) => window.$canvasCreateApp(...args)',
-                        'export const createSSRApp = createApp',
-                    ].join('\n');
-                }
+                if (id.startsWith(captured)) {
+                    const name = id.slice(captured.length).replace(inPackage, '');
 
-                if (id === captured + 'react-dom/client') {
-                    return [
-                        'export const createRoot = (container) => window.$canvasCreateRoot(container)',
-                        'export const hydrateRoot = (container, tree) => {',
-                        '    const root = createRoot(container)',
-                        '    root.render(tree)',
-                        '    return root',
-                        '}',
-                        'export default { createRoot, hydrateRoot }',
-                    ].join('\n');
+                    return mountFunctions(name, id.endsWith(inPackage));
                 }
+            },
+        },
+    };
+}
+
+const own = '\0penbend-page';
+
+// The application imports the page on the canvas itself. Give it one that follows the draft.
+export function showInApp(component: string, entry: string): Plugin {
+    const name = basename(component, extname(component));
+
+    return {
+        name: 'penbend-page',
+        enforce: 'pre',
+        async resolveId(id, importer): Promise<string | undefined> {
+            if (! importer || importer === entry || importer === own || ! id.includes(name)) {
+                return;
+            }
+
+            const file = (await this.resolve(id.replace(eager, ''), importer, { skipSelf: true }))
+                ?.id;
+
+            return file === component ? own : undefined;
+        },
+        load: {
+            filter: { id: exactly(own) },
+            handler(): string {
+                const source = JSON.stringify(component);
+
+                return [
+                    'import * as page from ' + source,
+                    'export * from ' + source,
+                    'export default window.$canvasInApp(page.default)',
+                ].join('\n');
             },
         },
     };

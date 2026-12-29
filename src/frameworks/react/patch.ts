@@ -1,6 +1,5 @@
-import { validStyle } from '../../core/elementStyle.ts';
+import { joinSides, validStyle } from '../../core/elementStyle.ts';
 import { encode } from '../../core/encode.ts';
-import { replaceUtilities, splitEdits } from '../../core/utilities.ts';
 
 import type { PropValue } from '../../core/model.ts';
 import type { Site } from '../shared/nested.ts';
@@ -76,28 +75,16 @@ export function reactEdits(
         return edits;
     }
 
-    const { utilities, styles } = splitEdits(values);
-
-    if (Object.keys(utilities).length) {
-        const list = site.element.classes;
-        const text = encode(replaceUtilities(list, utilities));
-        edits.push({
-            start: list!.start,
-            end: list!.end,
-            text: (list!.missing ? ' className=' : '') + '"' + text + '"',
-        });
-    }
-
     // Update only the targeted object values. Preserve comments, numeric units
     // and trailing commas on every untouched declaration.
     const original = site.jsx.style;
     const additions: string[] = [];
 
-    for (const [key, value] of Object.entries(styles)) {
-        if (! validStyle(key, value)) {
-            throw new Error('Unsupported style property or value.');
-        }
+    if (! Object.entries(values).every(([key, value]) => validStyle(key, value))) {
+        throw new Error('Unsupported style property or value.');
+    }
 
+    for (const [key, value] of Object.entries(joinSides(values, site.element.style?.value))) {
         const range = original?.members[key];
         const text = JSON.stringify(value);
 

@@ -60,6 +60,11 @@ export function moveItemLabels(source: Instance, newId: (id: string) => string |
     );
 }
 
+// The name of the file, or of the component that it exports by name.
+export function fileLabel({ path, exportName }: Pick<Instance, 'path' | 'exportName'>): string {
+    return exportName && exportName !== 'default' ? exportName : path.split('/').at(-1)!;
+}
+
 export function componentName({ path, exportName }: Pick<Instance, 'path' | 'exportName'>): string {
     const [name, folder] = path
         .replace(/\.\w+$/, '')

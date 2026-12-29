@@ -136,7 +136,9 @@ A translation can be in use in other components. **Project changes** shows the p
 
 ### Styles and Tailwind classes
 
-Penbend writes a Tailwind class when your project uses Tailwind CSS 4 with its Vite plugin and a class exists for the value. Otherwise it writes inline CSS. To choose yourself, open **…** and select **Edit Tailwind classes** or **Edit inline CSS**.
+In a project with Tailwind CSS 4 and its Vite plugin, a new style becomes a Tailwind class. If no class has the value, or if the project does not use Tailwind, it becomes inline CSS. To change the classes or the inline CSS themselves, open **…** and select **Edit Tailwind classes** or **Edit inline CSS**.
+
+The fixed text of a class can be in `cn()`, in `cva()`, in a condition or in another file, such as the `index.ts` beside a button. Penbend changes that text. **Review** shows the file.
 
 - Hover an option in a list to try it, click to keep it and press Esc to cancel. Some browsers do not support trying an option.
 - With **Tailwind breakpoint** you add or change a class for one width, such as `md:p-8`. The other widths stay the same. An arrow marks a value from a smaller breakpoint.
@@ -146,7 +148,7 @@ Penbend writes a Tailwind class when your project uses Tailwind CSS 4 with its V
 
 Atlas shows both. Select **section** and drag a bar between the cards. The class changes from `gap-4` to `gap-8`. Select **main** to change the padding around everything.
 
-Classes from an expression, template refs, styles from an expression and the inside of an SVG stay in the code. Penbend compiles its options in memory and does not change your stylesheet, so let Tailwind scan the files that you edit.
+A class that your code puts together, a class that the user of a component gives, a style from an expression and the inside of an SVG stay in the code. The inspector names the classes that it cannot change and gives the reason. Penbend compiles its options in memory and does not change your stylesheet, so let Tailwind scan the files that you edit.
 
 ### Move, add and remove elements
 
@@ -173,7 +175,7 @@ Drop a layer on the left half of a button to put it before the label, and on the
 
 Open an instance in **Layers** to see its slots. Drag layers onto a slot, or select it and paste. To take a layer out, drag it from **Layers** to the canvas. Right-click a slot to reset it, or the component to choose **Reset slots**.
 
-Double-click the label of a button to change it for this instance. If a button shows a spinner, use **Slots** under the properties. Dynamic and scoped slots stay in the code.
+Double-click the label of a button to change it for this instance. If a button shows a spinner, use **Slots** under the properties. What your file puts in a slot that gives it values, such as the fields of a form, has layers too. You can change those, but you cannot drag them to another place.
 
 ## Change a shared component
 
@@ -181,7 +183,7 @@ Double-click a component on the canvas or in **Layers**, or choose **Edit compon
 
 A component can contain other components. A diamond in **Layers** marks each one that you can open. The inspector shows their props under **Set by**, with the name of the file that sets them. To change the look, open the component and select a layer inside it. Double-click again to open the next component inside it. The bar at the top shows the complete path. Choose a name in it to go back to that component.
 
-A component without a file in your project, for example a link from a package, has a row too. Penbend can show it but cannot open it. What your own file puts inside it, such as an image or a text, has rows below it, and you can change those. A slot that gets values from its component stays in the code.
+A component without a file in your project, for example a link from a package, has a row too. Penbend can show it but cannot open it. What your own file puts inside it, such as an image or a text, has rows below it, and you can change those.
 
 ### Make a component from a layer
 

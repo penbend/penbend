@@ -1,5 +1,6 @@
 import { encode } from '../../core/encode.ts';
 
+import type { ClassEdit, ClassPlace } from '../../core/utilities.ts';
 import type { Site } from './nested.ts';
 
 // One place in the code that holds a fixed text, without its quotes and outer spaces.
@@ -169,6 +170,28 @@ export function writeText(place: TextPlace, value: string): FileEdit {
     }
 
     return { path, start, end, text };
+}
+
+// Change the classes of one place. The other ones keep their code, also with an escaped character.
+export function writeClasses(
+    source: string,
+    { path, start, end, quote, encoded, isNew }: ClassPlace,
+    edits: Pick<ClassEdit, 'from' | 'to'>[],
+    attribute: string,
+): FileEdit {
+    const write = quote && ! encoded ? (name: string) => name : encode;
+    const replaced = new Map(edits.map(({ from, to }) => [from, write(to)]));
+    const names = source.slice(start, end);
+
+    if (edits.some(({ from }) => from && ! names.split(/\s+/).includes(from))) {
+        throw new Error('Unsupported Tailwind utility. Reset the draft or refresh previews.');
+    }
+
+    const added = edits.filter(({ from }) => ! from).map(({ to }) => write(to));
+    const kept = names.replace(/\S+/g, (name) => replaced.get(name) ?? name);
+    const text = added.length ? [kept.trimEnd(), ...added].filter(Boolean).join(' ') : kept;
+
+    return { path, start, end, text: isNew ? ` ${attribute}="${text}"` : text };
 }
 
 export function applyEdits(source: string, edits: FileEdit[]): string {

@@ -368,6 +368,30 @@ export function simpleStyle(text: string): boolean {
     return true;
 }
 
+// Four equal sides are one padding in the code, except when the code already has a side.
+export function joinSides(
+    values: Record<string, PropValue>,
+    css: string = '',
+): Record<string, PropValue> {
+    let joined = values;
+
+    for (const kind of ['padding', 'margin']) {
+        const sides = ['top', 'right', 'bottom', 'left'].map((side) => kind + '-' + side);
+        const value = values[sides[0]];
+
+        if (
+            value !== undefined &&
+            sides.every((side) => values[side] === value) &&
+            ! css.includes(kind + '-')
+        ) {
+            const others = Object.entries(joined).filter(([key]) => ! sides.includes(key));
+            joined = { ...Object.fromEntries(others), [kind]: value };
+        }
+    }
+
+    return joined;
+}
+
 export function styleEdit(
     insert: number,
     original: StaticStyle | undefined,
@@ -379,11 +403,11 @@ export function styleEdit(
 
     let css = original?.value ?? '';
 
-    for (const [key, value] of Object.entries(values)) {
-        if (! validStyle(key, value)) {
-            throw new Error('Unsupported style property or value.');
-        }
+    if (! Object.entries(values).every(([key, value]) => validStyle(key, value))) {
+        throw new Error('Unsupported style property or value.');
+    }
 
+    for (const [key, value] of Object.entries(joinSides(values, css))) {
         const re = new RegExp('(^|;)(\\s*' + key + '\\s*:\\s*)([^;]*?)(\\s*)(?=;|$)', 'i');
 
         if (re.test(css)) {

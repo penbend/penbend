@@ -31,8 +31,8 @@ test('design uses exact, verified utilities and resets the same draft key', () =
     );
 });
 
-test('inline edits win over preferences and responsive edits never leak to base', () => {
-    const inline = { ...context, preference: 'tailwind' as const, values: { gap: '3px' } };
+test('inline edits keep a value without a class and responsive edits never leak to base', () => {
+    const inline = { ...context, values: { gap: '3px' } };
     assert.deepEqual(planStyles(inline, { gap: '7px' }), { changes: { gap: '7px' } });
     assert.equal(planStyles({ ...context, scope: 'md' }, { gap: '7px' }).conflict, 'gap');
     const md = {
@@ -48,19 +48,48 @@ test('inline edits win over preferences and responsive edits never leak to base'
     );
 });
 
-test('new properties use the project preference without inventing modifiers', () => {
+test('a project with Tailwind gets a class by default, and a value without one a style', () => {
     const plain = { ...context, utilities: [{ ...gap, current: '' }] };
-    assert.deepEqual(planStyles(plain, { gap: '6.5px' }), { changes: { gap: '6.5px' } });
-    assert.deepEqual(planStyles({ ...plain, preference: 'tailwind' }, { gap: '6.5px' }), {
-        changes: { 'tw-gap': 'gap-2' },
+    assert.deepEqual(planStyles(plain, { gap: '6.5px' }), { changes: { 'tw-gap': 'gap-2' } });
+    assert.deepEqual(planStyles(plain, { gap: '7px' }), { changes: { gap: '7px' } });
+    assert.deepEqual(metricStops(plain, 'gap'), [3.25, 6.5]);
+    // The class would lose from the stylesheet of the project.
+    assert.deepEqual(planStyles({ ...plain, stylesheetProperties: ['gap'] }, { gap: '6.5px' }), {
+        changes: { gap: '6.5px' },
     });
-    assert.equal(
-        planStyles(
-            { ...plain, preference: 'tailwind', stylesheetProperties: ['gap'] },
-            { gap: '6.5px' },
-        ).conflict,
-        'gap',
-    );
+    // An earlier edit beats the class on the page, but not after the class replaces it.
+    const beaten = { ...context, overriddenClasses: [{ name: 'gap-1', property: 'gap' }] };
+    assert.deepEqual(planStyles({ ...beaten, values: { gap: '7px' } }, { gap: '6.5px' }), {
+        changes: { 'tw-gap': 'gap-2', gap: undefined },
+    });
+    assert.equal(planStyles(beaten, { gap: '6.5px' }).conflict, 'gap');
+    // The style of an earlier edit goes when a class has the new value.
+    assert.deepEqual(planStyles({ ...plain, values: { gap: '7px' } }, { gap: '6.5px' }), {
+        changes: { gap: undefined, 'tw-gap': 'gap-2' },
+    });
+    assert.deepEqual(planStyles({ values: {}, spacing: 4 }, { gap: '8px' }), {
+        changes: { gap: '8px' },
+    });
+});
+
+test('four equal sides are one class', () => {
+    const padding = { ...gap, property: 'padding', key: 'tw-p', current: '', choices: ['p-2'] };
+    const options = { ...context, utilities: [padding] };
+
+    function linked(value: string): Record<string, string> {
+        return Object.fromEntries(
+            ['top', 'right', 'bottom', 'left'].map((side) => ['padding-' + side, value]),
+        );
+    }
+
+    assert.deepEqual(planStyles(options, linked('6.5px')), { changes: { 'tw-p': 'p-2' } });
+    assert.deepEqual(planStyles(options, linked('7px')), { changes: linked('7px') });
+    assert.deepEqual(planStyles({ ...options, values: linked('7px') }, linked('6.5px')), {
+        changes: {
+            'tw-p': 'p-2',
+            ...Object.fromEntries(Object.keys(linked('')).map((side) => [side, undefined])),
+        },
+    });
 });
 
 test('base edits protect active variants and never propose an ineffective inline override', () => {
@@ -240,6 +269,43 @@ test('a class of the design goes away when the code already looks the same', () 
     );
     const other = { 'tw-visibility': 'invisible', 'tw-gap': 'gap-2' };
     assert.deepEqual(withoutCode(other, code, context), other);
+
+    // The page measured the style before the design had a class for it.
+    const plain = { visibility: { value: 'visible' }, gap: { value: '3.25px' } };
+    assert.deepEqual(withoutCode({ 'tw-visibility': 'visible' }, plain, context), {
+        'tw-visibility': undefined,
+    });
+    assert.deepEqual(withoutCode(other, plain, context), other);
+    const color = {
+        key: 'tw-color',
+        property: 'color',
+        current: '',
+        label: 'Text color',
+        choices: ['text-ink', 'text-brand'],
+        compiled: { 'text-ink': '#1b302e', 'text-brand': '#1b302e' },
+        tokens: { 'text-ink': 'var(--color-ink)', 'text-brand': 'var(--color-brand)' },
+        shadowed: false,
+    };
+    const ink = { 'tw-color': 'text-ink' };
+    const colors = { values: {}, utilities: [color] };
+    const inherited = { color: { value: 'rgb(27, 48, 46)' } };
+    assert.deepEqual(withoutCode(ink, inherited, colors), { 'tw-color': undefined });
+    // A gap of zero is a change when the code gives no source.
+    const zero = {
+        ...gap,
+        choices: ['gap-0', 'gap-1'],
+        compiled: { 'gap-0': '0', 'gap-1': '4px' },
+    };
+    const none = { values: {}, utilities: [zero] };
+    const empty = { 'tw-gap': 'gap-0' };
+    assert.deepEqual(withoutCode(empty, { gap: { value: '3px' } }, none), empty);
+    // Another token with the same color is a change.
+    const branded = { color: { value: 'rgb(27, 48, 46)', source: 'var(--color-brand)' } };
+    assert.deepEqual(withoutCode(ink, branded, colors), ink);
+    // A fixed size is a change, also when it is as large as the automatic one.
+    const flexibleGap = { gap: { value: '6.5px', source: '10%' } };
+    const fixedGap = { 'tw-gap': 'gap-2' };
+    assert.deepEqual(withoutCode(fixedGap, flexibleGap, context), fixedGap);
 });
 
 test('a value that comes from another edit is not the value of the code', () => {

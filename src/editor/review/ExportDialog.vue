@@ -111,7 +111,10 @@ const output = computed(() => {
                 continue;
             }
 
-            const name = previewFor(layer.source)?.source.exportName ?? layer.source.exportName;
+            const { entry, source } = previewFor(layer.source) ?? {};
+            const { exportName } = layer.source;
+            const isPart = !! entry?.components?.[exportName ?? ''];
+            const name = isPart ? exportName : (source?.exportName ?? exportName);
 
             if (name) {
                 exports.set(layer.id, name);

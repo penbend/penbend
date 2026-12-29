@@ -60,12 +60,10 @@ test('named and default refer to the same declaration', () => {
     );
 });
 
-test('different declarations with matching JSX stay distinct', () => {
-    assert.equal(
-        selectableExport(
-            'export function A(){return <h1/>} export default function B(){return <h1/>}',
-            'A',
-        ),
-        false,
-    );
+test('each component with markup in a file can open, and another export cannot', () => {
+    const source =
+        'export function A(){return <h1/>} export const C = {}; export default function B(){return <h1/>}';
+    assert.equal(selectableExport(source, 'A'), true);
+    assert.equal(selectableExport(source, 'default'), true);
+    assert.equal(selectableExport(source, 'C'), false);
 });

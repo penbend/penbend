@@ -101,8 +101,8 @@ export async function studio(
     await sameTimes(root);
     const config = join(base, 'editor/vite-local-test.json');
     await mkdir(dirname(config), { recursive: true });
-    await writeFile(config, JSON.stringify({ root }));
-    const { id, name } = await viteProject(root);
+    const { id, name, css } = await viteProject(root);
+    await writeFile(config, JSON.stringify({ root, css }));
     const server = await launch({
         builder,
         dir,

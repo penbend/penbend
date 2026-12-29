@@ -56,6 +56,8 @@ test('an element that receives the attributes of its component keeps other ids t
     assert.equal(input.name, 'input');
     assert.equal(first.id.split('_')[0], 'e1');
     assert.equal(second.id.split('_')[0], 'e2');
-    // Another object can hold a ref or a key, so that element stays in the code.
-    assert.equal(targets(instrumentEntry(after.replace('$attrs', 'other')).entry).length, 3);
+    // Another object can hold a ref, so the preview adds none.
+    const other = instrumentEntry(after.replace('$attrs', 'other'), undefined, undefined, resolved);
+    assert.equal(targets(other.entry)[1].id.split('_')[0], 'added0');
+    assert.match(other.code, /<input v-bind="other" @vue:mounted="\$canvasRef\('added0_\w+'\)/);
 });

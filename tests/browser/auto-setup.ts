@@ -365,7 +365,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
 
     await button('Independent margin').click();
     const marginInput = label('Margin left');
-    const marginLabel = marginInput.locator('..').locator('span');
+    const marginLabel = marginInput.locator('..').locator('span').first();
 
     async function dragMargin(distance: number): Promise<void> {
         await marginLabel.hover({ position: { x: 5, y: 6 } });
@@ -374,16 +374,17 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
         await page.mouse.move(marginBox.x + 5 + distance, marginBox.y + 6, { steps: 4 });
     }
 
-    function marginPreview(value: string): Promise<void> {
+    // Some values have a class.
+    function marginPreview(value: string, name = 'none'): Promise<void> {
         return page
             .frameLocator('iframe')
             .first()
-            .locator('nav[style*="margin-left: ' + value + '"]')
+            .locator(`nav[style*="margin-left: ${value}"], nav.${name}`)
             .waitFor();
     }
 
     await dragMargin(-12);
-    await marginPreview('-12px');
+    await marginPreview('-12px', '-ml-3');
     await page.keyboard.press('Escape');
     await page.mouse.up();
     await page.waitForFunction(
@@ -408,7 +409,7 @@ test('stylesheet-driven navigation applies size and spacing edits over project C
     await marginPreview('7.5px');
     await marginInput.fill('auto');
     await marginInput.press('Enter');
-    await marginPreview('auto');
+    await marginPreview('auto', 'ml-auto');
     await marginInput.fill('');
     await marginInput.press('Enter');
     await page.waitForFunction(

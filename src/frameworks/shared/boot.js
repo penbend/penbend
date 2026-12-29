@@ -70,6 +70,15 @@ window.startCanvas = function startCanvas(createRenderer) {
             const prefix = typeof key === 'number' ? 'n' : 's'
             return id + '~' + prefix + encodeURIComponent(String(key).toWellFormed())
         }
+        // Show the classes of the design in place of those that the code gives.
+        window.$canvasClasses = (value, edits) => {
+            const names = value.split(/\s+/).filter(Boolean)
+            for (const [from, to] of edits) {
+                const index = from ? names.indexOf(from) : names.length
+                if (index >= 0) names.splice(index, from ? 1 : 0, ...(to ? [to] : []))
+            }
+            return names.join(' ')
+        }
         // Every part of a visible text passes here. Remember what the canvas shows
         // for it and the original text, which leads to its place in the code.
         const texts = new Map()
@@ -283,13 +292,11 @@ window.startCanvas = function startCanvas(createRenderer) {
                             specified[physical] = value
                         }
                     }
-                    if (useInline) {
-                        winners.add(entries[inline])
-                        protectedProperties.add(control)
-                    } else if (winner) {
-                        winners.add(winner)
-                        // Normal unlayered rules beat Tailwind's utilities layer.
-                        // Inline styles and explicit !important stay in control.
+                    const used = useInline ? entries[inline] : winner
+                    if (used) winners.add(used)
+                    if (winner) {
+                        // Normal unlayered rules beat Tailwind's utilities layer, also when an
+                        // inline style of the design hides that. Explicit !important stays in control.
                         const previewingOverride = winner.priority && winner.selector.endsWith('!')
                         if (winner.priority && !previewingOverride) {
                             protectedProperties.add(control)
@@ -312,9 +319,11 @@ window.startCanvas = function startCanvas(createRenderer) {
             }
             const selectors = new Map(Array.from(el.classList, name => ['.' + CSS.escape(name), name]))
             const overriddenClasses = []
+            // Two stylesheets can hold the same class. It works when one of them wins.
+            const working = new Set(Array.from(winners, ({ selector, property }) => selector + ' ' + property))
             for (const entry of entries) {
                 const name = selectors.get(entry.selector)
-                if (name && !entry.fromParent && !winners.has(entry)) {
+                if (name && !entry.fromParent && !working.has(entry.selector + ' ' + entry.property)) {
                     overriddenClasses.push({ name, property: entry.property })
                 }
             }
@@ -361,7 +370,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             const before = { style: el.getAttribute('style'), class: el.getAttribute('class') }
             const own = scope && addressOf(id)
             const edits = scope ? styles?.[own.split('~', 1)[0]] : pageEdits[id.split('~', 1)[0]]
-            const names = measuredProperties.filter((name) => name in (edits ?? {}))
+            const names = Object.keys(edits ?? {}).filter((name) => CSS.supports(name, 'inherit'))
             const code = document.createElement('i')
             code.style.cssText = (scope ? styled.get(el)?.original : authored) ?? ''
             // Another tag on the same element can have edits too. They stay.
@@ -823,6 +832,7 @@ window.startCanvas = function startCanvas(createRenderer) {
             // The layers of a start that failed are not on the canvas.
             forget() {
                 refs.clear()
+                copies.clear()
                 texts.clear()
             },
         })
@@ -920,16 +930,15 @@ window.startCanvas = function startCanvas(createRenderer) {
             localRefs.clear()
             localAddresses.clear()
             opened = scope && openedComponent()
-            const duplicates = new Set()
             for (const { vm, address } of opened ? renderer.marksIn(opened) : []) {
                 const [key, repeat] = address.split(/~(.*)/s)
                 if (!Object.hasOwn(scope.markers, key)) continue
                 const id = scope.markers[key] + (repeat ? '~' + repeat : '')
-                if (localRefs.has(id)) duplicates.add(id)
+                // A layer can show more than once. The first one is its place.
+                if (localRefs.has(id)) continue
                 localRefs.set(id, vm)
                 localAddresses.set(id, address)
             }
-            for (const id of duplicates) localRefs.delete(id)
         }
         // An edit in a component shows in every use on the page. A style on the tag of a
         // component comes after the styles of its root, as in the finished code.
@@ -1056,7 +1065,7 @@ window.startCanvas = function startCanvas(createRenderer) {
                 if (!fields || renderer.takesStyle({ vm, address })) {
                     const style = getComputedStyle(el)
                     Object.assign(site, {
-                        classes: el.getAttribute('class')?.slice(0, 512),
+                        classes: el.getAttribute('class')?.slice(0, 4000),
                         tag: el.localName,
                         style: computedStyle(style),
                         ...(el.localName === 'img'
@@ -1108,7 +1117,9 @@ window.startCanvas = function startCanvas(createRenderer) {
             requestAnimationFrame(() => {
                 pending = false
                 if (!ready) return
+                collectCopies()
                 renderer.beforeMeasure?.(refs)
+                refs.forEach(watch)
                 applyStyles(draftStyles())
                 collectScope()
                 applyState()
@@ -1139,15 +1150,43 @@ window.startCanvas = function startCanvas(createRenderer) {
             })
         }
         const observer = new ResizeObserver(measure)
+        const watched = new WeakSet()
+        // A component can show its first element later.
+        function watch(vm) {
+            const el = nodeOf(vm)
+            if (!el || watched.has(el)) return
+            watched.add(el)
+            observer.observe(el)
+        }
+        // A component can show the contents that it gives values to more than once. The first one
+        // on the page is the layer.
+        const copies = new Map()
+        const owners = new WeakMap()
+        function collectCopies() {
+            for (const [id, all] of copies) {
+                refs.delete(id)
+                for (const vm of all) {
+                    const el = nodeOf(vm)
+                    if (owners.get(vm) !== id || (el && !el.isConnected)) {
+                        all.delete(vm)
+                        continue
+                    }
+                    const first = nodeOf(refs.get(id))
+                    const isEarlier =
+                        first?.compareDocumentPosition(el ?? first) & Node.DOCUMENT_POSITION_PRECEDING
+                    if (!first || isEarlier) refs.set(id, vm)
+                }
+            }
+        }
         function canvasRef(id) {
             if (!callbacks.has(id))
                 callbacks.set(id, (vm) => {
-                    const old = refs.get(id)
-                    if (nodeOf(old) instanceof Element) observer.unobserve(nodeOf(old))
-                    if (nodeOf(vm) instanceof Element) {
-                        refs.set(id, vm)
-                        observer.observe(nodeOf(vm))
-                    } else refs.delete(id)
+                    if (id.startsWith('given')) {
+                        if (!copies.has(id)) copies.set(id, new Set())
+                        if (vm) copies.get(id).add(vm)
+                        if (vm) owners.set(vm, id)
+                    } else if (vm) refs.set(id, vm)
+                    else refs.delete(id)
                     measure()
                 })
             return callbacks.get(id)

@@ -6,7 +6,8 @@ import { type Locator, type Request } from 'playwright-core';
 import { boxOf, createGate } from '../support/browser.ts';
 import { workspace } from '../support/workspace.ts';
 
-for (const last of ['rounded-lg', 'rounded-4xl']) {
+// A class for the font size also sets the line height, so the page needs a build for it.
+for (const last of ['text-lg', 'text-4xl']) {
     test(
         'a shared Tailwind change to ' + last + ' keeps its tool open while the project builds',
         async (t) => {
@@ -16,9 +17,9 @@ for (const last of ['rounded-lg', 'rounded-4xl']) {
             await rows.filter({ hasText: 'button' }).first().click();
             await button('Component actions').click();
             await page.getByRole('menuitem', { name: 'Edit Tailwind classes' }).click();
-            const radius = page.getByLabel('Tailwind Radius', { exact: true });
-            await radius.waitFor();
-            const opened = await radius.elementHandle();
+            const size = page.getByLabel('Tailwind Font size', { exact: true });
+            await size.waitFor();
+            const opened = await size.elementHandle();
 
             // The preview of the first change starts while the project still builds the second change.
             async function hold(
@@ -38,23 +39,23 @@ for (const last of ['rounded-lg', 'rounded-4xl']) {
             }
 
             const startPreview = await hold(/penbend-frame/);
-            await radius.selectOption('rounded-4xl');
+            await size.selectOption('text-4xl');
             await page.locator('.world iframe').nth(1).waitFor({ state: 'attached' });
             const finishBuild = await hold(/vite/, (request) => request.method() === 'POST');
-            await radius.selectOption('rounded-lg');
+            await size.selectOption('text-lg');
             startPreview();
-            await frame(0).locator('button.rounded-4xl').first().waitFor();
+            await frame(0).locator('button.text-4xl').first().waitFor();
             await page.waitForFunction(
                 () => document.querySelectorAll('.world iframe').length === 1,
             );
-            await radius.selectOption(last);
+            await size.selectOption(last);
             finishBuild();
             await frame(0)
                 .locator('button.' + last)
                 .first()
                 .waitFor();
-            const size = last === 'rounded-lg' ? '8px' : '32px';
-            await page.locator('aside.right').getByText(size, { exact: true }).first().waitFor();
+            const shown = last === 'text-lg' ? '18px' : '36px';
+            await page.locator('aside.right').getByText(shown, { exact: true }).first().waitFor();
             assert.equal(await opened.evaluate((element) => element.isConnected), true);
         },
     );

@@ -139,11 +139,11 @@ test('pinned React preview bundles local JSX, TSX, CSS and named imports without
     ]);
     const bundle = await bundlePreview('studio/Home.jsx', async (path) => files.get(path)!, true);
     assert.deepEqual(bundle.files, [...files.keys()]);
-    assert.equal(bundle.react?.component.name, 'default');
+    assert.deepEqual(bundle.react?.inputs, [['default', []]]);
     assert.equal(bundle.entry?.sites[0].props?.title, 'string');
     assert.match(bundle.css, /orange/);
     assert.match(bundle.factory, /PreviewReact.React.createElement/);
-    assert.match(bundle.factory, /\$canvasRoot/);
+    assert.match(bundle.factory, /data-canvas-scope/);
     assert.match(previewDocument(bundle, '', ''), /mountReact/);
     await assert.rejects(
         bundlePreview(

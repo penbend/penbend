@@ -10,7 +10,7 @@ import {
     type ChildView,
     childViews,
     fields,
-    keyFor,
+    fieldsKey,
     layerName,
     previewFor,
     slotInitial,
@@ -303,7 +303,9 @@ export function useText(
         const source = layer.value?.source;
         const view = child.value;
         const hit = view?.texts[Number(element.dataset.textIndex)];
-        const own = focus.value?.saved ? undefined : ((source && fields.get(keyFor(source))) ?? []);
+        const own = focus.value?.saved
+            ? undefined
+            : ((source && fields.get(fieldsKey(source))) ?? []);
 
         return source && view && textTarget(view, hit, own);
     }

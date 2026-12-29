@@ -60,6 +60,7 @@ const {
     pick,
     patch,
     previewStyle,
+    isTrying,
     createToken,
     duplicate,
     remove,
@@ -312,6 +313,7 @@ const componentActions = useComponentActions(canvas, componentEditing, {
         :scope="activeScope"
         :child="child"
         :shared="!!focus?.saved"
+        :trying="isTrying"
         :replaceable="images.available && !!site?.element?.image && !busy"
         :overrides="layer.source.vite ? page.viteTokens?.[themeKey(layer.source)] : undefined"
         @scope="manualScope = $event"
@@ -350,6 +352,7 @@ const componentActions = useComponentActions(canvas, componentEditing, {
       ref="properties"
       :breakpoint="breakpoint"
       :root-locked="!!focus && !layer.parent"
+      :trying="isTrying"
       :layer="inspectorLayer ?? layer"
       :rendered="box"
       :page="documentPage"

@@ -53,7 +53,7 @@ test('the catalog tells a page from a component', async () => {
         const text = path.endsWith('.vue')
             ? '<template><b/></template>'
             : 'export default function Home() { return <b/> }';
-        assert.equal((await inspectFile(path, text))?.type, 'page', path);
+        assert.equal((await inspectFile(path, text))[0].type, 'page', path);
     }
 
     for (const path of [
@@ -63,7 +63,7 @@ test('the catalog tells a page from a component', async () => {
         'src/shell/App.vue',
     ]) {
         assert.equal(isPage(path), false, path);
-        assert.equal((await inspectFile(path, '<template><b/></template>'))?.type, 'component');
+        assert.equal((await inspectFile(path, '<template><b/></template>'))[0].type, 'component');
     }
 });
 test('a file that another page uses is a part of that page', () => {

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { connections, type Input } from '../server/connections.ts';
 import { launch } from '../server/server.ts';
+import { version } from '../server/version.ts';
 
 interface Settings {
     inputs: Input[];
@@ -69,9 +70,12 @@ function readSettings(args: string[]): Settings {
             last.css = value(flag);
         } else if (flag === '--cloud') {
             settings.cloud = cloudOrigin(value(flag));
+        } else if (flag === '--version') {
+            console.log(version);
+            process.exit(0);
         } else if (flag === '--help') {
             console.log(
-                'penbend [--files folder] [--port number] [--cloud URL] [--project trusted-folder [--css relative.css]] ...',
+                'penbend [--files folder] [--port number] [--cloud URL] [--project trusted-folder [--css relative.css]] ... [--version]',
             );
             console.log(
                 'Run inside a trusted Vue or React Vite project. Penbend reads and writes the files of each project.',
@@ -95,6 +99,12 @@ async function start(): Promise<void> {
         console.log(project.name, project.css ?? '');
     }
 
+    const problem = folders.problem();
+
+    if (problem) {
+        console.log(problem);
+    }
+
     const server = await launch({
         dir: directory,
         dist,
@@ -103,7 +113,7 @@ async function start(): Promise<void> {
         port,
         cloud,
     });
-    console.log('Penbend · ' + server.url + '\nDesign folder · ' + directory);
+    console.log(`Penbend ${version} · ` + server.url + '\nDesign folder · ' + directory);
 }
 
 // A person can correct these problems. Only a mistake in Penbend itself needs a stack trace.

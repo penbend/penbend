@@ -64,6 +64,7 @@ const p = defineProps<{
     rendered?: { w: number; h: number; localPosition?: { x: number; y: number } } | null;
     breakpoint: Breakpoint | 'base';
     rootLocked?: boolean;
+    trying?: boolean;
 }>();
 const emit = defineEmits<{
     bindMetric: [key: MetricKey, name: string, value?: number];
@@ -413,6 +414,7 @@ defineExpose({ componentEditor });
         page.nodes.filter((n) => n.parent === layer.id && n.slotName).map((n) => n.slotName!)
       "
       :shared="rootLocked"
+      :trying="trying"
       @preview="emit('preview', $event ? { source: $event } : undefined)"
       @reset-slot="emit('resetSlot', $event)"
       @update="emit('patch', { source: $event })"

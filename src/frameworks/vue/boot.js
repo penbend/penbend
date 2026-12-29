@@ -49,31 +49,31 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
             Object.assign(old, next)
         }
         const component = window.$canvasMain ? parts[window.$canvasMain].component : load()
+        // A component can show only another component. It can also give its ref an element of its
+        // own, so read what it renders.
+        function rootOf(vm) {
+            let root = vm?.$?.subTree
+            while (root?.component) root = root.component.subTree
+            return root
+        }
         function nodeOf(vm) {
-            if (vm instanceof Element) {
-                return vm
-            }
-            const element = vm?.$el
-            const anchor = vm?.$?.subTree?.anchor
-            if (!anchor || element instanceof Element) {
-                return element
-            }
+            if (vm instanceof Element) return vm
+            const root = rootOf(vm)
+            if (!root || root.el instanceof Element) return root?.el
             // A Vue fragment starts at a text anchor. Stop at its closing anchor
             // even when all of the component's conditional children are hidden.
-            for (let node = element?.nextSibling; node && node !== anchor; node = node.nextSibling) {
-                if (node instanceof HTMLElement) {
-                    return node
-                }
+            for (let node = root.anchor && root.el?.nextSibling; node && node !== root.anchor; node = node.nextSibling) {
+                if (node instanceof Element) return node
             }
         }
         function boundsFor(vm, element) {
-            const anchor = vm?.$?.subTree?.anchor
-            if (!anchor || vm.$el instanceof Element || !anchor.isConnected) {
+            const root = rootOf(vm)
+            if (!root?.anchor || root.el instanceof Element || !root.anchor.isConnected) {
                 return element.getBoundingClientRect()
             }
             const range = document.createRange()
-            range.setStartAfter(vm.$el)
-            range.setEndBefore(anchor)
+            range.setStartAfter(root.el)
+            range.setEndBefore(root.anchor)
             return range.getBoundingClientRect()
         }
         // A wrapper component and the component inside it can share one element. The owner is
@@ -106,9 +106,9 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
             }
         }
         // A style on a component only shows if the component passes it to its root element.
-        function passesStyle({ vnode, subTree, type }) {
+        function passesStyle({ vnode, subTree }) {
             const key = 'data-canvas-root'
-            if (type.inheritAttrs === false || subTree.props?.[key] !== vnode.props?.[key]) return false
+            if (subTree.props?.[key] !== vnode.props?.[key]) return false
             return !subTree.component?.proxy || passesStyle(subTree.component)
         }
         function takesStyle({ vm, address }) {
@@ -176,7 +176,7 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                 $canvasRef: () => () => {},
                 $canvasMark() {},
                 $canvasRoot: () => () => {},
-                $canvasClass: (id, initial) => initial,
+                $canvasClass: (id, value) => value,
             }) && context
         }
         // Find the values that the layout and the page around the component provide, and the props
@@ -209,15 +209,25 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                 values.clear()
                 add(place.parent?.provides)
             }
-            const given = { ...place?.vnode.props }
-            delete given['data-canvas-root']
-            return { provided: values, given }
+            // The component shows as it is, so it only takes the props that it cannot do without.
+            const { props = {} } = component
+            const isNeeded = (name) => (Array.isArray(props) ? props.includes(name) : props[name]?.required)
+            const given = Object.entries(place?.vnode.props ?? {}).filter(([key]) => isNeeded(Vue.camelize(key)))
+            return { provided: values, given: Object.fromEntries(given) }
+        }
+        // The application shows its page with the draft. Its other parts are not layers.
+        window.$canvasInApp = (page) => {
+            const view = (given, { slots }) => Vue.h(component, { ...given, ...current?.value }, slots)
+            // A function has a name of its own, and passes all props on.
+            const own = { name: undefined, props: undefined, emits: undefined, inheritAttrs: false }
+            return Object.defineProperties(view, Object.getOwnPropertyDescriptors({ ...page, ...own }))
         }
         // Let the start file add its plugins to the app of this preview.
         async function runApplication(app) {
             const { mount } = app
             let root
             let hidden
+            let view
             const mounted = new Promise((resolve) => {
                 window.$canvasCreateApp = (options, props) => {
                     // A second application belongs to a dialog or a message.
@@ -226,11 +236,17 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                     app.mount = (target) => {
                         const element =
                             (typeof target === 'string' ? document.querySelector(target) : target) ??
-                            document.createElement('div')
+                            Object.assign(document.createElement('div'), {
+                                id: /^#([\w-]+)$/.exec(target)?.[1] ?? '',
+                            })
                         // A router checks if its pages are in the element of the app.
                         app._container = element
                         resolve(element)
                         if (root === component) return
+                        if (start.isRead && start.isOpened) {
+                            view = () => Vue.h(root, props)
+                            return
+                        }
                         hidden = Vue.h(root, props)
                         hidden.appContext = quietContext(app)
                         element.textContent = ''
@@ -240,11 +256,11 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                     return app
                 }
             })
-            await window.runProject(start, mounted)
+            const place = await window.runProject(start, mounted)
             // An app that broke before it mounted already has a part of its plugins.
-            if (root && root !== component && !hidden) app.mount(document.createElement('div'))
+            if (root && root !== component && !hidden && !view) app.mount(document.createElement('div'))
             app.mount = mount
-            return valuesAround(hidden, app)
+            return { place, view, ...valuesAround(hidden, app) }
         }
         const missing = window.$canvasMissing
         // The components that failed again, after the project's code could do without a value.
@@ -359,7 +375,7 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
             takesStyle,
             // A text of a component belongs to the template of that component.
             hasLabel: (vm, label) => !marks.has(label) || Array.from(marksAt(label)).some(({ owner }) => owner === vm.$),
-            isFragment: (vm) => !(vm instanceof Element) && !(vm?.$el instanceof Element),
+            isFragment: (vm) => !(vm instanceof Element) && !(rootOf(vm)?.el instanceof Element),
             fieldsFor(vm, address) {
                 if (vm instanceof Element) return takesStyle({ vm, address }) ? undefined : []
                 const given = Object.entries(vm.$.vnode.props ?? {}).filter(([, value]) => value !== undefined)
@@ -384,8 +400,8 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                 }
                 current = Vue.shallowRef(next)
                 const context = { path }
-                let around = { provided: new Map(), given: {} }
-                const render = () => Vue.h(
+                let around = { place: document.getElementById('preview'), provided: new Map(), given: {} }
+                const render = () => around.view?.() ?? Vue.h(
                         component,
                         { ...around.given, ...current.value },
                         renderSlots(),
@@ -401,7 +417,7 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                 restart = () => {
                     tree.scope.stop()
                     forget()
-                    const place = document.getElementById('preview')
+                    const { place } = around
                     place.textContent = ''
                     place._vnode = null
                     const next = Vue.h(content)
@@ -418,7 +434,10 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                     readRoot(vm, id)
                     canvasRef(id)(vm)
                 }
-                app.config.globalProperties.$canvasClass = (id, initial) => classes.value[id] ?? initial
+                app.config.globalProperties.$canvasClass = (id, value) => {
+                    const edits = classes.value[id]
+                    return edits ? window.$canvasClasses(Vue.normalizeClass(value), edits) : value
+                }
                 // An endless component can also stop Vue itself.
                 function guard(start) {
                     try {
@@ -430,7 +449,7 @@ window.mountPreview = function mountPreview(load, css, setup, path, start) {
                 const mount = () => {
                     fillGlobals(app)
                     app.config.errorHandler = (error, vm) => recover(app, error, vm) || failPart(error)
-                    guard(() => app.mount('#preview'))
+                    guard(() => app.mount(around.place))
                     Vue.nextTick(committed)
                 }
                 async function prepare() {

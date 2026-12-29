@@ -1,6 +1,7 @@
 import { textName } from '../../core/directText';
 import { themeKey } from '../../core/model';
 import { projectTheme, type Theme } from '../../core/theme';
+import { classField } from '../../core/utilities';
 import { type NestedValues, patchEntry, targets } from '../../frameworks/shared/nested';
 import { newFonts } from '../fonts/project';
 import { fileKey, keyFor, previewFor, previews } from '../preview/session';
@@ -71,7 +72,7 @@ export function choices(layer: Layer, excluded: string[] = []): ReviewChoices {
                 }
 
                 const id = site.id + '.' + key;
-                const utility = site.element?.classes?.fields.find((field) => field.key === key);
+                const utility = classField(entry, site, key);
                 const text = site.texts?.find((item) => item.key === key.split(':')[0]);
                 const label = text ? textName(text, !! site.element) : (utility?.label ?? key);
                 const name = site.name + ' · ' + label;

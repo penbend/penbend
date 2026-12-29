@@ -262,11 +262,7 @@ async function scan(): Promise<void> {
                 }
 
                 try {
-                    const item = await inspectFile(path(file), await file.text());
-
-                    if (item) {
-                        list.push(item);
-                    }
+                    list.push(...(await inspectFile(path(file), await file.text())));
                 } catch {
                     missed++;
                 }

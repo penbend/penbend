@@ -13,7 +13,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { type Builder, command, createBuilder, isReading } from '../src/server/projectCommand.ts';
+import {
+    type Builder,
+    command,
+    createBuilder,
+    isReading,
+    startProgram,
+} from '../src/server/projectCommand.ts';
 
 interface Demo {
     builder: Builder;
@@ -76,6 +82,42 @@ async function demo(context: TestContext): Promise<Demo> {
         processes: async () => (await readFile(log, 'utf8')).trim().split('\n'),
     };
 }
+
+test('a program that stops gives its own reason', async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'penbend-program-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+
+    async function reason(source: string, longest?: number): Promise<string> {
+        const file = join(directory, 'program.mjs');
+        await writeFile(file, source);
+
+        return startProgram([file], longest)
+            .run({})
+            .then(
+                () => 'no error',
+                (error: Error) => error.message,
+            );
+    }
+
+    assert.equal(
+        await reason(
+            'console.error(\'A warning\'); setTimeout(() => { throw new TypeError(\'No theme\') }, 20)',
+        ),
+        'The project stopped. TypeError: No theme',
+    );
+    assert.equal(
+        await reason('console.error(\'FATAL ERROR: Out of memory\'); process.exit(1)'),
+        'The project stopped. FATAL ERROR: Out of memory',
+    );
+    assert.equal(
+        await reason('process.exit(1)'),
+        'The project stopped without a reason. Check the connected folder and its packages.',
+    );
+    assert.equal(
+        await reason('setInterval(() => {}, 1000)', 300),
+        'The project gave no answer in 0.3 seconds, so Penbend stopped it.',
+    );
+});
 
 test('one process builds changed sources again', async (context) => {
     const { write, index, preview, processes } = await demo(context);

@@ -39,7 +39,7 @@ scenario(
         await slot.fill('First label');
         await slot.blur();
         await componentAction(page, 'Edit Tailwind classes');
-        await page.getByLabel('Tailwind Height', { exact: true }).selectOption('h-auto');
+        await page.getByLabel('Tailwind Radius', { exact: true }).selectOption('rounded-md');
         await btn('Close details').click();
         await page
             .locator('aside.right')
@@ -71,7 +71,7 @@ scenario(
         ]);
         await btn('Show patch').click();
         const patch = await dialog.locator('pre').innerText();
-        assert.match(patch, /h-auto/);
+        assert.match(patch, /rounded-md/);
         assert.doesNotMatch(patch, /First label|Second label|Missing name/);
         await dialog.getByLabel(/Choose draft for/).selectOption({ index: 1 });
         await btn('Show preview').click();

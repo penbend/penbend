@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n';
 import { readTextHits, type TextHit, textTarget } from '../../core/directText';
 import { computedColor } from '../../core/elementStyle';
 import { errorMessage, previewEdits } from '../../core/utilities';
+import { componentIn } from '../../frameworks/shared/nested';
 import { hexColor, Skeleton } from '../controls';
 import { chosenFonts, usePreviewFonts } from '../fonts/preview';
 import { inspectionFrames } from '../inspector/boxModel';
@@ -17,6 +18,7 @@ import {
     childViews,
     componentHeights,
     fields,
+    fieldsKey,
     horizontalOverflow,
     inlineWidths,
     keyFor,
@@ -228,6 +230,8 @@ watch(error, (value) => {
     if (value) {
         showNewest();
         onScreen.value = false;
+        application = { ...application, error: value };
+        applications.set(props.layerId, application);
         emit('error', value);
     }
 });
@@ -332,12 +336,7 @@ function send(): void {
             fonts: Array.from(fonts?.keys() ?? []),
             media: [
                 ...new Set(
-                    preview.value?.entry?.elements.flatMap(
-                        (site) =>
-                            site.element?.classes?.fields.flatMap((utility) =>
-                                utility.media ? [utility.media] : [],
-                            ) ?? [],
-                    ),
+                    preview.value?.entry?.utilities?.families.flatMap(({ media }) => media ?? []),
                 ),
             ],
             values: JSON.parse(JSON.stringify(props.source.values)),
@@ -420,7 +419,6 @@ function receive(event: MessageEvent): void {
     if (typeof event.data.error === 'string') {
         const reason = event.data.error.slice(0, 250);
         const { problem } = application;
-        applications.set(props.layerId, application);
         // An app that did not start is probably the cause, and the person can correct that.
         const cause = problem ? t('applicationProblem', { problem }).replace(/\.?$/, '. ') : '';
         error.value = cause + reason;
@@ -517,11 +515,12 @@ function receive(event: MessageEvent): void {
             inlineWidths.delete(props.layerId);
         }
 
-        slotHits.value = entry.slots
+        const { slots } = componentIn(entry, props.source.exportName);
+        slotHits.value = slots
             ? readTextHits({}, event.data.slotHits).filter(
                   (hit) =>
-                      Object.hasOwn(entry.slots!, hit.key) &&
-                      hit.value === (props.source.slots?.[hit.key] ?? entry.slots![hit.key]),
+                      Object.hasOwn(slots, hit.key) &&
+                      hit.value === (props.source.slots?.[hit.key] ?? slots[hit.key]),
               )
             : [];
         const children = readChildren(
@@ -578,9 +577,11 @@ function receive(event: MessageEvent): void {
         return;
     }
 
+    const inputs =
+        preview.value?.entry && componentIn(preview.value.entry, props.source.exportName);
     fields.set(
-        key.value,
-        schemaFields(readFields(event.data.fields), preview.value?.entry?.schema),
+        fieldsKey(props.source),
+        schemaFields(readFields(event.data.fields), inputs?.schema),
     );
     ready.value = true;
     applications.set(props.layerId, application);
@@ -737,6 +738,7 @@ watch(
     :key="documentId"
     :ref="(el) => setFrame(el, i)"
     v-document="html"
+    :name="source.exportName"
     :class="{ incoming: i }"
     sandbox="allow-scripts"
     referrerpolicy="no-referrer"
@@ -765,7 +767,7 @@ watch(
         :key="i"
       >
         <span
-          v-if="!hit.hidden && textTarget(c, hit, fields.get(key) ?? [])"
+          v-if="!hit.hidden && textTarget(c, hit, fields.get(fieldsKey(source)) ?? [])"
           :data-text-index="i"
           :data-page-slot="!c.element && hit.key.startsWith('$') ? hit.key : undefined"
           :title="hoverChild === c.id ? $t('doubleClickToEditText') : undefined"

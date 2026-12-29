@@ -158,11 +158,7 @@ for (const framework of ['vue', 'react']) {
             await site.and(page.locator(':not([style="' + place + '"])')).waitFor();
             assert.equal(await label('Min width').inputValue(), '128');
             await label('Min width').press('Enter');
-            await page
-                .frameLocator('.world iframe')
-                .first()
-                .locator('button[style*="min-width: 128px"]')
-                .waitFor();
+            await page.frameLocator('.world iframe').first().locator('button.min-w-32').waitFor();
             await page.locator('details.limits').getByRole('button', { name: 'Reset' }).click();
             await page.locator('details.limits summary').click();
 

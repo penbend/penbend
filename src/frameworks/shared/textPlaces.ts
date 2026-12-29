@@ -1,5 +1,6 @@
-import { type SiteText, textPlace, type TextPlace } from './texts.ts';
+import { placeAddress, type SiteText, textPlace, type TextPlace } from './texts.ts';
 
+import type { ClassList, ClassPlace } from '../../core/utilities.ts';
 import type { EntrySource } from './nested.ts';
 import type { Expression, Node, Statement } from '@babel/types';
 
@@ -30,12 +31,19 @@ export interface TextExpression {
     node: Node;
 }
 
+// An expression that gives an element its classes.
+export interface ClassExpression {
+    list: ClassList;
+    node: Node;
+}
+
 export interface Instrumented {
     entry: EntrySource;
     code: string;
     imports: Map<string, string>;
     // The parts of the texts that need a search for their place in the code.
     expressions: TextExpression[];
+    classes: ClassExpression[];
     bindings: Binding[];
     // The range where a script string also needs HTML entities.
     markup?: Range;
@@ -85,6 +93,10 @@ export function literalPlaces(
     const encoded = !! markup && markup.start < start && end < markup.end;
 
     return value.trim() ? [textPlace(code, start, end, value, { path, quote, encoded })] : [];
+}
+
+function folderOf(file: string): string {
+    return file.slice(0, file.lastIndexOf('/') + 1);
 }
 
 function isFunction(node?: Node | null): node is Extract<Node, { params: unknown[] }> {
@@ -225,12 +237,38 @@ export function textParts(node: Expression): Node[] {
     return [node];
 }
 
+// A part of a string next to an expression, such as `bg-` in `bg-${color} p-4`, is no whole class.
+function wholeClasses(
+    node: Node,
+    file: SourceFile,
+    isFirst: boolean,
+    isLast: boolean,
+): TextPlace[] {
+    return literalPlaces(node, file).flatMap((place) => {
+        const { start, end, value } = place;
+        const before = isFirst ? '' : /^\S*\s*/.exec(file.code.slice(node.start!, end))![0];
+        const after = isLast ? '' : /\s*\S*$/.exec(file.code.slice(start, node.end!))![0];
+        const from = Math.max(start, node.start! + before.length);
+        const to = Math.min(end, node.end! - after.length);
+
+        if (from === start && to === end) {
+            return [place];
+        }
+
+        // With an escaped character, the positions in the value are not those in the code.
+        return from < to && end - start === value.length
+            ? [{ ...place, start: from, end: to, value: value.slice(from - start, to - start) }]
+            : [];
+    });
+}
+
 // Follow each expression to the fixed texts that it can show. This never runs
 // project code, so a text without a fixed place gets no places.
 export async function findPlaces(
-    { entry, expressions, bindings, markup }: Instrumented,
+    { entry, expressions, classes, bindings, markup }: Instrumented,
     file: string,
     files?: TextFiles,
+    isClass: (name: string) => boolean = () => false,
 ): Promise<void> {
     const component: SourceFile = { file, code: entry.source, body: [], bindings, markup };
 
@@ -433,11 +471,164 @@ export async function findPlaces(
         }
     }
 
-    await Promise.all(
-        expressions.map(async ({ text, node }) => {
+    // Follow a class expression to each string with classes. The arguments of a call and the
+    // definition of its function can both have them.
+    async function readClasses(
+        node: Node | null | undefined,
+        file: SourceFile,
+        isAlways: boolean,
+        depth: number,
+    ): Promise<ClassPlace[]> {
+        if (! node || depth > 20) {
+            return [];
+        }
+
+        async function all(
+            nodes: (Node | null | undefined)[],
+            always = isAlways,
+            source = file,
+        ): Promise<ClassPlace[]> {
+            const found = await Promise.all(
+                nodes.map((item) => readClasses(item, source, always, depth + 1)),
+            );
+
+            return found.flat();
+        }
+
+        function placed(places: TextPlace[], always = isAlways): ClassPlace[] {
+            return places
+                .filter(({ value }) => value.split(/\s+/).some(isClass))
+                .map((place) => ({
+                    ...place,
+                    // The code in another folder also belongs to other components.
+                    isAlways: always && folderOf(file.file) === folderOf(component.file),
+                }));
+        }
+
+        async function member(
+            node: Node,
+            keys: string[],
+            source: SourceFile,
+        ): Promise<ClassPlace[]> {
+            const places = await read(node, keys, source, depth);
+
+            return placed(places, isAlways && places.length === 1);
+        }
+
+        function returned(fn: Node, source = file): Promise<ClassPlace[]> {
+            const nodes = results(fn);
+
+            return all(nodes, isAlways && nodes.length === 1, source);
+        }
+
+        switch (node.type) {
+            case 'StringLiteral':
+                return placed(literalPlaces(node, file));
+            case 'TemplateLiteral':
+            case 'BinaryExpression': {
+                const isPlain = node.type === 'TemplateLiteral' && ! node.expressions.length;
+                const parts = isPlain ? node.quasis : textParts(node);
+
+                if (parts[0] === node) {
+                    return [];
+                }
+
+                const found = parts.map((part, index) => {
+                    const isText = /^(?:StringLiteral|TemplateElement)$/.test(part.type);
+
+                    return isText
+                        ? placed(wholeClasses(part, file, ! index, index === parts.length - 1))
+                        : all([part]);
+                });
+
+                return (await Promise.all(found)).flat();
+            }
+
+            case 'TSAsExpression':
+            case 'TSSatisfiesExpression':
+            case 'TSNonNullExpression':
+                return all([node.expression]);
+            case 'ConditionalExpression':
+                return all([node.consequent, node.alternate], false);
+            case 'LogicalExpression':
+                return all(node.operator === '&&' ? [node.right] : [node.left, node.right], false);
+            case 'ArrayExpression':
+                return all(node.elements);
+            case 'SpreadElement':
+                return all([node.argument]);
+            case 'ObjectExpression': {
+                const found = node.properties.map(async (property) => {
+                    if (property.type !== 'ObjectProperty') {
+                        return property.type === 'SpreadElement' ? all([property], false) : [];
+                    }
+
+                    const places = await all([property.value], false);
+
+                    // A condition has no classes, so the name before it is the class.
+                    const isText = property.computed || property.key.type === 'StringLiteral';
+
+                    return places.length || ! isText ? places : all([property.key], false);
+                });
+
+                return (await Promise.all(found)).flat();
+            }
+
+            case 'MemberExpression':
+            case 'OptionalMemberExpression': {
+                const places = await member(node, [], file);
+                const isState = memberName(node.property) === 'value';
+
+                return ! places.length && isState ? all([node.object]) : places;
+            }
+
+            case 'Identifier': {
+                const found = await define(node.name, node.start!, file);
+
+                if (! found?.node) {
+                    return [];
+                }
+
+                return found.keys.length
+                    ? member(found.node, found.keys, found.file)
+                    : all([found.node], isAlways, found.file);
+            }
+
+            case 'CallExpression':
+            case 'OptionalCallExpression': {
+                const { callee } = node;
+                const values = await Promise.all(
+                    node.arguments.map((item) => (isFunction(item) ? returned(item) : all([item]))),
+                );
+
+                if (callee.type !== 'Identifier') {
+                    const owner = 'object' in callee ? await all([callee.object]) : [];
+
+                    return [...owner, ...values.flat()];
+                }
+
+                const found = await define(callee.name, callee.start!, file);
+                const own = isFunction(found?.node)
+                    ? await returned(found.node, found.file)
+                    : await all([found?.node], isAlways, found?.file);
+
+                return [...own, ...values.flat()];
+            }
+
+            default:
+                return [];
+        }
+    }
+
+    await Promise.all([
+        ...expressions.map(async ({ text, node }) => {
             const places = await read(node, [], component, 0);
-            const unique = new Map(places.map((place) => [place.path + ':' + place.start, place]));
+            const unique = new Map(places.map((place) => [placeAddress(place), place]));
             text.places = [...unique.values()];
         }),
-    );
+        ...classes.map(async ({ list, node }) => {
+            const places = [...list.places, ...(await readClasses(node, component, true, 0))];
+            const unique = new Map(places.map((place) => [placeAddress(place), place]));
+            list.places = [...unique.values()];
+        }),
+    ]);
 }

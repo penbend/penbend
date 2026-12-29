@@ -44,12 +44,11 @@ test('a component from a package shows itself and its contents', () => {
         'Card in Link',
         'img in Card',
     ]);
-    // The provider of a scoped slot decides what is in it.
     assert.deepEqual(
         tree(
             '<Link><template #icon><i>1</i></template><template #x="{ a }"><b>{{ a }}</b></template></Link>',
         ),
-        ['Link in main', 'i in Link'],
+        ['Link in main', 'i in Link', 'b in Link'],
     );
 });
 

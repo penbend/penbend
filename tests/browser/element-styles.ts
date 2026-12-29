@@ -153,8 +153,9 @@ test('a shared Tailwind preview keeps the inline gap and selection through cance
     const radius = page.getByLabel('Tailwind Radius', { exact: true });
     await radius.click();
     await radius.locator('option[value="rounded-4xl"]').hover();
-    await styled.and(frame(0).locator('.rounded-4xl')).nth(1).waitFor();
+    // Each use of the component shows the new class at once, without a build.
+    await frame(0).locator('button[style*="18px"][style*="border-radius"]').nth(1).waitFor();
     await page.keyboard.press('Escape');
-    await styled.and(frame(0).locator(':not(.rounded-4xl)')).nth(1).waitFor();
+    await frame(0).locator('button[style*="18px"]:not([style*="radius"])').nth(1).waitFor();
     assert.equal(await root.getAttribute('aria-current'), 'true');
 });

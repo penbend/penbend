@@ -1,9 +1,15 @@
 // Bundled with the project's own React runtime. The instrumented JSX only
 // runs inside this frame and never changes the component files on disk.
-window.mountReact = function (Component, React, createRoot, fields, setup, path, start) {
+window.mountReact = function (module, inputs, React, createRoot, setup, path, start) {
+    // One file can hold more components. The name of this frame tells which one to show.
+    const [main] = inputs
+    const [shown, fields] = inputs.find(([name]) => name === window.name) ?? main
+    const Component = module[shown]
+    const isMain = shown === main[0]
+    // The application opens the page of this file, and not another component in it.
+    if (start && !isMain) start = { ...start, isPage: false, isOpened: false }
     window.startCanvas(({ canvasRef, fail, committed, projected, projectedLayers }) => {
         const { createElement: h, cloneElement } = React
-        const container = document.getElementById('preview')
         const missing = window.$canvasMissing
         let attempts = 0
         // After an error, the project's own code does nothing with a value that is missing.
@@ -45,7 +51,10 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
             })
             return true
         }
-        const root = createRoot(container, { onUncaughtError: (error) => recover(error) || fail(error) })
+        let root
+        function openRoot(place) {
+            root = createRoot(place, { onUncaughtError: (error) => recover(error) || fail(error) })
+        }
         // React 18 gives an error to the window.
         window.$canvasRecover = recover
         // Only a class can catch an error, and get the names of the components around it.
@@ -64,7 +73,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
         const empty = { array: [], string: '', number: 0, boolean: false }
         // A property that the component cannot do without gets a value of its own type.
         function complete(props) {
-            for (const [key, kind] of missing.isAllowed() ? (window.$canvasNeeded ?? []) : []) {
+            for (const [key, kind] of missing.isAllowed() ? (window.$canvasNeeded?.[shown] ?? []) : []) {
                 if (props[key] !== undefined) continue
                 missing.names.add(key)
                 props[key] = empty[kind] ?? {}
@@ -72,9 +81,9 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
             return props
         }
         const context = { path }
-        const Site = React.createContext(null)
+        // The application with the component in it, if the component is the page that it opens.
+        let application
         const Draft = React.createContext(null)
-        const components = new Map()
         let current
         let configured
         let contexts = new Map()
@@ -116,22 +125,25 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
             return ref
         }
 
-        // The child's instrumented DOM root consumes its caller's site ID.
-        // No wrapper element affects flex/grid layout or child selectors.
-        window.$canvasRoot = (node) =>
-            h(Site.Consumer, null, (id) => {
-                if (!id || typeof node.type !== 'string') return node
-                const element = cloneElement(node, { ref: hostRef(id, node) })
-                return h(Site.Provider, { value: null }, element)
-            })
-
-        // Remember where the code of an opened component uses another component.
+        // The use of a component has no element of its own, so remember its props. No wrapper
+        // element affects the layout, and a parent can still read the type of its children.
         const uses = new WeakMap()
-        window.$canvasUse = (address, node, name) => {
-            const fields = Object.entries(node.props)
+        function valuesOf(props) {
+            return Object.entries(props)
                 .map(([key, value]) => ({ key, kind: typeof value }))
                 .filter(({ kind }) => ['string', 'number', 'boolean'].includes(kind))
-            uses.set(node.props, { address, fields: describe(name, fields, node.props) })
+        }
+        window.$canvasUse = (address, node, name) => {
+            uses.set(node.props, { address, fields: describe(name, valuesOf(node.props), node.props) })
+            return node
+        }
+        // The components that the page itself uses.
+        const layers = new Map()
+        function useLayer(id, node, name, definitions) {
+            if (!layers.has(id)) layers.set(id, { address: id })
+            const layer = layers.get(id)
+            layer.fields = describe(name, definitions ?? valuesOf(node.props), node.props)
+            uses.set(node.props, layer)
             return node
         }
         // React has no public link from an element to the components that render it.
@@ -168,23 +180,20 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
             for (const el of elements) yield* marksAt(el)
         }
 
-        window.useCanvasDraft = () => React.useContext(Draft)
+        // Only the layers of the component on the canvas can change here.
+        window.useCanvasDraft = (name) => {
+            const draft = React.useContext(Draft)
+            return name === shown ? draft : null
+        }
         window.$canvasNode = (template, node, name, draft, key) => {
             // The application out of sight has no draft.
             if (!draft) return node
             const id = window.$canvasItem(template, key)
             const edits = draft.nested?.[template] ?? {}
             const props = {}
-            if (name) {
-                const child = cloneElement(node, edits)
-                const definitions = window.$canvasFields?.[template]
-                // Unresolved imports, e.g. third-party controls, may depend
-                // on their parent's ability to inspect their element type.
-                if (!Array.isArray(definitions)) return child
-                components.set(id, describe(name, definitions, child.props))
-                return h(Site.Provider, { key: node.key ?? undefined, value: id }, child)
-            }
-            if (draft.classes?.[template] !== undefined) props.className = draft.classes[template]
+            if (name) return useLayer(id, cloneElement(node, edits), name, window.$canvasFields?.[template])
+            const classes = draft.classes?.[template]
+            if (classes) props.className = window.$canvasClasses(node.props.className ?? '', classes)
             if (Object.keys(edits).length) {
                 props.style = { ...node.props.style }
                 for (const [key, value] of Object.entries(edits)) {
@@ -228,7 +237,7 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
         }
         function Preview({ draft }) {
             React.useLayoutEffect(committed)
-            const view = () => render(draft)
+            const view = () => application ?? render(draft)
             const content = Array.from(contexts).reduce(
                 (child, [{ Provider }, value]) => h(Provider, { value }, child),
                 context.wrap ? context.wrap(view) : view(),
@@ -270,57 +279,74 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
             const { children } = node.props
             return children ? cloneElement(node, undefined, React.Children.map(children, withoutPages)) : null
         }
+        // The application shows its page with the draft. Its other parts are not layers.
+        window.$canvasInApp = (page) =>
+            !isMain ? page : Object.assign((props) => h(Component, { ...props, ...React.useContext(Draft)?.values }), page)
         async function runApplication(show) {
             const quiet = { onUncaughtError() {}, onCaughtError() {}, onRecoverableError() {} }
-            let application
+            let hidden
             const mounted = new Promise((resolve) => {
-                window.$canvasCreateRoot = (target) => {
+                window.$canvasCreateRoot = (given) => {
+                    const target = given ?? document.createElement('div')
                     target.textContent = ''
                     const own = createRoot(target, quiet)
                     return {
                         unmount: () => own.unmount(),
                         render(tree) {
-                            application ??= { target, tree }
-                            own.render(tree)
+                            if (start.isRead && start.isOpened) application ??= tree
+                            else {
+                                hidden ??= { target, tree }
+                                own.render(tree)
+                            }
                             resolve(target)
                         },
                     }
                 }
             })
-            await window.runProject(start, mounted)
-            if (!application) return
-            contexts = contextsIn(application.target)
-            if (!contexts.size) {
+            openRoot(await window.runProject(start, mounted))
+            if (!hidden) return
+            async function contextsOf(tree) {
                 const target = document.createElement('div')
-                createRoot(target, quiet).render(withoutPages(application.tree))
+                createRoot(target, quiet).render(tree)
                 await new Promise((resolve) => setTimeout(resolve, 25))
-                contexts = contextsIn(target)
+                return contextsIn(target)
             }
+            contexts = contextsIn(hidden.target)
+            // One part that breaks without its data removes all other parts, so try again without it.
+            if (!contexts.size) contexts = await missing.lend(() => contextsOf(hidden.tree))
+            if (!contexts.size) contexts = await contextsOf(withoutPages(hidden.tree))
             // An answer from the server can change a value later.
             new MutationObserver(() => {
-                const next = contextsIn(application.target)
+                const next = contextsIn(hidden.target)
                 if (!next.size || Array.from(next).every(([key, value]) => Object.is(contexts.get(key), value)))
                     return
                 contexts = next
                 show()
-            }).observe(application.target, { attributes: true, childList: true, characterData: true, subtree: true })
+            }).observe(hidden.target, { attributes: true, childList: true, characterData: true, subtree: true })
         }
 
         return {
-            fields: describe(path.split('/').pop().replace(/\.[jt]sx$/, ''), fields),
+            fields: describe(isMain ? path.split('/').pop().replace(/\.[jt]sx$/, '') : shown, fields),
             nodeOf: (vm) => (vm instanceof Element ? vm : vm?.el),
             marksAt,
             marksIn,
             takesStyle: ({ vm }) => vm instanceof Element,
-            fieldsFor: (vm, id) => vm.fields ?? components.get(id),
+            fieldsFor: (vm) => vm.fields,
             beforeMeasure(refs) {
+                for (const [id, layer] of layers) {
+                    layer.el = undefined
+                    refs.delete(id)
+                }
+                for (const el of document.body.querySelectorAll('*')) {
+                    for (const { vm, address } of usesAt(el)) if (layers.has(address)) refs.set(address, vm)
+                }
                 projected.clear()
                 const text = current.slots?.default
                 if (!text) return
                 // A nested component may display the same label as the entry.
                 // Only use the entry's own outlets when locating editable text.
                 const matches = Array.from(refs)
-                    .filter(([id, el]) => !components.has(id) && el.matches('[data-canvas-prop~=children]'))
+                    .filter(([, el]) => el instanceof Element && el.matches('[data-canvas-prop~=children]'))
                     .map(([, el]) => el)
                     .flatMap((el) => Array.from(el.childNodes))
                     .filter((node) => node.nodeType === Node.TEXT_NODE && node.data === text)
@@ -328,7 +354,10 @@ window.mountReact = function (Component, React, createRoot, fields, setup, path,
             },
             update(data) {
                 current = data
-                const mount = () => root.render(h(Preview, { key: attempts, draft: current }))
+                const mount = () => {
+                    if (!root) openRoot(document.getElementById('preview'))
+                    root.render(h(Preview, { key: attempts, draft: current }))
+                }
                 if (!setup && !start) return mount()
                 configured ??= Promise.resolve().then(() =>
                     setup ? setup(React, context) : runApplication(mount),

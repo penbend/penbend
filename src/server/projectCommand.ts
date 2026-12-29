@@ -30,19 +30,29 @@ export interface Builder {
 const marker = 'CANVAS_RESULT ';
 const longestRun = 60_000;
 const longestIdle = 60_000;
+const longestLog = 10_000;
 const extraIdle = 1000;
 
 function start(config: string): Engine {
     const script = './vite-command.ts';
     const entry = import.meta.url.endsWith('.js') ? script.replace(/\.ts$/, '.js') : script;
 
-    return startProgram(fileURLToPath(new URL(entry, import.meta.url)), config);
+    return startProgram([fileURLToPath(new URL(entry, import.meta.url)), config]);
+}
+
+// The end of what a program wrote has the error that stopped it.
+function reasonIn(log: string): string | undefined {
+    return log
+        .split('\n')
+        .map((line) => line.trim())
+        .findLast((line) => /^(?:FATAL ERROR|\w*Error(?: \[\w+\])?): ./.test(line))
+        ?.slice(0, 250);
 }
 
 // Start a program that answers one line for each command.
-export function startProgram(...args: string[]): Engine {
+export function startProgram(args: string[], longest = longestRun): Engine {
     const child = spawn(process.execPath, args, {
-        stdio: ['pipe', 'pipe', 'ignore'],
+        stdio: 'pipe',
         env: {
             ...engineEnvironment(),
             NODE_COMPILE_CACHE: compileCache(),
@@ -50,14 +60,18 @@ export function startProgram(...args: string[]): Engine {
     });
     // The process answers its commands in the order of arrival.
     const jobs: Job[] = [];
+    let log = '';
+    let isLate = false;
 
     function fail(): void {
+        const reason = reasonIn(log);
+        const stopped = reason
+            ? 'The project stopped. ' + reason
+            : 'The project stopped without a reason. Check the connected folder and its packages.';
+        const late = `The project gave no answer in ${longest / 1000} seconds, so Penbend stopped it.`;
+
         for (const job of jobs.splice(0)) {
-            job.reject(
-                new Error(
-                    'Project command failed. Check the connected folder and its dependencies.',
-                ),
-            );
+            job.reject(new Error(isLate ? late : stopped));
         }
     }
 
@@ -73,12 +87,19 @@ export function startProgram(...args: string[]): Engine {
             fail();
         }
     });
-    child.stdin.on('error', fail);
+    child.stderr.setEncoding('utf8').on('data', (text: string) => {
+        log = (log + text).slice(-longestLog);
+    });
+    // A program that stopped also closes its input. Its last words come after that.
+    child.stdin.on('error', () => undefined);
     child.on('error', fail);
     child.on('close', fail);
 
     function run(input: object): Promise<Result> {
-        const timer = setTimeout(() => child.kill(), longestRun);
+        const timer = setTimeout(() => {
+            isLate = true;
+            child.kill();
+        }, longest);
 
         return new Promise<Result>((resolve, reject) => {
             jobs.push({ resolve, reject });

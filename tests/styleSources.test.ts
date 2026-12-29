@@ -14,6 +14,7 @@ import {
     reviewPreview,
     viteProject,
 } from '../src/frameworks/shared/vite.ts';
+import { classesWith, fieldsOf } from './tailwindClasses.ts';
 
 const tokens = `@import "tailwindcss";
 @theme { --color-brand: var(--accent); }
@@ -67,18 +68,15 @@ for (const react of [true, false]) {
             assert.ok(baseline.css.includes(gap.origin));
             assert.ok(gap.scope.includes('min-width'));
             const site = baseline.entry!.elements.find((item) =>
-                item.element?.classes?.value.includes('w-[320px]'),
+                item.element?.classes?.places.some(({ value }) => value.includes('w-[320px]')),
             )!;
-            const fields = site.element!.classes!.fields;
+            const fields = fieldsOf(baseline.entry!, site);
             assert.equal(fields.find((item) => item.key === 'tw-width')?.current, 'w-[320px]');
             const state = fields.find((item) => item.current === 'md:hover:bg-blue-600')!;
             assert.equal(state?.state, 'hover');
             assert.match(state.media!, /48rem|768px/);
             const edits = { [site.id]: { [state.key]: 'md:hover:bg-blue-700' } };
-            assert.equal(
-                previewEdits(baseline.entry, edits).classes[site.id],
-                classes.replace('600', '700'),
-            );
+            assert.equal(classesWith(baseline.entry!, site, edits), classes.replace('600', '700'));
             assert.equal(patchEntry(baseline.entry!, edits).code, source.replace('600', '700'));
             assert.equal(
                 patchEntry(baseline.entry!, { [site.id]: { [state.key]: '' } }).code,
@@ -107,7 +105,7 @@ for (const react of [true, false]) {
             const widthReview = await reviewPreview(project, entry, baseline.version!, width);
             assert.equal(widthReview.entry?.source, source.replace('w-[320px]', 'w-48'));
             const resized = widthReview.entry!.elements.find((item) =>
-                item.element?.classes?.value.includes('w-48'),
+                item.element?.classes?.places.some(({ value }) => value.includes('w-48')),
             )!;
             assert.equal(
                 patchEntry(widthReview.entry!, { [resized.id]: { 'tw-width': 'w-[320px]' } }).code,

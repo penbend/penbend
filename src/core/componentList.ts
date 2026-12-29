@@ -1,6 +1,8 @@
 interface ComponentFile {
     path: string;
     name: string;
+    // A React file can export more components.
+    exportName?: string;
 }
 
 export interface ListedComponent<File extends ComponentFile = ComponentFile> {
@@ -10,8 +12,8 @@ export interface ListedComponent<File extends ComponentFile = ComponentFile> {
     folder?: string;
 }
 
-function labelOf({ path, name }: ComponentFile): string {
-    const base = name.replace(/\.\w+$/, '');
+export function labelOf({ path, name, exportName }: ComponentFile): string {
+    const base = exportName && exportName !== 'default' ? exportName : name.replace(/\.\w+$/, '');
 
     return /^(?:page|index)$/i.test(base) ? path.split('/').at(-2) + ' / ' + base : base;
 }
@@ -60,25 +62,25 @@ export function findComponents<File extends ComponentFile>(
 ): ListedComponent<File>[] {
     const term = search.toLowerCase().trim();
     const items = files.map((file) => ({ file, label: labelOf(file) }));
-    const groups = new Map<string, string[]>();
+    const groups = new Map<string, File[]>();
 
     for (const { file, label } of items) {
-        groups.set(label, [...(groups.get(label) ?? []), file.path]);
+        groups.set(label, [...(groups.get(label) ?? []), file]);
     }
 
     const folders = new Map(
         [...groups.values()]
-            .filter((paths) => paths.length > 1)
-            .flatMap((paths) => {
-                const names = foldersOf(paths);
+            .filter((same) => same.length > 1)
+            .flatMap((same) => {
+                const names = foldersOf(same.map(({ path }) => path));
 
-                return paths.map((path, index) => [path, names[index]] as const);
+                return same.map((file, index) => [file, names[index]] as const);
             }),
     );
 
     return items
         .filter(({ file, label }) => (label + ' ' + file.path).toLowerCase().includes(term))
-        .map((item) => ({ ...item, folder: folders.get(item.file.path) }))
+        .map((item) => ({ ...item, folder: folders.get(item.file) }))
         .sort((first, second) =>
             term
                 ? score(first.label, term) - score(second.label, term) ||
@@ -97,14 +99,31 @@ function plain(name: string): string {
     return name.replace(/\.\w+$|[-_]/g, '').toLowerCase();
 }
 
+// The component with the name of its file, such as Card in card.tsx, stands for the others in it.
+function groupFiles<File extends ComponentFile>(
+    items: ListedComponent<File>[],
+): ComponentGroup<File>[] {
+    const files = new Map<string, ListedComponent<File>[]>();
+
+    for (const item of items) {
+        files.set(item.file.path, [...(files.get(item.file.path) ?? []), item]);
+    }
+
+    return Array.from(files.values(), (found) => {
+        const main = found.find(({ file, label }) => plain(label) === plain(file.name)) ?? found[0];
+
+        return { ...main, parts: found.filter((item) => item !== main) };
+    });
+}
+
 // A folder with the name of a component, such as Card/Card.vue, holds the parts of that component.
 // Only the files beside it are its parts. A folder below it can have components of its own.
 export function groupComponents<File extends ComponentFile>(
     items: ListedComponent<File>[],
 ): ComponentGroup<File>[] {
-    const folders = new Map<string, ListedComponent<File>[]>();
+    const folders = new Map<string, ComponentGroup<File>[]>();
 
-    for (const item of items) {
+    for (const item of groupFiles(items)) {
         const folder = item.file.path.split('/').slice(0, -1).join('/');
         folders.set(folder, [...(folders.get(folder) ?? []), item]);
     }
@@ -116,7 +135,14 @@ export function groupComponents<File extends ComponentFile>(
         )[0];
 
         return main
-            ? [{ ...main, parts: files.filter((item) => item !== main) }]
-            : files.map((item) => ({ ...item, parts: [] }));
+            ? [
+                  {
+                      ...main,
+                      parts: files.flatMap(({ parts, ...item }) =>
+                          item.file === main.file ? parts : [item, ...parts],
+                      ),
+                  },
+              ]
+            : files;
     });
 }

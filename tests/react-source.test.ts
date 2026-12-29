@@ -6,13 +6,13 @@ import { parse } from '@babel/parser';
 import { reactComponent } from '../src/frameworks/react/inspect.ts';
 import { instrumentReact, markReactPropText } from '../src/frameworks/react/instrument.ts';
 import { patchEntry, targets } from '../src/frameworks/shared/nested.ts';
-import { utilitiesFor } from './tailwindClasses.ts';
+import { tableFor } from './tailwindClasses.ts';
 
 function jsx(source: string): ReturnType<typeof parse> {
     return parse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
 }
 
-test('React reads aliased props and children only on the requested export', () => {
+test('React reads aliased props and children of each export', () => {
     const source = `
         interface Props { label: string; count?: number; children: React.ReactNode; onClick: () => void }
         export function Card({label: title, count = -1, children: content, ...rest}: Props) {
@@ -28,23 +28,20 @@ test('React reads aliased props and children only on the requested export', () =
         { key: 'label', kind: 'string', required: true },
         { key: 'count', kind: 'number', initial: -1, required: false },
     ]);
-    const code = markReactPropText(source, 'Card');
+    const code = markReactPropText(source);
     jsx(code);
-    assert.match(code, /window\.\$canvasRoot\(<article/);
-    assert.match(code, /<h2 data-canvas-scope=\{'[a-z0-9]+:0'\} data-canvas-prop="label">/);
-    assert.match(code, /<p data-canvas-scope=\{'[a-z0-9]+:1'\} data-canvas-prop="children">/);
-    assert.ok(code.endsWith(source.slice(source.indexOf('export default'))));
-    const both = markReactPropText(source, new Set(['default', 'Card']));
-    jsx(both);
-    assert.equal(both.match(/window\.\$canvasRoot/g)?.length, 2);
+    assert.match(code, /<article data-canvas-scope=\{'[a-z0-9]+:0'\} \{\.\.\.rest\}/);
+    assert.match(code, /<h2 data-canvas-scope=\{'[a-z0-9]+:1'\} data-canvas-prop="label">/);
+    assert.match(code, /<p data-canvas-scope=\{'[a-z0-9]+:2'\} data-canvas-prop="children">/);
+    assert.equal(code.match(/data-canvas-scope/g)?.length, 4);
     assert.match(
-        both,
-        /<p data-canvas-scope=\{'[a-z0-9]+:0'\} data-canvas-prop="label">\{window\.\$canvasText\([^{}]+props\.label\)\}<\/p>/,
+        code,
+        /<p data-canvas-scope=\{'[a-z0-9]+:3'\} data-canvas-prop="label">\{window\.\$canvasText\([^{}]+props\.label\)\}<\/p>/,
     );
     const { entry } = instrumentReact(source);
-    assert.equal(entry.elements[0].texts?.[0].prop, 'label');
+    assert.equal(entry.elements[3].texts?.[0].prop, 'label');
     assert.equal(entry.slots, undefined);
-    assert.ok(! entry.elements[0].tree?.duplicateBlocked);
+    assert.ok(! entry.elements[3].tree?.duplicateBlocked);
     const projected = instrumentReact(
         'export const A = props => <div>Before {props.children}</div>',
     );
@@ -63,13 +60,13 @@ test('an opened component numbers its layers like its own preview', () => {
     const code = markReactPropText(source);
     jsx(code);
     const layers = targets(instrumentReact(source).entry).map((site) => site.name);
-    assert.deepEqual(layers, ['Badge', 'li', 'p']);
-    assert.match(code, /window\.\$canvasUse\('[a-z0-9]+:0', <Badge \/>, "Badge"\)/);
-    assert.match(code, /<li [^<]+scope=\{window\.\$canvasItem\('[a-z0-9]+:1', item\.id\)\}>/);
-    assert.match(code, /<p data-canvas-scope=\{'[a-z0-9]+:2'\}>/);
+    assert.deepEqual(layers, ['ul', 'Badge', 'li', 'p']);
+    assert.match(code, /window\.\$canvasUse\('[a-z0-9]+:1', <Badge \/>, "Badge"\)/);
+    assert.match(code, /<li [^<]+scope=\{window\.\$canvasItem\('[a-z0-9]+:2', item\.id\)\}>/);
+    assert.match(code, /<p data-canvas-scope=\{'[a-z0-9]+:3'\}>/);
 
-    // The page still needs the root and the text of the elements that are not a layer.
-    assert.match(code, /window\.\$canvasRoot\(<ul \{\.\.\.rest\}>/);
+    // The page still needs the text of the elements that are not a layer.
+    assert.match(code, /<ul data-canvas-scope=\{'[a-z0-9]+:0'\} \{\.\.\.rest\}>/);
     assert.match(code, /<b style=\{look\} data-canvas-prop="title">/);
 });
 
@@ -157,7 +154,8 @@ test('React styles and Tailwind classes merge without rewriting untouched values
             <div>Text &amp; more</div>
         </section>
     }`;
-    const { entry } = instrumentReact(source, await utilitiesFor(source));
+    const { entry } = instrumentReact(source, true);
+    entry.utilities = await tableFor(source);
     const [section, child] = entry.elements;
     assert.equal(section.element?.style?.value, 'padding: 8; background-color: var(--brand);');
     const { code } = patchEntry(entry, {
@@ -165,11 +163,11 @@ test('React styles and Tailwind classes merge without rewriting untouched values
         [child.id]: { 'tw-display': 'flex', color: '#ffffff', $text: 'New' },
     });
     jsx(code);
-    assert.ok(code.includes('className="p-2 grid"'));
+    assert.ok(code.includes('className={\'p-2 grid\'}'));
     assert.ok(
         code.includes('padding: 8, /* keep */ backgroundColor: "#abcdef", fontSize: "20px",'),
     );
-    assert.ok(code.includes('<div style={{ color: "#ffffff" }} className="flex">New</div>'));
+    assert.ok(code.includes('<div className="flex" style={{ color: "#ffffff" }}>New</div>'));
     assert.throws(
         () => patchEntry(entry, { [section.id]: { color: 'rgb(0,0,0)' } }),
         /Unsupported style/,
@@ -245,13 +243,13 @@ test('React preview reads one draft before early returns and keeps directives an
     const { entry, code } = instrumentReact(source);
     jsx(code);
     assert.equal(entry.source, source);
-    assert.equal(code.match(/window\.useCanvasDraft\(\)/g)?.length, 1);
-    assert.ok(code.indexOf('"use memo"') < code.indexOf('window.useCanvasDraft()'));
-    assert.ok(code.indexOf('window.useCanvasDraft()') < code.indexOf('if (hidden)'));
+    assert.equal(code.match(/window\.useCanvasDraft\("default"\)/g)?.length, 1);
+    assert.ok(code.indexOf('"use memo"') < code.indexOf('window.useCanvasDraft('));
+    assert.ok(code.indexOf('window.useCanvasDraft(') < code.indexOf('if (hidden)'));
 
     for (const body of ['<div />', '((<main><div /></main>))', 'visible && <section />']) {
         const arrow = instrumentReact('export const Card = () => ' + body);
         jsx(arrow.code);
-        assert.equal(arrow.code.match(/window\.useCanvasDraft\(\)/g)?.length, 1);
+        assert.equal(arrow.code.match(/window\.useCanvasDraft\("Card"\)/g)?.length, 1);
     }
 });

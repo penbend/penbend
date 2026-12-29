@@ -4,12 +4,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { previewEdits } from '../src/core/utilities.ts';
 import { readChildren } from '../src/editor/preview/session.ts';
 import { type NestedValues, patchEntry } from '../src/frameworks/shared/nested.ts';
 import { applyPreview, buildPreview, viteProject } from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
-import { utilitiesFor } from './tailwindClasses.ts';
+import { classesWith, fieldsOf, utilitiesFor } from './tailwindClasses.ts';
 
 test('inline layout captures computed styles and safely edits only supported layout values', () => {
     const { entry } = instrumentEntry(
@@ -65,15 +64,19 @@ test('verified Tailwind layout adds and replaces classes, including existing bre
     const before = await buildPreview(project, path);
     const entry = before.entry!;
     const [main, grid, flex, dynamic, conflict] = entry.elements;
-    const fields = grid.element!.classes!.fields;
+    const fields = fieldsOf(entry, grid);
     assert.ok(
         fields
             .find((utility) => utility.key === 'tw-sm-columns')
             ?.choices.includes('sm:grid-cols-3'),
     );
     assert.ok(fields.find((utility) => utility.key === 'tw-md-gap')?.choices.includes('md:gap-2'));
-    assert.equal(dynamic.element?.classes, undefined);
-    const conflicting = conflict.element!.classes!.fields;
+    // The class comes from the script, so the field knows it.
+    assert.equal(
+        fieldsOf(entry, dynamic).find((utility) => utility.key === 'tw-display:1')?.current,
+        'flex',
+    );
+    const conflicting = fieldsOf(entry, conflict);
     assert.ok(! conflicting.some((utility) => utility.key === 'tw-display'));
     assert.deepEqual(
         ['tw-gap', 'tw-columns'].map(
@@ -101,13 +104,12 @@ test('verified Tailwind layout adds and replaces classes, including existing bre
         },
     };
     const draft = patchEntry(entry, edits);
-    const live = previewEdits(entry, edits);
-    assert.equal(live.classes[main.id], 'flex flex-col p-4 gap-3');
+    assert.equal(classesWith(entry, main, edits), 'flex flex-col p-4 gap-3');
     assert.equal(
-        live.classes[grid.id],
-        'grid  gap-8 sm:grid-cols-3 hover:gap-8 md:gap-6 grid-cols-1',
+        classesWith(entry, grid, edits),
+        'grid gap-8 sm:grid-cols-3 hover:gap-8 md:gap-6 grid-cols-1',
     );
-    assert.equal(live.classes[flex.id], 'flex items-end justify-center flex-wrap');
+    assert.equal(classesWith(entry, flex, edits), 'flex items-end justify-center flex-wrap');
     assert.ok(draft.code.includes('class="flex flex-col p-4 gap-3"'));
     assert.ok(draft.code.includes('style="border-radius: 8px;"'));
     assert.equal(await readFile(file, 'utf8'), source);
@@ -144,7 +146,7 @@ test('visual alignment follows flex direction, reverse wrapping and RTL', async 
 test('mixed and important layout values get no competing classes, and a custom value is replaced', async () => {
     const source =
         'flex hidden flex-row !flex-col gap-[3rem] grid-cols-2 grid-cols-[2fr_auto] sm:grid-cols-3 sm:grid-cols-[1fr_auto] [align-items:baseline]';
-    const { fields } = (await utilitiesFor(source))(source, undefined, true);
+    const { fields } = (await utilitiesFor(source))(source);
     const base = fields.filter((utility) => ! utility.breakpoint);
 
     for (const property of ['display', 'flex-direction', 'grid-template-columns']) {
@@ -176,7 +178,7 @@ test('responsive fields follow project media rules and report the active viewpor
     );
     const { entry } = await buildPreview(project, 'src/Responsive.vue');
     const site = entry!.elements[0];
-    const fields = site.element!.classes!.fields;
+    const fields = fieldsOf(entry!, site);
     const sm = fields.find((utility) => utility.key === 'tw-sm-columns')!;
     assert.match(sm.media ?? '', /41rem/);
     assert.match(fields.find((utility) => utility.key === 'tw-reading-gap')?.media ?? '', /50rem/);
@@ -206,9 +208,7 @@ test('add a new breakpoint override to an existing container without disturbing 
     );
     const { entry } = await buildPreview(project, file);
     const site = entry!.elements[0];
-    const field = site.element!.classes!.fields.find(
-        (utility) => utility.key === 'tw-md-direction',
-    );
+    const field = fieldsOf(entry!, site).find((utility) => utility.key === 'tw-md-direction');
     assert.ok(field?.media);
     const patch = patchEntry(entry!, {
         [site.id]: { 'tw-md-direction': 'md:flex-col', 'tw-lg-gap': 'lg:gap-8' },

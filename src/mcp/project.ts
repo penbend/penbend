@@ -4,11 +4,11 @@ import { parse } from '@vue/compiler-dom';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 
 import { type App, appOf, appsOf, largestApp } from '../core/apps.ts';
-import { startSource } from '../core/instanceChanges.ts';
+import { fileLabel, startSource } from '../core/instanceChanges.ts';
 import { add, type Page, themeKey } from '../core/model.ts';
 import { tokenLiteral } from '../core/theme.ts';
 import { isReact } from '../frameworks/adapter.ts';
-import { reactComponent } from '../frameworks/react/inspect.ts';
+import { reactComponents } from '../frameworks/react/inspect.ts';
 import { viteApps } from '../frameworks/shared/apps.ts';
 import { indexProject, previewFile, viteProject } from '../frameworks/shared/vite.ts';
 import { declaredProps } from '../frameworks/vue/props.ts';
@@ -24,7 +24,7 @@ type ProjectResult =
           projects?: string[];
           stack: string[];
           apps?: Pick<App, 'name' | 'folder'>[];
-          entries: Pick<Entry, 'path' | 'type' | 'uses'>[];
+          entries: (Pick<Entry, 'path' | 'type' | 'uses'> & { component?: string })[];
           skipped: number;
       }
     | { tokens: Token[] }
@@ -79,6 +79,8 @@ export async function projectTool(
         token: string;
         value?: string;
         path: string;
+        // One component of a file that exports more of them.
+        component?: string;
         project?: string;
         app?: string;
         values?: Input;
@@ -99,6 +101,9 @@ export async function projectTool(
     const named = namedApp(apps, input.app);
 
     if (tool === 'list_project_entries') {
+        const { query = '' } = input;
+        const paths = index.entries.map(({ path }) => path);
+
         return {
             project: index.name,
             stack: index.stack,
@@ -107,10 +112,19 @@ export async function projectTool(
                 .filter(
                     (entry) =>
                         (! input.kind || entry.type === input.kind) &&
-                        (! input.query ||
-                            entry.path.toLowerCase().includes(input.query.toLowerCase())),
+                        (entry.path + ' ' + (entry.exportName ?? ''))
+                            .toLowerCase()
+                            .includes(query.toLowerCase()),
                 )
-                .map((entry) => ({ path: entry.path, type: entry.type, uses: entry.uses })),
+                .map(({ path, type, uses, exportName }) => ({
+                    path,
+                    type,
+                    uses,
+                    // A path is enough for a file with one component.
+                    ...(paths.indexOf(path) !== paths.lastIndexOf(path) && {
+                        component: exportName,
+                    }),
+                })),
             skipped: index.skipped,
         };
     }
@@ -155,8 +169,12 @@ export async function projectTool(
         return { token: input.token, value: overrides[input.token] ?? null };
     }
 
-    const file = index.entries.find((entry) => entry.path === input.path);
-    check(file, 'Use an exact indexed path from list_project_entries.');
+    const file = index.entries.find(
+        (entry) =>
+            entry.path === input.path &&
+            (input.component === undefined || entry.exportName === input.component),
+    );
+    check(file, 'Use an exact path and component from list_project_entries.');
     const source = await readFile(
         await previewFile(project.root, file.path.slice(project.name.length + 1)),
         'utf8',
@@ -176,7 +194,7 @@ export async function projectTool(
     const slots = slotOutlets(nodes);
 
     if (react) {
-        const component = reactComponent(source);
+        const component = reactComponents(source).find(({ name }) => name === file.exportName);
         check(component, 'Choose a supported React export.');
         props = Object.fromEntries(component.fields.map((field) => [field.key, field.kind]));
         required.push(
@@ -209,7 +227,7 @@ export async function projectTool(
     }
 
     const layer = add(page, 'vue', input.x ?? 0, input.y ?? 0, parentId(page, input.parent));
-    layer.name = file.name.replace(/\.(vue|tsx|jsx)$/i, '');
+    layer.name = fileLabel(file).replace(/\.(vue|tsx|jsx)$/i, '');
     const app = appOf(index, file.path) ?? named ?? largestApp(index);
     const instance = {
         path: file.path,

@@ -39,15 +39,16 @@ test('simple named and default slots map to the supplying page and preserve othe
     const copy = restructure(scope, [{ kind: 'duplicate', id: entry.sites[0].id }]);
     assert.equal(copy.entry.elements.filter((site) => site.slot === 'heading').length, 2);
 });
-test('scoped, repeated, and dynamic slots stay outside editable targets', () => {
+test('a row without a key in a slot stays outside editable targets', () => {
     const { entry } =
         instrumentEntry(`<script setup>import Track from './Track.vue'</script><template>
  <Track><template #header="{user}"><h2>{{user}}</h2></template>
- <template #[dynamic]><p>Unknown</p></template>
  <template #body><div v-for="i in list"><strong>Repeat</strong></div></template></Track>
- <Track v-slot="scope"><span>{{scope.name}}</span></Track>
  </template>`);
-    assert.equal(entry.elements.length, 0);
+    assert.deepEqual(
+        entry.elements.map(({ name, slot }) => [name, slot]),
+        [['h2', 'header']],
+    );
 });
 
 test('plain default slot text stays separate from component props and bindings', () => {

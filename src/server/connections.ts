@@ -6,6 +6,7 @@ import { basename, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { imageFolder } from '../core/images.ts';
+import { optionalFile } from '../frameworks/shared/project.ts';
 import { usableFolder } from '../frameworks/shared/projectImages.ts';
 import { viteProject } from '../frameworks/shared/vite.ts';
 import { findFolder } from './folders.ts';
@@ -86,6 +87,8 @@ async function identity(root: string): Promise<string> {
 export interface Connections {
     projects: Connected[];
     missing: () => { id: string; name: string; root: string }[];
+    // The reason that the folder in which Penbend started is not a project here.
+    problem: () => string | undefined;
     update: (data: { path?: string; replace?: string; forget?: string }) => Promise<void>;
     // Keep the folder of a project for new images.
     imageFolder: (id: string, imageFolder: string) => Promise<void>;
@@ -122,6 +125,7 @@ export async function connections(
     }
 
     const projects: Connected[] = [];
+    let problem: string | undefined;
     const configs = new Set<string>();
 
     function cleanup(): void {
@@ -234,7 +238,11 @@ export async function connections(
         const directory = await realpath(cwd);
 
         if (directory !== (await realpath(editor))) {
-            const detected = await viteProject(directory).catch(() => undefined);
+            // A person can start Penbend in any folder. Only a project has something to explain.
+            const isPackage = (await optionalFile(directory, 'package.json')) !== undefined;
+            const detected = await viteProject(directory).catch((error: Error) => {
+                problem = isPackage ? error.message : undefined;
+            });
 
             if (detected && ! saved.some((saved) => saved.root === directory)) {
                 const current = await identity(directory);
@@ -324,6 +332,7 @@ export async function connections(
 
             const dir = await findFolder(data.path, home);
             await connect({ dir }, data.replace);
+            problem = undefined;
         });
     }
 
@@ -347,5 +356,12 @@ export async function connections(
         });
     }
 
-    return { projects, missing, update, imageFolder: chooseFolder, cleanup };
+    return {
+        projects,
+        missing,
+        problem: () => problem,
+        update,
+        imageFolder: chooseFolder,
+        cleanup,
+    };
 }

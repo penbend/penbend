@@ -33,6 +33,8 @@ import {
     childViews,
     type Field,
     fields,
+    fieldsKey,
+    inputsOf,
     keyFor,
     layerName,
     previewFor,
@@ -59,6 +61,7 @@ const props = defineProps<{
     scope?: string;
     shared?: boolean;
     responsive?: boolean;
+    trying?: boolean;
     // The host can put another picture in this image.
     replaceable?: boolean;
 }>();
@@ -75,7 +78,7 @@ provide(
     tailwindColors,
     computed(() => previews.get(key.value)?.palette ?? {}),
 );
-const definitions = computed(() => props.child?.fields ?? fields.get(key.value));
+const definitions = computed(() => props.child?.fields ?? fields.get(fieldsKey(props.source)));
 const values = computed(() =>
     props.child ? (props.source.nested?.[templateId(props.child.id)] ?? {}) : props.source.values,
 );
@@ -214,7 +217,7 @@ function setSlot(name: string, initial: string, input?: HTMLInputElement): void 
 // code sets is in the list of these props.
 const texts = computed(() => {
     const child = props.child;
-    const own = props.shared ? undefined : (fields.get(key.value) ?? []);
+    const own = props.shared ? undefined : (fields.get(fieldsKey(props.source)) ?? []);
 
     return (child?.texts ?? []).flatMap((hit) => {
         const target = textTarget(child!, hit, own);
@@ -261,7 +264,9 @@ function isChanged({ scope, field, initial, value }: TextTarget): boolean {
 const targetSite = computed(() =>
     entry.value?.sites.find((site) => site.id === templateId(props.child?.id ?? '')),
 );
-const schema = computed(() => (props.child ? targetSite.value?.schema : entry.value?.schema));
+const schema = computed(() =>
+    props.child ? targetSite.value?.schema : inputsOf(props.source)?.schema,
+);
 
 function supported(shape: PropShape): boolean {
     if (shape.kind === 'array') {
@@ -358,7 +363,12 @@ const stale = computed(
 
 const box = useBoxModel(
     () => (! stale.value && previews.has(key.value) ? styleTarget.value : undefined),
-    () => ({ source: props.source, authored: authoredStyle.value, tokens: props.overrides }),
+    () => ({
+        source: props.source,
+        authored: authoredStyle.value,
+        tokens: props.overrides,
+        isTrying: props.trying,
+    }),
 );
 
 function update(name: string, value?: PropValue): void {
@@ -736,12 +746,12 @@ function edit(field: Field, event: Event): void {
       v-if="styleTarget?.element && canStyle && (!activeTool || method)"
       :key="styleTarget.id"
       :method="method"
-      :project="source.vite"
       :spacing="styleTarget.element.spacing"
       :values="source.nested?.[templateId(styleTarget.id)] ?? {}"
       :scope="styleScope"
       :utilities="styleTarget.element.utilities"
       :class-styles="styleTarget.element.classStyles"
+      :unplaced="styleTarget.element.unplaced"
       :box="box"
       :overridden-classes="box?.overriddenClasses"
       :important-properties="box?.importantProperties"

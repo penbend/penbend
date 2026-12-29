@@ -10,7 +10,7 @@ Before we merge your first pull request, you sign the [contributor agreement](CL
 
 ## Set up
 
-Use Node.js 24 or 26 and npm. From a clean checkout, run `npm ci` and `npm run dev`. The app opens on [localhost](http://127.0.0.1:4321). Try Atlas or connect a local Vite project you trust. Use a disposable design folder for manual checks.
+Use Node.js 22.18 or later, 24 or 26, and npm. From a clean checkout, run `npm ci` and `npm run dev`. The app opens on [localhost](http://127.0.0.1:4321). Try Atlas or connect a local Vite project you trust. Use a disposable design folder for manual checks.
 
 Read the [TypeScript and Vue coding standards](docs/coding-standards.md). Run `npm run format` to apply the shared style and review the diff before submitting.
 

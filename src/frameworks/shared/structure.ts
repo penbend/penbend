@@ -13,12 +13,18 @@ import type { Page, PropValue } from '../../core/model.ts';
 export const tags = ['p', 'span', 'h2', 'h3', 'div', 'section'] as const;
 
 export type Step = { id: string } & (
-    | { kind: 'defaults'; changes: Record<string, string | number | boolean> }
+    | {
+          kind: 'defaults';
+          exportName?: string;
+          changes: Record<string, string | number | boolean>;
+      }
     | { kind: 'extract'; path: string; edits: NestedValues }
-    | { kind: 'swap'; path: string }
+    | { kind: 'swap'; path: string; exportName?: string }
     | {
           kind: 'component';
           path: string;
+          // The component to use from a React file with more of them.
+          exportName?: string;
           frame?: Page;
           // The first text of a component that shows nothing without one.
           text?: string;
@@ -43,6 +49,11 @@ export interface Structure {
     version: string;
     steps: Step[];
     reviewed?: string;
+}
+
+// One file can hold more components.
+export function componentKey({ path, exportName }: { path: string; exportName?: string }): string {
+    return path + (exportName ? '#' + exportName : '');
 }
 
 export function createdComponents(structure?: Structure): { path: string }[] {

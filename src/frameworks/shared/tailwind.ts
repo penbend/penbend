@@ -1,33 +1,15 @@
-import { covers, overlaps } from '../../core/cssProperties.ts';
+import { classNames, replaceable } from '../../core/classFields.ts';
 import { blendModes } from '../../core/elementStyle.ts';
 import { layoutFields } from '../../core/layout.ts';
 import { resolvedValue } from './compiledClasses.ts';
 
-import type { StaticStyle } from '../../core/elementStyle.ts';
-import type { ElementClasses, PreviewState, Utility } from '../../core/utilities.ts';
-import type { CompiledClass, CompiledClasses } from './compiledClasses.ts';
-import type { EntrySource } from './nested.ts';
+import type { ClassFamily, ClassTable } from '../../core/classFields.ts';
+import type { CompiledClasses } from './compiledClasses.ts';
 
-// Which elements can receive a first class of this family. Without an offer, a
-// family only changes or extends a class that the element already has.
-type Offer = 'container' | 'root';
-
-interface Family {
-    state?: PreviewState;
-    key: string;
-    // The family without a breakpoint or state.
-    base: string;
-    label: string;
-    property: string;
-    choices: string[];
-    breakpoint?: string;
-    offer?: Offer;
-}
-
-interface CompiledFamily extends Family {
-    condition: string;
-    media?: string;
-    firstOrder: number;
+interface Family extends Omit<ClassFamily, 'condition' | 'media' | 'firstOrder'> {
+    // Each element can also get these choices for one breakpoint. The other families only have a
+    // breakpoint when the component already uses it.
+    isResponsive?: boolean;
 }
 
 // Tailwind 4 changed the order of the words.
@@ -83,9 +65,10 @@ export function utilityFamilies(css: string, source: string): Family[] {
         label: string,
         property: string,
         choices: string[],
-        offer?: Offer,
+        isResponsive = false,
     ): void {
-        families.push({ key: 'tw-' + key, base: 'tw-' + key, label, property, choices, offer });
+        const base = 'tw-' + key;
+        families.push({ key: base, base, label, property, choices, isResponsive });
     }
 
     for (const [suffix, axis, label] of [
@@ -97,13 +80,7 @@ export function utilityFamilies(css: string, source: string): Family[] {
         ['b', '-bottom', 'Bottom'],
         ['l', '-left', 'Left'],
     ]) {
-        add(
-            'p' + suffix,
-            label,
-            'padding' + axis,
-            prefix('p' + suffix, spacing),
-            suffix ? undefined : 'container',
-        );
+        add('p' + suffix, label, 'padding' + axis, prefix('p' + suffix, spacing), ! suffix);
     }
 
     const negative = spacing.split(' ').filter((step) => step !== '0');
@@ -126,16 +103,16 @@ export function utilityFamilies(css: string, source: string): Family[] {
                 ...prefix(name, 'auto ' + spacing),
                 ...negative.map((step) => '-' + name + '-' + step),
             ],
-            suffix ? undefined : 'container',
+            ! suffix,
         );
     }
 
-    add('gap', 'Gap', 'gap', prefix('gap', spacing), 'container');
+    add('gap', 'Gap', 'gap', prefix('gap', spacing), true);
     add('gap-x', 'Column gap', 'column-gap', prefix('gap-x', spacing));
     add('gap-y', 'Row gap', 'row-gap', prefix('gap-y', spacing));
     const sizes = 'auto full fit max min ' + spacing + ' 36 40 44 48 52 56 60 64 72 80 96';
-    add('width', 'Width', 'width', prefix('w', sizes), 'container');
-    add('height', 'Height', 'height', prefix('h', sizes), 'container');
+    add('width', 'Width', 'width', prefix('w', sizes), true);
+    add('height', 'Height', 'height', prefix('h', sizes), true);
 
     for (const [axis, property] of [
         ['w', 'width'],
@@ -151,7 +128,7 @@ export function utilityFamilies(css: string, source: string): Family[] {
                     bound + '-' + axis,
                     sizes + ' none screen xs sm md lg xl 2xl' + ownSteps(css, 'container'),
                 ),
-                'container',
+                true,
             );
         }
     }
@@ -161,36 +138,36 @@ export function utilityFamilies(css: string, source: string): Family[] {
         'Rows',
         'grid-template-rows',
         prefix('grid-rows', '1 2 3 4 5 6 7 8 9 10 11 12 none'),
-        'container',
+        true,
     );
     add(
         'border-width',
         'Border width',
         'border-width',
         ['border', ...prefix('border', '0 2 4 8')],
-        'container',
+        true,
     );
     add(
         'border-style',
         'Border style',
         'border-style',
         prefix('border', 'solid dashed dotted double hidden none'),
-        'container',
+        true,
     );
-    add('border-color', 'Border color', 'border-color', prefix('border', colors), 'container');
+    add('border-color', 'Border color', 'border-color', prefix('border', colors), true);
     add(
         'overflow',
         'Overflow',
         'overflow',
         prefix('overflow', 'auto hidden clip visible scroll'),
-        'container',
+        true,
     );
     add(
         'shadow',
         'Shadow',
         'box-shadow',
         ['shadow', ...prefix('shadow', '2xs xs sm md lg xl 2xl none' + ownSteps(css, 'shadow'))],
-        'container',
+        true,
     );
 
     for (const field of layoutFields) {
@@ -199,7 +176,7 @@ export function utilityFamilies(css: string, source: string): Family[] {
             field.label,
             field.property,
             field.options.map(([, utility]) => utility),
-            'container',
+            true,
         );
     }
 
@@ -211,14 +188,14 @@ export function utilityFamilies(css: string, source: string): Family[] {
             'rounded',
             ...prefix('rounded', 'none xs sm md lg xl 2xl 3xl 4xl full' + ownSteps(css, 'radius')),
         ],
-        'container',
+        true,
     );
     add(
         'size',
         'Font size',
         'font-size',
         prefix('text', 'xs sm base lg xl 2xl 3xl 4xl 5xl 6xl 7xl 8xl 9xl' + ownSteps(css, 'text')),
-        'root',
+        true,
     );
     add(
         'weight',
@@ -229,7 +206,7 @@ export function utilityFamilies(css: string, source: string): Family[] {
             'thin extralight light normal medium semibold bold extrabold black' +
                 ownSteps(css, 'font-weight'),
         ),
-        'root',
+        true,
     );
     const fonts = new Set(['sans', 'serif', 'mono']);
 
@@ -281,8 +258,8 @@ export function utilityFamilies(css: string, source: string): Family[] {
     );
     add('aspect', 'Ratio', 'aspect-ratio', prefix('aspect', 'auto square video'));
     add('blend', 'Blend', 'mix-blend-mode', prefix('mix-blend', blendModes.join(' ')));
-    add('color', 'Text color', 'color', prefix('text', colors), 'root');
-    add('bg', 'Fill', 'background-color', prefix('bg', colors), 'root');
+    add('color', 'Text color', 'color', prefix('text', colors), true);
+    add('bg', 'Fill', 'background-color', prefix('bg', colors), true);
     // Support intentional breakpoint additions alongside existing responsive classes.
     const breakpoints = new Set(['sm', 'md', 'lg', 'xl', '2xl']);
 
@@ -304,7 +281,7 @@ export function utilityFamilies(css: string, source: string): Family[] {
         for (const breakpoint of breakpoints) {
             const choices = family.choices.map((name) => breakpoint + ':' + name);
 
-            if (family.offer || present || choices.some((name) => used.has(name))) {
+            if (family.isResponsive || present || choices.some((name) => used.has(name))) {
                 families.push({
                     ...family,
                     breakpoint,
@@ -356,47 +333,18 @@ export function utilityFamilies(css: string, source: string): Family[] {
     return families;
 }
 
-function setsProperty(entry: CompiledClass, property: string): boolean {
-    return [...entry.declarations.keys()].some((name) => overlaps(name, property));
-}
-
-// A class outside the menu, such as leading-[1.1], can be replaced when no other
-// style would disappear with it. For example, size-5 also sets the other axis.
-function replaceable(
-    entry: CompiledClass,
-    { choices, property }: Pick<Family, 'choices' | 'property'>,
-    { classes }: CompiledClasses,
-): boolean {
-    if (choices.includes(entry.name)) {
-        return true;
-    }
-
-    const own = entry.declarations.get(property);
-    const sample = classes.get(choices[0])!.declarations;
-
-    return (
-        !! own &&
-        ! own.important &&
-        [...entry.declarations].every(
-            ([name, { value }]) =>
-                name === property || name.startsWith('--') || sample.get(name)?.value === value,
-        )
-    );
-}
-
 // Keep the choices that the project's Tailwind really generates for the property,
 // and offer the custom values that the component already uses.
 export function compiledFamilies(
     families: Family[],
-    compiled: CompiledClasses,
+    { classes }: CompiledClasses,
     source: string,
-): CompiledFamily[] {
-    const { classes } = compiled;
+): ClassFamily[] {
     const used = [...new Set(source.split(/[\s"'`]+/))].flatMap((name) => classes.get(name) ?? []);
 
-    return families.flatMap((family) => {
+    return families.flatMap(({ isResponsive: _, ...family }) => {
         const choices = family.choices.filter((name) => {
-            const declaration = classes.get(name)?.declarations.get(family.property);
+            const declaration = classes.get(name)?.declarations[family.property];
 
             return declaration && declaration.important === name.endsWith('!');
         });
@@ -405,12 +353,13 @@ export function compiledFamilies(
             return [];
         }
 
-        const { condition } = classes.get(choices[0])!;
+        const sample = classes.get(choices[0])!;
+        const { condition } = sample;
         const custom = used.filter(
             (entry) =>
                 entry.condition === condition &&
                 ! choices.includes(entry.name) &&
-                replaceable(entry, { ...family, choices }, compiled),
+                replaceable(entry, { ...family, choices }, sample),
         );
         choices.push(...custom.slice(0, 40).map((entry) => entry.name));
 
@@ -431,112 +380,12 @@ export function compiledFamilies(
     });
 }
 
-// Tailwind's order decides between two classes. A new choice wins from an earlier
-// class that sets the whole property, but not from one that sets a single side.
-function winsFrom(order: number, other: CompiledClass, property: string): boolean {
-    return [...other.declarations].every(
-        ([name, { important }]) =>
-            ! overlaps(name, property) ||
-            (! important && covers(name, property) && other.order < order),
-    );
-}
-
-export function classFields(
-    value: string,
-    style: StaticStyle | undefined,
-    families: CompiledFamily[],
-    compiled: CompiledClasses,
-    container = false,
-    root = false,
-): ElementClasses {
-    const used = [...new Set(value.split(/\s+/))].flatMap(
-        (name) => compiled.classes.get(name) ?? [],
-    );
-    const permanent = used.filter((entry) => ! entry.condition);
-    const layout = permanent.some((entry) =>
-        /^(?:inline-)?(?:grid|flex)$/.test(entry.declarations.get('display')?.value ?? ''),
-    );
-    const inline =
-        style?.value
-            .split(';')
-            .map((declaration) => declaration.split(':')[0].trim().toLowerCase())
-            .filter(Boolean) ?? [];
-    const fields: Utility[] = [];
-
-    for (const family of families) {
-        const { base, condition, firstOrder, offer, ...choice } = family;
-        const { property } = family;
-        const related = used.filter(
-            (entry) => entry.condition === condition && setsProperty(entry, property),
-        );
-        const owners = related.filter((entry) => replaceable(entry, family, compiled));
-
-        if (owners.length > 1) {
-            continue;
-        }
-
-        const [owner] = owners;
-        const others = related.filter((entry) => entry !== owner);
-
-        if (owner) {
-            const overruled = others.some((entry) =>
-                [...entry.declarations].some(
-                    ([name, { important }]) =>
-                        covers(name, property) && (important || entry.order > owner.order),
-                ),
-            );
-
-            if (overruled) {
-                continue;
-            }
-        } else {
-            const extendsClass = condition
-                ? fields.some((field) => field.key === base)
-                : others.length > 0 ||
-                  (offer === 'container' && (container || root || layout)) ||
-                  (offer === 'root' && root);
-
-            if (! extendsClass || ! others.every((entry) => winsFrom(firstOrder, entry, property))) {
-                continue;
-            }
-        }
-
-        // An important class would also suppress breakpoints, states and single sides.
-        const suppresses = used.some(
-            (entry) =>
-                entry !== owner &&
-                setsProperty(entry, property) &&
-                (entry.condition !== condition || ! winsFrom(Infinity, entry, property)),
-        );
-        const choices =
-            suppresses && ! owner?.name.endsWith('!')
-                ? family.choices.filter((name) => ! name.endsWith('!'))
-                : family.choices;
-
-        fields.push({
-            ...choice,
-            choices,
-            current: owner?.name ?? '',
-            shadowed: inline.some((name) => overlaps(name, property)),
-        });
-    }
-
-    const classStyles = permanent.flatMap((entry) =>
-        [...entry.declarations.keys()].filter((name) => ! name.startsWith('--')),
-    );
-
-    return {
-        fields,
-        classStyles: [...new Set(classStyles)],
-        names: used.map((entry) => entry.name),
-    };
-}
-
-// Store each value once per preview, even when hundreds of elements offer it.
-export function classValues(
-    families: CompiledFamily[],
+// Keep the classes that the code uses, and the first choice of each family to compare them with.
+export function classTable(
+    families: ClassFamily[],
     { classes, variables }: CompiledClasses,
-): Pick<EntrySource, 'compiled' | 'tokens'> {
+    source: string,
+): ClassTable {
     const compiled: Record<string, string> = {};
     const tokens: Record<string, string> = {};
 
@@ -547,9 +396,9 @@ export function classValues(
 
         for (const name of family.choices) {
             const { declarations } = classes.get(name)!;
-            const { value } = declarations.get(family.property)!;
+            const { value } = declarations[family.property];
             // Tailwind composes shadows from variables, so "none" never appears in its CSS.
-            const empty = declarations.get('--tw-shadow')?.value === '0 0 #0000';
+            const empty = declarations['--tw-shadow']?.value === '0 0 #0000';
             const resolved = empty ? 'none' : resolvedValue(value, variables);
 
             if (/^var\(--[\w-]+\)$/.test(value)) {
@@ -562,7 +411,20 @@ export function classValues(
         }
     }
 
-    return { compiled, tokens };
+    const names = new Set([
+        ...classNames(source),
+        ...source.split(/[\s"'`]+/),
+        ...families.map(({ choices }) => choices[0]),
+    ]);
+
+    return {
+        families,
+        classes: Object.fromEntries(
+            [...names].flatMap((name) => (classes.has(name) ? [[name, classes.get(name)!]] : [])),
+        ),
+        compiled,
+        tokens,
+    };
 }
 
 // Stop before a write when the project's Tailwind does not generate a chosen class.
@@ -571,7 +433,7 @@ export function verifyUtilities(
     requested: Map<string, string>,
 ): void {
     for (const [token, property] of requested) {
-        if (! classes.get(token)?.declarations.has(property)) {
+        if (! classes.get(token)?.declarations[property]) {
             throw new Error('Tailwind did not generate the expected utility for ' + token + '.');
         }
     }

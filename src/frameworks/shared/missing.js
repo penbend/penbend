@@ -98,6 +98,17 @@
             this.reason ??= error
             isAllowed = true
         },
+        // The application out of sight can miss a value that the component does not need.
+        async lend(action) {
+            const [before, known] = [isAllowed, new Set(names)]
+            isAllowed = true
+            try {
+                return await action()
+            } finally {
+                isAllowed = before
+                for (const name of names) if (!known.has(name)) names.delete(name)
+            }
+        },
         standIn(name) {
             names.add(name)
             if (!known.has(name)) known.set(name, nothing())

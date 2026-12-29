@@ -1,4 +1,3 @@
-import { browserKey } from '../../core/browserStorage.ts';
 import { covers, overlaps } from '../../core/cssProperties.ts';
 import { computedColor, isHiddenKey } from '../../core/elementStyle.ts';
 import {
@@ -33,30 +32,6 @@ export interface CodeStyle {
     depends?: boolean;
 }
 
-export type Preference = 'inline' | 'tailwind';
-
-export function loadPreference(project?: string): Preference {
-    if (project) {
-        try {
-            if (localStorage.getItem(browserKey('new-styles.' + project)) === 'tailwind') {
-                return 'tailwind';
-            }
-        } catch {
-            // Storage is optional in private windows.
-        }
-    }
-
-    return 'inline';
-}
-
-export function savePreference(project: string, value: Preference): void {
-    try {
-        localStorage.setItem(browserKey('new-styles.' + project), value);
-    } catch {
-        // Keep the choice for this selection even if storage is unavailable.
-    }
-}
-
 interface Context {
     values: Record<string, PropValue>;
     utilities?: Utility[];
@@ -67,7 +42,6 @@ interface Context {
     overriddenClasses?: OverriddenClass[];
     classStyles?: string[];
     scope?: string;
-    preference?: Preference;
 }
 
 interface Plan {
@@ -124,11 +98,6 @@ function exactUtility(
     );
 }
 
-// A token of the project is a class in a project with Tailwind, also on an element without one.
-function tokenClass(field: Utility, value: string, context: Context): string | undefined {
-    return isToken(value) ? exactUtility(field, value, false, context) : undefined;
-}
-
 function setByClass(context: Context, property: string): boolean {
     return !! context.classStyles?.some((name) => overlaps(name, property));
 }
@@ -147,18 +116,6 @@ export function metricStops(context: Context, property: string): number[] {
 
     const current = String(context.values[field.key] ?? field.current);
     const important = current.endsWith('!');
-
-    if (! context.scope && ! current && context.preference !== 'tailwind') {
-        const existing = context.utilities?.some(
-            (candidate) =>
-                overlaps(candidate.property, property) &&
-                (context.values[candidate.key] ?? candidate.current),
-        );
-
-        if (! existing && ! setByClass(context, property)) {
-            return [];
-        }
-    }
 
     const minimum = property === 'width' || property === 'height' ? 1 : 0;
     const stops = utilityStops(field, context.spacing).filter(
@@ -258,6 +215,24 @@ export function withoutCode(
         );
     }
 
+    // The page measures a class of the design by its key, and the code by the property.
+    function isClassFromCode(field: Utility, choice: string): boolean {
+        const given = code[field.key] ?? code[field.property];
+
+        if (! given || given.depends) {
+            return false;
+        }
+
+        const { value, source = '' } = given;
+        const compiled = field.compiled?.[plainName(choice)] ?? '';
+
+        return (
+            (!! source && hasValue(field, choice, source, context)) ||
+            isFromCode(field.property, compiled, given) ||
+            (! flexible.test(source) && hasValue(field, choice, value, context))
+        );
+    }
+
     function isSame(key: string, value: PropValue): boolean {
         const field = fields.find((utility) => utility.key === key);
 
@@ -266,12 +241,7 @@ export function withoutCode(
         }
 
         if (field) {
-            return (
-                value === field.current ||
-                (!! code[key] &&
-                    ! code[key].depends &&
-                    hasValue(field, value, code[key].value, context))
-            );
+            return value === field.current || isClassFromCode(field, value);
         }
 
         const style = key.replace('width', 'style');
@@ -342,19 +312,7 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
                 candidate !== shorthand && (context.values[candidate.key] ?? candidate.current),
         );
 
-        if (
-            ! shorthand ||
-            narrow ||
-            shorthand.shadowed ||
-            sides.some((side) => side in context.values) ||
-            ! (
-                scope ||
-                context.values[shorthand.key] ||
-                shorthand.current ||
-                context.preference === 'tailwind' ||
-                tokenClass(shorthand, value, context)
-            )
-        ) {
+        if (! shorthand || narrow || shorthand.shadowed) {
             continue;
         }
 
@@ -364,7 +322,17 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
             return { ...result, conflict: sides[0] };
         }
 
+        // Without a class for this value, each side keeps its own style.
+        if (kind in result.changes!) {
+            continue;
+        }
+
         Object.assign(changes, result.changes);
+
+        for (const side of sides.filter((name) => name in context.values)) {
+            changes[side] = undefined;
+        }
+
         edits = Object.fromEntries(Object.entries(edits).filter(([key]) => ! sides.includes(key)));
     }
 
@@ -379,7 +347,7 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
             (candidate) =>
                 candidate.property === property && (candidate.breakpoint ?? '') === scope,
         );
-        const inline = property in context.values || field?.shadowed;
+        const inline = property in context.values;
         const current = field && String(context.values[field.key] ?? field.current);
 
         if (value === undefined) {
@@ -401,21 +369,11 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
             : property.replace(/^(row|column)-gap$/, 'gap');
         const protectedRule = context.importantProperties?.includes(cascadeKey);
 
-        if ((! scope && responsive && ! inline) || (protectedRule && ! important)) {
+        if (
+            (! scope && responsive && ! inline && ! field?.shadowed) ||
+            (protectedRule && ! important)
+        ) {
             return { conflict: property, canOverride: false };
-        }
-
-        const styled = sources.length > 0 || setByClass(context, property);
-        const useUtility =
-            scope ||
-            (! inline &&
-                (styled ||
-                    context.preference === 'tailwind' ||
-                    (field && tokenClass(field, value, context))));
-
-        if (! useUtility) {
-            changes[property] = value;
-            continue;
         }
 
         const name = field && exactUtility(field, value, important, context);
@@ -424,13 +382,24 @@ export function planStyles(context: Context, edits: StyleChanges): Plan {
         );
         const blocked =
             (! important && context.stylesheetProperties?.includes(cascadeKey)) ||
-            (current && isOverridden(context.overriddenClasses, current, property));
+            // A style of the design beats the class too, and the class replaces it.
+            (! inline && current && isOverridden(context.overriddenClasses, current, property));
 
-        if (! field || ! name || inline || blocked || hasOwnSide || field.matches === false) {
+        const isStyled = sources.length > 0 || setByClass(context, property);
+        const canUse = name && ! blocked && ! hasOwnSide && ! field.shadowed;
+
+        // A project with Tailwind gets a class, and a value without one a style.
+        if (canUse && field.matches !== false) {
+            changes[field.key] = name === field.current ? undefined : name;
+
+            if (inline) {
+                changes[property] = undefined;
+            }
+        } else if (! scope && (inline || field?.shadowed || ! isStyled)) {
+            changes[property] = value;
+        } else {
             return { conflict: property, canOverride: ! scope && ! important && ! protectedRule };
         }
-
-        changes[field.key] = name === field.current ? undefined : name;
     }
 
     return { changes };

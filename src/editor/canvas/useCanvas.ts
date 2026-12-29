@@ -97,6 +97,8 @@ export interface Canvas
     right: Ref<boolean>;
     message: Ref<string>;
     previewStyle: (style?: Partial<Layer>) => void;
+    // The canvas shows a value that a person tries. The design does not have it yet.
+    isTrying: ComputedRef<boolean>;
     undo: (step: -1 | 1) => void;
     marquee: Ref<Box | undefined>;
     showHandles: ComputedRef<boolean>;
@@ -627,6 +629,7 @@ export function useCanvas(
         tool,
         patch: edits.patch,
         previewStyle,
+        isTrying: computed(() => !! preview.value),
         createToken: edits.createToken,
         duplicate: edits.duplicate,
         remove: edits.remove,

@@ -24,11 +24,8 @@ import {
     canonical,
     isFixed,
     isToken,
-    loadPreference,
     metricStops,
     planStyles,
-    type Preference,
-    savePreference,
     type StyleChanges,
 } from './styleEdits';
 import TypeControls from './TypeControls.vue';
@@ -45,8 +42,7 @@ const props = defineProps<{
     box?: BoxModel;
     authored?: string;
     state?: string;
-    method?: Preference;
-    project?: string;
+    method?: 'inline' | 'tailwind';
     spacing?: number;
     values: Record<string, PropValue>;
     styleValues: ElementStyle;
@@ -58,6 +54,8 @@ const props = defineProps<{
     utilities?: Utility[];
     overriddenClasses?: OverriddenClass[];
     classStyles?: string[];
+    // The classes that only the code can change.
+    unplaced?: string[];
     stylesheetProperties?: string[];
     importantProperties?: string[];
     // An image has no text of its own, but it has a picture.
@@ -75,15 +73,7 @@ const emit = defineEmits<{
 }>();
 const tailwind = computed(() => props.method === 'tailwind');
 const inline = computed(() => props.method === 'inline');
-const preference = ref<Preference>('inline');
 const pending = ref<{ property: string; edits: StyleChanges }>();
-watch(
-    () => props.project,
-    (project) => {
-        preference.value = loadPreference(project);
-    },
-    { immediate: true },
-);
 
 // The page needs a moment to show an edit. Until then, the fields show what the user gave.
 const given = shallowRef<ElementStyle>({});
@@ -129,15 +119,6 @@ function showGiven(edits: StyleChanges): void {
     void nextTick(() => (isOwnEdit = false));
 }
 
-function choosePreference(event: Event): void {
-    preference.value =
-        (event.target as HTMLSelectElement).value === 'tailwind' ? 'tailwind' : 'inline';
-
-    if (props.project) {
-        savePreference(props.project, preference.value);
-    }
-}
-
 const breakpoints = computed(() => [
     ...new Set(
         props.utilities?.flatMap((utility) => (utility.breakpoint ? [utility.breakpoint] : [])),
@@ -162,7 +143,6 @@ const styleContext = computed(() => ({
     ...props,
     utilities: props.utilities?.filter((field) => ! field.state),
     scope: currentScope.value,
-    preference: preference.value,
 }));
 
 const conflict = computed(() => {
@@ -252,7 +232,25 @@ function applyStyles(edits?: StyleChanges, preview = false): void {
     pending.value = undefined;
     showGiven(edits);
     emit('layout', changes);
+
+    if (! props.utilities && ! props.method) {
+        early = { ...early, ...edits };
+    }
 }
+
+// Penbend reads the classes after a component opens. Write an edit from before that as a class.
+let early: StyleChanges = {};
+watch(
+    () => props.utilities,
+    () => {
+        const kept = Object.entries(early).filter(([name, value]) => props.values[name] === value);
+        early = {};
+
+        if (kept.length) {
+            applyStyles(Object.fromEntries(kept));
+        }
+    },
+);
 
 const blocked = computed(() => {
     return (
@@ -280,7 +278,7 @@ const otherFields = computed(
                 currentScope.value
                     ? utility.breakpoint === currentScope.value
                     : ! utility.breakpoint &&
-                      ! layoutFields.some((def) => 'tw-' + def.key === utility.key),
+                      ! layoutFields.some(({ property }) => property === utility.property),
             )
             .map((field) => utilityForCascade(field, props.values, props.stylesheetProperties)) ??
         [],
@@ -384,20 +382,6 @@ useElementTokens({
 </script>
 <template>
   <label
-    v-if="method && project && utilities?.length"
-    class="row breakpoint"
-  >
-    <span class="muted">{{ $t('newStyles') }}</span>
-    <SelectControl
-      class="grow"
-      :value="preference"
-      @change="choosePreference"
-    >
-      <option value="inline">{{ $t('styleInline') }}</option>
-      <option value="tailwind">{{ $t('styleTailwind') }}</option>
-    </SelectControl>
-  </label>
-  <label
     v-if="method"
     class="row breakpoint"
   >
@@ -478,6 +462,12 @@ useElementTokens({
     @preview="applyStyles($event, true)"
     @change="applyStyles($event)"
   />
+  <p
+    v-if="tailwind && unplaced?.length"
+    class="muted break-words"
+  >
+    {{ $t('classesInCode', { classes: unplaced.join(', ') }) }}
+  </p>
   <UtilityEditor
     v-if="tailwind"
     :all="utilities"

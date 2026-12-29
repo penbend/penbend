@@ -1,0 +1,42 @@
+name: Report a problem
+description: Something in Penbend does not work as you expect.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Remove private code, names and addresses before you send it.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Say what you did, what you expected and what you saw. A picture helps.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: The error
+      description: The text of the error on the canvas or in the terminal, if there is one.
+      render: text
+  - type: textarea
+    id: example
+    attributes:
+      label: A component that shows the problem
+      description: The smallest Vue or React component with the same problem.
+  - type: input
+    id: project
+    attributes:
+      label: Project
+      placeholder: Vue, Tailwind CSS 4
+  - type: input
+    id: version
+    attributes:
+      label: Version of Penbend
+      placeholder: The start page and penbend --version show it.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: macOS 26, Node 24, Chrome 145

@@ -3,10 +3,13 @@ import { useI18n } from 'vue-i18n';
 
 import { isHiddenKey, validStyle } from '../../core/elementStyle';
 import { type Instance, type Layer, node, type Page } from '../../core/model';
+import { classStyle } from '../../core/utilities';
 import {
     type EntrySource,
+    isIn,
     type NestedValues,
     patchEntry,
+    type Site,
     targets,
 } from '../../frameworks/shared/nested';
 import { signature } from '../../frameworks/shared/signature';
@@ -155,7 +158,11 @@ interface Markers {
 
 // Marker ordinals belong to one compilation. Match the exact source sent to
 // Vite, while keeping stable layer IDs in history and reviewed changes.
-function addresses(entry: EntrySource, edits?: NestedValues): Markers | undefined {
+function addresses(
+    entry: EntrySource,
+    edits?: NestedValues,
+    isShown: (site: Site) => boolean = () => true,
+): Markers | undefined {
     let code = entry.source;
 
     if (edits && Object.keys(edits).length) {
@@ -171,7 +178,9 @@ function addresses(entry: EntrySource, edits?: NestedValues): Markers | undefine
     const ids: Record<string, string> = {};
 
     for (const [index, site] of targets(entry).entries()) {
-        ids[version + ':' + index] = site.id;
+        if (isShown(site)) {
+            ids[version + ':' + index] = site.id;
+        }
     }
 
     return { version, ids };
@@ -182,13 +191,15 @@ interface LiveEdits {
     nested: NestedValues;
 }
 
-// Project components expose their elements in the mounted preview. Keep classes,
-// text and props on the usual source compilation path.
+// Project components expose their elements in the mounted preview. Keep text, props and a class
+// that the page cannot show as a style on the usual source compilation path.
 function liveStyles(entry: EntrySource, edits: NestedValues): LiveEdits {
     const nested = { ...edits };
     const inline: Styles = {};
 
-    for (const { id } of entry.elements) {
+    for (const site of entry.elements) {
+        const { id } = site;
+
         if (! edits[id]) {
             continue;
         }
@@ -196,13 +207,17 @@ function liveStyles(entry: EntrySource, edits: NestedValues): LiveEdits {
         nested[id] = { ...edits[id] };
 
         for (const [key, value] of Object.entries(edits[id])) {
-            if (validStyle(key, value)) {
+            const style: [string, string] | undefined = validStyle(key, value)
+                ? [key, value]
+                : classStyle(entry, site, key, value);
+
+            if (style) {
                 inline[id] ??= {};
-                inline[id][key] = value;
+                inline[id][style[0]] = style[1];
             }
 
             // The text of an image and a hidden style do not change the picture of the page.
-            if (validStyle(key, value) || key === 'alt' || isHiddenKey(key)) {
+            if (style || key === 'alt' || isHiddenKey(key)) {
                 delete nested[id][key];
             }
         }
@@ -323,5 +338,5 @@ function definitionMarkers(saved: Instance | undefined, compiled: Layer[]): Mark
     const source = draft?.source ?? saved;
     const entry = source && previewFor(source)?.entry;
 
-    return entry && addresses(entry, source.nested);
+    return entry && addresses(entry, source.nested, (site) => isIn(entry, saved?.exportName, site));
 }

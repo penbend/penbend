@@ -1,7 +1,7 @@
 import { type StaticStyle } from '../../core/elementStyle.ts';
 import { encode } from '../../core/encode.ts';
 import { accepts, type PropSchema } from '../../core/propShape.ts';
-import { type ClassList } from '../../core/utilities.ts';
+import { type ClassEdit, classEdits, type ClassList, splitEdits } from '../../core/utilities.ts';
 import { type JSXSite, reactEdits } from '../react/patch.ts';
 import { vueEdits } from '../vue/patch.ts';
 import { literalEdits, type LiteralRange } from './literal.ts';
@@ -12,9 +12,11 @@ import {
     placeFor,
     type SiteText,
     validText,
+    writeClasses,
     writeText,
 } from './texts.ts';
 
+import type { ClassTable } from '../../core/classFields.ts';
 import type { PropValue } from '../../core/model';
 
 export type NestedValues = Record<string, Record<string, PropValue>>;
@@ -68,6 +70,8 @@ export interface Site {
         alt?: Range & { value?: string };
     };
     componentPath?: string;
+    // The component of the file that holds this layer, if it is not the main one.
+    part?: string;
     componentEnd?: number;
     props?: Record<string, 'string' | 'number' | 'boolean'>;
     id: string;
@@ -87,19 +91,34 @@ export interface Site {
     }[];
 }
 
-export interface EntrySource {
-    compiled?: Record<string, string>;
-    tokens?: Record<string, string>;
+// What the user of a component can give it.
+export interface ComponentInputs {
     schema?: PropSchema;
-    framework?: 'react' | 'vue';
     slots?: Record<string, string>;
     // The component shows what its caller puts in it, and has nothing of its own in that place.
     needsText?: boolean;
-    // Other project files that hold a text of this component.
+}
+
+export interface EntrySource extends ComponentInputs {
+    // The other components of a React file, by the name of their export.
+    components?: Record<string, ComponentInputs>;
+    // The classes that each element can get. Only a project with Tailwind has them.
+    utilities?: ClassTable;
+    framework?: 'react' | 'vue';
+    // Other project files that hold a text or the classes of this component.
     files?: Record<string, string>;
     source: string;
     sites: Site[];
     elements: Site[];
+}
+
+export function componentIn(entry: EntrySource, exportName?: string): ComponentInputs {
+    return entry.components?.[exportName ?? ''] ?? entry;
+}
+
+// Only the layers of this component of the file.
+export function isIn(entry: EntrySource, exportName: string | undefined, { part }: Site): boolean {
+    return part === (entry.components?.[exportName ?? ''] ? exportName : undefined);
 }
 
 export function targets(entry: EntrySource): Site[] {
@@ -148,6 +167,24 @@ export interface EntryPatch {
     files: FileEdit[];
 }
 
+// Two layers with the same classes in the code cannot each change one of them.
+function uniqueEdits(edits: ClassEdit[]): ClassEdit[] {
+    const unique = new Map<string, ClassEdit>();
+
+    for (const edit of edits) {
+        const key = edit.from || '+' + edit.property + edit.to.split(':').slice(0, -1).join(':');
+        const previous = unique.get(key);
+
+        if (previous && previous.to !== edit.to) {
+            throw new Error('Two layers use the class “' + edit.from + '”. Change it once.');
+        }
+
+        unique.set(key, edit);
+    }
+
+    return [...unique.values()];
+}
+
 export function patchEntry(entry: EntrySource, values: NestedValues): EntryPatch {
     const { source } = entry;
     const sites = targets(entry);
@@ -155,6 +192,7 @@ export function patchEntry(entry: EntrySource, values: NestedValues): EntryPatch
     const replacements: FileEdit[] = [];
     // Layers can share one text, so keep one edit for each place.
     const shared = new Map<string, FileEdit>();
+    const sharedClasses = new Map<string, { id: string; edits: ClassEdit[] }>();
 
     for (const id of Object.keys(values)) {
         if (! sites.some((site) => site.id === id)) {
@@ -264,9 +302,21 @@ export function patchEntry(entry: EntrySource, values: NestedValues): EntryPatch
             delete changesForSite.alt;
         }
 
-        if (Object.keys(changesForSite).length) {
+        const { utilities, styles } = splitEdits(changesForSite);
+
+        if (site.element) {
+            for (const edit of classEdits(entry, site, utilities)) {
+                const address = placeAddress(edit.place);
+                const known = sharedClasses.get(address) ?? { id: site.id, edits: [] };
+                sharedClasses.set(address, { ...known, edits: [...known.edits, edit] });
+            }
+        }
+
+        const own = site.element ? styles : changesForSite;
+
+        if (Object.keys(own).length) {
             const write = entry.framework === 'react' ? reactEdits : vueEdits;
-            edits.push(...write(site, changesForSite));
+            edits.push(...write(site, own));
         }
 
         const before = source.slice(site.start, end);
@@ -289,6 +339,16 @@ export function patchEntry(entry: EntrySource, values: NestedValues): EntryPatch
     // A component label can follow a child with its own edits. Keep every
     // offset relative to the original source until all ranges are collected.
     const written = [...shared.values()];
+
+    for (const { id, edits } of sharedClasses.values()) {
+        const { place } = edits[0];
+        const file = place.path ? (entry.files?.[place.path] ?? '') : source;
+        const attribute = entry.framework === 'react' ? 'className' : 'class';
+        const edit = writeClasses(file, place, uniqueEdits(edits), attribute);
+        written.push(edit);
+        changes.push(lineChange(file, edit, id));
+    }
+
     const code = applyEdits(source, [...replacements, ...written.filter((edit) => ! edit.path)]);
 
     return { changes, code, files: written.filter((edit) => edit.path) };

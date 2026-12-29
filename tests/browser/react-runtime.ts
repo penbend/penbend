@@ -97,7 +97,7 @@ test('React preview reports live text, nested props, styles and projected childr
             [badge]: { $text: { Saved: 'Draft' } },
             [paragraph]: { $text: { Static: 'Changed' } },
         },
-        classes: { [paragraph]: 'accent' },
+        classes: { [paragraph]: [['', 'accent']] },
         media: ['(min-width: 1px)'],
     });
     const sites = await receive('sites');

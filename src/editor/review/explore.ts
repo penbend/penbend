@@ -17,6 +17,7 @@ const MAX_NAME_LENGTH = 60;
 
 interface DraftPreview {
     doc: string;
+    component?: string;
     values: Instance['values'];
     slots?: Instance['slots'];
     overrides?: ReturnType<typeof previewEdits>;
@@ -71,13 +72,14 @@ export function createExploration(page: Page, layerId: string, label: string): L
 
 export function resolveDraft(source: Instance, baseline = false): DraftPreview {
     const preview = baseline ? previews.get(keyFor(source)) : previewFor(source);
+    const component = source.exportName;
 
     if (! preview) {
         throw new Error('Reconnect the preview or check the template draft on the canvas.');
     }
 
     if (baseline) {
-        return { doc: preview.document, values: {}, overrides: undefined };
+        return { doc: preview.document, component, values: {}, overrides: undefined };
     }
 
     const edits = copy(source.nested ?? {});
@@ -92,6 +94,7 @@ export function resolveDraft(source: Instance, baseline = false): DraftPreview {
 
     return {
         doc: preview.document,
+        component,
         values: copy(source.values),
         ...(source.slots ? { slots: copy(source.slots) } : {}),
         overrides: previewEdits(preview.entry, edits),

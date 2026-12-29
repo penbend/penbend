@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -33,7 +33,10 @@ test('a start that is not possible gives one sentence and no stack trace', async
 
     for (const [options, expected] of [
         [['--project', join(home, 'missing')], 'Cannot find ' + join(home, 'missing') + '.'],
-        [['--project', plain], 'Choose a project with a Vite configuration file.'],
+        [
+            ['--project', plain],
+            'This folder has no Vite config. Choose the folder of a Vite project.',
+        ],
         [['--prot', '4000'], 'Unknown option: --prot. Use --help to see all options.'],
         [['--css', 'app.css'], 'Put --css after the --project that it belongs to.'],
         [['--write'], 'Unknown option: --write. Use --help to see all options.'],
@@ -47,6 +50,14 @@ test('a start that is not possible gives one sentence and no stack trace', async
     ] as const) {
         assert.deepEqual(await start(...options), { code: 1, message: expected + '\n' });
     }
+});
+
+test('the command names its version', async () => {
+    const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+    const shown = await new Promise((done) => {
+        execFile(process.execPath, ['src/cli/index.ts', '--version'], (_, output) => done(output));
+    });
+    assert.equal(shown, version + '\n');
 });
 
 test('a project without its packages says what to do', async (t) => {

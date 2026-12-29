@@ -11,6 +11,7 @@ import { signature } from '../shared/signature.ts';
 import {
     type Binding,
     bindPattern,
+    type ClassExpression,
     type Instrumented,
     literalPlaces,
     readBindings,
@@ -20,9 +21,10 @@ import {
 import { addText, reserveTexts, textPlace } from '../shared/texts.ts';
 import { needsText, slotOutlets } from './slotOutlets.ts';
 
-import type { ClassList, ElementClasses } from '../../core/utilities.ts';
+import type { ClassList } from '../../core/utilities.ts';
 import type { Expression, Node } from '@babel/types';
 import type {
+    AttributeNode,
     DirectiveNode,
     ElementNode,
     SimpleExpressionNode,
@@ -96,6 +98,46 @@ function scriptString(value: string): string {
 
 function inAttribute(text: string): string {
     return encode(text).replaceAll('\'', '&#39;');
+}
+
+interface ClassSource {
+    list: ClassList;
+    attribute?: AttributeNode;
+    expression?: SimpleExpressionNode;
+}
+
+// The attribute with the fixed classes of an element, and the expression that gives other ones.
+function classesOf(node: ElementNode, insert: number, hasMore = false): ClassSource | undefined {
+    const attribute = node.props.find(
+        (item): item is AttributeNode => item.type === 6 && item.name === 'class',
+    );
+    const binding = node.props.find(
+        (item): item is DirectiveNode =>
+            item.type === 7 &&
+            item.name === 'bind' &&
+            item.arg?.type === 4 &&
+            item.arg.content === 'class',
+    );
+    const { loc, content = '' } = attribute?.value ?? {};
+
+    if (attribute && ! /^["']/.test(loc?.source ?? '')) {
+        return;
+    }
+
+    const place = loc
+        ? {
+              start: loc.start.offset + 1,
+              end: loc.end.offset - 1,
+              value: content,
+              isAlways: true,
+          }
+        : { start: insert, end: insert, value: '', isNew: true };
+
+    return {
+        list: { places: [place], ...(binding || hasMore ? { isDynamic: true } : {}) },
+        attribute,
+        expression: binding?.exp?.type === 4 ? binding.exp : undefined,
+    };
 }
 
 // Vue renders these elements once, so the canvas cannot follow them.
@@ -214,12 +256,8 @@ function isPropsCall(node?: Node | null): boolean {
 
 export function instrumentEntry(
     source: string,
-    utilities?: (
-        value: string,
-        style?: StaticStyle,
-        container?: boolean,
-        root?: boolean,
-    ) => ElementClasses,
+    // Only a project with Tailwind has classes that the design can change.
+    hasUtilities = false,
     identities?: { name: string; id: string }[],
     resolved?: ReadonlyMap<string, string>,
     definition = false,
@@ -228,7 +266,9 @@ export function instrumentEntry(
     const imports = new Map(resolved);
     const expressions: TextExpression[] = [];
     const bindings: Binding[] = [];
-    const untouched = { entry, code: source, imports, expressions, bindings };
+    const classes: ClassExpression[] = [];
+    const classSources = new Map<Site, ClassSource>();
+    const untouched = { entry, code: source, imports, expressions, classes, bindings };
     // The imported components, with the address that they come from.
     const importedTags = new Map<string, string>();
     const pictures = new Map<string, string>();
@@ -362,11 +402,12 @@ export function instrumentEntry(
         added: 0,
         inside: 0,
         conditional: 0,
+        given: 0,
     };
 
     // Layers that Penbend did not show before, with everything in them. Each kind has its own
     // counter, because a design keeps its changes by these ids.
-    type Added = 'inside' | 'conditional';
+    type Added = 'inside' | 'conditional' | 'given';
 
     const inside = new Map<number, Added>();
     const existingRefs = new Set<number>();
@@ -438,7 +479,7 @@ export function instrumentEntry(
         depth = 0,
         slot?: string,
         inherited?: string,
-        inner?: Added,
+        around?: Added,
     ): void {
         for (const node of nodes) {
             if (node.type !== 1) {
@@ -476,8 +517,6 @@ export function instrumentEntry(
             }
 
             const name = importName(node.tag);
-            // A scoped slot belongs to its provider. Style only the outer invocation,
-            // and only if the preview confirms that attributes reach its root.
             const scoped = node.props.some(
                 (attribute) => attribute.type === 7 && attribute.name === 'slot',
             );
@@ -488,9 +527,7 @@ export function instrumentEntry(
                 node.tagType === 1 &&
                 imports.has(name);
 
-            if (scoped && ! wrapper) {
-                continue;
-            }
+            const inner = scoped && ! wrapper ? 'given' : around;
 
             const native = nativeSwitch(node);
             // Only the contents of a component of Vue itself are layers.
@@ -690,7 +727,7 @@ export function instrumentEntry(
                     entry.sites.push(site);
                 }
 
-                visitSlots(node, depth + 1, 'default', loop, inner);
+                visitSlots(node, depth + 1, slotName(node), loop, inner);
 
                 continue;
             }
@@ -725,6 +762,10 @@ export function instrumentEntry(
                         }
                     } else if (passesAttributes(p)) {
                         added = true;
+                    } else if (p.name === 'bind' && ! p.arg && resolved && ! loop && ! wrapper) {
+                        // The object can hold a ref. The preview can do without one of its own.
+                        existingRefs.add(node.loc.start.offset);
+                        added = true;
                     } else if (
                         p.name === 'bind' &&
                         (p.arg?.type !== 4 ||
@@ -738,70 +779,8 @@ export function instrumentEntry(
                 }
 
                 if (! skip) {
-                    let classes: ClassList | undefined;
-                    const attr = node.props.find(
-                        (attribute) => attribute.type === 6 && attribute.name === 'class',
-                    );
-                    const dynamic = node.props.some(
-                        (attribute) =>
-                            attribute.type === 7 &&
-                            attribute.name === 'bind' &&
-                            attribute.arg?.type === 4 &&
-                            attribute.arg.content === 'class',
-                    );
                     const start = node.loc.start.offset;
                     const insert = node.props.at(-1)?.loc.end.offset ?? start + node.tag.length + 1;
-                    const container =
-                        wrapper ||
-                        (! node.isSelfClosing &&
-                            [
-                                'div',
-                                'main',
-                                'section',
-                                'article',
-                                'aside',
-                                'footer',
-                                'header',
-                                'nav',
-                                'form',
-                                'ul',
-                                'ol',
-                                'li',
-                            ].includes(node.tag));
-                    const root = roots.length === 1 && roots[0] === node;
-
-                    if (utilities && ! dynamic && ! attr && (container || root)) {
-                        const styled = utilities('', style, container, root);
-
-                        if (styled.fields.length) {
-                            classes = {
-                                value: '',
-                                attrStart: insert,
-                                start: insert,
-                                end: insert,
-                                ...styled,
-                                missing: true,
-                            };
-                        }
-                    } else if (utilities && ! dynamic && attr?.type === 6 && attr.value) {
-                        const { loc } = attr.value;
-                        const value = loc.source.slice(1, -1);
-
-                        if (/^["']/.test(loc.source) && ! value.includes('&')) {
-                            const styled = utilities(value, style, container, root);
-
-                            if (styled.fields.length || styled.classStyles.length) {
-                                classes = {
-                                    value,
-                                    attrStart: attr.loc.start.offset,
-                                    start: loc.start.offset + 1,
-                                    end: loc.end.offset - 1,
-                                    ...styled,
-                                };
-                            }
-                        }
-                    }
-
                     let id: string;
 
                     const kind = inside.get(start);
@@ -823,7 +802,8 @@ export function instrumentEntry(
                         id = nextId(slot ? 'se' : 'e');
                     }
 
-                    entry.elements.push({
+                    const classSource = hasUtilities ? classesOf(node, insert, added) : undefined;
+                    const element: Site = {
                         name: node.tag,
                         id,
                         ...(slot ? { slot } : {}),
@@ -835,14 +815,19 @@ export function instrumentEntry(
                         element: {
                             depth,
                             style,
-                            classes,
+                            classes: classSource?.list,
                             ...(wrapper || leaf ? { forwarded: leaf ? 'leaf' : 'container' } : {}),
                             ...(leaf && ! imports.has(name)
                                 ? { origin: importedTags.get(name) }
                                 : {}),
                             ...imagePlaces(node, insert, pictures),
                         },
-                    });
+                    };
+                    entry.elements.push(element);
+
+                    if (classSource) {
+                        classSources.set(element, classSource);
+                    }
                 }
             }
 
@@ -853,15 +838,15 @@ export function instrumentEntry(
             } else if (passive) {
                 visitSlots(node, depth, slot, loop, inner ?? 'inside');
             } else if (foreign) {
-                visitSlots(node, depth + 1, 'default', loop, inner ?? 'inside');
+                visitSlots(node, depth + 1, slotName(node), loop, inner ?? 'inside');
             } else if (node.tagType !== 1) {
                 visit(node.children, depth + 1, slot, loop, inner);
             }
         }
     }
 
-    // The contents of a component are in this file. Leave out a slot that gets values from the
-    // component, because the component can repeat it.
+    // The contents of a component are in this file. A component can show a slot that gets values
+    // more than once, so these layers have a kind of their own.
     function visitSlots(
         node: ElementNode,
         depth: number,
@@ -874,15 +859,20 @@ export function instrumentEntry(
                 continue;
             }
 
-            const name = directive(child, 'slot');
-
-            if (! name) {
+            if (! directive(child, 'slot')) {
                 visit([child], depth, slot, loop, inner);
-            } else if (isFixedSlot(child)) {
-                const key = slotName(child);
-                const kind = child.props.length > 1 ? 'conditional' : inner;
-                visit(child.children, depth, slot && key, loop, kind);
+                continue;
             }
+
+            let kind = inner;
+
+            if (! isFixedSlot(child)) {
+                kind = 'given';
+            } else if (kind !== 'given' && child.props.length > 1) {
+                kind = 'conditional';
+            }
+
+            visit(child.children, depth, slot && slotName(child), loop, kind);
         }
     }
 
@@ -1327,6 +1317,14 @@ export function instrumentEntry(
 
     readTexts(template.ast.children);
 
+    for (const { list, expression } of classSources.values()) {
+        const node = expression && parseExpression(expression);
+
+        if (node) {
+            classes.push({ list, node });
+        }
+    }
+
     for (let index = ordered.length - 1; index >= 0; index--) {
         const { start, insert, id, element, texts, spread } = ordered[index];
         const address = encode(addressOf(ordered[index]));
@@ -1373,14 +1371,28 @@ export function instrumentEntry(
         const forwarding = element?.forwarded === 'container' ? ` data-canvas-root="${id}"` : '';
         edits.push({ start: insert, end: insert, text: marker + forwarding });
 
-        if (element?.classes) {
-            const { attrStart, end, value } = element.classes;
-            const binding = `:class="$canvasClass('${id}', ${encode(JSON.stringify(value))})"`;
-            edits.push(
-                element.classes.missing
-                    ? { start: insert, end: insert, text: ' ' + binding }
-                    : { start: attrStart, end: end + 1, text: binding },
-            );
+        const classSource = classSources.get(ordered[index]);
+
+        if (classSource) {
+            const { list, attribute, expression } = classSource;
+            const open = `$canvasClass('${id}', `;
+            const fixed = JSON.stringify(list.places[0].value);
+
+            if (expression) {
+                const { start, end } = expression.loc;
+                const before = inAttribute(open + '[' + fixed + ', (');
+                edits.push({ start: start.offset, end: start.offset, text: before });
+                edits.push({ start: end.offset, end: end.offset, text: ')])' });
+            }
+
+            if (attribute || ! expression) {
+                const text = expression ? '' : ':class="' + inAttribute(open + fixed) + ')"';
+                edits.push({
+                    start: attribute?.loc.start.offset ?? insert,
+                    end: attribute?.loc.end.offset ?? insert,
+                    text: attribute ? text : ' ' + text,
+                });
+            }
         }
     }
 
@@ -1390,7 +1402,7 @@ export function instrumentEntry(
         code = code.slice(0, edit.start) + edit.text + code.slice(edit.end);
     }
 
-    return { entry, code, imports, expressions, bindings, markup };
+    return { entry, code, imports, expressions, classes, bindings, markup };
 }
 
 // Only direct imports need text hit areas. Their props still belong to the

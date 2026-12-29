@@ -142,8 +142,13 @@ export function rebaseDrafts(
         for (const [id, props] of Object.entries(source.nested)) {
             const pending = { ...props };
 
-            if (n.id === layer || (reviewed?.linked && reviewed.linked === n.linked)) {
-                for (const key of Object.keys(applied[id] ?? {})) {
+            const isReviewed = n.id === layer || (reviewed?.linked && reviewed.linked === n.linked);
+
+            // The draft of another component in the file can be a part of the review too.
+            const isOther = source.exportName !== target.exportName;
+
+            for (const [key, value] of Object.entries(applied[id] ?? {})) {
+                if (isReviewed || (isOther && pending[key] === value)) {
                     delete pending[key];
                 }
             }

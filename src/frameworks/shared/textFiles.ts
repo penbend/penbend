@@ -1,4 +1,5 @@
-import { extname, join, relative } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, extname, join, relative } from 'node:path';
 
 import { parse, parseExpression } from '@babel/parser';
 
@@ -19,6 +20,32 @@ function parseFile(file: string, code: string): SourceFile['body'] {
     }
 
     return parse(code, { sourceType: 'module', plugins: ['typescript', 'jsx'] }).program.body;
+}
+
+// The scripts beside a component can have its classes, such as the variants of a button. Their
+// addresses need no build.
+export async function scriptsBeside(
+    file: string,
+    code: string,
+    source: (file: string) => string | Promise<string>,
+): Promise<string> {
+    const found = Array.from(
+        code.matchAll(/\bfrom\s*["'](\.{1,2}(?:\/[^"']*)?)["']/g),
+        async ([, address]) => {
+            const path = join(dirname(file), address);
+            const names = ['', '.ts', '.js', '.tsx', '/index.ts', '/index.js'];
+
+            for (const name of names.map((end) => path + end)) {
+                if (/\.[jt]sx?$/.test(name) && existsSync(name)) {
+                    return source(name);
+                }
+            }
+
+            return '';
+        },
+    );
+
+    return (await Promise.all(found)).join('\n');
 }
 
 // Read only the files that a text can come from: the imports of the component

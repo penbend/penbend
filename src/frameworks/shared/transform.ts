@@ -6,7 +6,7 @@ import { extractComponent } from '../vue/extract.ts';
 import { instrumentEntry } from '../vue/instrument.ts';
 import { promoteDefaults } from '../vue/props.ts';
 import { type EntrySource, type Site, targets } from './nested.ts';
-import { destinations, duplicateId, type Step, tags } from './structure.ts';
+import { componentKey, destinations, duplicateId, type Step, tags } from './structure.ts';
 import { markupText } from './texts.ts';
 
 import type { PropSchema } from '../../core/propShape.ts';
@@ -47,7 +47,7 @@ function transform(
     if (step.kind === 'defaults') {
         return {
             code: react
-                ? promoteReactDefaults(source, step.changes, schema)
+                ? promoteReactDefaults(source, step.changes, schema, step.exportName)
                 : promoteDefaults(source, step.changes, schema),
             ids,
         };
@@ -61,7 +61,7 @@ function transform(
         const { start, componentEnd: end } = selected;
         const raw = source.slice(start, end);
         const index = sites.indexOf(selected);
-        const name = imports?.names.get(step.path);
+        const name = imports?.names.get(componentKey(step));
         const old = imports?.declarations?.get(selected.name);
         const replacement = name && imports?.declarations?.get(name);
 
@@ -183,7 +183,7 @@ function transform(
     }
 
     if (step.kind === 'component' || step.kind === 'image') {
-        const name = step.kind === 'image' ? 'img' : imports?.names.get(step.path);
+        const name = step.kind === 'image' ? 'img' : imports?.names.get(componentKey(step));
 
         if (! name) {
             throw new Error('Choose a component from the connected project.');
@@ -466,7 +466,7 @@ function transform(
 export function restructure(
     source: string,
     steps: Step[],
-    utilities?: Parameters<typeof instrumentEntry>[1],
+    hasUtilities = false,
     imports?: ComponentImports,
     generate?: (path: string, code: string) => void,
     react = false,
@@ -478,12 +478,7 @@ export function restructure(
     }
 
     const instrument = react ? instrumentReact : instrumentEntry;
-    let parsed = instrument(
-        source,
-        steps[0].kind === 'extract' ? utilities : undefined,
-        undefined,
-        resolved,
-    );
+    let parsed = instrument(source, hasUtilities, undefined, resolved);
 
     for (const [index, step] of steps.entries()) {
         const { code, ids } = transform(
@@ -492,18 +487,11 @@ export function restructure(
             'n' + index,
             imports,
             generate,
-            !! utilities,
+            hasUtilities,
             schema,
         );
         const next = imports ? imports.sync(code, ids) : code;
-        parsed = instrument(
-            next,
-            index === steps.length - 1 || steps[index + 1]?.kind === 'extract'
-                ? utilities
-                : undefined,
-            ids,
-            resolved,
-        );
+        parsed = instrument(next, hasUtilities, ids, resolved);
     }
 
     return parsed;

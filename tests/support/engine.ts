@@ -16,7 +16,7 @@ let engine: Engine | undefined;
 after(() => engine?.stop());
 
 async function build(input: object, config: string, root?: string): Promise<Result> {
-    const current = engine && ! engine.ended() ? engine : startProgram(program);
+    const current = engine && ! engine.ended() ? engine : startProgram([program]);
     engine = current;
     const answer = current.run({ config, input });
     running.add(answer);

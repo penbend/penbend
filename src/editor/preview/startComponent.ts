@@ -1,5 +1,6 @@
 import { componentName, startSource } from '../../core/instanceChanges';
 import { errorMessage } from '../../core/utilities';
+import { componentIn } from '../../frameworks/shared/nested.ts';
 import { showDocument } from './frame';
 import { openPages } from './vite';
 
@@ -19,8 +20,11 @@ export async function startComponent(
     preview: Preview,
     maxWidth: number,
 ): Promise<StartingComponent> {
-    const source = startSource(component, preview.entry);
-    const size = await measureComponent(preview, maxWidth, source.slots);
+    const source = startSource(
+        component,
+        preview.entry && componentIn(preview.entry, component.exportName),
+    );
+    const size = await measureComponent(preview, maxWidth, source);
 
     return { source, name: componentName(component), ...size };
 }
@@ -30,12 +34,13 @@ export async function startComponent(
 function measureComponent(
     preview: Preview,
     maxWidth: number,
-    slots: Instance['slots'],
+    { slots, exportName }: Instance,
 ): Promise<{ w: number; h: number }> {
     return new Promise<{ w: number; h: number }>((resolve, reject) => {
         const frame = document.createElement('iframe');
         const width = Math.max(1, Math.min(360, Math.floor(maxWidth)));
         frame.setAttribute('sandbox', 'allow-scripts');
+        frame.name = exportName ?? '';
         frame.referrerPolicy = 'no-referrer';
         frame.tabIndex = -1;
         frame.style.cssText =

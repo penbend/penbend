@@ -6,14 +6,14 @@ import { Button, Dialog } from '../controls';
 import ConnectForm from './_ConnectForm.vue';
 import { type Info, request } from './files';
 
-defineProps<{ info: Info }>();
+const props = defineProps<{ info: Info }>();
 const emit = defineEmits<{ update: [info: Info]; start: [id: string] }>();
 const dialog = ref<InstanceType<typeof Dialog>>();
 const replace = ref('');
 // Each time that the dialog opens, its form is empty.
 const opened = ref(0);
 const busy = ref(false);
-const failure = ref('');
+const failure = ref(props.info.problem ?? '');
 
 function show(id = ''): void {
     replace.value = id;
@@ -23,6 +23,7 @@ function show(id = ''): void {
 
 function connected(info: Info): void {
     dialog.value?.close();
+    failure.value = '';
     emit('update', info);
 }
 

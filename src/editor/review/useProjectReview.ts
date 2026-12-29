@@ -15,6 +15,7 @@ import { useSourceRefresh } from '../preview/useSourceRefresh';
 import { loadCatalog, localCatalog } from '../preview/vite';
 import { reviewCount, themeFor } from './choices';
 import { savedConflicts } from './conflictStore';
+import { joinParts } from './parts';
 import { rebaseDrafts } from './rebase';
 
 import type { Canvas } from '../canvas/useCanvas';
@@ -99,10 +100,12 @@ export function useProjectReview(
     );
 
     const changeDrafts = computed(() =>
-        forExport(completePage.value).nodes.filter(
-            (draft) =>
-                draft.source?.vite &&
-                (draft.source.structure || Object.keys(draft.source.nested ?? {}).length),
+        joinParts(
+            forExport(completePage.value).nodes.filter(
+                (draft) =>
+                    draft.source?.vite &&
+                    (draft.source.structure || Object.keys(draft.source.nested ?? {}).length),
+            ),
         ),
     );
     const remote = managedFile?.remote;

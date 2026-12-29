@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Folder, Save, SaveAll } from '@lucide/vue';
+import { Bug, Check, Folder, Save, SaveAll } from '@lucide/vue';
 import {
     defineAsyncComponent,
     h,
@@ -14,11 +14,13 @@ import { useI18n } from 'vue-i18n';
 import { add } from '../../core/model';
 import { Splash, typingField } from '../controls';
 import { fileKey } from '../host';
+import { previewErrors } from '../preview/session';
 import { clearProject, selectedRoot, selectProject } from '../project';
 import AgentPanel from './_AgentPanel.vue';
 import FilePicker from './_FilePicker.vue';
 import { blank, images, type Info, localFile, type Opened, request } from './files';
 import Home from './Home.vue';
+import { reportAddress } from './report';
 import { useAgents } from './useAgents';
 
 const Editor = defineAsyncComponent({
@@ -102,6 +104,15 @@ provide(fileKey, {
             icon: selectedRoot.value === id ? Check : Folder,
             action: () => void switchSource(id),
         })),
+        {
+            label: t('reportProblem'),
+            icon: Bug,
+            separator: true,
+            action: () => {
+                const address = reportAddress({ ...info.value!, errors: previewErrors() });
+                window.open(address, '_blank', 'noopener');
+            },
+        },
     ],
 });
 const browseProject = ref(false);

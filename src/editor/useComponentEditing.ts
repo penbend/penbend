@@ -5,7 +5,12 @@ import { componentFolders, creationName } from '../core/creation';
 import { copy, node, type Variant } from '../core/model';
 import { errorMessage } from '../core/utilities';
 import { type NestedValues, type Site, targets } from '../frameworks/shared/nested';
-import { createdComponents, drawnComponents, type Step } from '../frameworks/shared/structure';
+import {
+    componentKey,
+    createdComponents,
+    drawnComponents,
+    type Step,
+} from '../frameworks/shared/structure';
 import { markupText } from '../frameworks/shared/texts';
 import { definition, definitionsIn, editable, shownContent } from './componentFocus';
 import {
@@ -15,6 +20,7 @@ import {
     childViews,
     type Field,
     fields,
+    fieldsKey,
     keyFor,
     needsStyles,
     pendingViews,
@@ -429,15 +435,25 @@ export function useComponentEditing(
             return child.value.componentPath ? child.value.fields : [];
         }
 
-        return fields.get(keyFor(candidate.source)) ?? [];
+        return fields.get(fieldsKey(candidate.source)) ?? [];
     });
 
-    const variantKey = computed(
+    const variantFile = computed(
         () => child.value?.componentPath ?? layer.value?.source?.path ?? '',
     );
+    const variantKey = computed(() =>
+        componentKey({
+            path: variantFile.value,
+            exportName: child.value ? child.value.name : layer.value?.source?.exportName,
+        }),
+    );
 
+    // An older design keeps the variants under the path only.
     const availablePresets = computed(() =>
-        layer.value?.variations?.[variantKey.value]?.filter((variant) =>
+        (
+            layer.value?.variations?.[variantKey.value] ??
+            layer.value?.variations?.[variantFile.value]
+        )?.filter((variant) =>
             Object.entries(variant.values).every(([key, value]) =>
                 variantFields.value.some(
                     (field) => field.key === key && field.kind === typeof value,
@@ -488,7 +504,8 @@ export function useComponentEditing(
             changes[key] = value;
         }
 
-        await run({ kind: 'defaults', id: 'defaults', changes });
+        const { exportName } = layer.value!.source!;
+        await run({ kind: 'defaults', id: 'defaults', exportName, changes });
 
         if (failure.value) {
             toast(failure.value.slice(0, 180));

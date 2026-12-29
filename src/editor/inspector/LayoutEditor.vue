@@ -34,7 +34,10 @@ const emit = defineEmits<{
 }>();
 const controls = computed(() =>
     layoutFields.flatMap((field) => {
-        const tw = props.fields?.find((utility) => utility.key === 'tw-' + field.key);
+        const tw = props.fields?.find(
+            ({ property, breakpoint, state }) =>
+                property === field.property && ! breakpoint && ! state,
+        );
 
         if (props.fields && ! tw) {
             return [];

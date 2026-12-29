@@ -94,6 +94,48 @@ test('launch from a checkout, restart and reattach a moved project without break
     forgotten.cleanup();
 });
 
+test('a folder without a Vite config says what it is, also where Penbend starts', async (t) => {
+    const home = await mkdtemp(join(tmpdir(), 'penbend-folder-'));
+    t.after(() => rm(home, { force: true, recursive: true, maxRetries: 20, retryDelay: 50 }));
+
+    async function folder(name: string, files: Record<string, string>): Promise<string> {
+        for (const [path, text] of Object.entries(files)) {
+            await mkdir(join(home, name, path, '..'), { recursive: true });
+            await writeFile(join(home, name, path), text);
+        }
+
+        return join(home, name);
+    }
+
+    const next = await folder('next', { 'package.json': '{"dependencies":{"next":"^16"}}' });
+    const nuxt = await folder('nuxt', { 'package.json': '{"devDependencies":{"nuxt":"^4"}}' });
+    const monorepo = await folder('monorepo', {
+        'package.json': '{"workspaces":["apps/*"],"dependencies":{"next":"^16"}}',
+        'node_modules/tool/vite.config.js': '',
+        'apps/web/vite.config.ts': '',
+        'apps/admin/vite.config.mjs': '',
+        'apps/docs/package.json': '{}',
+    });
+    const other = await folder('other', { 'package.json': '{}' });
+    const plain = await folder('plain', { 'notes.txt': '' });
+    const reasons = {
+        [next]: 'This folder uses Next.js. Penbend needs a Vite config.',
+        [nuxt]: 'This folder uses Nuxt. Penbend needs a Vite config.',
+        [monorepo]:
+            'This folder has no Vite config. Choose the folder of one app, such as apps/admin or apps/web.',
+        [other]: 'This folder has no Vite config. Choose the folder of a Vite project.',
+        [plain]: 'This folder has no Vite config. Choose the folder of a Vite project.',
+    };
+
+    for (const [directory, message] of Object.entries(reasons)) {
+        await assert.rejects(viteProject(directory), { message });
+        const started = await connections(home, [], directory, home);
+        // A person can start Penbend in any folder. Only a project has something to explain.
+        assert.equal(started.problem(), directory === plain ? undefined : message);
+        started.cleanup();
+    }
+});
+
 test('React prop discovery accepts primitive fields and literal defaults without evaluating expressions', () => {
     assert.deepEqual(
         reactComponent(

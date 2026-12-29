@@ -186,14 +186,66 @@ export async function importedStyle(root: string, start: string): Promise<string
     }
 }
 
+// These tools build an application without the Vite configuration that Penbend uses.
+const otherTools = {
+    next: 'Next.js',
+    nuxt: 'Nuxt',
+    astro: 'Astro',
+    gatsby: 'Gatsby',
+    'react-scripts': 'Create React App',
+    '@vue/cli-service': 'Vue CLI',
+};
+const viteConfig = /^vite\.config\.[cm]?[jt]s$/;
+
+async function foldersIn(root: string, folder = ''): Promise<string[]> {
+    const entries = await readdir(join(root, folder), { withFileTypes: true });
+
+    return entries
+        .filter((entry) => entry.isDirectory() && ! /^(\.|node_modules$|vendor$)/.test(entry.name))
+        .map((entry) => posix.join(folder, entry.name));
+}
+
+// The applications of a repository are often one or two folders deep.
+async function appFolders(root: string): Promise<string[]> {
+    const folders = await foldersIn(root);
+    const deeper = await Promise.all(folders.map((folder) => foldersIn(root, folder)));
+    const checked = [...folders, ...deeper.flat()].map(async (folder) => {
+        const files = await readdir(join(root, folder));
+
+        return files.some((file) => viteConfig.test(file)) ? [folder] : [];
+    });
+
+    return (await Promise.all(checked)).flat().sort();
+}
+
+// Say what a folder without a Vite configuration is, and which folder a person can choose.
+async function withoutVite(root: string, files: string[]): Promise<string> {
+    // Only look around in a repository, not in all folders of a person.
+    const isRepository = files.includes('package.json') || files.includes('.git');
+    const apps = isRepository ? await appFolders(root).catch(() => []) : [];
+
+    if (apps.length) {
+        const names = apps.slice(0, 3).join(' or ');
+
+        return `This folder has no Vite config. Choose the folder of one app, such as ${names}.`;
+    }
+
+    const { dependencies } = await readManifest(root);
+    const tool = Object.entries(otherTools).find(([name]) => name in dependencies);
+
+    return tool
+        ? `This folder uses ${tool[1]}. Penbend needs a Vite config.`
+        : 'This folder has no Vite config. Choose the folder of a Vite project.';
+}
+
 export async function viteProject(directory: string, style?: string): Promise<Project> {
     const root = await realpath(directory);
     const name = basename(root);
     const files = await readdir(root);
-    const config = files.find((file) => /^vite\.config\.[cm]?[jt]s$/.test(file));
+    const config = files.find((file) => viteConfig.test(file));
 
     if (! config || ! (await lstat(join(root, config))).isFile()) {
-        throw new Error('Choose a project with a Vite configuration file.');
+        throw new Error(await withoutVite(root, files));
     }
 
     let css = style;
@@ -319,14 +371,12 @@ export async function indexProject(project: Project): Promise<ProjectIndex> {
                 }
 
                 const text = await readFile(file, 'utf8');
-                const item = await inspectFile(name + '/' + path, text);
+                const items = await inspectFile(name + '/' + path, text);
 
-                if (! item) {
-                    continue;
+                if (items.length) {
+                    entries.push(...items);
+                    texts.set(items[0].path, text);
                 }
-
-                entries.push(item);
-                texts.set(item.path, text);
             } catch {
                 skipped++;
             }

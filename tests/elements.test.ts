@@ -20,6 +20,7 @@ import {
     viteProject,
 } from '../src/frameworks/shared/vite.ts';
 import { instrumentEntry } from '../src/frameworks/vue/instrument.ts';
+import { fieldsOf, tableFor } from './tailwindClasses.ts';
 
 const source = `<script setup>
 import Tile from './Tile.vue'
@@ -320,7 +321,7 @@ test('scoped component roots accept styles without rewriting their slot or bound
     assert.equal(view.element?.style.display, 'grid');
     // Without attribute fallthrough the runtime can measure the node but cannot style it.
     assert.equal(readChildren(base.entry!, [hit], undefined, drafts)[0].element, undefined);
-    const fields = field.element.classes!.fields;
+    const fields = fieldsOf(base.entry!, field);
 
     for (const key of [
         'tw-p',
@@ -403,12 +404,10 @@ test('a class that Tailwind makes is not a name, and a dynamic tag has the name 
             <div class="end-1 flex" /><div class="order-2 text-caption" />
             <div class="text-brand team-row" /><component :is="href ? 'a' : 'button'">Go</component>
         </template>`,
-        (value) => ({
-            fields: [],
-            classStyles: ['color'],
-            names: value.split(' ').filter((name) => name === 'text-brand'),
-        }),
+        true,
     );
+    entry.utilities = await tableFor('text-red-500');
+    entry.utilities.classes['text-brand'] = entry.utilities.classes['text-red-500'];
     const views = readChildren(
         entry,
         entry.elements.map((element, index) => ({
@@ -418,7 +417,7 @@ test('a class that Tailwind makes is not a name, and a dynamic tag has the name 
             w: 160,
             h: 40,
             tag: index === 3 ? 'button' : 'div',
-            classes: element.element?.classes?.value,
+            classes: element.element?.classes?.places[0].value,
             style: { display: 'block' },
         })),
     );

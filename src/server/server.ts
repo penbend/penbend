@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
+import { release } from 'node:os';
 import { extname, join } from 'node:path';
 
 import { imageFolder, validImage } from '../core/images.ts';
@@ -15,6 +16,7 @@ import { createLibrary, limit, RevisionConflict } from './library.ts';
 import { openTabs } from './openDesigns.ts';
 import { type Builder, createBuilder, isReading } from './projectCommand.ts';
 import { sourceStatus } from './sourceStatus.ts';
+import { version } from './version.ts';
 import { namedWebImages, webImageFile, webImageFolder, webImages } from './webImages.ts';
 
 import type { Connected, connections } from './connections.ts';
@@ -286,8 +288,11 @@ export async function launch({
             if (pathname === '/local/info' || update) {
                 return reply(200, {
                     root,
+                    version,
+                    system: `${process.platform} ${release()}, Node ${process.versions.node}`,
                     cloud,
                     missing: folders?.missing(),
+                    problem: folders?.problem(),
                     projects: projects.map(({ id, name, root, css, stack, example, aliases }) => ({
                         id,
                         name,

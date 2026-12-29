@@ -188,6 +188,7 @@ async function apply(): Promise<void> {
         :key="side"
         :label="$t(side)"
         :doc="review[side]"
+        :component="active.exportName"
         :values="active.values"
         :slots="active.slots"
         :width="frameWidth"

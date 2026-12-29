@@ -8,7 +8,7 @@ import {
     type Site,
     targets,
 } from '../shared/nested.ts';
-import { inspectReact, primitive } from './inspect.ts';
+import { inspectReact, primitive, reactComponents } from './inspect.ts';
 
 import type { Node } from '@babel/types';
 
@@ -16,8 +16,9 @@ export function promoteReactDefaults(
     source: string,
     changes: Record<string, string | number | boolean>,
     schema?: PropSchema,
+    exportName?: string,
 ): string {
-    const component = inspectReact(source);
+    const component = inspectReact(source, exportName);
     const currentNode = component?.fn;
     const param = currentNode && 'params' in currentNode ? currentNode.params[0] : undefined;
 
@@ -69,7 +70,9 @@ export function extractReact(
     name: string,
     path: string,
 ): { tag: string; code: string } {
-    const component = inspectReact(entry.source);
+    const component = reactComponents(entry.source).find(
+        ({ render }) => render && render.start! <= site.start && render.end! >= site.end,
+    );
 
     if (! component || ! site.tree || site.tree.duplicateBlocked || site.slot) {
         throw new Error('Choose a nested element without IDs, keys or refs.');

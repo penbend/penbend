@@ -2,10 +2,11 @@
 import { ArrowLeftRight, Check, Diamond, Search, X } from '@lucide/vue';
 import { computed, onUnmounted, ref, shallowRef } from 'vue';
 
+import { labelOf } from '../../core/componentList';
 import { editInstance } from '../../core/instanceChanges';
 import { errorMessage } from '../../core/utilities';
 import { isReact } from '../../frameworks/adapter';
-import { resolveDraft, type Structure } from '../../frameworks/shared/structure';
+import { componentKey, resolveDraft, type Structure } from '../../frameworks/shared/structure';
 import { DialogSurface, InputControl, ToolButton } from '../controls';
 import LiveView from '../preview/LiveView.vue';
 import {
@@ -13,6 +14,7 @@ import {
     builtPreview,
     childViews,
     fields,
+    fieldsKey,
     keyFor,
     type Preview,
     previewFor,
@@ -50,11 +52,14 @@ const available = computed(() => {
             entry.type === 'component' &&
             isReact(entry.path) === isReact(props.source.path) &&
             entry.path !== props.source.path &&
-            entry.path.split('/').slice(1).join('/') !== props.site?.componentPath,
+            (entry.path.split('/').slice(1).join('/') !== props.site?.componentPath ||
+                entry.exportName !== props.site.importName),
     );
 });
 const entries = computed(() =>
-    available.value.filter((entry) => entry.path.toLowerCase().includes(query.value.toLowerCase())),
+    available.value.filter((entry) =>
+        (labelOf(entry) + ' ' + entry.path).toLowerCase().includes(query.value.toLowerCase()),
+    ),
 );
 const slot = 'swap-preview';
 const target = computed(() => childViews.get(slot)?.find((child) => child.id === props.site?.id));
@@ -111,11 +116,12 @@ function reset(): void {
 
 onUnmounted(reset);
 
-async function choose(file: string): Promise<void> {
+async function choose(entry: (typeof entries.value)[number]): Promise<void> {
+    const { path: file, exportName } = entry;
     clearTimeout(measureTimer);
     ready.value = false;
     const current = ++token;
-    path.value = file;
+    path.value = componentKey(entry);
     failure.value = '';
     waiting.value = true;
     proposal.value = undefined;
@@ -127,6 +133,7 @@ async function choose(file: string): Promise<void> {
             const replacement: Instance = {
                 vite: source.vite,
                 path: file,
+                exportName,
                 stylesheet: source.stylesheet,
                 ...(source.app && { app: source.app }),
                 values: {},
@@ -138,7 +145,7 @@ async function choose(file: string): Promise<void> {
             }
 
             candidate.value = preview;
-            proposal.value = preview.source;
+            proposal.value = replacement;
 
             return;
         }
@@ -153,7 +160,12 @@ async function choose(file: string): Promise<void> {
             version: base.version,
             steps: [
                 ...(source.structure?.steps ?? []),
-                { kind: 'swap', id: site.id, path: file.split('/').slice(1).join('/') },
+                {
+                    kind: 'swap',
+                    id: site.id,
+                    path: file.split('/').slice(1).join('/'),
+                    exportName,
+                },
             ],
         };
         const draft = await buildVariant(base, structure);
@@ -203,7 +215,7 @@ function rendered(): void {
     }
 
     if (! props.site) {
-        const types = fields.get(keyFor(proposal.value)) ?? [];
+        const types = fields.get(fieldsKey(proposal.value)) ?? [];
         const values = Object.fromEntries(
             Object.entries(props.source.values).filter(([currentKey, value]) =>
                 types.some((field) => field.key === currentKey && field.kind === typeof value),
@@ -283,14 +295,14 @@ defineExpose({ available, show });
         <div class="list">
           <ToolButton
             v-for="e in entries"
-            :key="e.path"
+            :key="componentKey(e)"
             :tooltip="e.path"
-            :aria-pressed="path === e.path"
-            @click="choose(e.path)"
+            :aria-pressed="path === componentKey(e)"
+            @click="choose(e)"
           >
-            <Diamond /><span class="truncate">{{
-              e.path.split('/').at(-1)?.slice(0, -4)
-            }}</span><Check v-if="path === e.path" />
+            <Diamond /><span class="truncate">{{ labelOf(e) }}</span><Check
+              v-if="path === componentKey(e)"
+            />
           </ToolButton>
           <p v-if="!entries.length">
             {{ $t('noMatchingComponents') }}

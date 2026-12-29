@@ -6,6 +6,8 @@ import { holdsMore } from '../shared/places.ts';
 import { readsOnly } from '../shared/repetition.ts';
 import { signature } from '../shared/signature.ts';
 import {
+    type Binding,
+    type ClassExpression,
     type Instrumented,
     literalPlaces,
     nodesIn,
@@ -14,27 +16,23 @@ import {
     textParts,
 } from '../shared/textPlaces.ts';
 import { addText, type SiteText, textPlace, type TextPlace } from '../shared/texts.ts';
-import { inspectReact, primitive } from './inspect.ts';
+import { primitive, reactComponents, type ReactInspection, resultOf } from './inspect.ts';
 import { editableProp, type JSXSite } from './patch.ts';
 
-import type { ClassList, ElementClasses } from '../../core/utilities.ts';
+import type { ClassPlace } from '../../core/utilities.ts';
 import type {
+    ArrowFunctionExpression,
     CallExpression,
     Expression,
+    FunctionExpression,
     JSXAttribute,
     JSXElement,
     JSXEmptyExpression,
+    JSXExpressionContainer,
     JSXFragment,
     Node,
     OptionalCallExpression,
 } from '@babel/types';
-
-type Utilities = (
-    value: string,
-    style?: StaticStyle,
-    container?: boolean,
-    root?: boolean,
-) => ElementClasses;
 
 interface Marker {
     at: number;
@@ -60,12 +58,14 @@ function isLocked(site: Site, name: string): boolean {
     return editableProp(name) && site.attrs.some((item) => item.key === name && item.locked);
 }
 
-type Component = NonNullable<ReturnType<typeof inspectReact>>;
-
 const containers = ['div', 'main', 'section', 'article', 'aside', 'footer', 'header', 'nav'];
 
 // A component can call this function many times, or never.
-function isFunctionChild(node: Node): boolean {
+type FunctionChild = JSXExpressionContainer & {
+    expression: ArrowFunctionExpression | FunctionExpression;
+};
+
+function isFunctionChild(node: Node): node is FunctionChild {
     return (
         node.type === 'JSXExpressionContainer' &&
         /^(?:Arrow)?FunctionExpression$/.test(node.expression.type)
@@ -137,33 +137,57 @@ function styleObject(currentAttribute: JSXAttribute, jsx: JSXSite): StaticStyle 
     return { start: currentAttribute.start!, end: currentAttribute.end!, value: value.trim() };
 }
 
-function classesFor(
+// The attribute with the fixed classes of an element, or the place for a new one.
+function classPlace(
+    source: string,
     currentAttribute: JSXAttribute | undefined,
-    site: Site,
-    utilities: Utilities,
-    container: boolean,
-    root: boolean,
-): ClassList | undefined {
-    const value = currentAttribute ? primitive(attribute(currentAttribute)) : '';
-
-    if (typeof value !== 'string' || (! currentAttribute && ! container && ! root)) {
-        return;
+    insert: number,
+): ClassPlace | undefined {
+    if (! currentAttribute) {
+        return { start: insert, end: insert, value: '', isNew: true };
     }
 
-    const styled = utilities(value, site.element?.style, container, root);
+    const value = attribute(currentAttribute);
 
-    if (! styled.fields.length && ! styled.classStyles.length) {
+    if (value?.type !== 'StringLiteral') {
         return;
     }
 
     return {
-        value,
-        ...styled,
-        attrStart: currentAttribute?.start ?? site.insert,
-        start: currentAttribute?.value?.start ?? site.insert,
-        end: currentAttribute?.value?.end ?? site.insert,
-        missing: ! currentAttribute,
+        start: value.start! + 1,
+        end: value.end! - 1,
+        value: value.value,
+        isAlways: true,
+        // JSX reads an entity in an attribute, but not in an expression.
+        ...(value === currentAttribute.value ? {} : { quote: source[value.start!] }),
     };
+}
+
+const nativeTag = /^(?!(?:script|style|template)$)[a-z][a-zA-Z0-9]*$/;
+
+// A name such as `Tag` in `const Tag = isLink ? Link : 'button'` can be an element of the page.
+function holdsTag(name: string, at: number, bindings: Binding[]): boolean {
+    function isTag(node: Node | null | undefined): boolean {
+        switch (node?.type) {
+            case 'StringLiteral':
+                return nativeTag.test(node.value);
+            case 'ConditionalExpression':
+                return isTag(node.consequent) || isTag(node.alternate);
+            case 'LogicalExpression':
+                return isTag(node.left) || isTag(node.right);
+            case 'TSAsExpression':
+            case 'TSSatisfiesExpression':
+                return isTag(node.expression);
+            default:
+                return false;
+        }
+    }
+
+    const [binding] = bindings
+        .filter((item) => item.name === name && item.start <= at && at <= item.end)
+        .sort((first, second) => second.start - first.start);
+
+    return isTag(binding?.node);
 }
 
 // JSX removes the line breaks around a text and joins its lines with one space.
@@ -185,16 +209,16 @@ const textAttributes = new Set(['placeholder', 'title', 'alt', 'aria-label', 'la
 // React Compiler may cache the entire return expression. Read the draft once
 // at the top of the entry component and pass it to every editable JSX site.
 // Keeping each element's type intact matters for libraries that inspect children.
-function subscribeToDraft(fn: Node, name: string, edits: Marker[]): void {
+function subscribeToDraft({ name, fn }: ReactInspection, draft: string, edits: Marker[]): void {
     if (
-        fn.type !== 'FunctionDeclaration' &&
-        fn.type !== 'FunctionExpression' &&
-        fn.type !== 'ArrowFunctionExpression'
+        fn?.type !== 'FunctionDeclaration' &&
+        fn?.type !== 'FunctionExpression' &&
+        fn?.type !== 'ArrowFunctionExpression'
     ) {
         return;
     }
 
-    const read = 'const ' + name + ' = window.useCanvasDraft();';
+    const read = `const ${draft} = window.useCanvasDraft(${JSON.stringify(name)});`;
     const body = fn.body;
 
     if (body.type === 'BlockStatement') {
@@ -224,9 +248,11 @@ function isCall(node: Node): node is Call {
 
 function scan(
     source: string,
-    utilities?: Utilities,
+    // Only a project with Tailwind has classes that the design can change.
+    hasUtilities = false,
     identities?: Identity[],
-    direct?: Component,
+    // Another file uses these components, so their layers only get a mark.
+    direct = false,
 ): Scan {
     const entry: EntrySource = { source, framework: 'react', sites: [], elements: [] };
     const imports = new Map<string, string>();
@@ -234,11 +260,14 @@ function scan(
     const pictures = new Map<string, string>();
     const edits: Marker[] = [];
     const expressions: TextExpression[] = [];
-    const component = direct ?? inspectReact(source);
-    const bindings = component && ! direct ? readBindings(component.body) : [];
-    const result = { entry, edits, imports, expressions, bindings };
+    const classes: ClassExpression[] = [];
+    const components = reactComponents(source);
+    const [main] = components;
+    const names = main ? readBindings(main.body) : [];
+    const bindings = direct ? [] : names;
+    const result = { entry, edits, imports, expressions, classes, bindings };
 
-    if (! component || /\$canvas(?:Node|Root|Use)\b|data-canvas-prop\b/.test(source)) {
+    if (! main || /\$canvas(?:Node|Use)\b|data-canvas-prop\b/.test(source)) {
         return result;
     }
 
@@ -252,12 +281,20 @@ function scan(
         }
     }
 
-    if (component.children) {
-        entry.slots = { default: '' };
-        entry.needsText = true;
+    const inputs = components.map(
+        ({ name, children }) =>
+            [name, children ? { slots: { default: '' }, needsText: true } : {}] as const,
+    );
+    Object.assign(entry, inputs[0][1]);
+
+    if (inputs.length > 1) {
+        entry.components = Object.fromEntries(inputs.slice(1));
     }
 
-    for (const declaration of component.body) {
+    // The component that holds the layers that the scan reads.
+    let component = main;
+
+    for (const declaration of main.body) {
         if (
             declaration.type !== 'ImportDeclaration' ||
             declaration.importKind === 'type' ||
@@ -304,7 +341,7 @@ function scan(
     // The page reads the root and the text of these elements, but they are not layers.
     const unlisted = new Set<Site>();
 
-    function siteFor(node: JSXElement, depth: number, root: boolean): Site | undefined {
+    function siteFor(node: JSXElement, depth: number): Site | undefined {
         const opening = node.openingElement;
 
         if (opening.name.type !== 'JSXIdentifier') {
@@ -313,14 +350,20 @@ function scan(
 
         const name = opening.name.name;
         const native =
-            /^[a-z][a-zA-Z0-9]*$/.test(name) && ! ['script', 'style', 'template'].includes(name);
+            nativeTag.test(name) || (! imports.has(name) && holdsTag(name, node.start!, names));
 
         if (! native && ! imports.has(name)) {
             return;
         }
 
+        const spread = opening.attributes.findIndex(({ type }) => type === 'JSXSpreadAttribute');
+        const hasSpread = native && spread >= 0;
+        // The user of the component can still replace a style or class before the spread.
+        const last = opening.attributes.at(hasSpread ? spread - 1 : -1);
         const insert =
-            opening.attributes.at(-1)?.end ?? opening.typeParameters?.end ?? opening.name.end!;
+            (hasSpread && ! spread ? undefined : last?.end) ??
+            opening.typeParameters?.end ??
+            opening.name.end!;
         const jsx: JSXSite = { openingEnd: opening.end! };
         const site: Site = {
             id: '',
@@ -335,13 +378,8 @@ function scan(
         const currentAttributes = new Map<string, JSXAttribute>();
 
         for (const currentAttribute of opening.attributes) {
-            if (currentAttribute.type === 'JSXSpreadAttribute' && ! native) {
+            if (currentAttribute.type === 'JSXSpreadAttribute') {
                 site.spread = true;
-                continue;
-            }
-
-            if (currentAttribute.type === 'JSXSpreadAttribute' && direct) {
-                unlisted.add(site);
                 continue;
             }
 
@@ -433,17 +471,19 @@ function scan(
                 };
             }
 
-            const container =
-                ! opening.selfClosing && [...containers, 'form', 'ul', 'ol', 'li'].includes(name);
+            const classAttr = currentAttributes.get('className');
 
-            if (utilities) {
-                site.element.classes = classesFor(
-                    currentAttributes.get('className'),
-                    site,
-                    utilities,
-                    container,
-                    root,
-                );
+            if (hasUtilities && (! classAttr || classAttr.value)) {
+                const place = classPlace(source, classAttr, insert);
+                const list = {
+                    places: place ? [place] : [],
+                    ...(! place || hasSpread ? { isDynamic: true } : {}),
+                };
+                site.element.classes = list;
+
+                if (! place) {
+                    classes.push({ list, node: attribute(classAttr!)! });
+                }
             }
         } else {
             site.importName = exports.get(name);
@@ -463,6 +503,22 @@ function scan(
     const layers = new Set<number>();
 
     // Wrap one part of a text, so the canvas can read it and show its draft.
+    // A function in the component can use the name of a prop for a value of its own.
+    function propOf(node: Node): string | undefined {
+        const { fn, owner, prop } = component;
+        const name = node.type === 'Identifier' ? node.name : owner;
+        const from = fn && 'body' in fn ? (fn.body as Node).start! : 0;
+        const isOther = names.some(
+            (binding) =>
+                binding.name === name &&
+                binding.start > from &&
+                binding.start <= node.start! &&
+                node.end! <= binding.end,
+        );
+
+        return isOther ? undefined : prop(node);
+    }
+
     function wrapText(
         { site, address }: Layer,
         prefix: string,
@@ -499,7 +555,7 @@ function scan(
 
             const start = part.start!;
             const end = part.end!;
-            const key = component!.prop(part);
+            const key = propOf(part);
             const prop = key && (editableProp(key) || key === 'children') ? key : undefined;
             const places = literalPlaces(part, { code: source });
             const { text, open, close } = wrapText(layer, prefix, { start, end, prop, places });
@@ -589,7 +645,9 @@ function scan(
         }
     }
 
-    const counts = { e: 0, c: 0, row: 0, spread: 0 };
+    const counts = { e: 0, c: 0, row: 0, spread: 0, added: 0, part: 0, given: 0 };
+    // The scan is in a function that a component calls, maybe more than once.
+    let isGiven = false;
 
     // Only follow keyed JSX returned directly by a map callback.
     function mappedRow(
@@ -608,9 +666,7 @@ function scan(
             return;
         }
 
-        const { body } = callback;
-        const last = body.type === 'BlockStatement' ? body.body.at(-1) : undefined;
-        const row = last?.type === 'ReturnStatement' ? last.argument : body;
+        const row = resultOf(callback);
 
         if (row?.type !== 'JSXElement') {
             return;
@@ -645,13 +701,27 @@ function scan(
             return true;
         }
 
+        if (isFunctionChild(node)) {
+            const result = resultOf(node.expression);
+            const outer = isGiven;
+            isGiven = true;
+
+            if (result) {
+                visit(result, depth, parent, undefined, false, slot, loop);
+            }
+
+            isGiven = outer;
+
+            return true;
+        }
+
         if (node.type === 'JSXExpressionContainer') {
             visit(node.expression, depth, parent, undefined, false, slot, loop);
 
             return (
                 node.expression.type !== 'JSXEmptyExpression' &&
                 primitive(node.expression) === undefined &&
-                ! component!.prop(node.expression)
+                ! propOf(node.expression)
             );
         }
 
@@ -684,8 +754,7 @@ function scan(
             return false;
         }
 
-        const root = node === component!.render;
-        const site = siteFor(node, depth, root);
+        const site = siteFor(node, depth);
         let suffix = '';
         let address = '';
 
@@ -699,8 +768,19 @@ function scan(
 
             let prefix: keyof typeof counts = site.element ? 'e' : 'c';
 
-            if (loop) {
+            if (component !== main) {
+                site.part = component.name;
+            }
+
+            if (isGiven) {
+                prefix = 'given';
+            } else if (component !== main) {
+                prefix = 'part';
+            } else if (loop) {
                 prefix = 'row';
+            } else if (site.element && (site.spread || ! nativeTag.test(site.name))) {
+                // These tags were not layers before. A counter of their own keeps the other ids.
+                prefix = 'added';
             } else if (site.spread) {
                 prefix = 'spread';
             }
@@ -766,15 +846,8 @@ function scan(
                     text: (child ? '{' : '') + `window.$canvasUse(${address}, `,
                 });
                 suffix = ', ' + JSON.stringify(site.name) + ')' + (child ? '}' : '');
-            } else {
-                if (root) {
-                    edits.push({ at: site.start, text: 'window.$canvasRoot(' });
-                    suffix = ')';
-                }
-
-                if (listed) {
-                    edits.push({ at: site.insert, text: ` data-canvas-scope={${address}}` });
-                }
+            } else if (listed) {
+                edits.push({ at: site.insert, text: ` data-canvas-scope={${address}}` });
             }
 
             layers.add(site.start);
@@ -849,12 +922,21 @@ function scan(
         return blocked;
     }
 
-    if (component.render) {
-        visit(component.render, 0, undefined, 0);
-    }
+    const drawn = components
+        .filter(({ render }) => render)
+        .sort((first, second) => first.render!.start! - second.render!.start!);
 
-    if (! direct && edits.length && component.fn) {
-        subscribeToDraft(component.fn, draft, edits);
+    for (component of drawn) {
+        const { render } = component;
+        const start = edits.length;
+        visit(render!, 0, undefined, 0);
+        const own = edits.splice(start);
+
+        if (! direct && own.length) {
+            subscribeToDraft(component, draft, own);
+        }
+
+        edits.push(...own);
     }
 
     if (identities && identities.length !== entry.sites.length + entry.elements.length) {
@@ -878,29 +960,14 @@ function marked(source: string, edits: Marker[]): string {
 
 export function instrumentReact(
     source: string,
-    utilities?: Utilities,
+    hasUtilities = false,
     identities?: Identity[],
 ): Instrumented {
-    const { edits, ...result } = scan(source, utilities, identities);
+    const { edits, ...result } = scan(source, hasUtilities, identities);
 
     return { ...result, code: marked(source, edits) };
 }
 
-export function markReactPropText(source: string, exportName?: string | Set<string>): string {
-    const edits: Marker[] = [];
-    const seen = new Set<number>();
-
-    for (const name of exportName instanceof Set ? exportName : [exportName]) {
-        const component = inspectReact(source, name);
-        const start = component?.render?.start;
-
-        if (! component || start == null || seen.has(start)) {
-            continue;
-        }
-
-        seen.add(start);
-        edits.push(...scan(source, undefined, undefined, component).edits);
-    }
-
-    return marked(source, edits);
+export function markReactPropText(source: string): string {
+    return marked(source, scan(source, false, undefined, true).edits);
 }

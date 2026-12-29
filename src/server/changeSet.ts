@@ -187,7 +187,7 @@ export interface ReviewedChanges {
     patch: string;
     fingerprint: string;
     stylesheet: ReviewedFile | undefined;
-    // Other files that hold a changed text, for example a language file.
+    // Other files that hold a changed text or class, for example a language file.
     texts: ReviewedFile[];
     // The public paths of the new images.
     images: string[];
@@ -313,7 +313,9 @@ export async function reviewChanges(
 
     for (const [path, { before, code }] of await patchTexts(project, singles)) {
         if (paths.has(path.toLowerCase())) {
-            throw new Error('Save the draft of ' + path + ' first. It also holds a changed text.');
+            throw new Error(
+                'Save the draft of ' + path + ' first. It also holds a changed text or class.',
+            );
         }
 
         paths.add(path.toLowerCase());
@@ -322,7 +324,7 @@ export async function reviewChanges(
     }
 
     if (paths.size > 6) {
-        throw new Error('Review up to six files including the files that hold a text.');
+        throw new Error('Review up to six files including the files that hold a text or class.');
     }
 
     proposed.push(...additions);

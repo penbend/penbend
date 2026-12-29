@@ -5,6 +5,7 @@ import { computed, onUnmounted, reactive, ref, watch } from 'vue';
 import { appOf, appsOf } from '../../core/apps';
 import { findComponents, groupComponents } from '../../core/componentList';
 import { errorMessage } from '../../core/utilities';
+import { componentKey } from '../../frameworks/shared/structure';
 import { SelectControl, ToolButton } from '../controls';
 import { chooseApp, currentApp, projectSource } from '../preview/apps';
 import { activate, builtPreview, keyFor, restoring } from '../preview/session';
@@ -117,7 +118,7 @@ const opened = reactive(new Set<string>());
 // The parts of an opened component follow it. They do not count for the length of a page.
 const rows = computed(() =>
     components.value.slice(offset.value, offset.value + limit).flatMap((item) => {
-        const isOpen = opened.has(item.file.path);
+        const isOpen = opened.has(componentKey(item.file));
 
         return [
             { ...item, isPart: false, isOpen },
@@ -135,9 +136,9 @@ const rows = computed(() =>
     }),
 );
 
-function toggle(path: string): void {
-    if (! opened.delete(path)) {
-        opened.add(path);
+function toggle(key: string): void {
+    if (! opened.delete(key)) {
+        opened.add(key);
     }
 }
 
@@ -146,7 +147,7 @@ async function add(source: Instance): Promise<void> {
         return;
     }
 
-    pending.value = source.path;
+    pending.value = componentKey(source);
     error.value = '';
 
     function current(): boolean {
@@ -268,7 +269,7 @@ function place(source: Instance, event?: PointerEvent): void {
     <div>
       <div
         v-for="{ label, folder: where, file, source, parts, isPart, isOpen } in rows"
-        :key="source.path"
+        :key="componentKey(source)"
         class="row project-entry"
         :class="{ 'pl-5': isPart }"
       >
@@ -293,7 +294,7 @@ function place(source: Instance, event?: PointerEvent): void {
           :aria-expanded="isOpen"
           :aria-label="$t('partsOf', { name: label })"
           :tooltip="$t('partsOf', { name: label })"
-          @click="toggle(file.path)"
+          @click="toggle(componentKey(file))"
         >
           <span class="muted">{{ parts.length }}</span>
           <component :is="isOpen ? ChevronDown : ChevronRight" />
@@ -306,11 +307,11 @@ function place(source: Instance, event?: PointerEvent): void {
           @click="add(source)"
         >
           <span
-            v-if="pending === source.path"
+            v-if="pending === componentKey(source)"
             class="muted ml-auto"
           >{{ $t('building') }}</span>
           <Plus
-            v-if="! (pending === source.path)"
+            v-if="! (pending === componentKey(source))"
             class="ml-auto"
           />
         </ToolButton>

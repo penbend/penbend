@@ -2,7 +2,7 @@ import { babelParse, compileScript, compileStyle, compileTemplate, parse } from 
 import { transform } from 'sucrase';
 
 import { isReact } from '../../frameworks/adapter.ts';
-import { inspectReact, reactComponent, usageFields } from '../../frameworks/react/inspect.ts';
+import { inspectReact, reactComponents, usageFields } from '../../frameworks/react/inspect.ts';
 import { instrumentReact, markReactPropText } from '../../frameworks/react/instrument.ts';
 import { findPlaces } from '../../frameworks/shared/textPlaces.ts';
 import { instrumentEntry, markPropText } from '../../frameworks/vue/instrument.ts';
@@ -10,10 +10,15 @@ import { sandboxDocument, sandboxStyles } from './document.ts';
 
 import type { EntrySource } from '../../frameworks/shared/nested.ts';
 
-type Component = NonNullable<ReturnType<typeof reactComponent>>;
+type Fields = ReturnType<typeof reactComponents>[number]['fields'];
 
 export interface Bundle {
-    react?: { component: Component; fields: Record<string, Component['fields']>; path: string };
+    react?: {
+        // The components of the file, with their props.
+        inputs: [name: string, fields: Fields][];
+        fields: Record<string, Fields>;
+        path: string;
+    };
     entry?: EntrySource;
     files: string[];
     factory: string;
@@ -159,7 +164,7 @@ export async function bundlePreview(
     const directChildren = new Set<string>();
     const react = isReact(entry);
     let meta: Bundle['react'];
-    const children = new Map<string, Set<string>>();
+    const children = new Set<string>();
     const sources = new Map<string, string>();
 
     async function get(path: string): Promise<string> {
@@ -224,13 +229,16 @@ export async function bundlePreview(
         let source = await get(path);
 
         if (react && path === entry) {
-            const component = reactComponent(source);
+            const inputs = reactComponents(source).map(({ name, fields }): [string, Fields] => [
+                name,
+                fields,
+            ]);
 
-            if (! component) {
-                throw new Error('Choose a default or single named component.');
+            if (! inputs.length) {
+                throw new Error('This file exports no React component.');
             }
 
-            meta = { component, fields: {}, path };
+            meta = { inputs, fields: {}, path };
 
             if (instrument) {
                 const result = instrumentReact(source);
@@ -257,9 +265,7 @@ export async function bundlePreview(
                         continue;
                     }
 
-                    const exports = children.get(file) ?? new Set<string>();
-                    exports.add(child.name);
-                    children.set(file, exports);
+                    children.add(file);
                     // A repository patch can replace existing static props only.
                     const fields = usageFields(child, site, file).filter((field) =>
                         site.attrs.some(
@@ -271,7 +277,7 @@ export async function bundlePreview(
                 }
             }
         } else if (react && children.has(path)) {
-            source = markReactPropText(source, children.get(path));
+            source = markReactPropText(source);
         } else if (instrument && path === entry) {
             const result = instrumentEntry(source);
             await findPlaces(result, path);
@@ -348,7 +354,7 @@ export async function bundlePreview(
             },m.exports,m)
             return m.exports
         }
-        return load(0)[${JSON.stringify(meta?.component.name ?? 'default')}]
+        return load(0)${react ? '' : '.default'}
     })()`;
 
     return { react: meta, entry: original, factory, files, css: styles.join('\n') };
@@ -356,7 +362,7 @@ export async function bundlePreview(
 
 export function previewDocument(bundle: Bundle, runtime: string, boot: string): string {
     if (bundle.react) {
-        const { component, fields, path } = bundle.react;
+        const { inputs, fields, path } = bundle.react;
 
         return sandboxDocument(
             runtime,
@@ -366,9 +372,9 @@ export function previewDocument(bundle: Bundle, runtime: string, boot: string): 
                 JSON.stringify(sandboxStyles(bundle.css)),
             'mountReact(' +
                 bundle.factory +
-                ',PreviewReact.React,PreviewReact.createRoot,' +
-                JSON.stringify(component.fields) +
-                ',undefined,' +
+                ',' +
+                JSON.stringify(inputs) +
+                ',PreviewReact.React,PreviewReact.createRoot,undefined,' +
                 JSON.stringify(path) +
                 ')',
         );

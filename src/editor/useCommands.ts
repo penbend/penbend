@@ -46,7 +46,7 @@ import {
 } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { templateId } from '../core/instanceChanges';
+import { fileLabel, templateId } from '../core/instanceChanges';
 import { editRow } from '../core/layerActions';
 import {
     children,
@@ -76,7 +76,7 @@ import {
     activate,
     builtPreview,
     childViews,
-    keyFor,
+    fieldsKey,
     previewFor,
     previews,
 } from './preview/session';
@@ -737,13 +737,15 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
             const seen = new Set<string>();
 
             function file(source: Instance): void {
-                if (seen.has(keyFor(source))) {
+                const key = fieldsKey(source);
+
+                if (seen.has(key)) {
                     return;
                 }
 
-                seen.add(keyFor(source));
+                seen.add(key);
                 list.push({
-                    label: source.path.split('/').at(-1)!,
+                    label: fileLabel(source),
                     detail: source.path,
                     icon: Diamond,
                     group: t('components'),

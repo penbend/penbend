@@ -65,7 +65,7 @@ Keep framework-specific parsing in its adapter. Keep stored keys, public exports
 
 Use four spaces for TypeScript, including Vue script blocks, and two for Vue templates. Use single quotes, semicolons and trailing commas. Aim for 100 columns. Leave a space after logical negation, as in `! layer.source`.
 
-Run from the repository root with Node 24 or 26 after `npm ci`.
+Run from the repository root with Node 22, 24 or 26 after `npm ci`.
 
 | Command | Purpose |
 | --- | --- |

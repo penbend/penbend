@@ -15,6 +15,8 @@ const props = defineProps<{
     bare?: boolean;
     label: string;
     doc: string;
+    // The component to show from a file with more of them.
+    component?: string;
     instance?: ReviewFrame;
     componentPreview?: boolean;
     width: number;
@@ -188,6 +190,7 @@ onUnmounted(() => {
       <iframe
         ref="frame"
         v-document="doc"
+        :name="component ?? instance?.component"
         referrerpolicy="no-referrer"
         sandbox="allow-scripts"
         :title="label"

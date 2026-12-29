@@ -6,7 +6,7 @@ Design with real Vue and React components on an infinite canvas. Change the text
 
 ## Quick start
 
-You need Node.js 24 or 26, on macOS or Linux. Run this in the folder of your Vue or React project, or in an empty folder to try the example.
+You need Node.js 22.18 or later, 24 or 26, on macOS or Linux. Run this in the folder of your Vue or React project, or in an empty folder to try the example.
 
 ```sh
 npx @penbend/penbend
@@ -34,13 +34,13 @@ Commit your work in Git before you apply changes, so that you can always go back
 | | Supported |
 | --- | --- |
 | Vue | Vue 3 single-file components |
-| React | React 18 and 19, in `.jsx` and `.tsx` files |
-| Build tool | Projects with a Vite config. Penbend builds previews with Vite 8. |
+| React | React 18 and 19, in `.jsx` and `.tsx` files. A file can hold more components. |
+| Build tool | Projects with a Vite config, also when a server gives the pages. Penbend builds previews with Vite 8. Next.js and Nuxt have no Vite config, so they do not work yet. |
 | Tailwind | Class editing needs Tailwind CSS 4 with `@tailwindcss/vite`. In other projects, Penbend writes inline styles. |
 | System | macOS and Linux. Nobody tested Windows yet. |
 
 - A page of your project becomes a canvas without its server, so lists are empty and some texts show a readable name.
-- Penbend edits what it can find in the source as fixed text, classes, styles and props. Values from expressions, spreads and repeated callbacks can limit an edit.
+- Penbend edits what it can find in the source as fixed text, classes, styles and props, also inside `cn()` and `cva()`. Values from expressions, spreads and repeated callbacks can limit an edit.
 - Text without a fixed place in the code shows **Not saved to code**.
 - Previews run your own app, with its router, stores and providers. They have no network, so a component that loads data needs [sample data](docs/previews.md#sample-data). Penbend downloads only the [images](docs/previews.md#images-from-other-websites) that your project names.
 

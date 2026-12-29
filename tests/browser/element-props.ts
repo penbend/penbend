@@ -222,7 +222,8 @@ for (const framework of ['Vue', 'React']) {
             await dialog
                 .frameLocator('iframe')
                 .locator('#preview')
-                .locator('main[style*="12px"]:not([style*="22px"])')
+                .locator('main:not([style*="22px"])')
+                .and(dialog.frameLocator('iframe').locator('main.gap-3, main[style*="12px"]'))
                 .waitFor();
             await dialog.getByRole('button', { name: /Apply \d+ change/ }).click();
             await button('Confirm update').click();
@@ -231,7 +232,8 @@ for (const framework of ['Vue', 'React']) {
             assert.equal(saved.replace(/<main .*?>/, '<main>'), base);
             const edited = saved.match(/<main .*?>/)![0];
             assert.match(edited, /flex/);
-            assert.match(edited, /gap.*12/);
+            // Only the Vue project uses Tailwind.
+            assert.match(edited, framework === 'React' ? /gap.*12/ : /gap-3/);
             assert.doesNotMatch(edited, /font|width|height/);
             await frame(0).locator('main[style*="22px"]').waitFor();
             await page

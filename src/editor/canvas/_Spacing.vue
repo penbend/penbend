@@ -4,7 +4,6 @@ import { computed, onUnmounted, ref } from 'vue';
 import { templateId } from '../../core/instanceChanges';
 import { ToolButton, useInspectorDrag } from '../controls';
 import { boxFor, editStyles } from '../inspector/boxModel';
-import { loadPreference } from '../inspector/styleEdits';
 import { type ChildView } from '../preview/session';
 import { type Grip, spacingChange, spacingField, spacingGrips } from './spacing';
 
@@ -32,15 +31,12 @@ function start(event: PointerEvent, grip: Grip, index: number): void {
         values,
         boxFor(view)?.stylesheetProperties,
     );
-    const existing = base && (values[base.key] ?? base.current);
-    const preferUtility = existing || loadPreference(source.vite) === 'tailwind';
-    const baseField = preferUtility ? base : undefined;
     const field = p.scope
         ? list.find(
               (utility) =>
                   utility.breakpoint === p.scope && ! utility.shadowed && utility.property === 'gap',
           )
-        : baseField;
+        : base;
 
     if (p.scope && ! field) {
         return;

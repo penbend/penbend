@@ -18,7 +18,7 @@ import {
     removeTree,
 } from '../../core/model';
 import { outletAt } from '../../frameworks/vue/slotOutlets';
-import { componentHeights, inlineWidths, previewFor } from '../preview/session';
+import { componentHeights, inlineWidths, inputsOf } from '../preview/session';
 
 import type { CanvasSelection, CanvasSession, CanvasTools } from './session';
 import type { CanvasInsertion, CanvasMeasurements, CanvasViewport } from './useViewport';
@@ -149,7 +149,7 @@ export function usePlacement(
             return;
         }
 
-        return previewFor(owner.source)?.entry?.slots;
+        return inputsOf(owner.source)?.slots;
     }
 
     function slotFor(owner: Layer, requested?: string): string | undefined {

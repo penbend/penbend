@@ -20,7 +20,8 @@ type Locate = (site: Site) => { parent: number; index: number } | undefined;
 type FindView = (site: Site) => Hit | undefined;
 
 // A layer of the page, a component of the project, a drawn frame or an image.
-export type DropItem = string | { path: string } | { frame: true } | { replace: boolean };
+export type DropItem =
+    string | { path: string; exportName?: string } | { frame: true } | { replace: boolean };
 
 export interface DropTarget {
     id: string;
@@ -174,7 +175,7 @@ function placeTarget(
             ...place,
             steps:
                 'path' in item
-                    ? [{ kind: 'component', id: site.id, placement, ...slot, path: item.path }]
+                    ? [{ kind: 'component', id: site.id, placement, ...slot, ...item }]
                     : [],
         };
     }

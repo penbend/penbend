@@ -1,19 +1,5 @@
+import type { CompiledClass } from '../../core/classFields.ts';
 import type { ChildNode, Container, Root } from 'postcss';
-
-interface Declaration {
-    value: string;
-    important: boolean;
-}
-
-export interface CompiledClass {
-    name: string;
-    // Tailwind sorts its rules. With equal conditions, a later class wins.
-    order: number;
-    // The media queries and states that must match, or '' for a class that always applies.
-    condition: string;
-    media: string;
-    declarations: Map<string, Declaration>;
-}
 
 export interface CompiledClasses {
     classes: Map<string, CompiledClass>;
@@ -74,14 +60,14 @@ export function readClasses(root: Root): CompiledClasses {
                     let entry = classes.get(name);
 
                     if (! entry) {
-                        entry = { name, order, condition, media: width, declarations: new Map() };
+                        entry = { name, order, condition, media: width, declarations: {} };
                         classes.set(name, entry);
                     }
 
-                    entry.declarations.set(node.prop, {
+                    entry.declarations[node.prop] = {
                         value: node.value,
                         important: !! node.important,
-                    });
+                    };
                 }
             } else if (node.type === 'atrule') {
                 const isCondition = node.name === 'media' || node.name === 'container';
@@ -118,14 +104,23 @@ export function readClasses(root: Root): CompiledClasses {
     return { classes, variables: globalVariables(root) };
 }
 
-// Replace one theme variable. Leave the spacing unit in place, because the
-// preview measures it where the class is used.
-export function resolvedValue(value: string, variables: Map<string, string>): string | undefined {
-    const resolved = value.replace(
-        /var\((--[\w-]+)\)/g,
-        (reference, name: string) =>
-            (name === '--spacing' ? reference : variables.get(name)) || 'var(unknown)',
-    );
+// Replace the theme variables, also those behind another one. Leave the spacing unit in place,
+// because the preview measures it where the class is used.
+export function resolvedValue(
+    value: string,
+    variables: Map<string, string>,
+    depth = 0,
+): string | undefined {
+    const resolved = value.replace(/var\((--[\w-]+)\)/g, (reference, name: string) => {
+        const next = variables.get(name);
+
+        if (name === '--spacing' || ! next) {
+            return name === '--spacing' ? reference : 'var(unknown)';
+        }
+
+        // A variable can refer to itself through another one.
+        return (depth < 5 && resolvedValue(next, variables, depth + 1)) || 'var(unknown)';
+    });
 
     return resolved.replace('var(--spacing)', '').includes('var(') ? undefined : resolved;
 }

@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, lstat, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, join, posix, relative } from 'node:path';
 
 import { isReact } from '../adapter.ts';
 import { readManifest } from './manifest.ts';
 import { pagesOf } from './pages.ts';
+import { chmod, rename, rm, writeFile } from './projectWrites.ts';
 import { canIndex, canPreview, type Entry, holdsText, indexable, inspectFile } from './scan.ts';
 
 export function hash(text: string): string {

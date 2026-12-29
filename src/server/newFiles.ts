@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { link, lstat, open, readFile, unlink } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import { generate } from '../frameworks/shared/creation.ts';
 import { destination } from '../frameworks/shared/destination.ts';
+import { link, open, unlink } from '../frameworks/shared/projectWrites.ts';
 import { catalogFile, type Entry } from '../frameworks/shared/scan.ts';
 import {
     buildPreview,

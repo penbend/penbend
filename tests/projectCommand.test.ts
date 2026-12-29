@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+    mkdir,
+    mkdtemp,
+    readdir,
+    readFile,
+    realpath,
+    rm,
+    symlink,
+    writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -103,6 +112,67 @@ test('a review uses the open process, and a write gets its own', async (context)
     assert.equal(saved.error, undefined);
     assert.equal(new Set(await processes()).size, 2);
     assert.match(await readFile(join(root, 'src/Card.vue'), 'utf8'), /#ff0000/);
+});
+
+test('only a save of a person writes in the project, and a plugin never does', async (context) => {
+    const { config, id, root, write, index, preview } = await demo(context);
+    await write('package.json', '{ "type": "module", "dependencies": { "vue": "*" } }');
+    await write('types.d.ts', 'export {}');
+    await write('old.txt', 'Keep this');
+    // Many plugins write types, a report or a list of icons in each of these ways.
+    await write(
+        'write.ts',
+        `import fs, { appendFileSync, writeFile } from 'node:fs';
+        import { copyFile, mkdir, open, rm, writeFile as save } from 'node:fs/promises';
+        import { fileURLToPath } from 'node:url';
+        const at = (name) => new URL(name, import.meta.url);
+        const path = (name) => fileURLToPath(at(name));
+        export async function writeAll() {
+            fs.writeFileSync('types.d.ts', 'changed');
+            fs.mkdirSync(path('report/deep'), { recursive: true });
+            appendFileSync(at('types.d.ts'), 'changed');
+            await new Promise((done, fail) => writeFile(path('a.txt'), 'a', (error) => error ? fail(error) : done()));
+            await new Promise((done, fail) => fs.createWriteStream(path('b.txt')).on('error', fail).end('b', done));
+            await mkdir(path('report'), { recursive: true });
+            await save(path('report/c.txt'), 'c');
+            await copyFile(path('types.d.ts'), path('d.txt'));
+            const file = await open(path('e.txt'), 'w');
+            await file.writeFile('e');
+            await file.close();
+            await fs.promises.rename(path('old.txt'), path('new.txt'));
+            await rm(path('old.txt'));
+            fs.writeFileSync(path('../outside.txt'), fs.readFileSync(path('old.txt'), 'utf8'));
+        }`,
+    );
+    await write(
+        'vite.config.ts',
+        `import vue from '@vitejs/plugin-vue';
+        import { writeAll } from './write';
+        await writeAll();
+        export default { plugins: [vue(), { name: 'types', buildStart: writeAll }] };`,
+    );
+    const before = (await readdir(root)).sort();
+    assert.equal((await index()).error, undefined);
+    const { js, error, version, entry } = (await preview()) as {
+        js: string;
+        error?: string;
+        version: string;
+        entry: { elements: { id: string }[] };
+    };
+    assert.equal(error, undefined);
+    assert.match(js, /First/);
+    assert.deepEqual((await readdir(root)).sort(), before);
+    assert.equal(await readFile(join(root, 'types.d.ts'), 'utf8'), 'export {}');
+    assert.equal(await readFile(join(root, '../outside.txt'), 'utf8'), 'Keep this');
+
+    const edits = { [entry.elements[0].id]: { color: '#ff0000' } };
+    const files = [{ path: 'src/Card.vue', version, edits }];
+    const { fingerprint } = await command({ id, action: 'changes', files }, config);
+    const saved = await command({ id, action: 'batch', files, fingerprint }, config);
+    assert.equal(saved.error, undefined);
+    assert.match(await readFile(join(root, 'src/Card.vue'), 'utf8'), /#ff0000/);
+    assert.deepEqual((await readdir(root)).sort(), before);
+    assert.equal(await readFile(join(root, 'types.d.ts'), 'utf8'), 'export {}');
 });
 
 test('a package change, a failed build and a closed host end the process', async (context) => {

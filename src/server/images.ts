@@ -1,18 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import {
-    link,
-    mkdir,
-    readdir,
-    readFile,
-    realpath,
-    stat,
-    unlink,
-    writeFile,
-} from 'node:fs/promises';
+import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 
 import { imageLimit, imageName, type ImageType, imageTypes, validImage } from '../core/images.ts';
 import { copyFinder, projectImages } from '../frameworks/shared/projectImages.ts';
+import { link, mkdir, unlink, writeFile } from '../frameworks/shared/projectWrites.ts';
 import { type Project, SourceConflict } from '../frameworks/shared/vite.ts';
 
 // The name of a file can be wrong, so only its contents decide the type.

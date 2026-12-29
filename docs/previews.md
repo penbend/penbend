@@ -5,6 +5,8 @@ Connect a trusted Vite project with its dependencies installed and insert a comp
 Your app starts out of sight, in the same sandbox. The preview then takes over its plugins, global components, providers and contexts. Because Penbend uses the app itself, a router, a store or a translation plugin needs no support of its own.
 
 - Each preview starts with empty, temporary browser storage. It has no network and no account.
+- A preview has no service worker, IndexedDB, Cache Storage or shared worker. Your app starts as in a browser without them.
+- Only what you apply is written to your project. If a plugin writes a file during a preview, such as a type file or a report, that write does nothing.
 - Root-relative image paths in Vue templates and literal JSX image sources use the project's public directory.
 - An icon from a file with many icons, such as `<use href="/icons.svg#search">`, works for a public file and for an import.
 - An image from [another website](#images-from-other-websites) shows when your project names its address.

@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 
 import { viteApps } from '../frameworks/shared/apps.ts';
 import { linkedSource } from '../frameworks/shared/project.ts';
+import { keepProject } from '../frameworks/shared/projectWrites.ts';
 import { outlineComponents, renderParts, renderShared } from '../frameworks/shared/vite.ts';
 import {
     applyDeclaration,
@@ -49,6 +50,7 @@ export async function run(
         }
 
         const selected = readLocation(path);
+        keepProject(selected.root);
         const project = await openProject(selected, input);
         const used = new Set<string>();
         project.used = used;

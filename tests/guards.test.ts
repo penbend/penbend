@@ -130,6 +130,13 @@ test('a guarded function does nothing with a value that is missing', async () =>
     }
 });
 
+test('the functions of Penbend itself stay as they are', async () => {
+    const { parseAst } = await import('vite');
+    const code =
+        'function Page() { const draft = window.useCanvasDraft("Page"); return window.$canvasNode("e0", draft) }';
+    assert.equal(guardCode(code, parseAst(code).body), undefined);
+});
+
 test('a build leaves code outside a function and the values of the build alone', async () => {
     const { parseAst } = await import('vite');
     const code = [

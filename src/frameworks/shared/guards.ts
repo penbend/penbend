@@ -15,6 +15,8 @@ type Fields = Node & Record<string, unknown>;
 const frameworks = /^(vue|react|react-dom)(\/|$)|^@vue\//;
 // The functions that React code uses to show a component.
 const isElement = /^(jsxs?|jsxDEV|createElement)$/;
+// The functions that Penbend itself puts in the code.
+const isPenbend = /^(\$canvas|useCanvasDraft$)/;
 // These always have a value.
 const present =
     /^(ThisExpression|Super|MetaProperty|Literal|TemplateLiteral|(Array|Object|Function|ArrowFunction|Class)Expression)$/;
@@ -174,7 +176,7 @@ export function guardCode(code: string, program: readonly Node[]): string | unde
                 around(type, 'window.$canvasType((', `),${JSON.stringify(nameOf(type))})`);
                 others.forEach(visit);
             }
-        } else if (isOwn || name.startsWith('$canvas') || isBuildValue(callee)) {
+        } else if (isOwn || isPenbend.test(name) || isBuildValue(callee)) {
             visitOthers(node, undefined);
         } else if (callee.type === 'MemberExpression' && object.type !== 'Super') {
             around(object, 'window.$canvasOf((', '))');

@@ -121,6 +121,26 @@ test('React uses the root wrappers with aliases and isolated preferences before 
     );
 });
 
+test('an application starts as in a browser without the parts that need an origin', async (t) => {
+    const dir = await project(t, 'react', {
+        'main.tsx': `
+            import { createRoot } from 'react-dom/client';
+            const parts = [
+                'serviceWorker' in navigator && navigator.serviceWorker.getRegistrations(),
+                'locks' in navigator && navigator.locks.request('one', () => {}),
+                'caches' in window && caches.open('one'),
+                'indexedDB' in window && indexedDB.open('one'),
+                'SharedWorker' in window && new SharedWorker('one.js'),
+            ];
+            createRoot(document.getElementById('root')).render(<main><p>App {parts.filter(Boolean).length}</p></main>);
+        `,
+        'Page.tsx': 'export default function Page() { return <p>Page</p> }',
+    });
+    const page = await render(t, dir, 'Page.tsx');
+    await page.frameLocator('iframe').getByText('Page').waitFor();
+    assert.equal(await page.evaluate(() => window.problem), undefined);
+});
+
 test('a start file that cannot run gives its reason, and explicit setup replaces it', async (t) => {
     const dir = await project(t, 'react', {
         'main.tsx': `

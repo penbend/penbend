@@ -41,6 +41,18 @@
     Object.defineProperty(window, 'sessionStorage', { value: storage() });
     Object.defineProperty(document, 'cookie', { get: () => '', set: () => {} });
 
+    // These need an origin, so they throw here. An application checks if a browser has them, and
+    // works without them.
+    for (const [owner, name] of [
+        [Navigator.prototype, 'serviceWorker'],
+        [Navigator.prototype, 'locks'],
+        [window, 'caches'],
+        [window, 'indexedDB'],
+        [window, 'SharedWorker'],
+    ]) {
+        delete owner[name];
+    }
+
     // A browser gives this function only to a page on https or on this computer. The editor can
     // have another address, and the application has one of its own.
     window.crypto.randomUUID ??= () => {

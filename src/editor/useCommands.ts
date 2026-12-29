@@ -757,7 +757,7 @@ export function useCommands(currentCanvas: Canvas, hooks: Hooks): CommandMenuSta
 
             if (catalog) {
                 for (const entry of catalog.entries) {
-                    if (entry.type === 'component') {
+                    if (entry.type !== 'css') {
                         file(projectSource(catalog, entry.path, entry.exportName));
                     }
                 }

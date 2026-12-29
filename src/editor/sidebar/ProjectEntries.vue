@@ -99,10 +99,12 @@ watch([chosen, folder, app, () => props.filter], () => {
 const limit = 40;
 
 const components = computed(() => {
-    // A search in the components also finds the parts of pages.
+    // A search in the components also finds the pages and their parts.
     const searched =
-        props.filter && section.value?.key === 'components'
-            ? files.value.filter(({ path }) => sectionOf(path) !== 'stories')
+        props.filter && (section.value?.key ?? 'components') === 'components'
+            ? entries.value.filter(
+                  ({ type, path }) => type !== 'css' && sectionOf(path) !== 'stories',
+              )
             : (section.value?.files ?? []);
     const found = findComponents(
         searched.filter(

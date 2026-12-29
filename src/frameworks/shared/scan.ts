@@ -58,6 +58,13 @@ export function holdsText(path: string): boolean {
     return /\.([jt]sx?|json)$/i.test(path) && inProject(path);
 }
 
+// Code without a component, such as a router.
+export function isScript(path: string): boolean {
+    return (
+        /\.[cm]?[jt]s$/.test(path) && canPreview(path) && ! /\.(test|spec|stories|d)\./.test(path)
+    );
+}
+
 // The root component of an application, such as src/App.vue, holds its pages.
 export function isRoot(path: string): boolean {
     return /(^|\/)src\/app\.(vue|tsx|jsx)$/i.test(path);

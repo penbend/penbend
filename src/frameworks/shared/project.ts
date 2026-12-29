@@ -6,7 +6,15 @@ import { isReact } from '../adapter.ts';
 import { readManifest } from './manifest.ts';
 import { pagesOf } from './pages.ts';
 import { chmod, rename, rm, writeFile } from './projectWrites.ts';
-import { canIndex, canPreview, type Entry, holdsText, indexable, inspectFile } from './scan.ts';
+import {
+    canIndex,
+    canPreview,
+    type Entry,
+    holdsText,
+    indexable,
+    inspectFile,
+    isScript,
+} from './scan.ts';
 
 export function hash(text: string): string {
     return createHash('sha256').update(text).digest('hex');
@@ -309,6 +317,8 @@ export async function indexProject(project: Project): Promise<ProjectIndex> {
     const { root, name, id, css } = project;
     const entries: Entry[] = [];
     const texts = new Map<string, string>();
+    // The scripts that load something later, such as the router of an application.
+    const scripts = new Map<string, string>();
     const manifest = await readManifest(root);
     const excluded = new Set(manifest.excluded);
     const labels = {
@@ -346,11 +356,11 @@ export async function indexProject(project: Project): Promise<ProjectIndex> {
                 continue;
             }
 
-            if (
-                entry.isFile() &&
+            const isShown =
                 indexable(path) &&
-                (! isReact(path) || stack.includes('React') || ! stack.includes('Vue'))
-            ) {
+                (! isReact(path) || stack.includes('React') || ! stack.includes('Vue'));
+
+            if (entry.isFile() && (isShown || isScript(path))) {
                 files.push(path);
             }
         }
@@ -362,34 +372,41 @@ export async function indexProject(project: Project): Promise<ProjectIndex> {
 
     async function scan(): Promise<void> {
         for (const path of queue) {
+            const isShown = indexable(path);
+
             try {
-                const { file, size } = await checkedFile(root, path);
+                const { file, size } = await checkedFile(root, path, canPreview);
 
                 if (size > 2_000_000) {
-                    skipped++;
-                    continue;
+                    throw new Error('This file is too large.');
                 }
 
                 const text = await readFile(file, 'utf8');
-                const items = await inspectFile(name + '/' + path, text);
+                const items = isShown ? await inspectFile(name + '/' + path, text) : [];
 
                 if (items.length) {
                     entries.push(...items);
                     texts.set(items[0].path, text);
+                } else if (/\bimport\s*\(/.test(text)) {
+                    scripts.set(name + '/' + path, text);
                 }
             } catch {
-                skipped++;
+                // Nobody looks for a script in the list.
+                skipped += isShown ? 1 : 0;
             }
         }
     }
 
     await Promise.all(Array.from({ length: Math.min(8, files.length) }, scan));
 
-    const pages = new Set(pagesOf(texts));
+    const pages = new Set(pagesOf(texts, scripts));
+    // Only the main component of a file can be a page, and it is the first one.
+    const mains = new Map(entries.toReversed().map((entry) => [entry.path, entry]));
 
     for (const entry of entries) {
-        if (entry.type === 'page' && ! pages.has(entry.path)) {
-            entry.type = 'component';
+        if (entry.type !== 'css') {
+            const isMain = mains.get(entry.path) === entry;
+            entry.type = isMain && pages.has(entry.path) ? 'page' : 'component';
         }
     }
 

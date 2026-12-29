@@ -111,7 +111,18 @@ test('the list shows a component once, and its parts after a click', async (t) =
     // A search finds each file, also a part that is not in the list.
     await sidebar.getByRole('searchbox').fill('row');
     await names.filter({ hasText: /^Row$/ }).waitFor();
+    // What Penbend calls a page is a guess, so a search and the command menu find a page too.
+    const team = names.filter({ hasText: /^team \/ Page$/ });
+    assert.equal(await team.count(), 0);
+    await sidebar.getByRole('searchbox').fill('team/page');
+    await team.waitFor();
     await sidebar.getByRole('searchbox').fill('');
+    await team.waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByLabel('Search commands', { exact: true }).fill('team/page');
+    await page.getByRole('option').filter({ hasText: 'web/pages/team/Page.vue' }).waitFor();
+    await page.keyboard.press('Escape');
     await sidebar.getByLabel('Library section').selectOption('pageParts');
     await names.filter({ hasText: /^Row$/ }).waitFor();
     assert.equal(await names.count(), 1);

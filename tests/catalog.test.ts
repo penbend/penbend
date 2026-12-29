@@ -78,11 +78,49 @@ test('a file that another page uses is a part of that page', () => {
         'web/src/pages/Total.vue': '',
     };
     assert.deepEqual(pagesOf(new Map(Object.entries(files))), [
+        // The part of a page loads this one later.
+        'web/src/pages/dialogs/index.vue',
         'web/src/App.vue',
         'web/src/pages/Home.vue',
         'web/src/pages/cart/Page.vue',
         'web/src/pages/Total.vue',
     ]);
+});
+test('a component that an app loads later is a page, in any folder', () => {
+    const components = {
+        'web/src/App.vue': '',
+        'web/src/tools/clock/clock.vue': 'import(\'../../parts/Dialog.vue\')',
+        'web/src/tools/notes.vue': '',
+        'web/src/parts/Dialog.vue': '',
+        'web/src/parts/Button.vue': '',
+        'web/src/features/users/index.tsx': '',
+        'web/src/features/login.tsx': '',
+        'web/src/features/help.tsx': '',
+        'web/src/app/router.tsx': `const routes = [
+            { path: '/users', lazy: () => import('@/features/users') },
+            { path: '/login', lazy: () => import( /* webpackChunkName: "login" */ "@/features/login") },
+            { path: '/help', lazy: () => import(\`../features/help.tsx\`) }]`,
+        'other/src/features/login.tsx': '',
+    };
+    const scripts = {
+        'web/src/tools/clock/index.ts': `import Button from '../../parts/Button.vue';
+            export const tool = { component: () => import('./clock.vue') }`,
+        'web/src/tools/index.ts': 'const load = (name) => import(name); import(\'lodash/Button\')',
+        'web/src/routes.js': 'export default [() => import(\'@/tools/notes.vue\')]',
+    };
+    assert.deepEqual(
+        pagesOf(new Map(Object.entries(components)), new Map(Object.entries(scripts))).sort(),
+        [
+            'web/src/App.vue',
+            'web/src/features/help.tsx',
+            'web/src/features/login.tsx',
+            'web/src/features/users/index.tsx',
+            // A dialog can load later too. That does no harm, because a search finds each page.
+            'web/src/parts/Dialog.vue',
+            'web/src/tools/clock/clock.vue',
+            'web/src/tools/notes.vue',
+        ],
+    );
 });
 test('reads theme aliases and rejects ambiguous or cyclic color links', () => {
     const { tokens } = catalogFile(

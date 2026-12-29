@@ -13,12 +13,15 @@ for (const framework of ['vue', 'react'] as const) {
             await frame.locator('#preview h1').evaluate((title) => getComputedStyle(title).color),
             'rgb(1, 2, 3)',
         );
-        // The page of the app is not a component.
+        // The page of the app is not in the list, and a search finds it.
         await sidebar.getByRole('button', { name: 'Components', exact: true }).click();
+        const names = sidebar.locator('.component-grip');
+        const welcome = names.filter({ hasText: 'Welcome' });
+        assert.equal(await welcome.count(), 0);
         await sidebar.getByRole('searchbox').fill('orders');
-        assert.equal(await sidebar.locator('.component-grip').count(), 1);
+        assert.equal(await names.count(), 1);
         await sidebar.getByRole('searchbox').fill('welcome');
-        await sidebar.getByText('No matching').waitFor();
+        await welcome.waitFor();
         await shot(page, 'app-' + framework);
     });
 }

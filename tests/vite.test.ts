@@ -241,6 +241,34 @@ test('the catalog names pages, and leaves out exactly the files and folders that
     assert.deepEqual(catalog.folders, ['samples-new/components']);
 });
 
+test('the catalog has the pages that a router loads later', async (context) => {
+    const root = await mkdtemp(join(tmpdir(), 'editor-router-'));
+    context.after(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, 'src/screens'), { recursive: true });
+    const files = {
+        'vite.config.ts': 'throw Error("indexing must not run Vite")',
+        'src/router.ts':
+            'export const routes = [{ component: () => import(\'./screens/Start.vue\') }]',
+        'src/router.test.ts': 'it(() => import(\'./screens/Row.vue\'))',
+        'src/screens/Start.vue': '<template><main /></template>',
+        'src/screens/Row.vue': '<template><p /></template>',
+    };
+
+    for (const [path, text] of Object.entries(files)) {
+        await writeFile(join(root, path), text);
+    }
+
+    const { entries, skipped } = await indexProject(await viteProject(root));
+    assert.deepEqual(
+        entries.map(({ name, type }) => [name, type]),
+        [
+            ['Row.vue', 'component'],
+            ['Start.vue', 'page'],
+        ],
+    );
+    assert.equal(skipped, 0);
+});
+
 test('Penbend discovers the JavaScript setup and prefers TypeScript when both are present', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'penbend-setup-'));
     context.after(() => rm(root, { recursive: true, force: true }));

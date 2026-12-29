@@ -1,6 +1,6 @@
 {
   "name": "penbend",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Design with the real Vue and React components of your project, and write the changes back to your code.",
   "keywords": [

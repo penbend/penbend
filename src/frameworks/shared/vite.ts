@@ -28,6 +28,7 @@ import { componentGraph } from './componentGraph.ts';
 import { loadConfig } from './config.ts';
 import { frameFiles } from './creation.ts';
 import { editableFiles, exactly } from './filters.ts';
+import { leaveOutFinish } from './finish.ts';
 import { guardMissing } from './guards.ts';
 import { declaredTokens, importedCss, keepTokens } from './importedCss.ts';
 import { type EntrySource, type NestedValues, patchEntry, targets } from './nested.ts';
@@ -1295,6 +1296,7 @@ async function compilePreview(
             styles.plugin,
             publicImages(project, publicPath, images),
             ...(loaded.config.plugins || []),
+            leaveOutFinish(),
             ...(outline ? [] : [guardMissing(project)]),
             ...(react || outline || part ? [] : [registerParts(project, parts)]),
             part && {

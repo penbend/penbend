@@ -15,12 +15,17 @@ export function previewBundle(
         throw new Error('Expected one preview bundle.');
     }
 
-    const chunks = output.output.filter((currentChunk) => currentChunk.type === 'chunk');
+    // A plugin can add a file of its own, such as a service worker. The preview does not need it.
+    const names = output.output.map((file) => file.fileName);
+    const chunk = output.output
+        .filter((file) => file.type === 'chunk')
+        .find((file) => file.facadeModuleId === entry);
 
-    if (chunks.length !== 1 || chunks[0].facadeModuleId !== entry) {
-        throw new Error(
-            'A project plugin changed the canvas entry or created extra JavaScript chunks.',
-        );
+    if (
+        ! chunk ||
+        [...chunk.imports, ...chunk.dynamicImports].some((name) => names.includes(name))
+    ) {
+        throw new Error('A project plugin changed the canvas entry or split its JavaScript.');
     }
 
     const sheet = output.output
@@ -29,5 +34,5 @@ export function previewBundle(
         .map((asset) => String(asset.source))
         .join('\n');
 
-    return { script: chunks[0].code, sheet };
+    return { script: chunk.code, sheet };
 }

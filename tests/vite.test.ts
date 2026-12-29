@@ -125,6 +125,40 @@ test('Vite projects with custom build inputs build the selected component indepe
     }
 });
 
+test('a preview does not run the steps that a plugin does after a build', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'penbend-finish-'));
+    t.after(() => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
+    await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir');
+    await writeFile(
+        join(root, 'vite.config.ts'),
+        `import { writeFileSync } from 'node:fs';
+        import vue from '@vitejs/plugin-vue';
+        // A service worker, a site map or a report works with the files of a complete build.
+        const write = (name) => () => writeFileSync(import.meta.dirname + '/' + name, name);
+        export default { plugins: [vue(), [
+            { name: 'report', writeBundle: write('written'), closeBundle: { order: 'post', handler: write('closed') } },
+            { name: 'worker', generateBundle() { this.error('This needs the built index.html') } },
+            { name: 'extra', buildStart() { this.emitFile({ type: 'chunk', id: './worker.js', fileName: 'sw.js' }) } },
+            { name: 'styles', generateBundle: { order: 'post', handler(_, files) {
+                for (const file of Object.values(files)) {
+                    if (file.type === 'chunk') file.code = file.code.replace('MARK', 'Read this');
+                }
+            } } },
+        ]] };`,
+    );
+    await writeFile(join(root, 'worker.js'), 'self.onfetch = () => \'WORKER\';');
+    await writeFile(join(root, 'Page.vue'), '<template><p>MARK</p></template>');
+    const { js } = await buildPreview(await viteProject(root), 'Page.vue');
+    assert.match(js, /Read this/);
+    assert.doesNotMatch(js, /WORKER/);
+    assert.deepEqual((await readdir(root)).sort(), [
+        'Page.vue',
+        'node_modules',
+        'vite.config.ts',
+        'worker.js',
+    ]);
+});
+
 test('the catalog names pages, and leaves out exactly the files and folders that a project excludes', async (context) => {
     const root = await mkdtemp(join(tmpdir(), 'editor-catalog-'));
     context.after(() => rm(root, { recursive: true, force: true }));

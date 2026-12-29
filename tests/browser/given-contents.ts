@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { shot, studio } from '../support/appStudio.ts';
-import { boxOf } from '../support/browser.ts';
+import { boxOf, eventually } from '../support/browser.ts';
 
 const examples = {
     vue: {
@@ -87,3 +87,59 @@ for (const framework of ['vue', 'react'] as const) {
         assert.equal(await readFile(join(root, path), 'utf8'), source.replace(row, changed));
     });
 }
+
+test('a React component that another one copies stays a layer with its text', async (t) => {
+    const source = `import { Trigger, Drawer } from './kit.jsx'; import Button from './Button.jsx';
+export default function Account() {
+    return <main><Trigger asChild><Button size="small">Open menu</Button></Trigger>
+        <Drawer opens={<Button>Update profile</Button>} /></main>;
+}`;
+    const { page, frame, sidebar, inspector, root, add } = await studio(t, 'react', {
+        'web/Account.jsx': source,
+        // Many packages give a child their own properties in this way.
+        'web/kit.jsx': `import { Children, cloneElement } from 'react';
+            export const Trigger = ({ children }) => cloneElement(Children.only(children), { ...children.props, 'data-state': 'closed' });
+            export const Drawer = ({ opens }) => <section><Trigger>{opens}</Trigger></section>;`,
+        'web/Button.jsx': `export default function Button({ children, size, ...props }) {
+            return <button {...props}><span>{children}</span></button>;
+        }`,
+    });
+    await add('Account');
+    await frame.getByText('Update profile').waitFor();
+    await sidebar.getByRole('button', { name: 'Design', exact: true }).click();
+    const layers = sidebar.locator('.layer-tree');
+    await eventually(async () =>
+        assert.equal(await layers.getByText('Button', { exact: true }).count(), 2),
+    );
+    assert.equal(await frame.locator('button[data-state="closed"]').count(), 2);
+
+    // The size belongs to this button only.
+    await layers.getByText('Button', { exact: true }).first().click();
+    assert.equal(await inspector.getByLabel('size', { exact: true }).inputValue(), 'small');
+
+    for (const [text, next] of [
+        ['Open menu', 'Show menu'],
+        ['Update profile', 'Change profile'],
+    ]) {
+        const box = await boxOf(frame.getByText(text));
+
+        await eventually(async () => {
+            await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+            await frame.locator('[contenteditable]').waitFor({ timeout: 500 });
+        });
+        await page.keyboard.press('ControlOrMeta+a');
+        await page.keyboard.type(next);
+        await page.keyboard.press('Enter');
+        await frame.getByText(next).waitFor();
+    }
+
+    await page.getByRole('button', { name: /^Review(?: \d+)?$/ }).click();
+    const review = page.locator('dialog.project-changes');
+    await review.getByRole('button', { name: /^Apply 2 changes/ }).click();
+    await page.getByRole('button', { name: 'Confirm update', exact: true }).click();
+    await review.waitFor({ state: 'hidden' });
+    assert.equal(
+        await readFile(join(root, 'web/Account.jsx'), 'utf8'),
+        source.replace('Open menu', 'Show menu').replace('Update profile', 'Change profile'),
+    );
+});

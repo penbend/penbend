@@ -125,17 +125,24 @@ window.mountReact = function (module, inputs, React, createRoot, setup, path, st
             return ref
         }
 
-        // The use of a component has no element of its own, so remember its props. No wrapper
-        // element affects the layout, and a parent can still read the type of its children.
-        const uses = new WeakMap()
+        // The use of a component has no element of its own, so it gets a mark in its props. No wrapper
+        // element affects the layout, and a parent can still read the type of its children. A parent
+        // can also copy a child with other props. The mark goes along, and no code sees it.
+        const mark = Symbol('use')
+        function withUse(node, use) {
+            return { ...node, props: { ...node.props, [mark]: use } }
+        }
+        function useOf(fiber) {
+            const props = fiber.memoizedProps
+            return props && typeof props === 'object' ? props[mark] : undefined
+        }
         function valuesOf(props) {
             return Object.entries(props)
                 .map(([key, value]) => ({ key, kind: typeof value }))
                 .filter(({ kind }) => ['string', 'number', 'boolean'].includes(kind))
         }
         window.$canvasUse = (address, node, name) => {
-            uses.set(node.props, { address, fields: describe(name, valuesOf(node.props), node.props) })
-            return node
+            return withUse(node, { address, fields: describe(name, valuesOf(node.props), node.props) })
         }
         // The components that the page itself uses.
         const layers = new Map()
@@ -143,8 +150,7 @@ window.mountReact = function (module, inputs, React, createRoot, setup, path, st
             if (!layers.has(id)) layers.set(id, { address: id })
             const layer = layers.get(id)
             layer.fields = describe(name, definitions ?? valuesOf(node.props), node.props)
-            uses.set(node.props, layer)
-            return node
+            return withUse(node, layer)
         }
         // React has no public link from an element to the components that render it.
         // Without this private one, the layer tree only misses their rows.
@@ -153,7 +159,7 @@ window.mountReact = function (module, inputs, React, createRoot, setup, path, st
             const found = new Set()
             let fiber = el[link]?.return
             while (fiber && !(fiber.stateNode instanceof Element)) {
-                const use = uses.get(fiber.memoizedProps)
+                const use = useOf(fiber)
                 // A component with several root elements keeps the first one.
                 if (use && !use.el?.isConnected) use.el = el
                 if (use?.el === el) found.add(use)
@@ -168,7 +174,7 @@ window.mountReact = function (module, inputs, React, createRoot, setup, path, st
         function isInside(el, use) {
             const link = Object.keys(el).find((key) => key.startsWith('__reactFiber$'))
             for (let fiber = el[link]; fiber; fiber = fiber.return) {
-                if (uses.get(fiber.memoizedProps) === use) return true
+                if (useOf(fiber) === use) return true
             }
             return false
         }

@@ -684,6 +684,21 @@ function scan(
     }
 
     // Expressions can own selectable nodes but never movable sibling ranges.
+    // The component decides where these contents go, so they keep their place in the code. Their ids
+    // have a count of their own.
+    function visitGiven(
+        node: Node,
+        depth: number,
+        parent: Site | undefined,
+        slot: boolean,
+        loop?: string,
+    ): void {
+        const outer = isGiven;
+        isGiven = true;
+        visit(node, depth, parent, undefined, false, slot, loop);
+        isGiven = outer;
+    }
+
     function visit(
         node: Node,
         depth = 0,
@@ -703,14 +718,10 @@ function scan(
 
         if (isFunctionChild(node)) {
             const result = resultOf(node.expression);
-            const outer = isGiven;
-            isGiven = true;
 
             if (result) {
-                visit(result, depth, parent, undefined, false, slot, loop);
+                visitGiven(result, depth, parent, slot, loop);
             }
-
-            isGiven = outer;
 
             return true;
         }
@@ -869,6 +880,19 @@ function scan(
                 tag.name,
                 node.children.some(({ type }) => type === 'JSXElement'),
             );
+
+        // A component can take an element as a property, such as the button that opens a drawer.
+        for (const item of node.openingElement.attributes) {
+            if (
+                item.type === 'JSXAttribute' &&
+                item.value?.type === 'JSXExpressionContainer' &&
+                /^(JSX(Element|Fragment)|ConditionalExpression|LogicalExpression)$/.test(
+                    item.value.expression.type,
+                )
+            ) {
+                visitGiven(item.value.expression, depth + 1, site ?? parent, true, loop);
+            }
+        }
 
         for (const part of node.children) {
             if (part.type === 'JSXText' && ! part.value.trim()) {

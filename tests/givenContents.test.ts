@@ -71,6 +71,34 @@ test('a React component that gives values to its contents shows them as layers',
     }
 });
 
+test('a React component shows the elements in its properties as layers', () => {
+    const drawer =
+        '<Form icon={<Table />} label="Open" button={isOpen ? <b>One</b> : <><i>Two</i></>}><p>3</p></Form>';
+    assert.deepEqual(tree(reactLayers(drawer)), [
+        'Form in main',
+        'Table in Form',
+        'b in Form',
+        'i in Form',
+        'p in Form',
+    ]);
+    assert.deepEqual(ids(reactLayers(drawer + '<u>4</u>')).sort(), [
+        'c0',
+        'e0',
+        'e1',
+        'e2',
+        'given0',
+        'given1',
+        'given2',
+    ]);
+    const source = reactPage(drawer);
+    const { entry } = instrumentReact(source);
+    const text = targets(entry).find(({ name }) => name === 'b')!;
+    assert.equal(
+        patchEntry(entry, { [text.id]: { color: '#ff0000', $text: 'Three' } }).code,
+        source.replace('<b>One', '<b style={{ color: "#ff0000" }}>Three'),
+    );
+});
+
 // A design keeps its changes by the ids of the layers.
 test('these layers do not change the ids of the others', () => {
     const rest = '<Table /><p>4</p>';

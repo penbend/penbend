@@ -2,7 +2,7 @@
   "name": "penbend",
   "version": "0.1.5",
   "private": true,
-  "description": "Design with the real Vue and React components of your project, and write the changes back to your code.",
+  "description": "Open-source visual editor for Vue and React components in Vite. Edit Tailwind CSS, compare responsive layouts and review source changes locally.",
   "keywords": [
     "vue",
     "react",
@@ -11,9 +11,14 @@
     "tailwindcss",
     "vite",
     "components",
-    "mcp"
+    "mcp",
+    "mcp-server",
+    "design-to-code",
+    "design-tokens",
+    "responsive-design",
+    "component-editor"
   ],
-  "homepage": "https://github.com/penbend/penbend#readme",
+  "homepage": "https://penbend.com/",
   "bugs": "https://github.com/penbend/penbend/issues",
   "repository": {
     "type": "git",

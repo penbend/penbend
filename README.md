@@ -1,8 +1,21 @@
 # Penbend
 
-Design with real Vue and React components on an infinite canvas. Change the text, spacing, layout and styles of the components from your own project. Then review the difference and write it back to the source file.
+Penbend is an open-source visual editor for Vue and React components in Vite projects. Run it locally, compare layouts across screen sizes and review the diff before applying changes to your source files.
 
-![The Penbend editor with a component from the Atlas example](docs/editor.webp)
+[Try the browser demo](https://penbend.com/demo/) · [Documentation](https://penbend.com/docs/) · [npm](https://www.npmjs.com/package/@penbend/penbend) · [Releases](https://github.com/penbend/penbend/releases)
+
+![Penbend showing the Atlas schedule and its component inspector](https://raw.githubusercontent.com/penbend/penbend/main/docs/editor.webp)
+
+## Try a responsive edit
+
+In the local Atlas example, select the grid, choose the **md** breakpoint and set the gap to 32 px. Compare the mobile and tablet previews. **Review → Show patch** shows the extra utility alongside the original mobile spacing.
+
+```diff
+- <section class="grid gap-4 sm:grid-cols-2">
++ <section class="grid gap-4 sm:grid-cols-2 md:gap-8">
+```
+
+[Walk through the edit](https://penbend.com/docs/first-project/) or [learn how Tailwind CSS editing works](https://penbend.com/docs/tailwind-css/).
 
 ## Quick start
 
@@ -49,6 +62,12 @@ Commit your work in Git before you apply changes, so that you can always go back
 Designs are JSON files in `~/Penbend`, or in the folder that you choose with `--files`. They can contain parts of your source code, so check them before you share them. The editor works offline after installation. It contacts Google only when you preview or use a Google font.
 
 The local server accepts connections only from your own computer. Do not put it behind a tunnel or a shared proxy. See [Security](SECURITY.md) for the details and for reporting a problem.
+
+## Work with a coding agent
+
+Save the design, then choose **Connect an agent** in the local editor. An MCP client can place a component and adjust a saved draft. You decide which changes reach your project. A connected model may receive project code, so review what you can share before connecting.
+
+[Connect Claude Code or another MCP client](https://penbend.com/docs/agents/)
 
 ## Documentation
 
